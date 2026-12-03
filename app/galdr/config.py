@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # silent for half an hour.
     llm_timeout_seconds: float = 30.0
     llm_max_retries: int = 1
+    # Seconds without a first narrated sentence before the scenario's
+    # wait_line is said, in the voice loop and the text runner.
+    wait_line_after_seconds: float = 4.0
 
     # Legacy OpenAI (offline/test fallback)
     openai_api_key: str = ""

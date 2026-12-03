@@ -312,6 +312,7 @@ async def voice_loop(
     tts: TTSService,
     intent_llm: LLMService | None = None,
     journal_path: Path | None = None,
+    wait_after_seconds: float | None = None,
 ) -> None:
     """Play a scenario by voice until an end node, a quit word or Ctrl+C.
 
@@ -327,6 +328,8 @@ async def voice_loop(
         intent_llm: The intent model, or None for the offline word matcher.
         journal_path: A JSONL file to write every turn to, or None. It holds
             the players' lines in full; keep it outside the repository.
+        wait_after_seconds: Seconds without a first narrated sentence before
+            the scenario's ``wait_line`` is said, or None to never say it.
     """
     # Initialize Engine: NullTTS prevents double-billing on synthesize()
     scenario = Scenario.load_from_file(scenario_path)
@@ -336,6 +339,7 @@ async def voice_loop(
         tts=_NullTTS(),
         intent_llm=intent_llm,
         journal=TurnJournal(journal_path) if journal_path else None,
+        wait_after_seconds=wait_after_seconds,
     )
 
     async def sink(segment: Segment, stream: AsyncIterator[str] | None) -> None:
@@ -452,6 +456,7 @@ async def _run(scenario_path: Path, journal_path: Path | None = None) -> None:
         scenario_path, llm, stt, tts,
         intent_llm=llm if settings.use_azure else None,
         journal_path=journal_path,
+        wait_after_seconds=settings.wait_line_after_seconds,
     )
 
 

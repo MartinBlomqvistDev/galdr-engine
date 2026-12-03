@@ -363,6 +363,9 @@ class Scenario(BaseModel):
     narrator_input: NarratorInput = "legacy"
     # Spoken when the narrator model fails. Empty means the engine says nothing.
     fallback_line: str = ""
+    # Spoken once in a turn when the narrator's first sentence is late, while
+    # the player listens live. Empty means the engine waits in silence.
+    wait_line: str = ""
     default_voice: VoiceParams = Field(default_factory=VoiceParams)
 
     @model_validator(mode="after")

@@ -209,6 +209,7 @@ class GaldrEngine:
         tts: TTSService,
         intent_llm: LLMService | None = None,
         journal: TurnJournal | None = None,
+        wait_after_seconds: float | None = None,
     ):
         """Create an engine for one scenario.
 
@@ -219,6 +220,9 @@ class GaldrEngine:
             intent_llm: The model that matches free speech to an action. None
                 means the offline word matcher alone resolves player input.
             journal: Where every turn is written as a JSON line, or None.
+            wait_after_seconds: Seconds without a first narrated sentence
+                before the scenario's ``wait_line`` is said to a live sink,
+                once per turn. None never says it.
         """
         self.scenario = scenario
         self.sessions: dict[str, GameState] = {}
@@ -226,6 +230,7 @@ class GaldrEngine:
         self.tts = tts
         self.intent_llm = intent_llm
         self.journal = journal
+        self.wait_after_seconds = wait_after_seconds
         # One lock per session: turns of a session run one after the other.
         self._locks: dict[str, asyncio.Lock] = {}
 
@@ -589,7 +594,10 @@ class GaldrEngine:
                 delay_seconds=beat.delay_seconds,
             )
             spoken: list[str] = []
-            await self._emit(segment, self._sentences(node, messages, spoken, result), sink)
+            stream = self._sentences(node, messages, spoken, result)
+            if sink is not None and self._wait_line_due(result):
+                stream = self._wait_line_first(stream, node, result)
+            await self._emit(segment, stream, sink)
             segment.text = " ".join(spoken)
             if segment.text:
                 state.record_dialog(voice.character_name, segment.text, node_id=node.id, emotion=voice.emotion)
@@ -675,6 +683,70 @@ class GaldrEngine:
                     spoken.append(fallback)
                     yield fallback
         finally:
+            await sentences.aclose()
+
+    def _wait_line_due(self, result: TurnResult) -> bool:
+        """Whether a late first sentence to a live sink gets the wait line now.
+
+        A sink speaks as the narrator writes; without one the turn is read
+        to its end before anything is said, and a wait line would only add
+        words. The line is said at most once in a turn.
+        """
+        return (
+            self.wait_after_seconds is not None
+            and bool(self.scenario.wait_line)
+            and not any(s.kind == SegmentKind.WAIT for s in result.segments)
+        )
+
+    async def _wait_line_first(
+        self, sentences: AsyncIterator[str], node: NarrativeNode, result: TurnResult
+    ) -> AsyncIterator[str]:
+        """Pass sentences on, saying the wait line first when the first is late.
+
+        The first sentence is awaited for ``wait_after_seconds``. When it has
+        not come by then, the scenario's ``wait_line`` is yielded and recorded
+        as an authored segment of its own, which is never added to the dialog
+        history or to the generated segment; the first sentence follows when
+        it comes.
+
+        Args:
+            sentences: The guarded narrator sentences from ``_sentences``;
+                closed when this stream is closed.
+            node: The node being narrated, whose voice says the line.
+            result: The turn result; the wait segment is added.
+
+        Yields:
+            The wait line at most once, then the sentences.
+        """
+        async def next_sentence() -> str | None:
+            try:
+                return await sentences.__anext__()
+            except StopAsyncIteration:
+                return None
+
+        first = asyncio.ensure_future(next_sentence())
+        try:
+            done, _ = await asyncio.wait({first}, timeout=self.wait_after_seconds)
+            if not done:
+                line = self.scenario.wait_line
+                logger.info("Narrator slow in %s; saying the wait line", node.id)
+                result.segments.append(Segment(
+                    source=SegmentSource.AUTHORED, kind=SegmentKind.WAIT, node_id=node.id,
+                    speaker=node.voice.character_name, text=line,
+                ))
+                yield line
+            sentence = await first
+            if sentence is None:
+                return
+            yield sentence
+            async for sentence in sentences:
+                yield sentence
+        finally:
+            if not first.done():
+                first.cancel()
+                await asyncio.wait({first})
+            if not first.cancelled():
+                first.exception()  # retrieved here when the stream was closed early
             await sentences.aclose()
 
     async def _text_chunks(

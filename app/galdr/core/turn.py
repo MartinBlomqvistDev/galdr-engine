@@ -88,6 +88,7 @@ class SegmentKind(str, Enum):
     """What a segment is for."""
     NARRATION = "narration"  # an opening, a generated reply, a fallback line
     LISTEN = "listen"        # the scenario's line that asks for the next input
+    WAIT = "wait"            # the scenario's line while the narrator is slow to start
 
 
 class Segment(BaseModel):

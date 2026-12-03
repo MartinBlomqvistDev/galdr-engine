@@ -461,6 +461,118 @@ def test_two_inputs_at_once_run_one_after_the_other():
 
 
 # ---------------------------------------------------------------------------
+# The written wait line
+# ---------------------------------------------------------------------------
+
+class _LateLLM(MockAIService):
+    """A narrator whose first chunk comes after a pause."""
+
+    def __init__(self, pause: float) -> None:
+        super().__init__()
+        self.pause = pause
+
+    async def generate_text_stream(self, messages, **kwargs):
+        self.requests.append(messages)
+        await asyncio.sleep(self.pause)
+        for chunk in ("Time passes. ", "Nothing moves."):
+            yield chunk
+
+
+WAIT = "One moment."
+
+
+def _waiting_engine(pause: float, scenario: Scenario | None = None) -> GaldrEngine:
+    scenario = scenario or _loop_scenario()
+    scenario.wait_line = WAIT
+    llm = _LateLLM(pause)
+    return GaldrEngine(scenario, llm, llm, wait_after_seconds=0.02)
+
+
+def _hearing_sink(heard: list[str]):
+    async def sink(segment, stream):
+        if stream is None:
+            heard.append(segment.text)
+            return
+        async for sentence in stream:
+            heard.append(sentence)
+    return sink
+
+
+def test_a_late_first_sentence_is_preceded_by_the_wait_line_once():
+    engine = _waiting_engine(pause=0.15)
+    state = engine.create_session(rng_seed=1)
+    heard: list[str] = []
+    result = _turn(engine, state.session_id, InputEvent.say("wait"), sink=_hearing_sink(heard))
+    assert heard == [WAIT, "Time passes.", "Nothing moves."]
+    assert [(s.source, s.kind, s.text) for s in result.segments] == [
+        (SegmentSource.AUTHORED, SegmentKind.WAIT, WAIT),
+        (SegmentSource.GENERATED, SegmentKind.NARRATION, "Time passes. Nothing moves."),
+    ]
+    assert WAIT not in [e.text for e in state.dialog_history]
+
+
+def test_the_wait_line_is_said_once_in_a_turn_with_two_late_beats():
+    scenario = Scenario.model_validate({
+        "id": "two", "title": "Two", "description": "Two arrivals in one turn.",
+        "start_node": "a",
+        "nodes": {
+            "a": {"id": "a", "title": "A", "description": "d", "auto_next": "b"},
+            "b": {"id": "b", "title": "B", "description": "d",
+                  "actions": [{"id": "wait", "label": "Wait"}]},
+        },
+    })
+    engine = _waiting_engine(pause=0.1, scenario=scenario)
+    state = engine.create_session(rng_seed=1)
+    heard: list[str] = []
+    result = _turn(engine, state.session_id, InputEvent.start(), sink=_hearing_sink(heard))
+    assert heard.count(WAIT) == 1 and heard[0] == WAIT
+    assert [s.kind for s in result.segments].count(SegmentKind.WAIT) == 1
+    assert len(engine.llm.requests) == 2
+
+
+def test_no_wait_line_when_the_narrator_is_quick_or_nobody_listens_live():
+    quick = _waiting_engine(pause=0.0)
+    state = quick.create_session(rng_seed=1)
+    heard: list[str] = []
+    _turn(quick, state.session_id, InputEvent.say("wait"), sink=_hearing_sink(heard))
+    assert WAIT not in heard
+    late = _waiting_engine(pause=0.1)
+    state = late.create_session(rng_seed=1)
+    response = asyncio.run(late.process_input(state.session_id, "wait"))
+    assert WAIT not in response.text
+
+
+def test_no_wait_line_without_a_wait_time():
+    scenario = _loop_scenario()
+    scenario.wait_line = WAIT
+    llm = _LateLLM(0.05)
+    engine = GaldrEngine(scenario, llm, llm)
+    state = engine.create_session(rng_seed=1)
+    heard: list[str] = []
+    _turn(engine, state.session_id, InputEvent.say("wait"), sink=_hearing_sink(heard))
+    assert heard == ["Time passes.", "Nothing moves."]
+
+
+def test_closing_the_stream_while_waiting_leaves_no_task_behind():
+    engine = _waiting_engine(pause=0.2)
+    state = engine.create_session(rng_seed=1)
+
+    async def sink(segment, stream):
+        async for _ in stream:
+            raise RuntimeError("speaker unplugged")
+
+    async def run():
+        result = await engine.process_turn(state.session_id, InputEvent.say("wait"), sink=sink)
+        others = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        return result, others
+
+    result, others = asyncio.run(run())
+    assert others == []
+    assert [s.kind for s in result.segments] == [SegmentKind.WAIT]
+    assert state.player_turns == 1
+
+
+# ---------------------------------------------------------------------------
 # narrator_input: outcome
 # ---------------------------------------------------------------------------
 

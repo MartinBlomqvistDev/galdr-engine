@@ -146,6 +146,7 @@ async def play(
     llm: str = "mock",
     show_direction: bool = False,
     journal_path: Path | None = None,
+    wait_after_seconds: float | None = None,
 ) -> TurnResult:
     """Play a scenario as text until an end node, a quit word or the end of input.
 
@@ -157,6 +158,8 @@ async def play(
         llm: ``mock``, ``azure`` or ``openai``.
         show_direction: Print every narrator request in full.
         journal_path: A JSONL file for the turn journal, or None.
+        wait_after_seconds: Seconds without a first narrated sentence before
+            the scenario's ``wait_line`` is said, or None to never say it.
 
     Returns:
         The last turn's result.
@@ -165,6 +168,7 @@ async def play(
     engine = GaldrEngine(
         Scenario.load_from_file(scenario_path), narrator, narrator, intent_llm=intent,
         journal=TurnJournal(journal_path) if journal_path else None,
+        wait_after_seconds=wait_after_seconds,
     )
     state = engine.create_session(rng_seed=seed)
     out.write(f"{engine.scenario.title} (seed {state.rng_seed})\n")
@@ -229,10 +233,13 @@ def main(argv: list[str] | None = None) -> None:
     if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     journal_path = args.journal.expanduser().resolve() if args.journal else None
+    from galdr.config import settings
+
     try:
         asyncio.run(play(
             scenario_path, _read_stdin, sys.stdout, seed=args.seed, llm=args.llm,
             show_direction=args.show_direction, journal_path=journal_path,
+            wait_after_seconds=settings.wait_line_after_seconds,
         ))
     except KeyboardInterrupt:
         print("\n[interrupted]")
