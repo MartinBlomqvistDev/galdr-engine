@@ -77,6 +77,13 @@ prompt:
     narrow: "Knapp framgång. Beskriv hur det nästan gick fel men lyckades i sista stund."
     failure: "Misslyckande. Beskriv ett trovärdigt misslyckande: inte pinsamt, uppgiften var för svår just nu."
     disaster: "Allvarligt misslyckande. Beskriv ett misslyckande med följder som driver berättelsen framåt."
+  abilities:
+    strength: styrka
+    dexterity: smidighet
+    constitution: tålighet
+    intelligence: intelligens
+    wisdom: visdom
+    charisma: karisma
   geo:
     arrived: "[Spelaren är {{ slot.distance }}m från målpunkten. De har anlänt! Välkomna dem till platsen.]"
     approaching: "[Spelaren är {{ slot.distance }}m bort. Signalen stärks, de närmar sig. Bygg spänning.]"

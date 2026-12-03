@@ -823,6 +823,9 @@ class PromptText(StrictModel):
         description="The lines of the outcome the narrator is told, by key.",
     )
     tiers: dict[Id, Text] = Field(description="What each result tier asks the narrator for.")
+    abilities: dict[Id, Text] = Field(
+        description="Each ability's name as the outcome line writes it, by ability.",
+    )
     geo: dict[Id, Text] = Field(
         description="The narrator's directions near a node's location, with `slot.distance`.",
     )

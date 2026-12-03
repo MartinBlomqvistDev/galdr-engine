@@ -104,6 +104,12 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.tiers.narrow": _NONE,
     "prompt.tiers.failure": _NONE,
     "prompt.tiers.disaster": _NONE,
+    "prompt.abilities.strength": _NONE,
+    "prompt.abilities.dexterity": _NONE,
+    "prompt.abilities.constitution": _NONE,
+    "prompt.abilities.intelligence": _NONE,
+    "prompt.abilities.wisdom": _NONE,
+    "prompt.abilities.charisma": _NONE,
     "prompt.geo.arrived": _slots("distance"),
     "prompt.geo.approaching": _slots("distance"),
     # State changes, as reported to clients and the journal.
@@ -140,6 +146,7 @@ FREE_SECTIONS: tuple[DataPath, ...] = (
     ("prompt", "headings"),
     ("prompt", "outcome"),
     ("prompt", "tiers"),
+    ("prompt", "abilities"),
     ("prompt", "geo"),
 )
 

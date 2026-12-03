@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from galdr.core.state import Ability
 from galdr.pkg.compiler import compile_package
 from galdr.pkg.lang import (
     LANG_ROOT,
@@ -44,6 +45,13 @@ def test_the_shipped_language_packages_hold_every_registered_key(locale):
     assert pack.locale == lang.locale == locale
     for key, slots in REGISTRY.items():
         assert lang.text(key, **{name: "x" for name in slots}), key
+
+
+def test_every_ability_has_a_name_in_each_language():
+    english, swedish = load_lang("en-GB"), load_lang("sv-SE")
+    for ability in Ability:
+        assert english.text(f"prompt.abilities.{ability.value}") == ability.value
+        assert swedish.text(f"prompt.abilities.{ability.value}") != ability.value
 
 
 def test_a_missing_language_key_stops_the_load(tmp_path):

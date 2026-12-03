@@ -552,6 +552,7 @@ The narrator prompt's fixed text in this language.
 | `no_action` | text | required | Said in the outcome slot when nothing was resolved. |
 | `outcome` | map from id to text | required | The lines of the outcome the narrator is told, by key. |
 | `tiers` | map from id to text | required | What each result tier asks the narrator for. |
+| `abilities` | map from id to text | required | Each ability's name as the outcome line writes it, by ability. |
 | `geo` | map from id to text | required | The narrator's directions near a node's location, with `slot.distance`. |
 
 ### SentenceSplit
