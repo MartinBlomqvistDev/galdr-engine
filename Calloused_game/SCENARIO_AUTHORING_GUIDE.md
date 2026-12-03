@@ -1,6 +1,6 @@
-# GALDR Engine — Scenario Authoring Guide
+# GALDR Engine: Scenario Authoring Guide
 
-**For external collaborators and AI assistants.**
+**For anyone who writes or extends a GALDR scenario.**
 This document is self-contained. You do not need any other project context to write or extend a GALDR scenario.
 
 ---
@@ -10,7 +10,7 @@ This document is self-contained. You do not need any other project context to wr
 A GALDR scenario is a **directed graph of nodes** stored as a single JSON file in `app/scenarios/`. Each node is a scene. The player moves through the graph by taking actions. The AI narrator generates dialogue within each scene, but the graph topology (what exists, what leads where) is fixed by the author.
 
 **The author controls:** what exists, what the player can do, where choices lead, when state mutates.
-**The AI controls:** how narration sounds — word choice, texture, emotion.
+**The AI controls:** how narration sounds: word choice, texture, emotion. Dice and the author's rules decide every outcome before the AI narrates it.
 
 Scenarios are loaded by Python class `Scenario` (Pydantic v2). Every field name below matches the Python model exactly. An unknown or misspelled field stops the load with an error that names its path, for example `nodes.the_dark.actions.0.targt_node`; required fields that are missing also cause a load error.
 
@@ -85,9 +85,9 @@ Expressions such as `available_when` and `when` are text until the expression la
 | `description` | string | yes | |
 | `author` | string | no | |
 | `version` | string | no | Default `"1.0"` |
-| `global_system_prompt` | string | no | Prepended to every node's `system_prompt` |
-| `start_node` | string | yes | Must match a key in `nodes` |
-| `end_nodes` | array of strings | yes | At least one. These nodes end the session. |
+| `global_system_prompt` | string | no | `legacy`: prepended to every node's `system_prompt`. `outcome`: the game's identity in the system message |
+| `start_node` | string | no | Default `"start"`. Must match a key in `nodes` |
+| `end_nodes` | array of strings | no | Default `[]`. These nodes end the session; without one, it never ends. |
 | `default_voice` | VoiceParams | no | Used when a node has no `voice` field |
 | `fallback_line` | string | no | Default: the language package's `engine_lines.fallback` (`"Sorry, I lost the thread."` in `en-GB`, `"Förlåt, jag tappade tråden."` in `sv-SE`). Spoken when the narrator model fails before it has said anything, and in place of a generated sentence the output guard blocks. Write it in the scenario's language and voice, without numbers. Empty means the engine says nothing and logs the error. If the model fails after it has started speaking, nothing is added. |
 | `wait_line` | string | no | Default `""`. Said once in a turn when the narrator's first sentence has not come after `WAIT_LINE_AFTER_SECONDS` (4 by default, in `app/.env`), so a player listening in the voice loop or the text runner does not sit in silence. Write it in the scenario's language and voice, short and without numbers, so that it fits before any reply. It never enters the narrator's history. Empty means the engine waits in silence. |
@@ -111,7 +111,7 @@ Each value in `nodes` is a node object:
 "some_node": {
   "id": "some_node",
   "title": "Short scene title",
-  "description": "Internal note — never read aloud. Dramaturg's reminder of what this scene is for.",
+  "description": "Internal note, never read aloud. Dramaturg's reminder of what this scene is for.",
   "system_prompt": "Instructions to the AI for this scene. Mood, focus, what to emphasize.",
   "opening_text": "Fixed prose read aloud on entry. Verbatim. The AI does not generate this.",
   "voice": { "character_name": "Narrator", "emotion": "neutral", "reverb": 0.1, "style": "narrator" },
@@ -146,7 +146,7 @@ Each value in `nodes` is a node object:
 
 ### End nodes
 
-End nodes are listed in `end_nodes` and must have **no actions** (or the game loop will not exit). They should have both `opening_text` (the closing line) and `system_prompt` (in case the AI generates a farewell). The engine stops accepting input once an end node is reached.
+End nodes are listed in `end_nodes` and should have **no actions**: the engine takes no more input once the session stands on an end node, so an action there is never offered. They should have both `opening_text` (the closing line) and `system_prompt` (in case the AI generates a farewell). The engine stops accepting input once an end node is reached.
 
 ---
 
@@ -196,7 +196,7 @@ Used in `skill_check` fields, `stat` conditions and the keys of `stat_weights`. 
 | `"wisdom"` | WIS | Perception, intuition, reading people |
 | `"charisma"` | CHA | Persuasion, intimidation, performance |
 
-In CALLOUSED, the narrator describes outcomes qualitatively — never reads a number aloud. A 15 STR player who fails a DC 14 check: "You throw your whole weight against it. It holds." A success at DC 14: "The hinge buckles with a sound like a gunshot."
+In CALLOUSED, the narrator describes outcomes qualitatively and never reads a number aloud. A 15 STR player who fails a DC 14 check: "You throw your whole weight against it. It holds." A success at DC 14: "The hinge buckles with a sound like a gunshot."
 
 ---
 
@@ -220,7 +220,7 @@ Used in `conditions` (action visibility) and `entry_conditions` (node access). A
 | `item` | `item_name` | True if player has this item in inventory |
 | `visited` | `location` | True if location was visited this session |
 | `turn` | `min`, `max` | True if the player turns taken in the current node are at least `min` and at most `max` (either may be left out). Every resolved player input counts once, matched or not; the count starts at 0 on entering a node, and narration lines do not count. |
-| `always` | — | Always true. Useful as a default condition. |
+| `always` | none | Always true. Useful as a default condition. |
 
 ---
 
@@ -243,7 +243,7 @@ Applied via `consequences`, `failure_consequences`, or `on_enter`.
 | `set_flag` | `key`, `value` | Sets a named narrative flag. Value can be bool, string, or int. |
 | `add_item` | `item_name`, optionally `item_description` | Adds item to inventory |
 | `remove_item` | `item_name` | Removes first matching item |
-| `modify_hp` | `amount` | Positive = heal, negative = damage. Clamped to 0–max_hp. |
+| `modify_hp` | `amount` | Positive = heal, negative = damage. Clamped to 0 to max_hp. |
 | `set_weather` | `value` | String describing current weather |
 | `set_time` | `value` | String describing time of day |
 | `visit_location` | `location`, optionally `location_name` | Marks a location as visited |
@@ -269,19 +269,19 @@ Each consequence reports what it changed as a structured event, which the engine
 | Field | Type | Default | Allowed values |
 | --- | --- | --- | --- |
 | `character_name` | string | `"Narrator"` | Any string. Used internally; not read aloud. |
-| `emotion` | string | `"neutral"` | `neutral`, `warm`, `whisper`, `nostalgic`, `threatening`, `cold` |
+| `emotion` | string | `"neutral"` | Any string. Azure Speech maps `nostalgic`, `calm`, `warm` and `cold` to an SSML style of the voice; any other value uses plain prosody. CALLOUSED uses `neutral`, `warm`, `whisper`, `nostalgic`, `threatening` and `cold`. ElevenLabs ignores it. |
 | `reverb` | float | `0.0` | `0.0` (dry) to `1.0` (heavy echo). Suggested: 0.05 outdoors, 0.1 indoor, 0.2 stone corridor, 0.3 cavern. Applied as scipy fftconvolve post-processing on raw PCM. |
-| `pitch_shift` | float | `0.0` | `-1.0` (very deep) to `1.0` (very high). Not implemented in current Azure backend; reserved. |
-| `tempo` | float | `1.0` | `0.5` (slow) to `2.0` (fast). Applied to Azure SSML prosody rate. |
+| `pitch_shift` | float | `0.0` | `-1.0` (very deep) to `1.0` (very high). No backend uses it yet; reserved. |
+| `tempo` | float | `1.0` | `0.5` (slow) to `2.0` (fast). Applied to Azure SSML prosody rate; ElevenLabs ignores it. |
 | `style` | string | `"narrator"` | `narrator`, `character`, `whisper`, `dramatic` |
 
 **Emotion guide for CALLOUSED:**
-- `neutral` — standard narration, glass crater, neutral information
-- `warm` — emotional weight, warmth, relief, endings with hope
-- `threatening` — danger, tension, aftermath
-- `whisper` — stealth sections, tight spaces, the Underground
-- `nostalgic` — ruins, Worker Logs, relics, memories of the surface world
-- `cold` — the Ancestors speaking (even second-hand through logs)
+- `neutral`: standard narration, glass crater, neutral information
+- `warm`: emotional weight, warmth, relief, endings with hope
+- `threatening`: danger, tension, aftermath
+- `whisper`: stealth sections, tight spaces, the Underground
+- `nostalgic`: ruins, Worker Logs, relics, memories of the surface world
+- `cold`: the Ancestors speaking (even second-hand through logs)
 
 ---
 
@@ -294,9 +294,9 @@ Each consequence reports what it changed as a structured event, which the engine
 - **Short and concrete.** Voice-only means no re-reading. One sentence = one idea.
 
 ### Word limits
-- `opening_text`: aim for 40–80 words. Enough to set scene; short enough to hold in working memory while listening.
-- `system_prompt`: 50–120 words. Direct instructions to the AI. No prose; imperative sentences.
-- `max_response_length`: set to 60–100 for voice-first play. Players cannot skim audio.
+- `opening_text`: aim for 40 to 80 words. Enough to set scene; short enough to hold in working memory while listening.
+- `system_prompt`: 50 to 120 words. Direct instructions to the AI. No prose; imperative sentences.
+- `max_response_length`: set to 60 to 100 for voice-first play. Players cannot skim audio.
 
 ### What to author vs. what to leave to the AI
 - **Author** (`opening_text`): scene-setting on entry, key discoveries, endings, checkpoint beats, any line where the exact words matter.
@@ -304,13 +304,13 @@ Each consequence reports what it changed as a structured event, which the engine
 - **Never put a key story reveal in a `system_prompt` alone.** The AI may de-emphasize it. Use `opening_text` for reveals.
 
 ### Description style
-- Sensory and physical. Sound over sight — the player has no screen.
+- Sensory and physical. Sound over sight: the player has no screen.
 - "The floor is ice-smooth obsidian under your boots" not "the room looks like it's made of black glass."
 - Hazards are discovered through sensation first: heat, smell, sound.
 
 ---
 
-## CALLOUSED — World & Story Conventions
+## CALLOUSED: World & Story Conventions
 
 ### Setting quick reference
 
@@ -328,11 +328,11 @@ Each consequence reports what it changed as a structured event, which the engine
 ### The player character
 - Short, dense, calloused skin, broad heavy hands. Built for endurance, not speed.
 - Strengths: strength, constitution. Weakness: fine dexterity, digestion of "pure" foods, sudden loud noises.
-- Default name captured at session start by voice prompt. Always use their name when the narrator addresses them directly.
+- The game never asks the player's name. The character is called Traveler unless a client sets a name when it creates the session (`character_name` over REST).
 
 ### Lo
 - Lean tracker, gender-neutral, thermal-glass spear.
-- Lo is never voiced — narrator-only.
+- Lo is never voiced; only the narrator speaks.
 - If `lo_dead` flag is `true`, the narrator stops mentioning Lo. No announcement. Absence does the work.
 - Never write a node that announces "you are alone" as a direct statement when Lo is gone.
 
@@ -346,10 +346,12 @@ The six scores emerge from play: actions carry `stat_weights`, and a `crystalliz
 
 ### Numbers stay hidden
 The narrator **never reads a stat value or roll result aloud**. Outcomes are always qualitative:
-- Spectacular success (rolled 10+ over DC): dramatic, evocative language
-- Success (beat DC by 1–4): clean, efficient narration
-- Failure (missed DC): consequence lands, no apology
-- Catastrophic failure (missed DC by 5+): pain, disorientation, flagging
+The engine resolves a check into one of five tiers (`app/galdr/core/dice.py`), with the margin as the total minus the DC:
+- Spectacular (natural 20, or 10 or more over the DC): dramatic, evocative language
+- Solid (5 to 9 over the DC): clean, efficient narration
+- Narrow (0 to 4 over the DC): barely made it
+- Failure (1 to 10 under the DC): consequence lands, no apology
+- Disaster (natural 1, or more than 10 under the DC): pain, disorientation, flagging
 
 ---
 
@@ -360,8 +362,8 @@ The narrator **never reads a stat value or roll result aloud**. Outcomes are alw
   "id": "dark_corridor",
   "title": "The Dark Corridor",
   "description": "Player enters a facility corridor with no light. Must navigate by sound or find a light source. A maintenance unit is on circuit nearby.",
-  "system_prompt": "The player is in total darkness inside an ancient facility corridor. The air smells of ceramics and dry machine oil. Something moves — a low rhythmic sound, close. The player cannot see. Build unease slowly. The unit does not know the player is here. It is working.",
-  "opening_text": "The passage seals behind you and the darkness is total. No light anywhere. The air is dry, ceramic-clean, and still. But something moves — a low rhythmic sound, coming from ahead, maybe three meters. The floor is smooth under your boots.",
+  "system_prompt": "The player is in total darkness inside an ancient facility corridor. The air smells of ceramics and dry machine oil. Something moves: a low rhythmic sound, close. The player cannot see. Build unease slowly. The unit does not know the player is here. It is working.",
+  "opening_text": "The passage seals behind you and the darkness is total. No light anywhere. The air is dry, ceramic-clean, and still. But something moves: a low rhythmic sound, coming from ahead, maybe three meters. The floor is smooth under your boots.",
   "voice": {
     "character_name": "Narrator",
     "emotion": "whisper",
@@ -419,16 +421,14 @@ The narrator **never reads a stat value or roll result aloud**. Outcomes are alw
 
 ---
 
-## Latency — What Authors Control
+## Latency: What Authors Control
 
-The engine uses a sentence-level streaming pipeline. TTFA (time to first audio after player input) is approximately:
+The engine streams the narrator's reply sentence by sentence. In the May 2026 profile (44 generated turns, Azure gpt-4o and Azure AI Speech), time to first audio after the player's line was 2.9s at p50. The medians of its parts were 669ms for the intent-matching model call and the mechanics, 1848ms to the narrator's first sentence and 326ms to synthesize that sentence. The profile was measured before the voice loop started merging sentences into chunks of at least 200 characters before synthesis. It has not been measured again. The root README holds the full profile.
 
-> Pre-LLM pipeline (~180ms) + Azure first-token latency (~1.6s) + TTS synthesis warm (~200-650ms) ≈ **~2-2.5s** to first audio. Source: benchmark 08, Azure gpt-4o, en-GB-RyanNeural.
+Authors can reduce the time to first audio by:
 
-Authors can reduce TTFA by:
-
-- **Writing short opening sentences in `system_prompt`.** The first sentence the LLM generates is what determines TTFA. Prompts that front-load a short punchy sentence ("The blade finds you.") reduce TTFA vs. prompts that encourage long preambles.
-- **Using `opening_text` for key beats.** Scripted `opening_text` needs no LLM call: entering a node with `opening_text` without a roll reads the text at once. TTFA for scripted text is ~300ms (ElevenLabs only). After a roll the outcome is generated first unless `narrate_outcome_on_entry` is `false`.
+- **Knowing what the voice loop waits for.** The voice loop starts the first synthesis when the reply has reached 200 characters or has ended. The length of the first sentence alone no longer decides when the audio starts.
+- **Using `opening_text` for key beats.** Scripted `opening_text` needs no LLM call: entering a node with `opening_text` without a roll reads the text at once, synthesized in one block. After a roll the outcome is generated first unless `narrate_outcome_on_entry` is `false`.
 - **Keeping `max_response_length` to 60-100.** Shorter responses finish streaming faster.
 
 If a node has BOTH `opening_text` AND a player action that might generate a long LLM response, consider splitting it into two nodes.
@@ -445,12 +445,12 @@ The engine checks the references itself when it loads a scenario: `start_node`, 
 - [ ] Every `id` in `nodes` matches its own `"id"` field exactly
 - [ ] Every `target_node` and `failure_node` points to a node that exists in `nodes`, or is `""` (stay in node)
 - [ ] `start_node` exists in `nodes`
-- [ ] All `end_nodes` entries exist in `nodes` and have no actions (or the loop won't exit)
-- [ ] No node is an island — every non-start, non-end node is reachable from `start_node`
+- [ ] All `end_nodes` entries exist in `nodes` and have no actions (the session takes no input there)
+- [ ] No node is an island: every non-start, non-end node is reachable from `start_node`
 - [ ] `opening_text` is under 80 words
-- [ ] `max_response_length` is set to 60–100 for voice-first nodes
+- [ ] `max_response_length` is set to 60 to 100 for voice-first nodes
 - [ ] All `skill_check` values are one of: `strength`, `dexterity`, `constitution`, `intelligence`, `wisdom`, `charisma`
 - [ ] Any node with `"is_checkpoint": true` is a stable, meaningful save point (not a transient or fail state)
 - [ ] `forbidden_topics` is present on any node near sensitive content
 - [ ] Second-person ("you") used throughout all text fields
-- [ ] No numbers read aloud in `opening_text` — outcomes are qualitative
+- [ ] No numbers read aloud in `opening_text`; outcomes are qualitative
