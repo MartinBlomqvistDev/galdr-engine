@@ -24,8 +24,9 @@ References resolved here:
 
 References to packages and files that later steps read (the ruleset, the
 engine's language package, ``content/``, ``encounters/``) are not resolved
-yet; a ``start`` effect names an encounter, so it stops the compile until
-encounters are read.
+yet. A ``start`` effect names an encounter, so until encounters are read it
+stops the compile with ``err.unsupported_effect``, whether or not the
+encounter file exists.
 
 ``write_compiled`` writes ``build/compiled.json`` atomically. Its
 ``content_hash`` is the SHA-256 of the compiled content in canonical JSON
@@ -289,7 +290,13 @@ class _Resolver:
                     self.variable(doc, (*here, "add", key), key, None)
             if "start" in effect:
                 encounter = effect["start"]["encounter"]
-                self._unknown(doc, (*here, "start", "encounter"), "the encounter", encounter, set())
+                message = (
+                    f"the start effect names the encounter '{encounter}', but this engine "
+                    "version does not read encounters yet."
+                )
+                self.issues.append(
+                    _issue(doc, (*here, "start", "encounter"), "err.unsupported_effect", message)
+                )
             for branch in ("then", "else"):
                 if branch in effect:
                     self.effects(doc, effect[branch], (*here, branch), folder)

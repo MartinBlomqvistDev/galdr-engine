@@ -206,7 +206,9 @@ def test_an_encounter_is_not_read_yet(tmp_path):
     package_dir = _small_game(tmp_path)
     (package_dir / "scenes/kvall1/slutet.yaml").write_text(scene, encoding="utf-8")
     [issue] = _issues(package_dir)
-    assert issue.line == 6 and "encounter" in issue.message
+    assert (issue.code, issue.line) == ("err.unsupported_effect", 6)
+    assert "does not read encounters yet" in issue.message
+    assert "does not exist" not in issue.message
 
 
 def test_an_unknown_field_stops_the_compile_with_file_line_and_suggestion(tmp_path):
