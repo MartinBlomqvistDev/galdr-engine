@@ -18,6 +18,9 @@ dependencies = [
     "pyyaml>=6.0",
 ]
 
+[project.scripts]
+galdr = "galdr.cli:main"
+
 [project.optional-dependencies]
 azure = [
     "azure-cognitiveservices-speech>=1.40.0",

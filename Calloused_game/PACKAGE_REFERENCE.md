@@ -1,6 +1,6 @@
 # Package field reference
 
-Generated from the schemas in `app/galdr/pkg/schemas.py`. Do not edit by hand: the test `test_field_reference_is_current` fails until the file is regenerated.
+Generated from the schemas in `app/galdr/pkg/schemas.py` by `galdr schema --reference` (from `app/`: `python -m galdr.cli schema --reference`). Do not edit by hand: the test `test_field_reference_is_current` fails until the file is regenerated.
 
 ## `game.yaml`
 
