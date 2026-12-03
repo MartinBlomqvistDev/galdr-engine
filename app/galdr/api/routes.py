@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -24,13 +26,35 @@ def get_engine() -> GaldrEngine:
     return _engine
 
 
+def is_session_id(session_id: str) -> bool:
+    """Tell whether a string has the form of a session id the engine issues.
+
+    Sessions are keyed by a UUID in its canonical lower-case, hyphenated form,
+    so anything else, a path fragment included, can never name a session.
+
+    Args:
+        session_id: The id taken from the request path.
+
+    Returns:
+        True if the string is a canonical UUID.
+    """
+    try:
+        return str(uuid.UUID(session_id)) == session_id
+    except ValueError:
+        return False
+
+
 def require_session(engine: GaldrEngine, session_id: str) -> None:
-    """Answer 404 for a session id the engine does not know.
+    """Answer 404 for a malformed session id or one the engine does not know.
+
+    Args:
+        engine: The running engine.
+        session_id: The id taken from the request path.
 
     Raises:
-        HTTPException: 404 if the session does not exist.
+        HTTPException: 404 if the id is not a UUID or the session does not exist.
     """
-    if engine.get_session(session_id) is None:
+    if not is_session_id(session_id) or engine.get_session(session_id) is None:
         raise HTTPException(404, "Session not found")
 
 

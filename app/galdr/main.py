@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from galdr.api.middleware import TelemetryMiddleware
-from galdr.api.routes import router, set_engine
+from galdr.api.routes import is_session_id, router, set_engine
 from galdr.api.websocket import handle_websocket
 from galdr.config import settings
 from galdr.core.engine import GaldrEngine
@@ -137,6 +137,18 @@ if static_dir.exists():
 
 @app.websocket("/ws/{session_id}")
 async def websocket_endpoint(websocket: WebSocket, session_id: str):
+    """Run one game session over a WebSocket.
+
+    A session id that is not a UUID is refused with close code 1008 before
+    the engine is asked about it.
+
+    Args:
+        websocket: The incoming connection.
+        session_id: The id taken from the path.
+    """
+    if not is_session_id(session_id):
+        await websocket.close(code=1008, reason="Session not found")
+        return
     if engine is None:
         await websocket.close(code=1011, reason="Engine not ready")
         return

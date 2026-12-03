@@ -83,14 +83,43 @@ def _client():
 
 def test_unknown_session_gives_404_on_every_session_route():
     client, _ = _client()
-    for method, path, body in [
-        ("post", "/api/v1/sessions/nope/enter", None),
-        ("post", "/api/v1/sessions/nope/input", {"text": "hello"}),
-        ("get", "/api/v1/sessions/nope/state", None),
-    ]:
-        response = getattr(client, method)(path, json=body) if body else getattr(client, method)(path)
-        assert response.status_code == 404, path
-        assert response.json() == {"detail": "Session not found"}
+    unknown_uuid = "00000000-0000-4000-8000-000000000000"
+    for session_id in ["nope", "..%5Csaves%5Cx", unknown_uuid]:
+        for method, route, body in [
+            ("post", "enter", None),
+            ("post", "input", {"text": "hello"}),
+            ("get", "state", None),
+        ]:
+            path = f"/api/v1/sessions/{session_id}/{route}"
+            call = getattr(client, method)
+            response = call(path, json=body) if body else call(path)
+            assert response.status_code == 404, path
+            assert response.json() == {"detail": "Session not found"}
+
+
+def test_only_a_canonical_uuid_is_a_session_id():
+    from galdr.api.routes import is_session_id
+
+    assert is_session_id("3f2b8c1e-5d4a-4b6f-9e7d-1a2b3c4d5e6f")
+    for text in ["nope", "../saves/x", "", "3F2B8C1E-5D4A-4B6F-9E7D-1A2B3C4D5E6F",
+                 "3f2b8c1e5d4a4b6f9e7d1a2b3c4d5e6f", "{3f2b8c1e-5d4a-4b6f-9e7d-1a2b3c4d5e6f}"]:
+        assert not is_session_id(text), text
+
+
+def test_websocket_refuses_a_session_id_that_is_not_a_uuid(monkeypatch):
+    import pytest
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    from galdr import main
+
+    _, engine = _client()
+    monkeypatch.setattr(main, "engine", engine)
+    client = TestClient(main.app)
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with client.websocket_connect("/ws/nope"):
+            pass
+    assert refused.value.code == 1008
 
 
 def test_known_session_still_plays():
