@@ -108,3 +108,19 @@ def test_the_outcome_message_is_written_in_the_scenario_language():
             assert word in user, (language, word)
         for word in foreign:
             assert word not in user, (language, word)
+
+
+def test_the_geofence_direction_is_in_the_scenario_language():
+    for language, arrived, approaching in [
+        ("en-GB", "[The player is 0m from the target.", "[The player is 60m away."),
+        ("sv-SE", "[Spelaren är 0m från målpunkten.", "[Spelaren är 60m bort."),
+    ]:
+        scenario = _scenario(language=language)
+        node = scenario.nodes["first"]
+        node.geo_lat, node.geo_lon, node.geo_radius_meters = 55.0, 14.0, 50.0
+        engine = _engine(scenario)
+        state = engine.create_session(rng_seed=1)
+        state.player_lat, state.player_lon = 55.0, 14.0
+        assert asyncio.run(engine._check_geofence(state, node)).startswith(arrived)
+        state.player_lat = 55.0 + 60 / 111_195
+        assert asyncio.run(engine._check_geofence(state, node)).startswith(approaching)

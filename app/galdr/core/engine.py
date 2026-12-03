@@ -1397,7 +1397,17 @@ class GaldrEngine:
         return self.scenario.fallback_line
 
     async def _check_geofence(self, state: GameState, node: NarrativeNode) -> str:
-        """Build a geofence context string to inject into the prompt, if GPS is available."""
+        """The narrator's direction near the node's location, when GPS is available.
+
+        Args:
+            state: The session state, with the player's position if known.
+            node: The node the turn starts in.
+
+        Returns:
+            The language package's ``prompt.geo.arrived`` inside the node's
+            radius, ``prompt.geo.approaching`` while the signal is above 0.3,
+            and an empty string otherwise or without a position.
+        """
         if state.player_lat is None or node.geo_lat is None:
             return ""
 
@@ -1406,14 +1416,9 @@ class GaldrEngine:
         if not result:
             return ""
 
+        distance = f"{result.distance_meters:.0f}"
         if result.within_radius:
-            return (
-                f"[Spelaren är {result.distance_meters:.0f}m från målpunkten. "
-                f"De har anlänt! Välkomna dem till platsen.]"
-            )
-        elif result.signal_strength > 0.3:
-            return (
-                f"[Spelaren är {result.distance_meters:.0f}m bort. "
-                f"Signalen stärks – de närmar sig. Bygg spänning.]"
-            )
+            return self.lang.text("prompt.geo.arrived", distance=distance)
+        if result.signal_strength > 0.3:
+            return self.lang.text("prompt.geo.approaching", distance=distance)
         return ""
