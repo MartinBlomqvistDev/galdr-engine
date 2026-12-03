@@ -12,7 +12,8 @@ project is installed:
     galdr play path/to/game --seed 7     # play a package or a scenario as text
 
 ``validate`` prints every issue with its file and line and exits with 1 when
-there is any; otherwise it prints the package id and its content hash.
+there is any; otherwise it prints the package id and its content hash,
+after any lint warnings (``galdr.pkg.lint``), which stop nothing.
 ``migrate`` writes a format 1 scenario as a package, then compiles it and
 checks that the engine can play it; it lists every part it does not take.
 ``play`` is the text runner (``galdr.runtime.text_runner``).
@@ -34,6 +35,7 @@ from galdr.pkg.compiler import (
     validate_lang_pack,
     write_compiled,
 )
+from galdr.pkg.lint import lint
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.migrate_v1 import migrate, write_package
 from galdr.pkg.schemas import FILE_SCHEMAS, field_reference
@@ -62,6 +64,13 @@ def _issues(issues: list[PackageIssue], what: str) -> int:
     return 1
 
 
+def _warnings(package: CompiledPackage) -> None:
+    """Print every lint warning; a warning stops nothing."""
+    warnings = lint(package)
+    if warnings:
+        _write(sys.stderr, "".join(f"warning: {line}\n" for line in warnings))
+
+
 def _validate(args: argparse.Namespace) -> int:
     target: Path = args.path
     try:
@@ -73,6 +82,7 @@ def _validate(args: argparse.Namespace) -> int:
         path = write_compiled(compiled, target)
     except PackageError as exc:
         return _issues(exc.issues, "nothing was compiled.")
+    _warnings(compiled)
     _write(
         sys.stdout,
         f"OK: {compiled.game.id} {compiled.game.version} {compiled.content_hash}\n"
@@ -117,6 +127,7 @@ def _migrate(args: argparse.Namespace) -> int:
         return _issues(exc.issues, "the package was written but does not play.")
     assert game.package is not None
     compiled = game.package.compiled
+    _warnings(compiled)
     _write(
         sys.stdout,
         f"OK: {compiled.game.id} {compiled.game.version} {compiled.content_hash}\n"

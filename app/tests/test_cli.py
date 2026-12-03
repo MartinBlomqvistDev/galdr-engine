@@ -86,3 +86,26 @@ def test_the_module_runs_from_app(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("OK: skeleton")
+
+
+FIXTURE_SHIP = APP.parent / "packages" / "games" / "fixture_ship"
+
+
+def test_validate_warns_of_an_action_without_examples_and_still_compiles(tmp_path, capsys):
+    package_dir = tmp_path / "fixture_ship"
+    shutil.copytree(FIXTURE_SHIP, package_dir, ignore=shutil.ignore_patterns("build"))
+    assert main(["validate", str(package_dir)]) == 0
+    assert "warning" not in capsys.readouterr().err
+    scene = package_dir / "scenes" / "kvall1" / "kajen.yaml"
+    text = scene.read_text(encoding="utf-8")
+    scene.write_text(
+        text.replace("    examples: [jag bänder upp luckan, vi öppnar lastluckan]\n", ""),
+        encoding="utf-8",
+    )
+    assert main(["validate", str(package_dir)]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == (
+        "warning: scene kvall1/kajen, action oppna_luckan: no examples; "
+        "add a few lines a player might say for it\n"
+    )
+    assert captured.out.startswith("OK: fixture_ship")

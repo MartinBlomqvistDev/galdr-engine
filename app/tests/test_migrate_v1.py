@@ -248,8 +248,15 @@ def test_fields_without_a_place_in_a_package_stop_the_migration(tmp_path):
 def test_galdr_migrate_writes_a_package_that_plays(tmp_path, capsys):
     package = tmp_path / "game"
     assert main(["migrate", str(_write(tmp_path, V1)), str(package), "--evening", "night1"]) == 0
-    out = capsys.readouterr().out
-    assert out.startswith("OK: small_game 1.2.0 sha256:") and "Wrote 8 files" in out
+    captured = capsys.readouterr()
+    assert captured.out.startswith("OK: small_game 1.2.0 sha256:")
+    assert "Wrote 8 files" in captured.out
+    actions = [a["id"] for a in V1["nodes"]["hall"]["actions"]]
+    assert captured.err.splitlines() == [
+        f"warning: scene night1/hall, action {action}: no examples; "
+        "add a few lines a player might say for it"
+        for action in actions
+    ]
     assert main(["migrate", str(tmp_path / "v1.json"), str(package)]) == 2
     assert "use --force" in capsys.readouterr().err
     data = copy.deepcopy(V1)
