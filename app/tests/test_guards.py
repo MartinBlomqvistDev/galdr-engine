@@ -21,6 +21,7 @@ from galdr.regi.guards import (
     GuardSpec,
     ReplyGuard,
     guard_sentences,
+    number_tokens,
     package_guard_spec,
 )
 from galdr.runtime.journal import TurnJournal, read_journal
@@ -301,3 +302,13 @@ def test_a_number_written_differently_is_still_stopped():
     )
     assert guard.check("Bogseraren 418/1 väntar.") is None
     assert guard.check("Fyrahundra och 418 väntar.") is GuardKind.NUMBERS
+
+
+def test_a_mechanic_value_in_the_direction_does_not_let_its_number_through():
+    direction = "- Stand alone (lo_trust = 0): Lo keeps away. Trust >= 2 opens the door."
+    assert number_tokens([direction]) == []
+    guard = ReplyGuard(
+        load_lang("en-GB"), GuardSpec(max_words=60, allowed_numbers=number_tokens([direction])),
+    )
+    assert guard.check("Lo has 0 reasons to stay.") is GuardKind.NUMBERS
+    assert number_tokens(["Ni är besättningen på bogseraren 418/1."]) == ["418/1"]

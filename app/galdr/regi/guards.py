@@ -16,7 +16,8 @@ The narrator's answer is checked sentence by sentence, in this order:
 5. ``numbers``: a number, unless the game lets the narrator say numbers or
    the author wrote that very number in the game's own text, such as a ship
    called 418/1 in the direction (dice totals and difficulties are never
-   written there);
+   written there, and a number after ``=``, ``<`` or ``>`` is a mechanic
+   value that does not count);
 6. ``language``: a sentence of at least ``guards.language_check.min_words``
    words whose share of the language's marker words is below
    ``min_share_permille``, which is the answer in another language;
@@ -61,8 +62,15 @@ if TYPE_CHECKING:
 _NUMBER = re.compile(r"\d+(?:[.,/:]\d+)*")
 
 
+# Signs before a number that make it a mechanic value, such as "lo_trust = 0".
+_MECHANIC_SIGNS = frozenset("=<>")
+
+
 def number_tokens(texts: Iterable[str]) -> list[str]:
     """Every number written in some texts, as written, without repeats.
+
+    A number written after ``=``, ``<`` or ``>`` is a mechanic value the
+    direction states, such as ``lo_trust = 0``, and is left out.
 
     Args:
         texts: The texts, such as the author's direction.
@@ -70,7 +78,14 @@ def number_tokens(texts: Iterable[str]) -> list[str]:
     Returns:
         The numbers in the order they first appear.
     """
-    return list(dict.fromkeys(token for text in texts for token in _NUMBER.findall(text)))
+    tokens: dict[str, None] = {}
+    for text in texts:
+        for match in _NUMBER.finditer(text):
+            before = text[:match.start()].rstrip()
+            if before and before[-1] in _MECHANIC_SIGNS:
+                continue
+            tokens[match.group()] = None
+    return list(tokens)
 
 
 class GuardKind(StrEnum):
