@@ -93,9 +93,11 @@ odds_bands:
   - {min_permille: 100, word: "Slim"}
   - {min_permille: 0, word: "Almost none"}
 guards:
-  # The safety floor still holds the engine's original words, matched as whole
-  # words in every game; English stems come with the guards from language packages.
-  safety_floor_stems: [självmord, suicid, våldtäkt, sexuellt övergrepp, sexuell övergrepp, barnpornografi, pedofil]
+  # The safety floor: each stem matches a word that starts with it, and the words
+  # of a stem in a row. The English stems come first; the Swedish ones after them
+  # are the patterns the engine has always blocked in every game, and they stay.
+  # A game can add stems in its lang/en-GB.yaml, never remove one.
+  safety_floor_stems: [suicide, kill myself, kill yourself, self-harm, rape, sexual assault, sexual abuse, child pornography, paedophil, pedophil, självmord, suicid, våldtäkt, sexuellt övergrepp, sexuell övergrepp, barnpornografi, pedofil]
   contradiction:
     resolved: [succeeds, fails, swings open, gives way, breaks, opens]
     hit: [hits, struck, cuts into]

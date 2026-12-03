@@ -760,6 +760,13 @@ class LangOverrideFile(StrictModel):
     override: dict[LangKey, Text] = Field(
         default_factory=dict, description="Text per dotted key, such as `engine_lines.listen`."
     )
+    safety_floor_stems: list[Text] = Field(
+        default_factory=list,
+        description=(
+            "Stems the game adds to the safety floor. The engine's own stems always stay: "
+            "a game can add a stem and never remove one."
+        ),
+    )
 
     @model_validator(mode="after")
     def _no_invariants(self) -> LangOverrideFile:

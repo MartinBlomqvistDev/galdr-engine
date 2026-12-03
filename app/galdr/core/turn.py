@@ -130,7 +130,7 @@ class GuardEvent(BaseModel):
     """A generated sentence the output guard replaced before it was spoken.
 
     Attributes:
-        kind: The guard that fired, e.g. ``global_block`` or ``node_block``.
+        kind: The guard that fired, e.g. ``safety_floor`` or ``forbidden_topic``.
         node_id: The node being narrated.
         sentence: The sentence that was replaced.
     """

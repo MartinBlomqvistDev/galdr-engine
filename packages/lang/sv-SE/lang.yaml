@@ -95,9 +95,10 @@ odds_bands:
   - {min_permille: 100, word: "Små"}
   - {min_permille: 0, word: "Nästan inga"}
 guards:
-  # The safety floor holds the engine's original words, matched as whole words;
-  # the stems and the other guards' words come with the guards from language packages.
-  safety_floor_stems: [självmord, suicid, våldtäkt, sexuellt övergrepp, sexuell övergrepp, barnpornografi, pedofil]
+  # The safety floor: each stem matches a word that starts with it, and the words
+  # of a stem in a row. It keeps every pattern the engine has always blocked and
+  # adds to them. A game can add stems in its lang/sv-SE.yaml, never remove one.
+  safety_floor_stems: [självmord, suicid, ta livet av sig, skada sig själv, våldtäkt, sexuellt övergrepp, sexuella övergrepp, sexuell övergrepp, barnpornografi, pedofil]
   contradiction:
     resolved: [lyckas, misslyckas, glider upp, går upp, öppnas, öppnar sig, ger vika, ger efter, går sönder]
     hit: [träffar, träffas, träffade, skär in, slår in]

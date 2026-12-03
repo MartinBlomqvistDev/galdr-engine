@@ -26,7 +26,7 @@ normalizing it (lower case, punctuation removed).
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -521,11 +521,31 @@ def _load_pack(locale: str, root: Path) -> LangPackFile:
     return validate_lang_pack(pack_dir)
 
 
+def with_floor_stems(pack: LangPackFile, stems: Sequence[str]) -> LangPackFile:
+    """Add a game's stems to a language package's safety floor.
+
+    The package's own stems stay, in their order, and the game's follow; a
+    stem already on the floor is not added twice. Nothing is ever removed.
+
+    Args:
+        pack: The language package; it is not changed.
+        stems: The stems the game adds.
+
+    Returns:
+        A copy of the package with the longer floor.
+    """
+    floor = list(pack.guards.safety_floor_stems)
+    floor += [stem for stem in dict.fromkeys(stems) if stem not in floor]
+    guards = pack.guards.model_copy(update={"safety_floor_stems": floor})
+    return pack.model_copy(update={"guards": guards}, deep=True)
+
+
 def load_lang(
     locale: str = DEFAULT_LOCALE,
     overrides: Mapping[str, str] | None = None,
     root: Path | None = None,
     override_doc: SourceDoc | None = None,
+    floor_stems: Sequence[str] = (),
 ) -> Lang:
     """Load the engine's language package for a locale, with a game's overrides.
 
@@ -535,6 +555,8 @@ def load_lang(
             or a scenario's ``lang_override``.
         root: The folder of language packages; ``LANG_ROOT`` by default.
         override_doc: The file the overrides were loaded from, for lines.
+        floor_stems: Stems a game adds to the safety floor, from its
+            ``lang/<locale>.yaml``; the package's own stems always stay.
 
     Returns:
         The language as the engine uses it. Its package is its own copy:
@@ -550,5 +572,5 @@ def load_lang(
         merged, issues = override_issues(pack, overrides, override_doc, file)
         if merged is None:
             raise PackageError(issues)
-        return Lang(merged)
-    return Lang(pack.model_copy(deep=True))
+        pack = merged
+    return Lang(with_floor_stems(pack, floor_stems))

@@ -450,11 +450,14 @@ def package_lang(package: CompiledPackage) -> Lang:
 
     Returns:
         The language of ``game.yaml: language`` with the overrides of the
-        game's ``lang/<language>.yaml``.
+        game's ``lang/<language>.yaml`` and the stems it adds to the safety
+        floor.
     """
     language = package.game.language
     override = package.lang.get(language)
-    return load_lang(language, override.override if override else None)
+    if override is None:
+        return load_lang(language)
+    return load_lang(language, override.override, floor_stems=override.safety_floor_stems)
 
 
 def package_direction(package: CompiledPackage) -> GameDirection:

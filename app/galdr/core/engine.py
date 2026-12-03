@@ -668,7 +668,7 @@ class GaldrEngine:
             Sentences ready for speech.
         """
         content_filter = ContentFilter(
-            self.lang.pack.guards.safety_floor_stems, node.forbidden_topics
+            self.lang.pack.guards.safety_floor_stems, node.forbidden_topics, self.lang.pack.matcher
         )
         result.usage.llm_calls += 1
         sentences = split_sentences(

@@ -442,6 +442,7 @@ Effects that run when a condition holds after a turn.
 | `schema` | `galdr/lang@1` | required | Always `galdr/lang@1`. |
 | `locale` | text | required | The language; the file is `<locale>.yaml`. |
 | `override` | map from key to text | empty | Text per dotted key, such as `engine_lines.listen`. |
+| `safety_floor_stems` | list of text | empty | Stems the game adds to the safety floor. The engine's own stems always stay: a game can add a stem and never remove one. |
 
 ## `packages/lang/<locale>/lang.yaml`
 
