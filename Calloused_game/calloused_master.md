@@ -93,7 +93,7 @@ The player authenticates at the terminal not because of biology or lineage — b
 - The Cleft is **intact** at prologue end. Decontamination belongs at Phase 3 (midpoint), not here.
 - The system detects the player but **cannot authenticate**. Census reads 479/480. Startup authorization suspended.
 - The player is not special. They were the one who showed up when the Breath stopped.
-- Smart-dust calibration is **not implemented**: the engine's calibration module and the `calibration_enabled` and `calibration_node` scenario fields were removed. Pending diegetic implementation, as a data-driven interview scene if the game needs it: the correct design (v2.1) has ancient facility systems scan the player after descent — inside, framed as systems detecting the intruder, not a meta-game tutorial before play begins.
+- Smart-dust calibration is **not implemented**: the engine's calibration module and the `calibration_enabled` and `calibration_node` scenario fields were removed. Pending diegetic implementation, as a data-driven interview scene if the game needs it: the correct design (v2.1) has ancient facility systems scan the player after descent: inside, framed as systems detecting the intruder, not a meta-game tutorial before play begins.
 
 ---
 
