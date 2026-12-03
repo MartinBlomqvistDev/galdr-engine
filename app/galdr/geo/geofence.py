@@ -45,11 +45,19 @@ def haversine_distance(p1: GeoPoint, p2: GeoPoint) -> float:
     return R * c
 
 
-def check_proximity(player: GeoPoint, node: NarrativeNode) -> ProximityResult | None:
+def check_proximity(
+    player: GeoPoint, node: NarrativeNode, range_radii: int = 2
+) -> ProximityResult | None:
     """Distance from player to a node's geofence anchor.
 
-    Returns None if the node has no GPS coordinates — the engine never
+    Returns None if the node has no GPS coordinates: the engine never
     blocks on missing GPS, it simply skips the geofence context.
+
+    Args:
+        player: The player's position.
+        node: The node, with its anchor and radius.
+        range_radii: The signal falls from 1.0 at the anchor to 0.0 at this
+            many radii away; the game's ``sources.geofence.range_radii``.
     """
     if node.geo_lat is None or node.geo_lon is None:
         return None
@@ -58,8 +66,8 @@ def check_proximity(player: GeoPoint, node: NarrativeNode) -> ProximityResult | 
     distance = haversine_distance(player, node_point)
     within = distance <= node.geo_radius_meters
 
-    # Signal: 1.0 at the node, 0.0 at double the radius
-    max_range = node.geo_radius_meters * 2
+    # Signal: 1.0 at the node, 0.0 at range_radii times the radius
+    max_range = node.geo_radius_meters * range_radii
     signal = max(0.0, 1.0 - (distance / max_range))
 
     return ProximityResult(

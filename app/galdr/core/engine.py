@@ -380,7 +380,7 @@ class GaldrEngine:
 
         player_line = ""
         player_index: int | None = None
-        context = ""
+        ambient: str | None = None
         if event.kind != InputKind.SIGNAL and node.id in self.scenario.end_nodes:
             logger.info("Input after the end in %s ignored (session %s)", node.id, state.session_id)
             return self._finish(state, result, start_time)
@@ -397,14 +397,19 @@ class GaldrEngine:
             player_line = self._player_line(event, node)
             player_index = len(state.dialog_history)
             state.record_dialog("player", player_line, node_id=node.id)
-            context = await self._scene_context(state, node, step_times)
             resolution = await self._resolve_turn(state, node, event, result)
             result.resolution = resolution
             beats = self._turn_beats(state, node, resolution, result)
+            t0 = time.perf_counter()
+            ambient = self.ambient.line(state.player_lat, state.player_lon)
+            step_times["gps_ambient"] = (time.perf_counter() - t0) * 1000
 
         t0 = time.perf_counter()
         step_times.setdefault("content_filter", 0.0)
         for beat in beats:
+            context = ""
+            if ambient is not None:
+                context = await self._beat_context(state, beat.node, ambient, step_times)
             await self._narrate_beat(state, beat, player_line, player_index, context, result, sink)
         step_times["llm_gen"] = (time.perf_counter() - t0) * 1000
         return self._finish(state, result, start_time)
@@ -971,26 +976,31 @@ class GaldrEngine:
 
     # ----- Internal helpers -----
 
-    async def _scene_context(
-        self, state: GameState, node: NarrativeNode, step_times: dict[str, float]
+    async def _beat_context(
+        self, state: GameState, node: NarrativeNode, ambient: str, step_times: dict[str, float]
     ) -> str:
-        """Step 1: the geofence and ambient lines for the narrator.
+        """The geofence and ambient lines for a beat of a player turn.
 
-        Both are computed against the node the turn starts in.
+        The geofence line is computed against the node the beat is narrated
+        in, after the turn's transition, so a new scene never gets the
+        proximity line of the scene the turn left.
 
         Args:
-            state: The session state.
-            node: The node the turn starts in.
-            step_times: Step latencies in ms; ``gps_ambient`` is added.
+            state: The session state after the resolution.
+            node: The node the beat is narrated in.
+            ambient: The turn's ambient line, or an empty string.
+            step_times: Step latencies in ms; the geofence's time is added
+                to ``gps_ambient``.
 
         Returns:
             The context lines joined by newlines, or an empty string.
         """
         t0 = time.perf_counter()
         geo_context = await self._check_geofence(state, node)
-        ambient_context = self.ambient.line(state.player_lat, state.player_lon)
-        step_times["gps_ambient"] = (time.perf_counter() - t0) * 1000
-        return "\n".join(filter(None, [geo_context, ambient_context]))
+        step_times["gps_ambient"] = (
+            step_times.get("gps_ambient", 0.0) + (time.perf_counter() - t0) * 1000
+        )
+        return "\n".join(filter(None, [geo_context, ambient]))
 
     async def _resolve_turn(
         self,
@@ -1390,12 +1400,13 @@ class GaldrEngine:
 
         Args:
             state: The session state, with the player's position if known.
-            node: The node the turn starts in.
+            node: The node being narrated.
 
         Returns:
             The language package's ``prompt.geo.arrived`` inside the node's
-            radius, ``prompt.geo.approaching`` while the signal is above 0.3,
-            and an empty string otherwise, without a position or when the
+            radius, ``prompt.geo.approaching`` while the signal is above the
+            scenario's ``sources.geofence.approach_signal_permille``, and an
+            empty string otherwise, without a position or when the
             scenario's ``sources.geo`` is off.
         """
         if not self.scenario.sources.geo:
@@ -1403,14 +1414,15 @@ class GaldrEngine:
         if state.player_lat is None or state.player_lon is None:
             return ""
 
+        thresholds = self.scenario.sources.geofence
         player = GeoPoint(state.player_lat, state.player_lon)
-        result = check_proximity(player, node)
+        result = check_proximity(player, node, thresholds.range_radii)
         if not result:
             return ""
 
         distance = f"{result.distance_meters:.0f}"
         if result.within_radius:
             return self.lang.text("prompt.geo.arrived", distance=distance)
-        if result.signal_strength > 0.3:
+        if result.signal_strength * 1000 > thresholds.approach_signal_permille:
             return self.lang.text("prompt.geo.approaching", distance=distance)
         return ""

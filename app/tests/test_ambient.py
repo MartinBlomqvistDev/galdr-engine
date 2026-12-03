@@ -171,3 +171,28 @@ def test_a_weather_error_gives_a_warning_and_no_wait(caplog):
 
 async def _line(ambient: AmbientSources, lat: float | None, lon: float | None) -> str:
     return ambient.line(lat, lon)
+
+
+def test_an_outcome_request_states_one_time_of_day(monkeypatch):
+    """Daylight is the only time in the request, even after the game sets its own time."""
+    monkeypatch.setattr(daylight, "datetime", _clock_at(13))
+    scenario = Scenario.model_validate({
+        "id": "s", "title": "S", "description": "", "language": "sv-SE",
+        "narrator_input": "outcome", "start_node": "a", "sources": {"daylight": True},
+        "nodes": {"a": {
+            "id": "a", "title": "A", "description": "",
+            "actions": [{
+                "id": "vanta", "label": "Vänta till natten",
+                "consequences": [{"type": "set_time", "value": "natt"}],
+            }],
+        }},
+    })
+    ai = MockAIService()
+    engine = GaldrEngine(scenario, ai, ai)
+    state = engine.create_session(rng_seed=1)
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.choose("vanta")))
+    assert state.world.time_of_day == "natt"
+    request = "\n".join(m["content"] for m in ai.last_messages)
+    assert request.count("[Omgivning: solen står högt]") == 1
+    assert "natt" not in request.replace("Vänta till natten", "")
+    assert "Tiden är nu" not in request and "Time:" not in request

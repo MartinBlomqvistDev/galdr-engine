@@ -1,6 +1,6 @@
 """Tester för geofencing."""
 
-from galdr.core.nodes import NarrativeNode
+from galdr.core.nodes import NarrativeNode, Scenario
 from galdr.geo.geofence import (
     GeoPoint,
     calculate_reverb,
@@ -122,7 +122,6 @@ def test_latitude_and_longitude_zero_are_positions():
     import asyncio
 
     from galdr.core.engine import GaldrEngine
-    from galdr.core.nodes import Scenario
     from galdr.services.interfaces import VoiceParams
     from galdr.services.mock_service import MockAIService
 
@@ -153,3 +152,59 @@ def test_latitude_and_longitude_zero_are_positions():
     )
     asyncio.run(engine.process_input(state.session_id, "Hmm.", 0.0, 0.0002))
     assert tts.params and tts.params[-1].reverb > 0.05
+
+
+def _two_places(**sources) -> Scenario:
+    return Scenario.model_validate({
+        "id": "walk", "title": "Walk", "description": "",
+        "start_node": "first",
+        "sources": {"geo": True, **sources},
+        "nodes": {
+            "first": {
+                "id": "first", "title": "First", "description": "",
+                "geo_lat": 55.0, "geo_lon": 14.0, "geo_radius_meters": 50,
+                "actions": [{"id": "walk_on", "label": "Walk on", "target_node": "second"}],
+            },
+            "second": {
+                "id": "second", "title": "Second", "description": "",
+                "geo_lat": 56.0, "geo_lon": 14.0, "geo_radius_meters": 50,
+            },
+        },
+    })
+
+
+def test_the_geofence_line_is_computed_against_the_scene_after_the_transition():
+    import asyncio
+
+    from galdr.core.engine import GaldrEngine
+    from galdr.core.turn import InputEvent
+    from galdr.services.mock_service import MockAIService
+
+    ai = MockAIService()
+    engine = GaldrEngine(_two_places(), ai, ai)
+    state = engine.create_session(rng_seed=1)
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.say("walk_on", 56.0, 14.0)))
+    assert state.current_node_id == "second"
+    assert "[The player is 0m from the target." in ai.last_messages[-1]["content"]
+
+
+def test_the_approach_threshold_and_range_are_game_data():
+    import asyncio
+
+    from galdr.core.engine import GaldrEngine
+    from galdr.services.mock_service import MockAIService
+
+    approaching = "[The player is 60m away."
+    for sources, expected in [
+        ({}, True),
+        ({"geofence": {"approach_signal_permille": 500}}, False),
+        ({"geofence": {"range_radii": 1}}, False),
+        ({"geofence": {"range_radii": 4, "approach_signal_permille": 600}}, True),
+    ]:
+        scenario = _two_places(**sources)
+        ai = MockAIService()
+        engine = GaldrEngine(scenario, ai, ai)
+        state = engine.create_session(rng_seed=1)
+        state.player_lat, state.player_lon = 55.0 + 60 / 111_195, 14.0
+        line = asyncio.run(engine._check_geofence(state, scenario.nodes["first"]))
+        assert line.startswith(approaching) is expected, sources
