@@ -624,7 +624,7 @@ class GaldrEngine:
                 return action
 
         input_words = _content_words(text)
-        if not input_words:
+        if not input_words or not available:
             return None
 
         def hits(action_words: set[str]) -> int:

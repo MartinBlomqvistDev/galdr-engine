@@ -178,3 +178,6 @@ def test_punctuation_does_not_change_the_match(text, expected):
 def test_short_words_never_count():
     """'it' is in charge_at_it's label but is too short to count."""
     assert _id("it") is None
+
+def test_no_available_actions_matches_nothing():
+    assert GaldrEngine._match_action_offline("charge at it", []) is None
