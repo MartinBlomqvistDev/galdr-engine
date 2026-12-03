@@ -49,7 +49,7 @@ from galdr.regi.composer import (
     outcome_turn_slots,
     scenario_direction,
 )
-from galdr.regi.guards import GuardKind, GuardSpec, ReplyGuard, guard_sentences
+from galdr.regi.guards import GuardKind, GuardSpec, ReplyGuard, guard_sentences, number_tokens
 from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
 from galdr.runtime.journal import TurnJournal, record_turn
 from galdr.services.interfaces import LLMService, LLMUsage, TTSService, VoiceParams
@@ -703,6 +703,10 @@ class GaldrEngine:
             max_words=node.max_response_length,
             forbidden_topics=node.forbidden_topics,
             direction=[messages[0]["content"]] if messages else [],
+            allowed_numbers=number_tokens([
+                self.scenario.global_system_prompt, node.title, node.system_prompt,
+                node.context_hint, node.opening_text,
+            ]),
             action_labels=[action.label for action in node.actions],
             unresolved=unresolved,
         ))

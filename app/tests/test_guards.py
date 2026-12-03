@@ -242,3 +242,24 @@ def test_no_generated_sentence_reaches_text_mode_without_the_guards(tmp_path):
     text = out.getvalue()
     assert "Måsarna skriker." in text and SV_FALLBACK in text
     assert "17" not in text and "hatch" not in text
+
+
+def test_a_number_the_author_wrote_may_be_said_as_written():
+    direction = "Ni är besättningen på bogseraren 418/1, och skrovet heter 11."
+    result, heard = _turn(
+        ["Bogseraren 418/1 ligger stilla. Skrov 11 glimmar. Du slår 17."],
+        nodes={"kajen": {
+            "id": "kajen", "title": "Kajen", "description": "d", "system_prompt": direction,
+            "actions": [{"id": "bryt_upp", "label": "Bryt upp luckan"}],
+        }},
+    )
+    assert heard == ["Bogseraren 418/1 ligger stilla.", "Skrov 11 glimmar.", SV_FALLBACK]
+    assert _kinds(result) == ["numbers"]
+
+
+def test_a_number_written_differently_is_still_stopped():
+    guard = ReplyGuard(
+        load_lang("sv-SE"), GuardSpec(max_words=60, allowed_numbers=["418/1"]),
+    )
+    assert guard.check("Bogseraren 418/1 väntar.") is None
+    assert guard.check("Fyrahundra och 418 väntar.") is GuardKind.NUMBERS

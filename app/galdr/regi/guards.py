@@ -11,7 +11,10 @@ The narrator's answer is checked sentence by sentence, in this order:
    ``guards.overlap_words``, or the whole secret when it is shorter;
 4. ``direction_overlap``: ``guards.overlap_words`` words in a row from the
    narrator's system message, which is the prompt leaking;
-5. ``numbers``: a digit, unless the game lets the narrator say numbers;
+5. ``numbers``: a number, unless the game lets the narrator say numbers or
+   the author wrote that very number in the game's own text, such as a ship
+   called 418/1 in the direction (dice totals and difficulties are never
+   written there);
 6. ``language``: a sentence of at least ``guards.language_check.min_words``
    words whose share of the language's marker words is below
    ``min_share_permille``, which is the answer in another language;
@@ -35,8 +38,9 @@ openings or lines.
 
 from __future__ import annotations
 
+import re
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Iterable, Callable, Sequence
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -47,6 +51,23 @@ from galdr.pkg.lang import Lang
 
 if TYPE_CHECKING:
     from galdr.pkg.compiler import CompiledPackage
+
+
+# A number as written: digits, with points, commas, slashes or colons between
+# groups of digits, such as 12, 50,000, 418/1 or 21:30.
+_NUMBER = re.compile(r"\d+(?:[.,/:]\d+)*")
+
+
+def number_tokens(texts: Iterable[str]) -> list[str]:
+    """Every number written in some texts, as written, without repeats.
+
+    Args:
+        texts: The texts, such as the author's direction.
+
+    Returns:
+        The numbers in the order they first appear.
+    """
+    return list(dict.fromkeys(token for text in texts for token in _NUMBER.findall(text)))
 
 
 class GuardKind(StrEnum):
@@ -72,6 +93,8 @@ class GuardSpec(BaseModel):
         direction: Texts the narrator was given and must not read out,
             such as its system message.
         numbers_aloud: Whether the game lets the narrator say numbers.
+        allowed_numbers: Numbers the author wrote in the game's own text,
+            which the narrator may repeat as written.
         action_labels: The labels of the scene's actions.
         unresolved: True when the answer follows player input that resolved
             no action.
@@ -84,6 +107,7 @@ class GuardSpec(BaseModel):
     never_reveal: list[str] = Field(default_factory=list)
     direction: list[str] = Field(default_factory=list)
     numbers_aloud: bool = False
+    allowed_numbers: list[str] = Field(default_factory=list)
     action_labels: list[str] = Field(default_factory=list)
     unresolved: bool = False
 
@@ -178,7 +202,7 @@ class ReplyGuard:
             return GuardKind.NEVER_REVEAL
         if self._direction_grams & _grams(words, self._overlap_size):
             return GuardKind.DIRECTION_OVERLAP
-        if not self.spec.numbers_aloud and any(ch.isdigit() for ch in sentence):
+        if not self.spec.numbers_aloud and self._unwritten_number(sentence):
             return GuardKind.NUMBERS
         if self._wrong_language(sentence):
             return GuardKind.LANGUAGE
@@ -190,6 +214,11 @@ class ReplyGuard:
             return GuardKind.WORD_CAP
         self.words_said += count
         return None
+
+    def _unwritten_number(self, sentence: str) -> bool:
+        """True when a sentence holds a number the author did not write."""
+        allowed = self.spec.allowed_numbers
+        return any(token not in allowed for token in _NUMBER.findall(sentence))
 
     def _wrong_language(self, sentence: str) -> bool:
         """True when a long enough sentence holds too few of the language's marker words."""
@@ -269,8 +298,9 @@ def package_guard_spec(
     Returns:
         The scene's word cap (its ``max_words`` or the game's
         ``limits.max_words``) and ``forbidden_topics``, every cast member's
-        ``never_reveal``, the game's ``turn_policy.numbers_aloud`` and the
-        labels of the scene's actions.
+        ``never_reveal``, the game's ``turn_policy.numbers_aloud``, the
+        numbers written in the game's identity and rules and in the scene's
+        title, direction and opening, and the labels of the scene's actions.
 
     Raises:
         KeyError: The package has no such scene.
@@ -283,6 +313,10 @@ def package_guard_spec(
         never_reveal=[text for member in package.cast.members.values() for text in member.never_reveal],
         direction=list(direction),
         numbers_aloud=game.turn_policy.numbers_aloud,
+        allowed_numbers=number_tokens([
+            game.direction.identity, *game.direction.rules, scene.title, scene.direction,
+            *(text for segment in scene.opening for text in segment.values()),
+        ]),
         action_labels=[action.label for action in scene.actions],
         unresolved=unresolved,
     )
