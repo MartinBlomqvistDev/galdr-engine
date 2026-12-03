@@ -290,7 +290,7 @@ async def voice_loop(scenario_path: Path, llm, stt, tts, intent_llm=None) -> Non
         tts: The speech synthesizer used for playback.
         intent_llm: The intent model, or None for the offline word matcher.
     """
-    # Initialize Engine — NullTTS prevents double-billing on synthesize()
+    # Initialize Engine: NullTTS prevents double-billing on synthesize()
     scenario = Scenario.load_from_file(scenario_path)
     engine = GaldrEngine(
         scenario=scenario,
@@ -421,7 +421,7 @@ async def voice_loop(scenario_path: Path, llm, stt, tts, intent_llm=None) -> Non
                 emotion=current_node.voice.emotion,
             )
             pending_input = await narrate_sentences(tts, current_node.opening_text, voice)
-            # Neural Sync — save on checkpoint nodes, end nodes included
+            # Neural Sync: save on checkpoint nodes, end nodes included
             if current_node.is_checkpoint:
                 await _checkpoint(tts, state, scenario.id)
             # End node reached — break before loop restarts and speaks again
@@ -434,7 +434,7 @@ async def voice_loop(scenario_path: Path, llm, stt, tts, intent_llm=None) -> Non
         else:
             # No scripted text — stream LLM response sentence by sentence
             pending_input = await narrate_stream(tts, token_stream, voice)
-            # Neural Sync — save on entering a checkpoint node without scripted text
+            # Neural Sync: save on entering a checkpoint node without scripted text
             if state.current_node_id != prev_node_id and current_node.is_checkpoint:
                 await _checkpoint(tts, state, scenario.id)
 
