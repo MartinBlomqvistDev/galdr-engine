@@ -6,7 +6,6 @@ import asyncio
 from typing import Any
 
 import pytest
-
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Consequence, Scenario
 from galdr.core.state import GameState
@@ -73,6 +72,18 @@ def test_the_token_limit_follows_the_language():
 
 
 
+async def _spoken_sentences(engine: GaldrEngine, session_id: str, line: str) -> list[str]:
+    """Play one line and return the generated sentences in the order they were spoken."""
+    sentences: list[str] = []
+
+    async def sink(segment, stream):
+        if stream is not None:
+            sentences.extend([s async for s in stream])
+
+    await engine.process_turn(session_id, InputEvent.say(line), sink=sink)
+    return sentences
+
+
 def test_the_narrator_is_split_with_the_language_abbreviations():
     for language, said in [
         ("sv-SE", ["Ni ser t.ex. en robot.", "Den står still."]),
@@ -81,14 +92,7 @@ def test_the_narrator_is_split_with_the_language_abbreviations():
         ai = MockAIService(["Ni ser t.ex. en robot. Den står still."])
         engine = GaldrEngine(_scenario(language=language, unmatched_input="generate"), ai, ai)
         state = engine.create_session(rng_seed=1)
-        sentences: list[str] = []
-
-        async def sink(segment, stream):
-            if stream is not None:
-                sentences.extend([s async for s in stream])
-
-        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("hej"), sink=sink))
-        assert sentences == said, language
+        assert asyncio.run(_spoken_sentences(engine, state.session_id, "hej")) == said, language
 
 
 def test_the_outcome_message_is_written_in_the_scenario_language():

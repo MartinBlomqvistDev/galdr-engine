@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -250,7 +250,7 @@ def _registry_issues(data: dict[str, Any], doc: SourceDoc | None, file: str) -> 
         return doc.line_of(path) if doc is not None else None
 
     issues: list[PackageIssue] = []
-    for key, allowed in REGISTRY.items():
+    for key in REGISTRY:
         path = tuple(key.split("."))
         value = _get(data, key)
         if not isinstance(value, str):
@@ -474,7 +474,7 @@ def load_override_file(path: Path, file: str) -> tuple[SourceDoc, LangOverrideFi
     return doc, validate_doc(doc, LangOverrideFile)
 
 
-@lru_cache(maxsize=None)
+@cache
 def _load_pack(locale: str, root: Path) -> LangPackFile:
     pack_dir = root / locale
     if not (pack_dir / "lang.yaml").is_file():

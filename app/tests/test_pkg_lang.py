@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from galdr.pkg.compiler import compile_package
 from galdr.pkg.lang import (
     LANG_ROOT,
@@ -17,6 +16,7 @@ from galdr.pkg.lang import (
     validate_lang_pack,
 )
 from galdr.pkg.loader import PackageError
+
 from tests.test_pkg_compiler import SKELETON, _issues, _package
 
 LOCALES = ("en-GB", "sv-SE")
