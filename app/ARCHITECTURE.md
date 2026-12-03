@@ -11,28 +11,28 @@ Generative AI in interactive fiction has two failure modes:
 1. **Too free**: chatbot mode. The AI wanders off-story, contradicts itself, breaks immersion the moment a player asks something unexpected.
 2. **Too rigid**: choose-your-own-adventure mode. The author scripts every line. Works at small scale, collapses when players improvise.
 
-GALDR's answer is a strict separation of concerns: the dramatist controls *structure*, the AI controls *language*. Neither touches the other's domain.
+GALDR's answer is a strict separation of concerns. The dramatist authors the story graph (nod-regi) and directs the AI's performance in each scene (prompt-regi). Dice and authored rules decide every outcome. The AI narrates the decided outcome and never decides it.
 
 ---
 
 ## Technical Design Patterns & Observability
 
-GALDR employs several key architectural patterns to keep the pipeline before narration lean and testable. Steps 1-4 take 669ms at p50, almost all of it the intent-matching LLM call; the dominant latency is Azure OpenAI first-token (1842ms at p50), which the sentence-level streaming pipeline partially overlaps with TTS synthesis. The full latency profile is in the root README.
+Three patterns keep the pipeline before narration lean and testable. In the May 2026 profile, measured on code from before commit `74bff2f`, steps 1-4 took 669ms at p50, almost all of it the intent-matching LLM call. The dominant latency was Azure OpenAI first token (1842ms at p50). The streaming pipeline overlaps later synthesis with playback. The full profile and its date are in the root README.
 
 ### 1. Inversion of Control (IoC) & Dependency Injection
-The `GaldrEngine` does not depend on concrete implementations of AI services (OpenAI, local models, etc.). Instead, it depends on **Protocols** (`LLMService`, `TTSService`).
-- **Why?** This allows for instant "Service Swaps" (e.g., using a local Llama-3 for speed vs. GPT-4o for quality) and enables **deterministic testing** without hitting expensive APIs.
+`GaldrEngine` depends on **Protocols** (`LLMService`, `TTSService`) and receives its services from the client that builds it: the voice loop, the server, the text runner or a test.
+- **Why?** The mock service implements the same protocols, so tests and the text runner run deterministically without API calls. The intent model is passed in as `intent_llm`; without one the engine matches offline. Azure OpenAI, OpenAI and the mock are the implementations today; A local model would sit behind the same protocol. None is wired in yet.
 
 ### 2. Telemetry-First Design
-Every step of the 8-step orchestration loop is measured using high-precision timers. 
-- `EngineResponse` returns a `step_latencies` map.
-- A custom `TelemetryMiddleware` tracks end-to-end request time and logs warnings for any request exceeding the 500ms budget.
-- This data is crucial for identifying bottlenecks (is it the LLM generation? the STT transcription? or just Python's event loop overhead?).
+- `TurnResult` and `EngineResponse` carry a `step_latencies` map with the time of intent matching, mechanics, the transition, the ambient and geofence lines, generation, the guards and speech.
+- The turn result also reports the model tokens and speech characters the turn used. The journal records them.
+- `TelemetryMiddleware` times every HTTP request, returns the time in `X-Process-Time-Ms` and logs a warning above 500ms.
+- The voice loop logs the model's first token, the first chunk and every synthesis, which is what `parse_benchmark.py` reads.
 
 ### 3. Strict State Machines
 `GameState` is a Pydantic v2 model with `extra="forbid"` and `validate_assignment=True`. 
-- Every mutation is validated at write-time. 
-- The state is the **Single Source of Truth**. The engine is stateless; you can reconstruct a session's entire reality just by reloading its `GameState` JSON.
+- Every mutation is validated at write time.
+- The state is the single source of truth for a session. It serialises to JSON, a checkpoint restores it, and its dice restart from the session's seed.
 
 ---
 
@@ -51,15 +51,15 @@ Every client sends an `InputEvent` (`say`, `choose`, or the `start` signal) to `
 8. Output guards per sentence, then speech
 ```
 
-Steps 1 to 4 are written to the session once, before anything is said. Then the engine plans the narration (decision 17): an opening is read, a generated reply or a short outcome is streamed sentence by sentence through the output guards to the client's sink, and the scenario's listen line answers unmatched input where the scenario asks for it. When the narrator's first sentence is late, a live sink first hears the scenario's written wait line, once per turn. A narrator or speech failure after step 4 is logged and the turn still returns its result. The result reports the nodes entered, blocked transitions, guard events, checkpoints, the end, and the tokens and speech characters used; with a journal, every turn is also written as one JSON line (`galdr/runtime/journal.py`) that `replay_journal` can play back to the same state.
+Steps 1 to 4 are written to the session once, before anything is said. Then the engine plans the narration: an opening is read, a generated reply or a short outcome is streamed sentence by sentence through the output guards to the client's sink, and the scenario's listen line answers unmatched input where the scenario asks for it. When the narrator's first sentence is late, a live sink first hears the scenario's written wait line, once per turn. A narrator or speech failure after step 4 is logged and the turn still returns its result. The result reports the nodes entered, blocked transitions, guard events, checkpoints, the end, and the tokens and speech characters used; with a journal, every turn is also written as one JSON line (`galdr/runtime/journal.py`) that `replay_journal` can play back to the same state.
 
 **Why the geofence after the transition?** The proximity line belongs to the scene being narrated. Computed before the transition, a new scene would get the line of the scene the turn left. The ambient line never waits for an outside service: it reads a cache that background fetches fill.
 
 **Why intent matching before skill checks?** Intent matching tells us *which action* the player is attempting. The action definition carries the skill check type and DC. You can't resolve the mechanics before knowing what's being attempted.
 
-**Why skill checks before the LLM?** The dice result is semantic input to the prompt: the AI narrates an outcome, not a process. "You rolled a 17 against DC 15, with a 3-point margin" becomes "you barely managed it, describe the near-failure". If we generated first and checked dice after, the AI would have to be retroactively edited.
+**Why skill checks before the LLM?** The dice result is semantic input to the prompt: the AI narrates an outcome that is already decided. "You rolled a 17 against DC 15, with a 3-point margin" becomes "you barely managed it, describe the near-failure". If we generated first and checked dice after, the AI would have to be retroactively edited.
 
-**Why state mutation before prompt construction?** The prompt includes inventory, HP, flags, and world state. It needs to reflect the *post-action* state, not the state from before the player acted.
+**Why state mutation before prompt construction?** The prompt includes inventory, HP, flags, and world state. It needs to reflect the state after the action.
 
 **Why guards after the LLM?** The prompt shapes generation but the model can ignore it. The guards are deterministic and catch what slipped through, sentence by sentence before speech, and end a reply at the word cap on a sentence boundary.
 
@@ -71,34 +71,34 @@ Steps 1 to 4 are written to the session once, before anything is said. Then the 
 
 This matters because:
 
-- Invalid state is caught at write time, not at read time
+- Invalid state is caught at write time
 - The full state is serialisable to JSON at any point (session persistence is trivial)
 - Tests can construct any state precisely without mocking
-- The agentic loop can be replayed deterministically for debugging
+- A turn journal replays deterministically from the session's seed (`replay_journal`)
 
-The tradeoff: Pydantic adds overhead on every mutation. At GALDR's scale (single-player sessions, <500ms response budget) this is irrelevant.
+The tradeoff: Pydantic adds overhead on every mutation. At GALDR's scale the cost is small: in the May 2026 logs, dice, state mutation and the transition took about 1ms per turn.
 
 ---
 
 ## Intent matching
 
-Offline (no LLM): numeric selection (1/2/3) → exact action ID → content words. Punctuation is removed, words shorter than the language package's `min_prefix` (four letters) and its stopwords ("what" and "that" in `en-GB`, "egentligen" in `sv-SE`) never count, and a word hits a word of the action when either of the two starts with the other, so "wait" hits "waiting" but "searched" does not hit "searching". Hits on the label and id rank before hits on the description, and the best score must be unique, or nothing matches. A bare yes or no matches nothing. This priority order reflects how players actually interact: most reach for numbers first, then keywords.
+Offline (no LLM): numeric selection (1/2/3) → exact action ID → content words. Punctuation is removed, words shorter than the language package's `min_prefix` (four letters) and its stopwords ("what" and "that" in `en-GB`, "egentligen" in `sv-SE`) never count, and a word hits a word of the action when either of the two starts with the other, so "wait" hits "waiting" but "searched" does not hit "searching". Hits on the label and id rank before hits on the description, and the best score must be unique, or nothing matches. A bare yes or no matches nothing. This priority order follows how players interact: most reach for numbers first, then keywords.
 
 Online (with LLM): a small constrained prompt, the language package's `matcher.intent_prompt` with one `matcher.intent_menu_line` per available action, asks the model to return an action ID from the available list, or `none`. The answer is trimmed of whitespace, backticks, quotes and punctuation before it is compared. A named action is taken; an explicit `none` keeps the player in the node without a roll. Only a failed call or an answer that names nothing known falls back to offline matching. The intent model is passed to `GaldrEngine` as `intent_llm`; without one the engine matches offline. The engine never reads `.env` itself, so the same input takes the same path on every machine.
 
-The two-tier approach means the engine is always playable. Losing API connectivity degrades response quality, not game functionality.
+The two-tier approach keeps the engine playable without a connection. Losing the API lowers the quality of matching and narration. Dice, state and transitions keep working.
 
 ---
 
 ## The narrator's prompt
 
-`galdr/regi/composer.py` composes the narrator's messages from data in three classes. Stable slots stay the same for the whole game: the language rule, the engine's invariants, the game's identity and rules, and the tone of each result tier. Scene slots stay the same within a scene: the cast present, with each member's direction and `cover` line, and the scene's heading, direction and word cap. Turn slots form the last user message: the player's line once and the decided outcome in words. Stable and scene slots make the system message, so the prefix a provider can reuse is byte-identical between turns in a scene; `validate_order` rejects a stable slot after a scene or turn slot. Every heading and fixed line comes from the language package, and `never_reveal` never reaches the composer. Game packages and format 1 scenarios with `narrator_input: outcome` use it. `galdr/regi/legacy_calloused.py` keeps the engine's original eight-layer prompt with the dice totals, frozen byte for byte for CALLOUSED until it moves to the composer.
+`galdr/regi/composer.py` composes the narrator's messages from data in three classes. Stable slots stay the same for the whole game: the language rule, the engine's invariants, the game's identity and rules, and the tone of each result tier. Scene slots stay the same within a scene: the cast present, with each member's direction and `cover` line, and the scene's heading, direction and word cap. Turn slots form the last user message: the player's line once and the decided outcome in words. Stable and scene slots make the system message, so the prefix a provider can reuse is byte-identical between turns in a scene; `validate_order` rejects a stable slot after a scene or turn slot. Every heading and fixed line comes from the language package. `never_reveal` never reaches the composer. Game packages and format 1 scenarios with `narrator_input: outcome` use it. `galdr/regi/legacy_calloused.py` keeps the engine's original eight-layer prompt with the dice totals, frozen byte for byte for CALLOUSED until it moves to the composer.
 
 ## Skill checks and narrative quality
 
 `dice.py` implements D&D 5e-style resolution: d20 + ability modifier vs difficulty class. Results map to five narrative tiers: *spectacular*, *solid*, *narrow*, *failure*, *disaster*. These tiers go into the prompt as directorial language. The legacy composer, which only CALLOUSED uses, adds the roll's total and the DC; the composer gives the tier in words only.
 
-Natural 20 and natural 1 are treated as special cases regardless of modifiers. A natural 20 from a character with -3 charisma still produces a spectacular outcome: the dice gods intervened. This is a deliberate theatrical choice, not a simulation fidelity choice.
+Natural 20 and natural 1 are treated as special cases regardless of modifiers. A natural 20 from a character with -3 charisma still produces a spectacular outcome: the dice gods intervened. This is a deliberate theatrical choice.
 
 ---
 
@@ -106,9 +106,9 @@ Natural 20 and natural 1 are treated as special cases regardless of modifiers. A
 
 Two layers:
 
-**Layer 1: prompt-level (pre-generation).** The legacy system prompt includes forbidden topics per node. The composer does not list them, and it never sends a cast member's `never_reveal`: the model gets the `cover` line instead. The scene's own direction says what must not be revealed.
+**Layer 1: prompt-level (pre-generation).** The legacy system prompt includes forbidden topics per node. The composer does not list them. It never sends a cast member's `never_reveal`; the model gets the `cover` line instead. The scene's own direction says what must not be revealed.
 
-**Layer 2: output guards (post-generation).** `galdr/regi/guards.py` checks every generated sentence before it is spoken, never a written opening: the safety floor by stem from the language package (self-harm, sexual violence, sexual abuse of children; a game can add stems and never remove one), the scene's forbidden topics by their content words, word-for-word overlap with `never_reveal` and with the system message, numbers the author did not write, a sentence in another language, an outcome told after input that resolved no action, and the word cap at a sentence boundary. A stopped sentence is replaced by the language package's fallback line once per reply and journalled as a guard event. The guards match words, not meaning: a paraphrase passes and a correct sentence can be stopped.
+**Layer 2: output guards (post-generation).** `galdr/regi/guards.py` checks every generated sentence before it is spoken, never a written opening: the safety floor by stem from the language package (self-harm, sexual violence, sexual abuse of children; a game can add stems and never remove one), the scene's forbidden topics by their content words, word-for-word overlap with `never_reveal` and with the system message, numbers the author did not write, a sentence in another language, an outcome told after input that resolved no action, and the word cap at a sentence boundary. A stopped sentence is replaced by the language package's fallback line once per reply and journalled as a guard event. The guards match words. A paraphrase passes, which is why `never_reveal` stays out of the prompt. A correct sentence can also be stopped.
 
 The split exists because prompt instructions are probabilistic (the LLM can ignore them) while the guards are deterministic. Hard safety requirements need the deterministic layer.
 
@@ -116,16 +116,16 @@ The split exists because prompt instructions are probabilistic (the LLM can igno
 
 ## Voice and geofence
 
-`VoiceParams` on each node defines pitch shift, tempo, emotion, and reverb level. These are passed to TTS at generation time. These drive SSML parameters (emotion style, rate) for Azure Neural TTS and output format/voice selection for ElevenLabs. Reverb is applied as post-processing via scipy fftconvolve on the raw PCM.
+`VoiceParams` on each node defines pitch shift, tempo, emotion and reverb level. They are passed to TTS with every synthesis. Azure Neural TTS turns emotion into an SSML style where the voice has one and tempo into the prosody rate. ElevenLabs uses one voice from the settings and reads only the reverb. No backend uses the pitch shift yet. Reverb is applied as post-processing via scipy fftconvolve on the raw PCM.
 
-`geofence.py` calculates Haversine distance to each node's GPS anchor. The location layer is planned: proximity is meant to feed a narrative context string injected into the prompt ("the player is 12m away and approaching; build tension") and the reverb parameter passed to TTS, but no position triggers a node yet, and the voice runner does not send one. Both read a position only when the game turns on `sources.geo`, and the thresholds are game data under `sources.geofence`. Linear reverb falloff was chosen over exponential because outdoor performance is unpredictable and linear is easier to tune during field testing.
+`geofence.py` calculates the Haversine distance to the GPS anchor of the node being narrated. With `sources.geo` on and a position sent over REST or WebSocket, the distance gives the narrator a proximity line from the language package (`prompt.geo.arrived` inside the radius, `prompt.geo.approaching` while the signal is above the threshold) and the reverb passed to TTS. The thresholds are game data under `sources.geofence`. GPS triggering is planned and not built: no position activates a node or advances the story. The voice loop sends no position. Linear reverb falloff was chosen over exponential because outdoor performance is unpredictable and linear is easier to tune during field testing.
 
 ---
 
 ## What's deliberately missing
 
-**No database yet.** Sessions live in memory and checkpoints are JSON files written by `saves.py`. PostgreSQL is the production target but adding it before the scenario content is stable would be premature.
+**No database.** Sessions live in memory. Checkpoints are JSON files written atomically by `saves.py`, and turn journals are JSONL files.
 
-**No authentication.** Sessions are identified by UUID. For the Ekokammaren pilot, single-device use in a supervised context, this is fine. An auth layer would sit in FastAPI middleware and not touch the engine.
+**No authentication.** Sessions are identified by UUID. The server refuses any other session id. The server binds to 127.0.0.1 by default and allows no other browser origin unless `CORS_ORIGINS` lists it. An auth layer would sit in FastAPI middleware and not touch the engine.
 
-**No GALDR Studio.** The visual node editor is not built. The JSON scenario format was designed as the target format for a node-based GUI; the data model is stable, the editor is Year 2.
+**No visual editor.** A dramatist writes a scenario as JSON (format 1) or a game package as YAML (format 2). `galdr validate` reports every issue with its file and line. `galdr schema` exports JSON Schemas for completion in a text editor.
