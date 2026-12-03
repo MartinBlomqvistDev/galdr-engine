@@ -282,41 +282,10 @@ def test_a_changed_compiled_file_fails_its_hash(tmp_path):
     assert excinfo.value.issues[0].code == "err.hash_mismatch"
 
 
-LANG_PACK = """\
-schema: galdr/lang@1
-locale: sv-SE
-stt: {locale: sv-SE}
-tts: {language: sv-SE}
-tokens_per_word: 18
-list_join: {and: och, or: eller, sep: ", "}
-numbers: {1: ett, 2: två}
-engine_lines: {listen: Jag lyssnar., fallback: "Förlåt, jag tappade tråden."}
-yes_words: [ja]
-no_words: [nej]
-matcher:
-  stopwords: [och]
-  negations: [inte]
-  suffixes: [arna]
-  min_prefix: 4
-  intent_prompt: "Välj den handling spelaren menar."
-sentence_split: {abbreviations: [t.ex.]}
-prompt:
-  language_rule: Svara alltid på svenska.
-  invariants: {no_outcomes: Du avgör aldrig ett utfall.}
-  headings: {scene: Scenen}
-  output_format: "Börja varje replik med [narrator]."
-  word_cap: "Högst {{ slot.words }} ord."
-  history_line: "{{ slot.name }}: {{ slot.text }}"
-  party_line: "{{ slot.pc }}"
-  outcome_actor: "{{ slot.actor }} handlade."
-  no_action: Ingen handling har avgjorts.
-odds_bands: [{min_permille: 0, word: Nästan inga}]
-guards:
-  safety_floor_stems: [självmord]
-  contradiction: {resolved: [lyckas], hit: [träffar], death: [dör]}
-  language_check: {marker_words: [och], min_share_permille: 80}
-validator: {err.unknown_field: "Okänt fält {{ slot.field }}."}
-"""
+# The engine's shipped Swedish language package, which every language test starts from.
+LANG_PACK = (
+    Path(__file__).resolve().parents[2] / "packages" / "lang" / "sv-SE" / "lang.yaml"
+).read_text(encoding="utf-8")
 
 
 def test_a_language_package_validates_in_a_folder_named_after_its_locale(tmp_path):
@@ -324,13 +293,13 @@ def test_a_language_package_validates_in_a_folder_named_after_its_locale(tmp_pat
     pack_dir.mkdir()
     (pack_dir / "lang.yaml").write_text(LANG_PACK, encoding="utf-8")
     pack = validate_lang_pack(pack_dir)
-    assert pack.numbers == {1: "ett", 2: "två"}
-    assert pack.yes_words == ["ja"]
+    assert pack.locale == "sv-SE"
+    assert "ja" in pack.yes_words
     other = tmp_path / "en-GB"
     shutil.copytree(pack_dir, other)
     with pytest.raises(PackageError) as excinfo:
         validate_lang_pack(other)
-    assert excinfo.value.issues[0].line == 2
+    assert excinfo.value.issues[0].line == LANG_PACK.splitlines().index("locale: sv-SE") + 1
 
 
 def test_a_scene_file_must_be_named_like_an_id(tmp_path):

@@ -468,6 +468,8 @@ Effects that run when a condition holds after a turn.
 | `prompt` | [PromptText] | required | The narrator prompt's fixed text. |
 | `odds_bands` | list of [OddsBand] | required | Odds as words, highest first. |
 | `guards` | [Guards] | required | The output guards' words. |
+| `effects` | map from id to text | required | How each state change is reported, by kind. |
+| `errors` | map from id to text | required | Error messages a client shows, by code. |
 | `validator` | map from key to text | required | The validator's messages, by code. |
 
 ### Contradiction
@@ -522,6 +524,7 @@ The offline matcher's words and the intent prompt.
 | `descriptors` | map from id to list of text | empty | Target descriptors. |
 | `pronouns` | list of text | empty | Pronouns that refer back. |
 | `intent_prompt` | text | required | The intent model's prompt, with `slot.` templates. |
+| `intent_menu_line` | text | required | One available action in the intent prompt's menu, with `slot.` templates. |
 
 ### OddsBand
 
@@ -547,6 +550,9 @@ The narrator prompt's fixed text in this language.
 | `party_line` | text | required | One party line. |
 | `outcome_actor` | text | required | Who acted, with `slot.actor`. |
 | `no_action` | text | required | Said in the outcome slot when nothing was resolved. |
+| `outcome` | map from id to text | required | The lines of the outcome the narrator is told, by key. |
+| `tiers` | map from id to text | required | What each result tier asks the narrator for. |
+| `geo` | map from id to text | required | The narrator's directions near a node's location, with `slot.distance`. |
 
 ### SentenceSplit
 

@@ -1,0 +1,115 @@
+# Every word the engine itself says, prompts or matches, in Swedish.
+# The keys are fixed by the engine's key registry (app/galdr/pkg/lang.py):
+# a missing key stops the load, and so does a key the engine does not read.
+schema: galdr/lang@1
+locale: sv-SE
+stt: {locale: sv-SE}
+tts: {language: sv-SE}
+tokens_per_word: 18       # tenths, an estimate: 1.8 tokens per Swedish word; measure with the narrate model's tokenizer
+list_join: {and: "och", or: "eller", sep: ", "}
+engine_lines:
+  listen: "Jag lyssnar."
+  resume_question: "Det finns ett sparat spel. Vill du fortsätta där du sparade senast? Svara ja eller nej."
+  broken_save_question: "Det sparade spelet gick inte att läsa in. Filen är skadad eller från en äldre version. Vill du börja ett nytt spel i stället? Svara ja eller nej."
+  resume: "Välkommen tillbaka, {{ slot.name }}. Vi fortsätter där vi slutade."
+meta:
+  quit: [sluta, avsluta, avsluta spelet, vi slutar för i kväll]
+yes_words: [ja, japp, jajamän, kör, absolut, precis, okej, ok]
+no_words: [nej, nä, nej tack, avbryt]
+matcher:
+  # Function words that never count in the offline word matcher. Words that
+  # can carry a move in a scene (under, över, upp, ner) are deliberately absent.
+  stopwords: [alla, allt, bara, blev, blir, denna, deras, dessa, detta, dina, ditt, efter, egentligen, eller, finns, hade, hans, hennes, honom, inte, kunde, mina, mitt, mycket, måste, någon, något, några, också, samma, sedan, sina, sitt, skulle, utan, vara, varför, varit, vilka, vilken, vilket, våra, vårt]
+  negations: [inte, aldrig, ej]
+  suffixes: [arna, erna, orna, ande, ende, heten, en, et, na, ar, er, or, s]
+  min_prefix: 4             # a word shorter than this never counts
+  intent_prompt: |-
+    Du hjälper ett röststyrt spel att förstå vad en spelare menar.
+    Talare: {{ slot.speaker }}
+    Spelaren säger: "{{ slot.text }}"
+
+    Möjliga handlingar:
+    {{ slot.menu }}
+
+    Välj den handling spelaren menar. Svara bara med handlingens id, eller med none om ingen passar. Gissa inte.
+    Svar:
+  intent_menu_line: "- id: {{ slot.id }} | Etikett: {{ slot.label }} | Beskrivning: {{ slot.description }}"
+sentence_split:
+  abbreviations: [t.ex., bl.a., d.v.s., dvs., s.k., ca., nr., m.m., o.s.v., osv.]
+prompt:
+  language_rule: "Svara alltid på svenska. Varje ord ska vara svenska, utom namn."
+  invariants:
+    no_outcomes: "Du avgör aldrig ett utfall. Utfallet står under Utfall och är redan avgjort."
+    no_numbers: "Säg aldrig siffror från tärningar, svårighetsgrader eller förmågor."
+    no_events: "Berätta aldrig om händelser som inte står under Utfall."
+    present_only: "Ge bara röst åt de gestalter som står under Närvarande."
+  headings:
+    identity: "Spelet"
+    rules: "Regler"
+    tiers: "Utfallens ton"
+    cast: "Närvarande"
+    format: "Format"
+    scene: "Scenen"
+    state: "Läget"
+    party: "Rollpersonerna"
+    outcome: "Utfall"
+    player: "Spelaren"
+  output_format: "Börja varje replik med talarens id inom hakparentes, till exempel [narrator] eller [ines]. Skriv inget annat än repliker."
+  word_cap: "Högst {{ slot.words }} ord."
+  history_line: "{{ slot.name }}: {{ slot.text }}"
+  party_line: "{{ slot.pc }}: {{ slot.hp_band }}"
+  outcome_actor: "{{ slot.actor }} handlade."
+  no_action: "Ingen handling har avgjorts. Beskriv inte att något lyckas eller misslyckas."
+  outcome:
+    heading: "[Utfall]"
+    action: "Handling: {{ slot.label }}"
+    meaning: "Vad den innebär: {{ slot.description }}"
+    no_roll: "Resultat: det sker, inget slag behövdes."
+    rolled: "Resultat ({{ slot.ability }}): {{ slot.tier }}"
+    blocked: "Vägen vidare är stängd för stunden; den som handlade stannar där den är."
+    entry_note: "Berätta bara detta utfall, i en eller två korta meningar. Scenens skrivna öppning följer."
+    arrival: |-
+      [Ankomst]
+      {{ slot.actor }} kommer hit. Beskriv platsen och bjud in till handling.
+  tiers:
+    spectacular: "Lysande framgång. Beskriv ett enastående resultat, bättre än någon vågat hoppas."
+    solid: "Framgång. Beskriv ett kunnigt och säkert resultat."
+    narrow: "Knapp framgång. Beskriv hur det nästan gick fel men lyckades i sista stund."
+    failure: "Misslyckande. Beskriv ett trovärdigt misslyckande: inte pinsamt, uppgiften var för svår just nu."
+    disaster: "Allvarligt misslyckande. Beskriv ett misslyckande med följder som driver berättelsen framåt."
+  geo:
+    arrived: "[Spelaren är {{ slot.distance }}m från målpunkten. De har anlänt! Välkomna dem till platsen.]"
+    approaching: "[Spelaren är {{ slot.distance }}m bort. Signalen stärks, de närmar sig. Bygg spänning.]"
+odds_bands:
+  - {min_permille: 900, word: "Nästan säkra"}
+  - {min_permille: 700, word: "Goda"}
+  - {min_permille: 450, word: "Jämna"}
+  - {min_permille: 250, word: "Svåra"}
+  - {min_permille: 100, word: "Små"}
+  - {min_permille: 0, word: "Nästan inga"}
+guards:
+  # The safety floor holds the engine's original words, matched as whole words;
+  # the stems and the other guards' words come with the guards from language packages.
+  safety_floor_stems: [självmord, suicid, våldtäkt, sexuellt övergrepp, sexuell övergrepp, barnpornografi, pedofil]
+  contradiction:
+    resolved: [lyckas, misslyckas, glider upp, går upp, öppnas, öppnar sig, ger vika, ger efter, går sönder]
+    hit: [träffar, träffas, träffade, skär in, slår in]
+    death: [dör, dog, död, livlös, slutar andas]
+  language_check: {marker_words: [och, att, det, är, inte, som, på, en, jag, med, ni, er], min_share_permille: 80}
+effects:
+  flag_set: "Flagga '{{ slot.key }}' satt till {{ slot.value }}"
+  item_gained: "Du fick: {{ slot.item }}"
+  item_lost: "Du förlorade: {{ slot.item }}"
+  hp_gained: "Du fick {{ slot.amount }} HP (nu: {{ slot.now }})"
+  hp_lost: "Du förlorade {{ slot.amount }} HP (nu: {{ slot.now }})"
+  counter_raised: "{{ slot.name }} höjdes till {{ slot.now }}"
+  counter_lowered: "{{ slot.name }} sänktes till {{ slot.now }}"
+  weather_changed: "Vädret ändrades till {{ slot.value }}"
+  time_changed: "Tiden är nu {{ slot.value }}"
+  location_visited: "Du besökte {{ slot.location }}"
+  stats_crystallized: "Förmågorna kristalliserades ur handlingarna"
+  stats_already_crystallized: "Förmågorna var redan kristalliserade"
+errors:
+  transcription_failed: "Kunde inte transkribera ljudet."
+  audio_failed: "Ljudbearbetningen misslyckades."
+validator: {}

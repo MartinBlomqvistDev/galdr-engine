@@ -1,0 +1,514 @@
+"""Language packages: every word the engine itself says, prompts or matches.
+
+An engine language package is ``packages/lang/<locale>/lang.yaml``. The
+schema (``LangPackFile``) fixes its sections; the key registry here fixes
+which texts the engine reads and which template slots each text may use.
+Loading a package checks both:
+
+- a registered key that is missing stops the load (``err.missing_lang_key``);
+  nothing falls back to another language;
+- a key in one of the free sections (``engine_lines``, ``effects``,
+  ``prompt.outcome`` and the others in ``FREE_SECTIONS``) that the registry
+  does not know stops the load as an unknown field, with the closest key;
+- a template may only use the slots its key declares, written as
+  ``{{ slot.<name> }}``; any other ``{{`` stops the load (``err.template``).
+
+A game overrides texts in its ``lang/<locale>.yaml``. Only registered text
+keys can be overridden, never ``prompt.invariants.*``, and the result is
+validated again, so an override of ``stt.locale`` must still be a locale.
+
+``Lang`` is what the engine holds at run time: ``text`` renders a key with
+its slots, ``phrases`` returns a list of phrases, and ``is_yes`` and
+``is_phrase`` compare a spoken or typed line with the package's words after
+normalizing it (lower case, punctuation removed).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from galdr.pkg.loader import (
+    DataPath,
+    PackageError,
+    PackageIssue,
+    SourceDoc,
+    load_yaml_file,
+    suggest,
+    validate_doc,
+)
+from galdr.pkg.schemas import LangOverrideFile, LangPackFile
+
+# packages/lang in the repository root: app/galdr/pkg/lang.py is three levels down.
+LANG_ROOT = Path(__file__).resolve().parents[3] / "packages" / "lang"
+
+# The language a format 1 scenario is played in when it declares none.
+DEFAULT_LOCALE = "en-GB"
+
+_NONE: frozenset[str] = frozenset()
+
+
+def _slots(*names: str) -> frozenset[str]:
+    return frozenset(names)
+
+
+# Every text the engine reads, by dotted key, with the slots its template may use.
+REGISTRY: dict[str, frozenset[str]] = {
+    "stt.locale": _NONE,
+    "tts.language": _NONE,
+    # Lines the voice loop and the turn say.
+    "engine_lines.listen": _NONE,
+    "engine_lines.resume_question": _NONE,
+    "engine_lines.broken_save_question": _NONE,
+    "engine_lines.resume": _slots("name"),
+    # The intent model's prompt.
+    "matcher.intent_prompt": _slots("speaker", "text", "menu"),
+    "matcher.intent_menu_line": _slots("id", "label", "description"),
+    # The narrator prompt's fixed text.
+    "prompt.language_rule": _NONE,
+    "prompt.invariants.no_outcomes": _NONE,
+    "prompt.invariants.no_numbers": _NONE,
+    "prompt.invariants.no_events": _NONE,
+    "prompt.invariants.present_only": _NONE,
+    "prompt.headings.identity": _NONE,
+    "prompt.headings.rules": _NONE,
+    "prompt.headings.tiers": _NONE,
+    "prompt.headings.cast": _NONE,
+    "prompt.headings.format": _NONE,
+    "prompt.headings.scene": _NONE,
+    "prompt.headings.state": _NONE,
+    "prompt.headings.party": _NONE,
+    "prompt.headings.outcome": _NONE,
+    "prompt.headings.player": _NONE,
+    "prompt.output_format": _NONE,
+    "prompt.word_cap": _slots("words"),
+    "prompt.history_line": _slots("name", "text"),
+    "prompt.party_line": _slots("pc", "hp_band"),
+    "prompt.outcome_actor": _slots("actor"),
+    "prompt.no_action": _NONE,
+    "prompt.outcome.heading": _NONE,
+    "prompt.outcome.action": _slots("label"),
+    "prompt.outcome.meaning": _slots("description"),
+    "prompt.outcome.no_roll": _NONE,
+    "prompt.outcome.rolled": _slots("ability", "tier"),
+    "prompt.outcome.blocked": _NONE,
+    "prompt.outcome.entry_note": _NONE,
+    "prompt.outcome.arrival": _slots("actor"),
+    "prompt.tiers.spectacular": _NONE,
+    "prompt.tiers.solid": _NONE,
+    "prompt.tiers.narrow": _NONE,
+    "prompt.tiers.failure": _NONE,
+    "prompt.tiers.disaster": _NONE,
+    "prompt.geo.arrived": _slots("distance"),
+    "prompt.geo.approaching": _slots("distance"),
+    # State changes, as reported to clients and the journal.
+    "effects.flag_set": _slots("key", "value"),
+    "effects.item_gained": _slots("item"),
+    "effects.item_lost": _slots("item"),
+    "effects.hp_gained": _slots("amount", "now"),
+    "effects.hp_lost": _slots("amount", "now"),
+    "effects.counter_raised": _slots("name", "now"),
+    "effects.counter_lowered": _slots("name", "now"),
+    "effects.weather_changed": _slots("value"),
+    "effects.time_changed": _slots("value"),
+    "effects.location_visited": _slots("location"),
+    "effects.stats_crystallized": _NONE,
+    "effects.stats_already_crystallized": _NONE,
+    # Errors a client shows.
+    "errors.transcription_failed": _NONE,
+    "errors.audio_failed": _NONE,
+}
+
+# Phrase lists the engine reads from the free ``meta`` section.
+PHRASE_KEYS: frozenset[str] = frozenset({"meta.quit"})
+
+# Sections whose keys are free in the schema; the registry says which exist.
+FREE_SECTIONS: tuple[DataPath, ...] = (
+    ("engine_lines",),
+    ("meta",),
+    ("reason_words",),
+    ("validator",),
+    ("effects",),
+    ("errors",),
+    ("matcher", "descriptors"),
+    ("prompt", "invariants"),
+    ("prompt", "headings"),
+    ("prompt", "outcome"),
+    ("prompt", "tiers"),
+    ("prompt", "geo"),
+)
+
+# Keys a game may override in its lang/<locale>.yaml.
+OVERRIDABLE: frozenset[str] = frozenset(
+    key for key in REGISTRY if not key.startswith("prompt.invariants.")
+)
+
+_TEMPLATE = re.compile(r"\{\{\s*slot\.([a-z][a-z0-9_]*)\s*\}\}")
+
+
+def normalize_phrase(text: str) -> str:
+    """Reduce a spoken or typed line to lower-case words separated by single spaces.
+
+    Args:
+        text: The line, e.g. ``"Stop."`` or ``" Ja, tack!"``.
+
+    Returns:
+        The words without punctuation, e.g. ``"stop"`` or ``"ja tack"``.
+    """
+    cleaned = "".join(ch if ch.isalnum() else " " for ch in text.lower())
+    return " ".join(cleaned.split())
+
+
+def template_slots(text: str) -> set[str]:
+    """Return the slot names a template uses.
+
+    Args:
+        text: A template with ``{{ slot.<name> }}`` placeholders.
+
+    Returns:
+        The names used.
+
+    Raises:
+        ValueError: The text has a ``{{`` or ``}}`` that is not a slot.
+    """
+    rest = _TEMPLATE.sub("", text)
+    if "{{" in rest or "}}" in rest:
+        raise ValueError("a template holds only {{ slot.<name> }} placeholders")
+    return set(_TEMPLATE.findall(text))
+
+
+def render(template: str, slots: Mapping[str, Any]) -> str:
+    """Fill a template's slots.
+
+    Args:
+        template: A text with ``{{ slot.<name> }}`` placeholders.
+        slots: A value per slot name; each is written with ``str``.
+
+    Returns:
+        The text with every placeholder replaced.
+
+    Raises:
+        KeyError: A placeholder has no value.
+    """
+    return _TEMPLATE.sub(lambda match: str(slots[match.group(1)]), template)
+
+
+def _get(data: Any, key: str) -> Any:
+    for part in key.split("."):
+        if not isinstance(data, dict) or part not in data:
+            return None
+        data = data[part]
+    return data
+
+
+def _template_issues(key: str, text: str, file: str, line: int | None) -> list[PackageIssue]:
+    """Check that a text uses only the slots its registered key declares.
+
+    Args:
+        key: A key in ``REGISTRY``.
+        text: The text written for it.
+        file: The file to name in issues.
+        line: The line of the text, if known.
+
+    Returns:
+        One issue per unknown slot, or one for a stray ``{{``.
+    """
+    allowed = REGISTRY[key]
+    try:
+        used = template_slots(text)
+    except ValueError as exc:
+        return [PackageIssue(code="err.template", file=file, line=line, message=f"{key}: {exc}.")]
+    known = ", ".join(sorted(allowed)) or "none"
+    return [
+        PackageIssue(
+            code="err.template", file=file, line=line,
+            message=f"{key} has no slot '{name}'; its slots are: {known}.",
+            suggestion=suggest(name, allowed),
+        )
+        for name in sorted(used - allowed)
+    ]
+
+
+def _registry_issues(data: dict[str, Any], doc: SourceDoc | None, file: str) -> list[PackageIssue]:
+    """Check loaded package data against the registry.
+
+    Args:
+        data: The package as plain data, with the YAML key names.
+        doc: The loaded file, for lines; None when there is none.
+        file: The file to name in issues.
+
+    Returns:
+        Every missing key, unknown key and broken template.
+    """
+
+    def line(path: DataPath) -> int | None:
+        return doc.line_of(path) if doc is not None else None
+
+    issues: list[PackageIssue] = []
+    for key, allowed in REGISTRY.items():
+        path = tuple(key.split("."))
+        value = _get(data, key)
+        if not isinstance(value, str):
+            issues.append(PackageIssue(
+                code="err.missing_lang_key", file=file, line=line(path[:-1]),
+                message=f"the language key {key} is missing.",
+            ))
+            continue
+        issues.extend(_template_issues(key, value, file, line(path)))
+    for key in PHRASE_KEYS:
+        if not _get(data, key):
+            path = tuple(key.split("."))
+            issues.append(PackageIssue(
+                code="err.missing_lang_key", file=file, line=line(path[:-1]),
+                message=f"the language key {key} is missing.",
+            ))
+    known_keys = set(REGISTRY) | PHRASE_KEYS
+    for section in FREE_SECTIONS:
+        prefix = ".".join(section)
+        values = _get(data, prefix)
+        if not isinstance(values, dict):
+            continue
+        registered = {key.removeprefix(prefix + ".") for key in known_keys if key.startswith(prefix + ".")}
+        for name in values:
+            if f"{prefix}.{name}" not in known_keys:
+                issues.append(PackageIssue(
+                    code="err.unknown_field", file=file, line=line((*section, name)),
+                    message=f"unknown language key '{prefix}.{name}'; the engine does not read it.",
+                    suggestion=suggest(str(name), registered),
+                ))
+    return issues
+
+
+def check_pack(doc: SourceDoc, pack: LangPackFile) -> None:
+    """Check a validated language package against the key registry.
+
+    Args:
+        doc: The loaded file, for the line of each issue.
+        pack: The package as validated by its schema.
+
+    Raises:
+        PackageError: With every missing key, unknown key and broken template.
+    """
+    issues = _registry_issues(pack.model_dump(mode="json", by_alias=True), doc, doc.file)
+    if issues:
+        raise PackageError(issues)
+
+
+def validate_lang_pack(pack_dir: Path) -> LangPackFile:
+    """Validate an engine language package, ``<locale>/lang.yaml``.
+
+    Args:
+        pack_dir: The language package folder, named after its locale.
+
+    Returns:
+        The validated language package.
+
+    Raises:
+        PackageError: The file is missing or invalid, the folder is not named
+            after the locale, or the package does not match the key registry.
+    """
+    path = pack_dir / "lang.yaml"
+    if not path.is_file():
+        raise PackageError([PackageIssue(
+            code="err.missing_file", file="lang.yaml", message="the package needs this file.",
+        )])
+    doc = load_yaml_file(path, "lang.yaml")
+    pack = validate_doc(doc, LangPackFile)
+    if pack.locale != pack_dir.name:
+        raise PackageError([PackageIssue(
+            code="err.invalid_ref", file=doc.file, line=doc.line_of(("locale",)),
+            message=(
+                f"the package for locale '{pack.locale}' must be in a folder named {pack.locale}."
+            ),
+        )])
+    check_pack(doc, pack)
+    return pack
+
+
+def override_issues(
+    pack: LangPackFile, overrides: Mapping[str, str], doc: SourceDoc | None, file: str
+) -> tuple[LangPackFile | None, list[PackageIssue]]:
+    """Apply a game's overrides to a language package.
+
+    Args:
+        pack: The engine's language package.
+        overrides: Text per dotted key.
+        doc: The game's ``lang/<locale>.yaml`` as loaded, for lines; None
+            when the overrides do not come from a file.
+        file: The file to name in issues.
+
+    Returns:
+        The package with the overrides applied, or None when any override
+        is wrong, and the issues found.
+    """
+
+    def line(key: str) -> int | None:
+        return doc.line_of(("override", key)) if doc is not None else None
+
+    issues: list[PackageIssue] = []
+    data = pack.model_dump(mode="json", by_alias=True)
+    for key, text in overrides.items():
+        if key.startswith("prompt.invariants."):
+            issues.append(PackageIssue(
+                code="err.invalid", file=file, line=line(key),
+                message=f"'{key}' is an engine invariant and cannot be overridden.",
+            ))
+            continue
+        if key not in OVERRIDABLE:
+            issues.append(PackageIssue(
+                code="err.unknown_field", file=file, line=line(key),
+                message=f"unknown language key '{key}'.",
+                suggestion=suggest(key, OVERRIDABLE),
+            ))
+            continue
+        issues.extend(_template_issues(key, text, file, line(key)))
+        *parents, last = key.split(".")
+        target = data
+        for part in parents:
+            target = target[part]
+        target[last] = text
+    if issues:
+        return None, issues
+    try:
+        merged = LangPackFile.model_validate(data)
+    except ValidationError as exc:
+        for error in exc.errors():
+            where = ".".join(str(part) for part in error["loc"])
+            message = str(error["msg"]).removeprefix("Value error, ")
+            issues.append(PackageIssue(
+                code="err.invalid", file=file, line=line(where), message=f"{where}: {message}.",
+            ))
+        return None, issues
+    return merged, issues
+
+
+class Lang:
+    """A language package as the engine uses it at run time.
+
+    Attributes:
+        pack: The validated package, with any overrides applied.
+    """
+
+    def __init__(self, pack: LangPackFile) -> None:
+        self.pack = pack
+        data = pack.model_dump(mode="json", by_alias=True)
+        self._texts: dict[str, str] = {key: _get(data, key) for key in REGISTRY}
+        self._phrases: dict[str, list[str]] = {key: _get(data, key) for key in PHRASE_KEYS}
+
+    @property
+    def locale(self) -> str:
+        """The package's locale, such as ``sv-SE``."""
+        return self.pack.locale
+
+    def text(self, key: str, /, **slots: Any) -> str:
+        """Render a registered text.
+
+        Args:
+            key: A key in ``REGISTRY``, such as ``engine_lines.listen``.
+            **slots: A value for every slot the text uses.
+
+        Returns:
+            The rendered text.
+
+        Raises:
+            KeyError: The key is not registered, or a slot has no value.
+        """
+        return render(self._texts[key], slots)
+
+    def phrases(self, key: str) -> list[str]:
+        """Return a registered phrase list, such as ``meta.quit``."""
+        return list(self._phrases[key])
+
+    def is_phrase(self, line: str, key: str) -> bool:
+        """True when a whole line is one of a phrase list's phrases, punctuation aside.
+
+        Args:
+            line: The spoken or typed line.
+            key: A key in ``PHRASE_KEYS``.
+
+        Returns:
+            Whether the normalized line equals a normalized phrase.
+        """
+        said = normalize_phrase(line)
+        return any(said == normalize_phrase(phrase) for phrase in self._phrases[key])
+
+    def is_yes(self, answer: str) -> bool:
+        """True when an answer starts with one of the package's yes words.
+
+        Args:
+            answer: The spoken or typed answer, e.g. ``"Yes, please."``.
+
+        Returns:
+            Whether the normalized answer is a yes word or begins with one
+            followed by more words.
+        """
+        said = normalize_phrase(answer)
+        for word in self.pack.yes_words:
+            word = normalize_phrase(word)
+            if word and (said == word or said.startswith(word + " ")):
+                return True
+        return False
+
+
+def load_override_file(path: Path, file: str) -> tuple[SourceDoc, LangOverrideFile]:
+    """Load and validate a game's ``lang/<locale>.yaml``.
+
+    Args:
+        path: The file on disk.
+        file: The name to report in issues.
+
+    Returns:
+        The loaded document and the validated overrides.
+
+    Raises:
+        PackageError: The file is not valid.
+    """
+    doc = load_yaml_file(path, file)
+    return doc, validate_doc(doc, LangOverrideFile)
+
+
+@lru_cache(maxsize=None)
+def _load_pack(locale: str, root: Path) -> LangPackFile:
+    pack_dir = root / locale
+    if not (pack_dir / "lang.yaml").is_file():
+        raise PackageError([PackageIssue(
+            code="err.missing_lang_pack", file=f"{locale}/lang.yaml",
+            message=f"there is no engine language package for {locale}.",
+        )])
+    return validate_lang_pack(pack_dir)
+
+
+def load_lang(
+    locale: str = DEFAULT_LOCALE,
+    overrides: Mapping[str, str] | None = None,
+    root: Path | None = None,
+    override_doc: SourceDoc | None = None,
+) -> Lang:
+    """Load the engine's language package for a locale, with a game's overrides.
+
+    Args:
+        locale: The language, such as ``sv-SE``.
+        overrides: Text per dotted key, from a game's ``lang/<locale>.yaml``
+            or a scenario's ``lang_override``.
+        root: The folder of language packages; ``LANG_ROOT`` by default.
+        override_doc: The file the overrides were loaded from, for lines.
+
+    Returns:
+        The language as the engine uses it.
+
+    Raises:
+        PackageError: The package is missing or invalid, or an override is.
+    """
+    pack = _load_pack(locale, root or LANG_ROOT)
+    if overrides:
+        file = override_doc.file if override_doc is not None else "lang_override"
+        merged, issues = override_issues(pack, overrides, override_doc, file)
+        if merged is None:
+            raise PackageError(issues)
+        pack = merged
+    return Lang(pack)

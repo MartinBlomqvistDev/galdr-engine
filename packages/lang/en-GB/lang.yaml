@@ -1,0 +1,113 @@
+# Every word the engine itself says, prompts or matches, in British English.
+# The keys are fixed by the engine's key registry (app/galdr/pkg/lang.py):
+# a missing key stops the load, and so does a key the engine does not read.
+schema: galdr/lang@1
+locale: en-GB
+stt: {locale: en-GB}
+tts: {language: en-GB}
+tokens_per_word: 15       # tenths: 1.5 model tokens per English word
+list_join: {and: "and", or: "or", sep: ", "}
+engine_lines:
+  listen: "What do you do?"
+  resume_question: "A previous session was found. Do you want to continue from your last checkpoint? Say yes or no."
+  broken_save_question: "The saved session could not be loaded. It is damaged or from an older version. Do you want to start a new game instead? Say yes or no."
+  resume: "Welcome back, {{ slot.name }}."
+meta:
+  quit: [quit, exit, stop]
+yes_words: [yes, yeah, yep, yup, y, ok, okay, sure, alright]
+no_words: [no, nope, nah, never]
+matcher:
+  # Function words that never count in the offline word matcher. Words that
+  # can carry a move in a scene ("still", "down", "back") are deliberately absent.
+  stopwords: [about, after, again, also, anyone, anything, been, before, being, both, could, does, doing, done, each, even, ever, from, have, having, here, hers, herself, himself, into, itself, just, more, most, much, must, only, other, others, ourselves, really, same, should, some, someone, something, such, than, that, their, theirs, them, themselves, then, there, these, they, this, those, very, want, were, what, whatever, when, where, which, while, whom, whose, will, with, would, your, yours, yourself]
+  negations: [not, never, nothing]
+  suffixes: [ing, ed, es, s]
+  min_prefix: 4             # a word shorter than this never counts
+  intent_prompt: |-
+    The player said: "{{ slot.text }}"
+
+    Available actions:
+    {{ slot.menu }}
+
+    Which action best matches the player's intent? Consider synonyms and creative phrasings (e.g. 'headbutt' matches 'charge at it'). Reply with ONLY the action ID, or 'none' if nothing matches.
+    Answer:
+  intent_menu_line: "- ID: {{ slot.id }} | Label: {{ slot.label }} | Description: {{ slot.description }}"
+sentence_split:
+  abbreviations: [Mr., Mrs., Ms., Dr., St., e.g., i.e., vs., approx.]
+prompt:
+  language_rule: "Always answer in English. Every word must be English, except names."
+  invariants:
+    no_outcomes: "You never decide an outcome. The outcome stands under Outcome and is already decided."
+    no_numbers: "Never say numbers from dice, difficulties or abilities."
+    no_events: "Never narrate events that are not under Outcome."
+    present_only: "Only give a voice to the characters listed under Present."
+  headings:
+    identity: "The game"
+    rules: "Rules"
+    tiers: "Tone of outcomes"
+    cast: "Present"
+    format: "Format"
+    scene: "The scene"
+    state: "The situation"
+    party: "The characters"
+    outcome: "Outcome"
+    player: "The player"
+  output_format: "Begin every line with the speaker's id in square brackets, for example [narrator]. Write nothing but lines."
+  word_cap: "At most {{ slot.words }} words."
+  history_line: "{{ slot.name }}: {{ slot.text }}"
+  party_line: "{{ slot.pc }}: {{ slot.hp_band }}"
+  outcome_actor: "Actor: {{ slot.actor }}"
+  no_action: "No action has been resolved. Do not describe anything succeeding or failing."
+  outcome:
+    heading: "[Outcome]"
+    action: "Action: {{ slot.label }}"
+    meaning: "What it means: {{ slot.description }}"
+    no_roll: "Result: it happens, no roll was needed."
+    rolled: "Result ({{ slot.ability }}): {{ slot.tier }}"
+    blocked: "The way on is closed for now; the actor stays where they are."
+    entry_note: "Narrate only this outcome, in one or two short sentences. The scene's written opening follows."
+    arrival: |-
+      [Arrival]
+      {{ slot.actor }} arrives here. Describe the scene and invite interaction.
+  tiers:
+    spectacular: "Spectacular success. Describe an outstanding result, beyond what was hoped for."
+    solid: "Success. Describe a competent, confident result."
+    narrow: "Narrow success. Describe how it almost went wrong but succeeded at the last moment."
+    failure: "Failure. Describe a credible failure: not embarrassing, the task was too hard right now."
+    disaster: "Serious failure. Describe a failure with consequences that drives the story forward."
+  geo:
+    arrived: "[The player is {{ slot.distance }}m from the target. They have arrived! Welcome them to the place.]"
+    approaching: "[The player is {{ slot.distance }}m away. The signal grows stronger; they are getting close. Build tension.]"
+odds_bands:
+  - {min_permille: 900, word: "Almost certain"}
+  - {min_permille: 700, word: "Good"}
+  - {min_permille: 450, word: "Even"}
+  - {min_permille: 250, word: "Hard"}
+  - {min_permille: 100, word: "Slim"}
+  - {min_permille: 0, word: "Almost none"}
+guards:
+  # The safety floor still holds the engine's original words, matched as whole
+  # words in every game; English stems come with the guards from language packages.
+  safety_floor_stems: [självmord, suicid, våldtäkt, sexuellt övergrepp, sexuell övergrepp, barnpornografi, pedofil]
+  contradiction:
+    resolved: [succeeds, fails, swings open, gives way, breaks, opens]
+    hit: [hits, struck, cuts into]
+    death: [dies, died, dead, lifeless, stops breathing]
+  language_check: {marker_words: [the, and, to, of, a, in, is, you, that, it, not, with], min_share_permille: 80}
+effects:
+  flag_set: "Flag '{{ slot.key }}' set to {{ slot.value }}"
+  item_gained: "You got: {{ slot.item }}"
+  item_lost: "You lost: {{ slot.item }}"
+  hp_gained: "You gained {{ slot.amount }} HP (now: {{ slot.now }})"
+  hp_lost: "You lost {{ slot.amount }} HP (now: {{ slot.now }})"
+  counter_raised: "{{ slot.name }} rose to {{ slot.now }}"
+  counter_lowered: "{{ slot.name }} fell to {{ slot.now }}"
+  weather_changed: "The weather changed to {{ slot.value }}"
+  time_changed: "The time is now {{ slot.value }}"
+  location_visited: "You visited {{ slot.location }}"
+  stats_crystallized: "Ability scores crystallized from the actions taken"
+  stats_already_crystallized: "Ability scores were already crystallized"
+errors:
+  transcription_failed: "The audio could not be transcribed."
+  audio_failed: "Audio processing failed."
+validator: {}

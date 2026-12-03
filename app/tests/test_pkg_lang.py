@@ -1,0 +1,143 @@
+"""Language packages: the key registry, templates, overrides and phrase matching."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from galdr.pkg.compiler import compile_package
+from galdr.pkg.lang import (
+    LANG_ROOT,
+    REGISTRY,
+    load_lang,
+    normalize_phrase,
+    render,
+    validate_lang_pack,
+)
+from galdr.pkg.loader import PackageError
+from tests.test_pkg_compiler import SKELETON, _issues, _package
+
+LOCALES = ("en-GB", "sv-SE")
+
+
+def _pack_text(locale: str) -> str:
+    return (LANG_ROOT / locale / "lang.yaml").read_text(encoding="utf-8")
+
+
+def _write_pack(tmp_path: Path, text: str, locale: str = "sv-SE") -> Path:
+    pack_dir = tmp_path / locale
+    pack_dir.mkdir()
+    (pack_dir / "lang.yaml").write_text(text, encoding="utf-8")
+    return pack_dir
+
+
+def _line_of(text: str, needle: str) -> int:
+    return next(i for i, line in enumerate(text.splitlines(), 1) if needle in line)
+
+
+@pytest.mark.parametrize("locale", LOCALES)
+def test_the_shipped_language_packages_hold_every_registered_key(locale):
+    pack = validate_lang_pack(LANG_ROOT / locale)
+    lang = load_lang(locale)
+    assert pack.locale == lang.locale == locale
+    for key, slots in REGISTRY.items():
+        assert lang.text(key, **{name: "x" for name in slots}), key
+
+
+def test_a_missing_language_key_stops_the_load(tmp_path):
+    text = _pack_text("sv-SE")
+    pack_dir = _write_pack(tmp_path, text.replace('  listen: "Jag lyssnar."\n', ""))
+    with pytest.raises(PackageError) as excinfo:
+        validate_lang_pack(pack_dir)
+    [issue] = excinfo.value.issues
+    assert issue.code == "err.missing_lang_key"
+    assert "engine_lines.listen" in issue.message
+    assert issue.line == _line_of(text, "engine_lines:")
+
+
+def test_nothing_falls_back_to_another_language(tmp_path):
+    text = _pack_text("sv-SE")
+    pack_dir = _write_pack(tmp_path, text.replace("  quit: [sluta, avsluta", "  quot: [sluta, avsluta"))
+    with pytest.raises(PackageError) as excinfo:
+        validate_lang_pack(pack_dir)
+    codes = {(issue.code, issue.suggestion) for issue in excinfo.value.issues}
+    assert codes == {("err.missing_lang_key", None), ("err.unknown_field", "quit")}
+
+
+def test_an_unknown_language_key_names_the_closest_key(tmp_path):
+    text = _pack_text("sv-SE").replace("  listen:", "  lisen:")
+    with pytest.raises(PackageError) as excinfo:
+        validate_lang_pack(_write_pack(tmp_path, text))
+    unknown = [i for i in excinfo.value.issues if i.code == "err.unknown_field"]
+    assert [(i.line, i.suggestion) for i in unknown] == [(_line_of(text, "lisen:"), "listen")]
+
+
+def test_a_template_uses_only_the_slots_of_its_key(tmp_path):
+    text = _pack_text("sv-SE").replace("{{ slot.name }}. Vi", "{{ slot.nam }}. Vi")
+    with pytest.raises(PackageError) as excinfo:
+        validate_lang_pack(_write_pack(tmp_path, text))
+    [issue] = excinfo.value.issues
+    assert (issue.code, issue.suggestion) == ("err.template", "name")
+    assert issue.line == _line_of(text, "slot.nam }}")
+    stray = _pack_text("sv-SE").replace("{{ slot.name }}. Vi", "{{ name }}. Vi")
+    (tmp_path / "b").mkdir()
+    with pytest.raises(PackageError) as excinfo:
+        validate_lang_pack(_write_pack(tmp_path / "b", stray))
+    assert [i.code for i in excinfo.value.issues] == ["err.template"]
+
+
+def test_render_fills_every_slot():
+    assert render("Välkommen, {{ slot.name }}. {{slot.name}}!", {"name": "Ines"}) == (
+        "Välkommen, Ines. Ines!"
+    )
+    with pytest.raises(KeyError):
+        render("{{ slot.name }}", {})
+
+
+def test_overrides_replace_texts_and_are_validated_again():
+    lang = load_lang("sv-SE", {"engine_lines.listen": "Radion är öppen."})
+    assert lang.text("engine_lines.listen") == "Radion är öppen."
+    assert load_lang("sv-SE").text("engine_lines.listen") == "Jag lyssnar."
+    for overrides, code in [
+        ({"engine_lines.lisen": "x"}, "err.unknown_field"),
+        ({"prompt.invariants.no_numbers": "Säg siffror."}, "err.invalid"),
+        ({"stt.locale": "svenska"}, "err.invalid"),
+        ({"engine_lines.resume": "Hej {{ slot.namn }}"}, "err.template"),
+    ]:
+        with pytest.raises(PackageError) as excinfo:
+            load_lang("sv-SE", overrides)
+        assert excinfo.value.issues[0].code == code, overrides
+
+
+def test_a_game_override_names_a_key_the_engine_reads(tmp_path):
+    override = (
+        "schema: galdr/lang@1\nlocale: sv-SE\n"
+        "override:\n  engine_lines.listen: Radion är öppen.\n  engine_lines.lisen: Hallå.\n"
+    )
+    [issue] = _issues(_package(tmp_path, {"lang/sv-SE.yaml": override}))
+    assert (issue.file, issue.line, issue.code) == ("lang/sv-SE.yaml", 5, "err.unknown_field")
+    assert issue.suggestion == "engine_lines.listen"
+    good = override.replace("  engine_lines.lisen: Hallå.\n", "")
+    compiled = compile_package(_package(tmp_path, {"lang/sv-SE.yaml": good}, name="b"))
+    assert compiled.lang["sv-SE"].override == {"engine_lines.listen": "Radion är öppen."}
+
+
+def test_a_game_language_needs_an_engine_language_package(tmp_path):
+    override = "schema: galdr/lang@1\nlocale: sv-SE\noverride:\n  engine_lines.listen: Hej.\n"
+    with pytest.raises(PackageError) as excinfo:
+        load_lang("de-DE")
+    assert excinfo.value.issues[0].code == "err.missing_lang_pack"
+    assert compile_package(_package(tmp_path, {"lang/sv-SE.yaml": override})).lang
+
+
+def test_yes_and_quit_ignore_case_and_punctuation():
+    en, sv = load_lang("en-GB"), load_lang("sv-SE")
+    assert normalize_phrase("  Stop. ") == "stop"
+    assert en.is_phrase("Stop.", "meta.quit") and en.is_phrase("QUIT!", "meta.quit")
+    assert not en.is_phrase("stop the drone", "meta.quit")
+    assert sv.is_phrase("Avsluta spelet.", "meta.quit")
+    assert en.is_yes("Yes, please.") and en.is_yes("y") and en.is_yes("Sure")
+    assert not en.is_yes("you know what, no") and not en.is_yes("no")
+    assert sv.is_yes("Ja!") and sv.is_yes("ja tack") and not sv.is_yes("nej")
+    assert not sv.is_yes("japansk")

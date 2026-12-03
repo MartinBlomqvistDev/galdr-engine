@@ -23,11 +23,12 @@ References resolved here:
 - every cast member's ``voice`` is in ``voices.yaml``, and every player
   character's ``role`` is in ``party.yaml``;
 - a language override is named after its locale, which is the game's
-  language.
+  language; the engine has a language package for that language, and every
+  overridden key is one the engine reads, with only the template slots that
+  key allows (``galdr.pkg.lang``).
 
-References to packages and files that later steps read (the ruleset, the
-engine's language package, ``content/``, ``encounters/``) are not resolved
-yet. A ``start`` effect names an encounter, so until encounters are read it
+References to packages and files that later steps read (the ruleset,
+``content/``, ``encounters/``) are not resolved yet. A ``start`` effect names an encounter, so until encounters are read it
 stops the compile with ``err.unsupported_effect``, whether or not the
 encounter file exists.
 
@@ -49,6 +50,7 @@ from typing import Any, Literal
 
 from pydantic import Field, ValidationError
 
+from galdr.pkg.lang import load_lang, override_issues, validate_lang_pack
 from galdr.pkg.loader import (
     DataPath,
     PackageError,
@@ -64,7 +66,6 @@ from galdr.pkg.schemas import (
     CastFile,
     GameFile,
     LangOverrideFile,
-    LangPackFile,
     Locale,
     PartyFile,
     SceneFile,
@@ -73,6 +74,16 @@ from galdr.pkg.schemas import (
     StrictModel,
     VoicesFile,
 )
+
+__all__ = [
+    "CompiledPackage",
+    "compile_package",
+    "compiled_json",
+    "content_hash",
+    "load_compiled",
+    "validate_lang_pack",
+    "write_compiled",
+]
 
 COMPILED_FORMAT = "galdr/compiled@1"
 BUILD_DIR = "build"
@@ -338,6 +349,17 @@ class _Resolver:
                 )
             )
 
+    def _check_overrides(self, doc: SourceDoc, override: LangOverrideFile) -> None:
+        """Check a language override against the engine's package for its locale."""
+        try:
+            pack = load_lang(override.locale).pack
+        except PackageError as exc:
+            message = exc.issues[0].message if exc.issues else "it cannot be loaded."
+            self.issues.append(_issue(doc, ("locale",), "err.missing_lang_pack", message))
+            return
+        _, issues = override_issues(pack, override.override, doc, doc.file)
+        self.issues.extend(issues)
+
     def run(self) -> dict[str, Any]:
         """Resolve everything and return the compiled content without its hash."""
         loaded = self.loaded
@@ -430,6 +452,8 @@ class _Resolver:
                         f"the game's language is {self.game.language}, not {override.locale}.",
                     )
                 )
+            else:
+                self._check_overrides(doc, override)
             lang[override.locale] = _dump(override)
 
         content: dict[str, Any] = {
@@ -525,39 +549,4 @@ def load_compiled(path: Path) -> CompiledPackage:
             ]
         )
     return package
-
-
-def validate_lang_pack(pack_dir: Path) -> LangPackFile:
-    """Validate an engine language package, ``<locale>/lang.yaml``.
-
-    Args:
-        pack_dir: The language package folder, named after its locale.
-
-    Returns:
-        The validated language package. Which keys it must hold is checked
-        against the engine's key registry, which step 3.2 adds.
-
-    Raises:
-        PackageError: The file is missing or invalid, or the folder is not
-            named after the locale.
-    """
-    path = pack_dir / "lang.yaml"
-    if not path.is_file():
-        message = "the package needs this file."
-        raise PackageError([_file_issue("err.missing_file", "lang.yaml", message)])
-    doc = load_yaml_file(path, "lang.yaml")
-    pack = validate_doc(doc, LangPackFile)
-    if pack.locale != pack_dir.name:
-        raise PackageError(
-            [
-                _issue(
-                    doc,
-                    ("locale",),
-                    "err.invalid_ref",
-                    f"the package for locale '{pack.locale}' must be in a folder "
-                    f"named {pack.locale}.",
-                )
-            ]
-        )
-    return pack
 

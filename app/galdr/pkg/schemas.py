@@ -19,8 +19,9 @@ What the schemas do not check yet, and where it is checked:
   ``line``, ``save``, ``start``, ``call``, ``roll`` and ``if`` have typed
   arguments; the arguments of the other effects are checked when the effect
   interpreter is built (step 5) or the effect's step comes.
-- The keys a language package must hold come from the engine's key
-  registry (step 3.2).
+- Which keys a language package must hold, and which template slots each
+  text may use, is checked against the engine's key registry in
+  ``galdr.pkg.lang``.
 
 ``field_reference`` renders every field of every file kind as Markdown,
 from these models, for the authoring guide.
@@ -791,6 +792,9 @@ class Matcher(StrictModel):
     )
     pronouns: list[Text] = Field(default_factory=list, description="Pronouns that refer back.")
     intent_prompt: Text = Field(description="The intent model's prompt, with `slot.` templates.")
+    intent_menu_line: Text = Field(
+        description="One available action in the intent prompt's menu, with `slot.` templates.",
+    )
 
 
 class SentenceSplit(StrictModel):
@@ -815,6 +819,13 @@ class PromptText(StrictModel):
     party_line: Text = Field(description="One party line.")
     outcome_actor: Text = Field(description="Who acted, with `slot.actor`.")
     no_action: Text = Field(description="Said in the outcome slot when nothing was resolved.")
+    outcome: dict[Id, Text] = Field(
+        description="The lines of the outcome the narrator is told, by key.",
+    )
+    tiers: dict[Id, Text] = Field(description="What each result tier asks the narrator for.")
+    geo: dict[Id, Text] = Field(
+        description="The narrator's directions near a node's location, with `slot.distance`.",
+    )
 
 
 class OddsBand(StrictModel):
@@ -874,6 +885,8 @@ class LangPackFile(StrictModel):
     prompt: PromptText = Field(description="The narrator prompt's fixed text.")
     odds_bands: list[OddsBand] = Field(min_length=1, description="Odds as words, highest first.")
     guards: Guards = Field(description="The output guards' words.")
+    effects: dict[Id, Text] = Field(description="How each state change is reported, by kind.")
+    errors: dict[Id, Text] = Field(description="Error messages a client shows, by code.")
     validator: dict[LangKey, Text] = Field(description="The validator's messages, by code.")
 
 
