@@ -1,0 +1,573 @@
+# Package field reference
+
+Generated from the schemas in `app/galdr/pkg/schemas.py`. Do not edit by hand: the test `test_field_reference_is_current` fails until the file is regenerated.
+
+## `game.yaml`
+
+### GameFile
+
+`game.yaml`: the game's identity, ruleset, language, players and turn rules.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/game@2` | required | Always `galdr/game@2`. |
+| `engine_api` | `1` | required | The engine API the package is written for. |
+| `id` | id | required | The game's id. |
+| `version` | text | required | The game's version, `major.minor.patch`. |
+| `title` | text | required | The game's title. |
+| `ruleset` | [RulesetUse] | required | The ruleset and its options. |
+| `language` | text | required | The game's language, such as `sv-SE`. |
+| `players` | [Players] | required | How many players. |
+| `modes` | list of `voice` or `text` | `voice`, `text` | How the game can be played. |
+| `start` | text | required | The first scene, as `evening/scene` or `scene`. |
+| `evenings` | list of [Evening] | empty | The evenings, in order. |
+| `dice` | `keyed` or `stream` | `keyed` | `keyed` dice for new games; `stream` only for games migrated with goldens. |
+| `direction` | [Direction] | required | The narrator's identity and rules. |
+| `turn_policy` | [TurnPolicy] | see the model | Turn rules. |
+| `sources` | [Sources] | see the model | Outside sources. |
+| `limits` | [Limits] | see the model | Caps per turn. |
+| `budget` | [Budget] | none | The cost ceiling per evening. |
+
+### Budget
+
+The cost ceiling for one evening.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `max_sek_per_evening` | whole number | required | Most SEK, excluding VAT, per evening. |
+
+### Direction
+
+The narrator's identity and the game's rules for it.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `identity` | text | required | Who the narrator is and what the game is. |
+| `rules` | list of text | empty | Rules the narrator follows. |
+
+### Evening
+
+One evening of play: a folder under `scenes/` and its first scene.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | id | required | The evening's id, which is its folder under `scenes/`. |
+| `start` | text | required | The evening's first scene, `evening/scene`. |
+
+### ExplorationPolicy
+
+Who may speak outside a mode.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `listen` | `any_seat` or `current_seat` | `any_seat` | Whose input is taken: any seat or only the current one. |
+
+### Limits
+
+Caps that keep a turn finite.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `trigger_chain` | whole number | `8` | Most triggers one turn may fire in a chain. |
+| `max_words` | whole number | `60` | Most words in a generated reply. |
+| `steps_per_turn` | whole number | `64` | Most effects one turn may run. |
+
+### Players
+
+How many players the game takes and how seats are bound.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `min` | whole number | required | Fewest players. |
+| `max` | whole number | required | Most players. |
+| `seats` | `roll_call` | `roll_call` | How seats are bound: a roll call at the start. Text mode uses `Name:`. |
+
+### RulesetUse
+
+The ruleset the game plays under, at an exact version.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `use` | text | required | Ruleset id and exact version, such as `srd521@1.0.0`. |
+| `options` | map from id to any value | empty | Values for the options the ruleset declares. |
+
+### Sources
+
+Outside sources the narrator may hear about; all off by default.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `daylight` | true or false | false | Daylight from the clock and position. |
+| `weather` | true or false | false | The weather at the position. |
+| `geo` | true or false | false | The players' position. |
+
+### TurnPolicy
+
+The engine's turn rules for this game (decision 17).
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `unmatched_input` | `respond_in_direction` or `listen` or `silence` | `respond_in_direction` | Input that matches no action: a generated reply within the scene's direction, the language package's listen line, or nothing. |
+| `outcome_on_scripted_entry` | `narrate_then_opening` or `opening_only` | `narrate_then_opening` | After a roll into a scene with an opening: a short outcome first, or only the opening. |
+| `history_turns` | whole number | `8` | Turns of history the narrator gets. |
+| `numbers_aloud` | true or false | false | Whether the narrator may say numbers. |
+| `exploration` | [ExplorationPolicy] | see the model |  |
+
+## `state.yaml`
+
+### StateFile
+
+`state.yaml`: declared counters and flags, their bounds, visibility and renderings.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/state@2` | required | Always `galdr/state@2`. |
+| `counters` | map from id to [Counter] | empty | Counters by id. |
+| `flags` | map from id to [Flag] | empty | Flags by id. |
+| `hooks` | [Hooks] | see the model | Effects at fixed moments. |
+
+### Band
+
+A written rendering of a counter for the narrator, used while `when` holds.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `when` | text | required | A condition, such as `counter.heat >= 6`. |
+| `text` | text | required | What the narrator is told. |
+
+### CallArgs
+
+Run a named rule from the ruleset or the game's `rules.yaml`.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `rule` | id | required | The rule's name. |
+| `with` | map from id to any value | empty | The rule's parameters. |
+
+### Counter
+
+A declared whole-number variable, read as `counter.<id>`.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `start` | whole number | required | The value at the start. |
+| `min` | whole number | required | The lowest value. |
+| `max` | whole number | required | The highest value. |
+| `overflow` | `clamp` or `error` | `clamp` | A write outside min and max is clamped or stops the turn. |
+| `secret` | true or false | false | A secret never reaches a model (decision 16). |
+| `narrator` | `hidden` or [CounterNarration] | `hidden` | Hidden from the narrator, or rendered through bands. |
+
+### CounterNarration
+
+Bands of written text; the first band whose condition holds is used.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `bands` | list of [Band] | required | The bands, first match wins. |
+
+### DirectArgs
+
+Extra direction for the narrator in this turn.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `text` | text | required | The direction, in the game's language. |
+
+### Effect
+
+One effect: a mapping with exactly one effect name from the closed list. `if` also takes `then` and, optionally, `else`.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `set` | map from key to true or false or whole number or text | none | Set declared flags or counters: `{flag.name: value}`. |
+| `add` | map from key to whole number or text | none | Add to declared counters: `{counter.name: amount}`. |
+| `grant` | map from key to any value | none | Give an item. |
+| `take` | map from key to any value | none | Take an item. |
+| `apply` | map from key to any value | none | Apply a condition. |
+| `remove` | map from key to any value | none | Remove a condition. |
+| `damage` | map from key to any value | none | Deal damage. |
+| `heal` | map from key to any value | none | Restore hit points. |
+| `spend` | map from key to any value | none | Spend a charge or resource. |
+| `restore` | map from key to any value | none | Restore a resource. |
+| `roll` | [RollArgs] | none | Roll dice and name the result. |
+| `check` | map from key to any value | none | Make a check inside an effect. |
+| `if` | text | none | A condition; needs `then`. |
+| `then` | list of [Effect] | none | Effects when `if` holds. |
+| `else` | list of [Effect] | none | Effects when `if` does not hold. |
+| `for_each` | map from key to any value | none | Repeat effects over a collection. |
+| `call` | [CallArgs] | none | Run a named rule. |
+| `goto` | text | none | Go to a scene: `name` in the same folder or `evening/name` from `scenes/`. |
+| `start` | [StartArgs] | none | Start an encounter. |
+| `exit` | map from key to any value | none | Leave a mode. |
+| `schedule` | map from key to any value | none | Schedule effects for later. |
+| `line` | [LineArgs] | none | Written words for a cast member. |
+| `direct` | [DirectArgs] | none | Extra direction for the narrator. |
+| `announce` | map from key to any value | none | An announcer line. |
+| `cue` | map from key to any value | none | A sound cue. |
+| `place` | map from key to any value | none | Place an actor in a zone. |
+| `engage` | map from key to any value | none | Engage two actors. |
+| `save` | [SaveArgs] | none | Save the session. |
+| `crystallize` | map from key to any value | none | Crystallize ability scores. |
+| `level_up` | map from key to any value | none | Raise a character's level. |
+
+### Flag
+
+A declared flag, read as `flag.<id>`: a boolean or one of declared values.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `type` | `bool` or `enum` | required | `bool` or `enum`. |
+| `values` | list of id | empty | The values of an `enum` flag. |
+| `default` | true or false or id | required | The value at the start. |
+| `secret` | true or false | false | A secret never reaches a model (decision 16). |
+| `narrator` | `hidden` or map from key to text | `hidden` | Hidden from the narrator, or a text per value: `{"true": ...}` or `{value: ...}`. |
+
+### Hooks
+
+Effects the engine runs at fixed moments.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `on_session_start` | list of [Effect] | empty | When a session starts. |
+| `on_scene_enter` | list of [Effect] | empty | Each time a scene is entered. |
+| `after_turn` | list of [Effect] | empty | After each resolved turn. |
+
+### LineArgs
+
+Written words for one cast member, spoken as written.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `cast` | id | required | The cast member who speaks; any declared member. |
+| `text` | text | required | The words, spoken verbatim. May hold `{{ }}` templates. |
+
+### RollArgs
+
+Roll dice and name the result for the effects that follow.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` | id | required | The name the result is known by, as in `name.total`. |
+| `dice` | text | required | A dice string such as `2d8`. |
+| `plus` | whole number or text | none | A modifier: a number or an expression. |
+
+### SaveArgs
+
+Save the session in a named slot.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `slot` | id | required | The save slot. |
+
+### StartArgs
+
+Start an encounter.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `encounter` | id | required | The encounter id, a file under `encounters/`. |
+
+## `party.yaml`
+
+### PartyFile
+
+`party.yaml`: the player characters, their roles and how they are made.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/party@2` | required | Always `galdr/party@2`. |
+| `creation` | id | required | How characters are made; a method the ruleset declares. |
+| `level` | whole number | `1` | The characters' level. |
+| `roles` | map from id to [Role] | empty | Roles by id. |
+| `pcs` | map from id to [PlayerCharacter] | empty | Player characters by id. |
+
+### PlayerCharacter
+
+A player character.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` | text | required | The character's name, as spoken. |
+| `spoken_aliases` | list of text | empty | Other words a player may say. |
+| `role` | id | none | A role from `roles`. |
+| `abilities` | map from id to whole number | empty | Ability scores by ability. |
+| `hp_max` | whole number | none | Most hit points. |
+| `ac` | whole number | none | Armour class. |
+| `items` | list of id | empty | Starting items, from `content/`. |
+
+### Proficiencies
+
+What a role or character is proficient in; names come from the ruleset.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `saves` | list of id | empty | Saving throws. |
+| `skills` | list of id | empty | Skills. |
+| `weapons` | list of id | empty | Weapon categories. |
+
+### Role
+
+A role a player character can have.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `proficiencies` | [Proficiencies] | see the model | The role's proficiencies. |
+
+## `cast.yaml`
+
+### CastFile
+
+`cast.yaml`: every key besides `schema` is a cast id. `narrator` is required.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/cast@2` | required | Always `galdr/cast@2`. |
+
+Every other key is an id with a value of type [CastMember].
+
+### CastMember
+
+A voice the game has: the narrator or a character the model may play.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` | text | required | The name, as spoken. |
+| `spoken_aliases` | list of text | empty | Other words a player may say. |
+| `voice` | id | required | A voice from `voices.yaml`. |
+| `direction` | text | `` | How the model plays this member. |
+| `never_reveal` | list of text | empty | Never sent to a model; only the output guard reads it. Needs `cover`. |
+| `cover` | text | none | What the model is told instead of `never_reveal`. |
+
+## `voices.yaml`
+
+### VoicesFile
+
+`voices.yaml`: an abstract voice per cast member, with a binding per provider.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/voices@2` | required | Always `galdr/voices@2`. |
+| `voices` | map from id to [Voice] | empty | Voices by id. |
+
+### Binding
+
+A voice at one speech provider.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `voice` | text | required | The provider's voice name, such as `sv-SE-SofieNeural`. |
+
+### Voice
+
+An abstract voice, bound per provider.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `tempo` | number | `1.0` | Speed, 1.0 is normal. |
+| `pitch` | number | `0.0` | Pitch shift, 0.0 is none. |
+| `reverb` | number | `0.0` | Reverb, 0.0 is dry. |
+| `bind` | map from id to [Binding] | empty | The voice per provider. |
+
+## `scenes/<evening>/<scene>.yaml`
+
+### SceneFile
+
+A scene: one file under `scenes/`, named after the scene's id.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/scene@2` | required | Always `galdr/scene@2`. |
+| `id` | id | required | The scene's id; the file is `<id>.yaml`. |
+| `title` | text | required | The scene's title. |
+| `end` | true or false | false | The scene ends the evening. |
+| `present` | list of id | `narrator` | The cast members the model may voice here. |
+| `max_words` | whole number | none | Most words in a generated reply. |
+| `direction` | text | `` | The scene's direction for the model. |
+| `opening` | list of map from id to text | empty | Written segments read on entry: `- narrator: text`. |
+| `forbidden_topics` | list of text | empty | Topics the guard blocks here. |
+| `actions` | list of [Action] | empty | What the players can do. |
+| `triggers` | list of [Trigger] | empty | Conditional effects. |
+| `on_enter` | list of [Effect] | empty | Effects on each entry. |
+
+### Action
+
+Something the players can do in a scene.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | id | required | The action's id, unique in the scene. |
+| `label` | text | required | What the menu says. |
+| `examples` | list of text | empty | Lines for the matcher only. |
+| `narration` | text | `` | What the narrator is told happened. May hold templates. |
+| `by` | `speaker` or `party` | `speaker` | Who acts: the speaking seat or the whole party. |
+| `available_when` | text | none | The action is offered while this holds. |
+| `confirm` | true or false | false | Read the action back and wait for a yes. |
+| `check` | [Check] | none | A check; needs `outcomes`. |
+| `outcomes` | map from id to list of [Effect] | empty | Effects per tier or per group `success` and `failure`; the most specific wins. |
+| `do` | list of [Effect] | empty | Effects of an action without a check. |
+
+### Check
+
+A check the ruleset resolves before any narration.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `use` | id | required | The check kind from the ruleset, such as `skill_check`. |
+| `ability` | id | none | The ability rolled. |
+| `skill` | id | none | The skill, when the ruleset has skills. |
+| `dc` | whole number | none | The difficulty. |
+| `advantage_when` | text | none | Advantage while this holds. |
+| `disadvantage_when` | text | none | Disadvantage while this holds. |
+
+### Trigger
+
+Effects that run when a condition holds after a turn.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | id | required | The trigger's id, unique in the scene. |
+| `when` | text | required | The condition. |
+| `once` | true or false | false | Fire at most once per session. |
+| `do` | list of [Effect] | required | The effects. |
+
+## `lang/<locale>.yaml` in a game
+
+### LangOverrideFile
+
+`lang/<locale>.yaml` in a game: overrides of existing language keys only.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/lang@1` | required | Always `galdr/lang@1`. |
+| `locale` | text | required | The language; the file is `<locale>.yaml`. |
+| `override` | map from key to text | empty | Text per dotted key, such as `engine_lines.listen`. |
+
+## `packages/lang/<locale>/lang.yaml`
+
+### LangPackFile
+
+`packages/lang/<locale>/lang.yaml`: every word the engine itself says or matches.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/lang@1` | required | Always `galdr/lang@1`. |
+| `locale` | text | required | The language; the folder is named after it. |
+| `stt` | [SpeechLocale] | required | Speech recognition. |
+| `tts` | [SpeechLanguage] | required | Speech synthesis. |
+| `tokens_per_word` | whole number | required | Model tokens per word, in tenths. |
+| `list_join` | [ListJoin] | required | How lists are spoken. |
+| `numbers` | map from key to text | empty | Numbers as words. |
+| `ordinals` | map from key to text | empty | Ordinals as words. |
+| `engine_lines` | map from id to text | required | Every line the engine says. |
+| `meta` | map from id to list of text | empty | Phrases for meta questions. |
+| `yes_words` | list of text | required | Words that confirm. |
+| `no_words` | list of text | required | Words that refuse. |
+| `reason_words` | map from id to text | empty | Why an action is not possible. |
+| `matcher` | [Matcher] | required | The matcher's words. |
+| `sentence_split` | [SentenceSplit] | required | The sentence splitter's abbreviations. |
+| `prompt` | [PromptText] | required | The narrator prompt's fixed text. |
+| `odds_bands` | list of [OddsBand] | required | Odds as words, highest first. |
+| `guards` | [Guards] | required | The output guards' words. |
+| `validator` | map from key to text | required | The validator's messages, by code. |
+
+### Contradiction
+
+Word stems the outcome guards look for.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `resolved` | list of text | required | Checked when no action was resolved. |
+| `hit` | list of text | required | Checked when the verdict is a miss. |
+| `death` | list of text | required | Checked when no actor has died. |
+
+### Guards
+
+The output guards' words in this language.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `safety_floor_stems` | list of text | required | Stems the safety floor blocks. |
+| `contradiction` | [Contradiction] | required | Stems for the outcome guards. |
+| `language_check` | [LanguageCheck] | required | The language guard. |
+
+### LanguageCheck
+
+How the language guard recognizes this language.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `marker_words` | list of text | required | Common words of the language. |
+| `min_share_permille` | whole number | required | Lowest share of marker words. |
+
+### ListJoin
+
+How a spoken list is joined.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `and` | text | required | The word for and. |
+| `or` | text | required | The word for or. |
+| `sep` | text | required | The separator between items. |
+
+### Matcher
+
+The offline matcher's words and the intent prompt.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `stopwords` | list of text | required | Words that never count. |
+| `negations` | list of text | required | Words that negate. |
+| `suffixes` | list of text | required | Endings stripped before comparing. |
+| `min_prefix` | whole number | required | Shortest prefix that counts as a match. |
+| `descriptors` | map from id to list of text | empty | Target descriptors. |
+| `pronouns` | list of text | empty | Pronouns that refer back. |
+| `intent_prompt` | text | required | The intent model's prompt, with `slot.` templates. |
+
+### OddsBand
+
+A word for odds at or above a share, in thousandths.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `min_permille` | whole number | required | Lowest odds for this word, per mille. |
+| `word` | text | required | The word. |
+
+### PromptText
+
+The narrator prompt's fixed text in this language.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `language_rule` | text | required | The rule that keeps replies in this language. |
+| `invariants` | map from id to text | required | The engine's invariants; a game cannot override them. |
+| `headings` | map from id to text | required | The prompt's headings. |
+| `output_format` | text | required | How replies are tagged by speaker. |
+| `word_cap` | text | required | The word cap line, with `slot.words`. |
+| `history_line` | text | required | One history line, with `slot.name` and `slot.text`. |
+| `party_line` | text | required | One party line. |
+| `outcome_actor` | text | required | Who acted, with `slot.actor`. |
+| `no_action` | text | required | Said in the outcome slot when nothing was resolved. |
+
+### SentenceSplit
+
+What the sentence splitter must not split on.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `abbreviations` | list of text | empty | Abbreviations with points. |
+
+### SpeechLanguage
+
+The speech synthesis language.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `language` | text | required | The synthesizer's language. |
+
+### SpeechLocale
+
+The speech recognition language.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `locale` | text | required | The recognizer's locale. |

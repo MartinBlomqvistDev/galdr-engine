@@ -1,0 +1,976 @@
+"""Pydantic v2 schemas for the files of a game package and a language package.
+
+Every model forbids unknown fields and is strict: a misspelt field, a number
+written as text or text written as a number stops the load. The file kinds
+are ``game.yaml``, ``state.yaml``, ``party.yaml``, ``cast.yaml``,
+``voices.yaml``, one file per scene under ``scenes/``, a game's language
+overrides under ``lang/`` and the engine's language packages.
+
+What the schemas do not check yet, and where it is checked:
+
+- Expressions (``when``, ``available_when``, ``advantage_when``, counter
+  bands) are text here; GEL parses and type-checks them (step 5).
+- Ruleset names, ability, skill and check names and outcome tier names are
+  ids here; they are checked against the ruleset package (step 6).
+- Effects are a closed list of names. ``set``, ``add``, ``goto``, ``direct``,
+  ``line``, ``save``, ``start``, ``call``, ``roll`` and ``if`` have typed
+  arguments; the arguments of the other effects are checked when the effect
+  interpreter is built (step 5) or the effect's step comes.
+- The keys a language package must hold come from the engine's key
+  registry (step 3.2).
+
+``field_reference`` renders every field of every file kind as Markdown,
+from these models, for the authoring guide.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Annotated, Any, Literal
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StringConstraints,
+    model_validator,
+)
+
+ENGINE_API = 1
+
+ID_PATTERN = r"^[a-z][a-z0-9_]*$"
+SCENE_REF_PATTERN = r"^[a-z][a-z0-9_]*(?:/[a-z][a-z0-9_]*)*$"
+
+Id = Annotated[str, StringConstraints(pattern=ID_PATTERN)]
+SceneRef = Annotated[str, StringConstraints(pattern=SCENE_REF_PATTERN)]
+Locale = Annotated[str, StringConstraints(pattern=r"^[a-z]{2,3}-[A-Z]{2}$")]
+Version = Annotated[str, StringConstraints(pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")]
+PackageRef = Annotated[
+    str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]*@[0-9]+\.[0-9]+\.[0-9]+$")
+]
+Text = Annotated[str, StringConstraints(min_length=1)]
+Expr = Annotated[str, StringConstraints(min_length=1)]
+VarRef = Annotated[str, StringConstraints(pattern=r"^(?:flag|counter)\.[a-z][a-z0-9_]*$")]
+CounterRef = Annotated[str, StringConstraints(pattern=r"^counter\.[a-z][a-z0-9_]*$")]
+LangKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$")]
+
+# The closed list of effects (plan, section 4.4). A missing mechanic becomes a
+# general effect for every game, never a path for one game.
+EFFECT_NAMES: tuple[str, ...] = (
+    "set", "add", "grant", "take", "apply", "remove", "damage", "heal", "spend",
+    "restore", "roll", "check", "if", "for_each", "call", "goto", "start", "exit",
+    "schedule", "line", "direct", "announce", "cue", "place", "engage", "save",
+    "crystallize", "level_up",
+)
+
+HOOK_NAMES: tuple[str, ...] = ("on_session_start", "on_scene_enter", "after_turn")
+
+
+class StrictModel(BaseModel):
+    """Base for every package schema: unknown fields and loose types stop the load."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+def _unique(values: list[str], what: str) -> list[str]:
+    seen: set[str] = set()
+    for value in values:
+        if value in seen:
+            raise ValueError(f"{what} '{value}' appears twice")
+        seen.add(value)
+    return values
+
+
+# ---------------------------------------------------------------------------
+# Effects
+# ---------------------------------------------------------------------------
+
+
+class DirectArgs(StrictModel):
+    """Extra direction for the narrator in this turn."""
+
+    text: Text = Field(description="The direction, in the game's language.")
+
+
+class LineArgs(StrictModel):
+    """Written words for one cast member, spoken as written."""
+
+    cast: Id = Field(description="The cast member who speaks; any declared member.")
+    text: Text = Field(description="The words, spoken verbatim. May hold `{{ }}` templates.")
+
+
+class SaveArgs(StrictModel):
+    """Save the session in a named slot."""
+
+    slot: Id = Field(description="The save slot.")
+
+
+class StartArgs(StrictModel):
+    """Start an encounter."""
+
+    encounter: Id = Field(description="The encounter id, a file under `encounters/`.")
+
+
+class CallArgs(StrictModel):
+    """Run a named rule from the ruleset or the game's `rules.yaml`."""
+
+    rule: Id = Field(description="The rule's name.")
+    with_: dict[Id, JsonValue] = Field(
+        default_factory=dict, alias="with", description="The rule's parameters."
+    )
+
+
+class RollArgs(StrictModel):
+    """Roll dice and name the result for the effects that follow."""
+
+    name: Id = Field(description="The name the result is known by, as in `name.total`.")
+    dice: Text = Field(description="A dice string such as `2d8`.")
+    plus: int | Expr | None = Field(
+        default=None, description="A modifier: a number or an expression.",
+    )
+
+
+class Effect(StrictModel):
+    """One effect: a mapping with exactly one effect name from the closed list.
+
+    `if` also takes `then` and, optionally, `else`.
+    """
+
+    set: dict[VarRef, bool | int | str] | None = Field(
+        default=None,
+        min_length=1,
+        description="Set declared flags or counters: `{flag.name: value}`.",
+    )
+    add: dict[CounterRef, int | Expr] | None = Field(
+        default=None,
+        min_length=1,
+        description="Add to declared counters: `{counter.name: amount}`.",
+    )
+    grant: dict[str, JsonValue] | None = Field(default=None, description="Give an item.")
+    take: dict[str, JsonValue] | None = Field(default=None, description="Take an item.")
+    apply: dict[str, JsonValue] | None = Field(default=None, description="Apply a condition.")
+    remove: dict[str, JsonValue] | None = Field(default=None, description="Remove a condition.")
+    damage: dict[str, JsonValue] | None = Field(default=None, description="Deal damage.")
+    heal: dict[str, JsonValue] | None = Field(default=None, description="Restore hit points.")
+    spend: dict[str, JsonValue] | None = Field(
+        default=None, description="Spend a charge or resource.",
+    )
+    restore: dict[str, JsonValue] | None = Field(default=None, description="Restore a resource.")
+    roll: RollArgs | None = Field(default=None, description="Roll dice and name the result.")
+    check: dict[str, JsonValue] | None = Field(
+        default=None, description="Make a check inside an effect.",
+    )
+    if_: Expr | None = Field(default=None, alias="if", description="A condition; needs `then`.")
+    then: list[Effect] | None = Field(default=None, description="Effects when `if` holds.")
+    else_: list[Effect] | None = Field(
+        default=None, alias="else", description="Effects when `if` does not hold."
+    )
+    for_each: dict[str, JsonValue] | None = Field(
+        default=None, description="Repeat effects over a collection.",
+    )
+    call: CallArgs | None = Field(default=None, description="Run a named rule.")
+    goto: SceneRef | None = Field(
+        default=None,
+        description="Go to a scene: `name` in the same folder or `evening/name` from `scenes/`.",
+    )
+    start: StartArgs | None = Field(default=None, description="Start an encounter.")
+    exit: dict[str, JsonValue] | None = Field(default=None, description="Leave a mode.")
+    schedule: dict[str, JsonValue] | None = Field(
+        default=None, description="Schedule effects for later.",
+    )
+    line: LineArgs | None = Field(default=None, description="Written words for a cast member.")
+    direct: DirectArgs | None = Field(default=None, description="Extra direction for the narrator.")
+    announce: dict[str, JsonValue] | None = Field(default=None, description="An announcer line.")
+    cue: dict[str, JsonValue] | None = Field(default=None, description="A sound cue.")
+    place: dict[str, JsonValue] | None = Field(
+        default=None, description="Place an actor in a zone.",
+    )
+    engage: dict[str, JsonValue] | None = Field(default=None, description="Engage two actors.")
+    save: SaveArgs | None = Field(default=None, description="Save the session.")
+    crystallize: dict[str, JsonValue] | None = Field(
+        default=None, description="Crystallize ability scores.",
+    )
+    level_up: dict[str, JsonValue] | None = Field(
+        default=None, description="Raise a character's level.",
+    )
+
+    @model_validator(mode="after")
+    def _one_effect(self) -> Effect:
+        named = [
+            name for name in EFFECT_NAMES
+            if getattr(self, "if_" if name == "if" else name) is not None
+        ]
+        if len(named) != 1:
+            found = ", ".join(named) if named else "none"
+            raise ValueError(f"an effect names exactly one of the effects; found {found}")
+        if named[0] == "if":
+            if self.then is None:
+                raise ValueError("an 'if' effect needs 'then'")
+        elif self.then is not None or self.else_ is not None:
+            raise ValueError("'then' and 'else' belong to an 'if' effect")
+        return self
+
+
+# ---------------------------------------------------------------------------
+# game.yaml
+# ---------------------------------------------------------------------------
+
+
+class RulesetUse(StrictModel):
+    """The ruleset the game plays under, at an exact version."""
+
+    use: PackageRef = Field(description="Ruleset id and exact version, such as `srd521@1.0.0`.")
+    options: dict[Id, JsonValue] = Field(
+        default_factory=dict, description="Values for the options the ruleset declares."
+    )
+
+
+class Players(StrictModel):
+    """How many players the game takes and how seats are bound."""
+
+    min: int = Field(ge=1, description="Fewest players.")
+    max: int = Field(ge=1, description="Most players.")
+    seats: Literal["roll_call"] = Field(
+        default="roll_call",
+        description="How seats are bound: a roll call at the start. Text mode uses `Name:`.",
+    )
+
+    @model_validator(mode="after")
+    def _range(self) -> Players:
+        if self.min > self.max:
+            raise ValueError("players.min is larger than players.max")
+        return self
+
+
+class Evening(StrictModel):
+    """One evening of play: a folder under `scenes/` and its first scene."""
+
+    id: Id = Field(description="The evening's id, which is its folder under `scenes/`.")
+    start: SceneRef = Field(description="The evening's first scene, `evening/scene`.")
+
+
+class Direction(StrictModel):
+    """The narrator's identity and the game's rules for it."""
+
+    identity: Text = Field(description="Who the narrator is and what the game is.")
+    rules: list[Text] = Field(default_factory=list, description="Rules the narrator follows.")
+
+
+class ExplorationPolicy(StrictModel):
+    """Who may speak outside a mode."""
+
+    listen: Literal["any_seat", "current_seat"] = Field(
+        default="any_seat", description="Whose input is taken: any seat or only the current one."
+    )
+
+
+class TurnPolicy(StrictModel):
+    """The engine's turn rules for this game (decision 17)."""
+
+    unmatched_input: Literal["respond_in_direction", "listen", "silence"] = Field(
+        default="respond_in_direction",
+        description=(
+            "Input that matches no action: a generated reply within the scene's direction, "
+            "the language package's listen line, or nothing."
+        ),
+    )
+    outcome_on_scripted_entry: Literal["narrate_then_opening", "opening_only"] = Field(
+        default="narrate_then_opening",
+        description=(
+            "After a roll into a scene with an opening: a short outcome first, "
+            "or only the opening."
+        ),
+    )
+    history_turns: int = Field(default=8, ge=0, description="Turns of history the narrator gets.")
+    numbers_aloud: bool = Field(default=False, description="Whether the narrator may say numbers.")
+    exploration: ExplorationPolicy = Field(
+        default_factory=ExplorationPolicy, description="Who may speak outside a mode."
+    )
+
+
+class Sources(StrictModel):
+    """Outside sources the narrator may hear about; all off by default."""
+
+    daylight: bool = Field(default=False, description="Daylight from the clock and position.")
+    weather: bool = Field(default=False, description="The weather at the position.")
+    geo: bool = Field(default=False, description="The players' position.")
+
+
+class Limits(StrictModel):
+    """Caps that keep a turn finite."""
+
+    trigger_chain: int = Field(
+        default=8, ge=1, description="Most triggers one turn may fire in a chain.",
+    )
+    max_words: int = Field(default=60, ge=1, description="Most words in a generated reply.")
+    steps_per_turn: int = Field(default=64, ge=1, description="Most effects one turn may run.")
+
+
+class Budget(StrictModel):
+    """The cost ceiling for one evening."""
+
+    max_sek_per_evening: int = Field(gt=0, description="Most SEK, excluding VAT, per evening.")
+
+
+class GameFile(StrictModel):
+    """`game.yaml`: the game's identity, ruleset, language, players and turn rules."""
+
+    schema_: Literal["galdr/game@2"] = Field(alias="schema", description="Always `galdr/game@2`.")
+    engine_api: Literal[1] = Field(description="The engine API the package is written for.")
+    id: Id = Field(description="The game's id.")
+    version: Version = Field(description="The game's version, `major.minor.patch`.")
+    title: Text = Field(description="The game's title.")
+    ruleset: RulesetUse = Field(description="The ruleset and its options.")
+    language: Locale = Field(description="The game's language, such as `sv-SE`.")
+    players: Players = Field(description="How many players.")
+    modes: list[Literal["voice", "text"]] = Field(
+        default_factory=lambda: ["voice", "text"],
+        min_length=1,
+        description="How the game can be played.",
+    )
+    start: SceneRef = Field(description="The first scene, as `evening/scene` or `scene`.")
+    evenings: list[Evening] = Field(default_factory=list, description="The evenings, in order.")
+    dice: Literal["keyed", "stream"] = Field(
+        default="keyed",
+        description="`keyed` dice for new games; `stream` only for games migrated with goldens.",
+    )
+    direction: Direction = Field(description="The narrator's identity and rules.")
+    turn_policy: TurnPolicy = Field(default_factory=TurnPolicy, description="Turn rules.")
+    sources: Sources = Field(default_factory=Sources, description="Outside sources.")
+    limits: Limits = Field(default_factory=Limits, description="Caps per turn.")
+    budget: Budget | None = Field(default=None, description="The cost ceiling per evening.")
+
+    @model_validator(mode="after")
+    def _modes_and_evenings(self) -> GameFile:
+        _unique(list(self.modes), "the mode")
+        _unique([evening.id for evening in self.evenings], "the evening")
+        return self
+
+
+# ---------------------------------------------------------------------------
+# state.yaml
+# ---------------------------------------------------------------------------
+
+
+class Band(StrictModel):
+    """A written rendering of a counter for the narrator, used while `when` holds."""
+
+    when: Expr = Field(description="A condition, such as `counter.heat >= 6`.")
+    text: Text = Field(description="What the narrator is told.")
+
+
+class CounterNarration(StrictModel):
+    """Bands of written text; the first band whose condition holds is used."""
+
+    bands: list[Band] = Field(min_length=1, description="The bands, first match wins.")
+
+
+class Counter(StrictModel):
+    """A declared whole-number variable, read as `counter.<id>`."""
+
+    start: int = Field(description="The value at the start.")
+    min: int = Field(description="The lowest value.")
+    max: int = Field(description="The highest value.")
+    overflow: Literal["clamp", "error"] = Field(
+        default="clamp", description="A write outside min and max is clamped or stops the turn."
+    )
+    secret: bool = Field(default=False, description="A secret never reaches a model (decision 16).")
+    narrator: Literal["hidden"] | CounterNarration = Field(
+        default="hidden", description="Hidden from the narrator, or rendered through bands."
+    )
+
+    @model_validator(mode="after")
+    def _bounds(self) -> Counter:
+        if not self.min <= self.start <= self.max:
+            raise ValueError("a counter needs min <= start <= max")
+        return self
+
+
+class Flag(StrictModel):
+    """A declared flag, read as `flag.<id>`: a boolean or one of declared values."""
+
+    type: Literal["bool", "enum"] = Field(description="`bool` or `enum`.")
+    values: list[Id] = Field(default_factory=list, description="The values of an `enum` flag.")
+    default: bool | Id = Field(description="The value at the start.")
+    secret: bool = Field(default=False, description="A secret never reaches a model (decision 16).")
+    narrator: Literal["hidden"] | dict[str, Text] = Field(
+        default="hidden",
+        description=(
+            'Hidden from the narrator, or a text per value: `{"true": ...}` or `{value: ...}`.'
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _typed(self) -> Flag:
+        if self.type == "bool":
+            if self.values:
+                raise ValueError("a bool flag has no values")
+            if not isinstance(self.default, bool):
+                raise ValueError("a bool flag's default is true or false")
+            allowed = {"true", "false"}
+        else:
+            if not self.values:
+                raise ValueError("an enum flag needs values")
+            _unique(self.values, "the value")
+            if isinstance(self.default, bool) or self.default not in self.values:
+                raise ValueError("an enum flag's default must be one of its values")
+            allowed = set(self.values)
+        if isinstance(self.narrator, dict):
+            for key in self.narrator:
+                if key not in allowed:
+                    raise ValueError(f"the narrator text for '{key}' is not a value of the flag")
+        return self
+
+
+class Hooks(StrictModel):
+    """Effects the engine runs at fixed moments."""
+
+    on_session_start: list[Effect] = Field(
+        default_factory=list, description="When a session starts.",
+    )
+    on_scene_enter: list[Effect] = Field(
+        default_factory=list, description="Each time a scene is entered.",
+    )
+    after_turn: list[Effect] = Field(default_factory=list, description="After each resolved turn.")
+
+
+class StateFile(StrictModel):
+    """`state.yaml`: declared counters and flags, their bounds, visibility and renderings."""
+
+    schema_: Literal["galdr/state@2"] = Field(alias="schema", description="Always `galdr/state@2`.")
+    counters: dict[Id, Counter] = Field(default_factory=dict, description="Counters by id.")
+    flags: dict[Id, Flag] = Field(default_factory=dict, description="Flags by id.")
+    hooks: Hooks = Field(default_factory=Hooks, description="Effects at fixed moments.")
+
+
+# ---------------------------------------------------------------------------
+# party.yaml
+# ---------------------------------------------------------------------------
+
+
+class Proficiencies(StrictModel):
+    """What a role or character is proficient in; names come from the ruleset."""
+
+    saves: list[Id] = Field(default_factory=list, description="Saving throws.")
+    skills: list[Id] = Field(default_factory=list, description="Skills.")
+    weapons: list[Id] = Field(default_factory=list, description="Weapon categories.")
+
+
+class Role(StrictModel):
+    """A role a player character can have."""
+
+    proficiencies: Proficiencies = Field(
+        default_factory=Proficiencies, description="The role's proficiencies."
+    )
+
+
+class PlayerCharacter(StrictModel):
+    """A player character."""
+
+    name: Text = Field(description="The character's name, as spoken.")
+    spoken_aliases: list[Text] = Field(
+        default_factory=list, description="Other words a player may say.",
+    )
+    role: Id | None = Field(default=None, description="A role from `roles`.")
+    abilities: dict[Id, int] = Field(default_factory=dict, description="Ability scores by ability.")
+    hp_max: int | None = Field(default=None, ge=1, description="Most hit points.")
+    ac: int | None = Field(default=None, ge=0, description="Armour class.")
+    items: list[Id] = Field(default_factory=list, description="Starting items, from `content/`.")
+
+
+class PartyFile(StrictModel):
+    """`party.yaml`: the player characters, their roles and how they are made."""
+
+    schema_: Literal["galdr/party@2"] = Field(alias="schema", description="Always `galdr/party@2`.")
+    creation: Id = Field(description="How characters are made; a method the ruleset declares.")
+    level: int = Field(default=1, ge=1, description="The characters' level.")
+    roles: dict[Id, Role] = Field(default_factory=dict, description="Roles by id.")
+    pcs: dict[Id, PlayerCharacter] = Field(
+        default_factory=dict, description="Player characters by id.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# cast.yaml
+# ---------------------------------------------------------------------------
+
+
+class CastMember(StrictModel):
+    """A voice the game has: the narrator or a character the model may play."""
+
+    name: Text = Field(description="The name, as spoken.")
+    spoken_aliases: list[Text] = Field(
+        default_factory=list, description="Other words a player may say.",
+    )
+    voice: Id = Field(description="A voice from `voices.yaml`.")
+    direction: str = Field(default="", description="How the model plays this member.")
+    never_reveal: list[Text] = Field(
+        default_factory=list,
+        description="Never sent to a model; only the output guard reads it. Needs `cover`.",
+    )
+    cover: Text | None = Field(
+        default=None, description="What the model is told instead of `never_reveal`."
+    )
+
+    @model_validator(mode="after")
+    def _cover(self) -> CastMember:
+        if self.never_reveal and self.cover is None:
+            raise ValueError("never_reveal needs a cover line, which the model gets instead")
+        return self
+
+
+class CastFile(StrictModel):
+    """`cast.yaml`: every key besides `schema` is a cast id. `narrator` is required."""
+
+    model_config = ConfigDict(extra="allow", strict=True)
+
+    schema_: Literal["galdr/cast@2"] = Field(alias="schema", description="Always `galdr/cast@2`.")
+    __pydantic_extra__: dict[str, CastMember] = Field(init=False)
+
+    @model_validator(mode="after")
+    def _members(self) -> CastFile:
+        members = self.members
+        for key in members:
+            if not _is_id(key):
+                raise ValueError(f"'{key}' is not a valid cast id")
+        if "narrator" not in members:
+            raise ValueError("the cast needs a narrator")
+        return self
+
+    @property
+    def members(self) -> dict[str, CastMember]:
+        """The cast members by id."""
+        return dict(self.__pydantic_extra__ or {})
+
+
+def _is_id(value: str) -> bool:
+    return re.fullmatch(ID_PATTERN, value) is not None
+
+
+# ---------------------------------------------------------------------------
+# voices.yaml
+# ---------------------------------------------------------------------------
+
+
+class Binding(StrictModel):
+    """A voice at one speech provider."""
+
+    voice: Text = Field(description="The provider's voice name, such as `sv-SE-SofieNeural`.")
+
+
+class Voice(StrictModel):
+    """An abstract voice, bound per provider."""
+
+    tempo: float = Field(default=1.0, gt=0, description="Speed, 1.0 is normal.")
+    pitch: float = Field(default=0.0, ge=-1, le=1, description="Pitch shift, 0.0 is none.")
+    reverb: float = Field(default=0.0, ge=0, le=1, description="Reverb, 0.0 is dry.")
+    bind: dict[Id, Binding] = Field(default_factory=dict, description="The voice per provider.")
+
+
+class VoicesFile(StrictModel):
+    """`voices.yaml`: an abstract voice per cast member, with a binding per provider."""
+
+    schema_: Literal["galdr/voices@2"] = Field(
+        alias="schema", description="Always `galdr/voices@2`.",
+    )
+    voices: dict[Id, Voice] = Field(default_factory=dict, description="Voices by id.")
+
+
+# ---------------------------------------------------------------------------
+# scenes/<evening>/<scene>.yaml
+# ---------------------------------------------------------------------------
+
+
+def _one_speaker(segment: dict[str, str]) -> dict[str, str]:
+    if len(segment) != 1:
+        raise ValueError("an opening segment names one cast member: `- narrator: text`")
+    return segment
+
+
+Segment = Annotated[dict[Id, Text], AfterValidator(_one_speaker)]
+
+
+class Check(StrictModel):
+    """A check the ruleset resolves before any narration."""
+
+    use: Id = Field(description="The check kind from the ruleset, such as `skill_check`.")
+    ability: Id | None = Field(default=None, description="The ability rolled.")
+    skill: Id | None = Field(default=None, description="The skill, when the ruleset has skills.")
+    dc: int | None = Field(default=None, ge=1, description="The difficulty.")
+    advantage_when: Expr | None = Field(default=None, description="Advantage while this holds.")
+    disadvantage_when: Expr | None = Field(
+        default=None, description="Disadvantage while this holds.",
+    )
+
+
+class Action(StrictModel):
+    """Something the players can do in a scene."""
+
+    id: Id = Field(description="The action's id, unique in the scene.")
+    label: Text = Field(description="What the menu says.")
+    examples: list[Text] = Field(default_factory=list, description="Lines for the matcher only.")
+    narration: str = Field(
+        default="", description="What the narrator is told happened. May hold templates.",
+    )
+    by: Literal["speaker", "party"] = Field(
+        default="speaker", description="Who acts: the speaking seat or the whole party."
+    )
+    available_when: Expr | None = Field(
+        default=None, description="The action is offered while this holds.",
+    )
+    confirm: bool = Field(default=False, description="Read the action back and wait for a yes.")
+    check: Check | None = Field(default=None, description="A check; needs `outcomes`.")
+    outcomes: dict[Id, list[Effect]] = Field(
+        default_factory=dict,
+        description=(
+            "Effects per tier or per group `success` and `failure`; the most specific wins."
+        ),
+    )
+    do: list[Effect] = Field(
+        default_factory=list, description="Effects of an action without a check.",
+    )
+
+    @model_validator(mode="after")
+    def _check_and_outcomes(self) -> Action:
+        if self.check is not None and not self.outcomes:
+            raise ValueError("an action with a check needs outcomes")
+        if self.outcomes and self.check is None:
+            raise ValueError("outcomes belong to an action with a check")
+        return self
+
+
+class Trigger(StrictModel):
+    """Effects that run when a condition holds after a turn."""
+
+    id: Id = Field(description="The trigger's id, unique in the scene.")
+    when: Expr = Field(description="The condition.")
+    once: bool = Field(default=False, description="Fire at most once per session.")
+    do: list[Effect] = Field(min_length=1, description="The effects.")
+
+
+class SceneFile(StrictModel):
+    """A scene: one file under `scenes/`, named after the scene's id."""
+
+    schema_: Literal["galdr/scene@2"] = Field(alias="schema", description="Always `galdr/scene@2`.")
+    id: Id = Field(description="The scene's id; the file is `<id>.yaml`.")
+    title: Text = Field(description="The scene's title.")
+    end: bool = Field(default=False, description="The scene ends the evening.")
+    present: list[Id] = Field(
+        default_factory=lambda: ["narrator"],
+        min_length=1,
+        description="The cast members the model may voice here.",
+    )
+    max_words: int | None = Field(
+        default=None, ge=1, description="Most words in a generated reply.",
+    )
+    direction: str = Field(default="", description="The scene's direction for the model.")
+    opening: list[Segment] = Field(
+        default_factory=list, description="Written segments read on entry: `- narrator: text`."
+    )
+    forbidden_topics: list[Text] = Field(
+        default_factory=list, description="Topics the guard blocks here.",
+    )
+    actions: list[Action] = Field(default_factory=list, description="What the players can do.")
+    triggers: list[Trigger] = Field(default_factory=list, description="Conditional effects.")
+    on_enter: list[Effect] = Field(default_factory=list, description="Effects on each entry.")
+
+    @model_validator(mode="after")
+    def _unique_ids(self) -> SceneFile:
+        _unique([action.id for action in self.actions], "the action")
+        _unique([trigger.id for trigger in self.triggers], "the trigger")
+        _unique(list(self.present), "the cast member")
+        return self
+
+
+# ---------------------------------------------------------------------------
+# lang/<locale>.yaml in a game, and packages/lang/<locale>/lang.yaml
+# ---------------------------------------------------------------------------
+
+
+class LangOverrideFile(StrictModel):
+    """`lang/<locale>.yaml` in a game: overrides of existing language keys only."""
+
+    schema_: Literal["galdr/lang@1"] = Field(alias="schema", description="Always `galdr/lang@1`.")
+    locale: Locale = Field(description="The language; the file is `<locale>.yaml`.")
+    override: dict[LangKey, Text] = Field(
+        default_factory=dict, description="Text per dotted key, such as `engine_lines.listen`."
+    )
+
+    @model_validator(mode="after")
+    def _no_invariants(self) -> LangOverrideFile:
+        for key in self.override:
+            if key.startswith("prompt.invariants."):
+                raise ValueError(f"'{key}' is an engine invariant and cannot be overridden")
+        return self
+
+
+class SpeechLocale(StrictModel):
+    """The speech recognition language."""
+
+    locale: Locale = Field(description="The recognizer's locale.")
+
+
+class SpeechLanguage(StrictModel):
+    """The speech synthesis language."""
+
+    language: Locale = Field(description="The synthesizer's language.")
+
+
+class ListJoin(StrictModel):
+    """How a spoken list is joined."""
+
+    and_: Text = Field(alias="and", description="The word for and.")
+    or_: Text = Field(alias="or", description="The word for or.")
+    sep: Text = Field(description="The separator between items.")
+
+
+class Matcher(StrictModel):
+    """The offline matcher's words and the intent prompt."""
+
+    stopwords: list[Text] = Field(description="Words that never count.")
+    negations: list[Text] = Field(description="Words that negate.")
+    suffixes: list[Text] = Field(description="Endings stripped before comparing.")
+    min_prefix: int = Field(ge=1, description="Shortest prefix that counts as a match.")
+    descriptors: dict[Id, list[Text]] = Field(
+        default_factory=dict, description="Target descriptors.",
+    )
+    pronouns: list[Text] = Field(default_factory=list, description="Pronouns that refer back.")
+    intent_prompt: Text = Field(description="The intent model's prompt, with `slot.` templates.")
+
+
+class SentenceSplit(StrictModel):
+    """What the sentence splitter must not split on."""
+
+    abbreviations: list[Text] = Field(
+        default_factory=list, description="Abbreviations with points.",
+    )
+
+
+class PromptText(StrictModel):
+    """The narrator prompt's fixed text in this language."""
+
+    language_rule: Text = Field(description="The rule that keeps replies in this language.")
+    invariants: dict[Id, Text] = Field(
+        description="The engine's invariants; a game cannot override them.",
+    )
+    headings: dict[Id, Text] = Field(description="The prompt's headings.")
+    output_format: Text = Field(description="How replies are tagged by speaker.")
+    word_cap: Text = Field(description="The word cap line, with `slot.words`.")
+    history_line: Text = Field(description="One history line, with `slot.name` and `slot.text`.")
+    party_line: Text = Field(description="One party line.")
+    outcome_actor: Text = Field(description="Who acted, with `slot.actor`.")
+    no_action: Text = Field(description="Said in the outcome slot when nothing was resolved.")
+
+
+class OddsBand(StrictModel):
+    """A word for odds at or above a share, in thousandths."""
+
+    min_permille: int = Field(ge=0, le=1000, description="Lowest odds for this word, per mille.")
+    word: Text = Field(description="The word.")
+
+
+class Contradiction(StrictModel):
+    """Word stems the outcome guards look for."""
+
+    resolved: list[Text] = Field(description="Checked when no action was resolved.")
+    hit: list[Text] = Field(description="Checked when the verdict is a miss.")
+    death: list[Text] = Field(description="Checked when no actor has died.")
+
+
+class LanguageCheck(StrictModel):
+    """How the language guard recognizes this language."""
+
+    marker_words: list[Text] = Field(min_length=1, description="Common words of the language.")
+    min_share_permille: int = Field(ge=0, le=1000, description="Lowest share of marker words.")
+
+
+class Guards(StrictModel):
+    """The output guards' words in this language."""
+
+    safety_floor_stems: list[Text] = Field(
+        min_length=1, description="Stems the safety floor blocks.",
+    )
+    contradiction: Contradiction = Field(description="Stems for the outcome guards.")
+    language_check: LanguageCheck = Field(description="The language guard.")
+
+
+class LangPackFile(StrictModel):
+    """`packages/lang/<locale>/lang.yaml`: every word the engine itself says or matches."""
+
+    schema_: Literal["galdr/lang@1"] = Field(alias="schema", description="Always `galdr/lang@1`.")
+    locale: Locale = Field(description="The language; the folder is named after it.")
+    stt: SpeechLocale = Field(description="Speech recognition.")
+    tts: SpeechLanguage = Field(description="Speech synthesis.")
+    tokens_per_word: int = Field(gt=0, description="Model tokens per word, in tenths.")
+    list_join: ListJoin = Field(description="How lists are spoken.")
+    numbers: dict[int, Text] = Field(default_factory=dict, description="Numbers as words.")
+    ordinals: dict[int, Text] = Field(default_factory=dict, description="Ordinals as words.")
+    engine_lines: dict[Id, Text] = Field(description="Every line the engine says.")
+    meta: dict[Id, list[Text]] = Field(
+        default_factory=dict, description="Phrases for meta questions.",
+    )
+    yes_words: list[Text] = Field(min_length=1, description="Words that confirm.")
+    no_words: list[Text] = Field(min_length=1, description="Words that refuse.")
+    reason_words: dict[Id, Text] = Field(
+        default_factory=dict, description="Why an action is not possible.",
+    )
+    matcher: Matcher = Field(description="The matcher's words.")
+    sentence_split: SentenceSplit = Field(description="The sentence splitter's abbreviations.")
+    prompt: PromptText = Field(description="The narrator prompt's fixed text.")
+    odds_bands: list[OddsBand] = Field(min_length=1, description="Odds as words, highest first.")
+    guards: Guards = Field(description="The output guards' words.")
+    validator: dict[LangKey, Text] = Field(description="The validator's messages, by code.")
+
+
+FILE_SCHEMAS: dict[str, type[StrictModel]] = {
+    "game": GameFile,
+    "state": StateFile,
+    "party": PartyFile,
+    "cast": CastFile,
+    "voices": VoicesFile,
+    "scene": SceneFile,
+    "lang": LangOverrideFile,
+    "lang-pack": LangPackFile,
+}
+
+FILE_TITLES: dict[str, str] = {
+    "game": "`game.yaml`",
+    "state": "`state.yaml`",
+    "party": "`party.yaml`",
+    "cast": "`cast.yaml`",
+    "voices": "`voices.yaml`",
+    "scene": "`scenes/<evening>/<scene>.yaml`",
+    "lang": "`lang/<locale>.yaml` in a game",
+    "lang-pack": "`packages/lang/<locale>/lang.yaml`",
+}
+
+
+# ---------------------------------------------------------------------------
+# Field reference
+# ---------------------------------------------------------------------------
+
+
+def _type_of(node: dict[str, Any]) -> str:
+    if "$ref" in node:
+        name = node["$ref"].rsplit("/", 1)[-1]
+        return "any value" if name == "JsonValue" else f"[{name}]"
+    if "const" in node:
+        return f"`{node['const']}`"
+    if "enum" in node:
+        return " or ".join(f"`{value}`" for value in node["enum"])
+    for key in ("anyOf", "oneOf"):
+        if key in node:
+            parts = [_type_of(part) for part in node[key] if part.get("type") != "null"]
+            return " or ".join(parts)
+    kind = node.get("type")
+    if kind == "array":
+        return f"list of {_type_of(node.get('items', {}))}"
+    if kind == "object":
+        extra = node.get("additionalProperties")
+        patterns = list(node.get("patternProperties", {}).values())
+        if isinstance(extra, dict):
+            inner = _type_of(extra)
+        elif patterns:
+            inner = _type_of(patterns[0])
+        else:
+            inner = "any value"
+        key = "id" if node.get("patternProperties", {}).keys() == {ID_PATTERN} else "key"
+        return f"map from {key} to {inner}"
+    names = {
+        "string": "text",
+        "integer": "whole number",
+        "number": "number",
+        "boolean": "true or false",
+    }
+    if kind in names:
+        text = names[kind]
+        if kind == "string" and node.get("pattern") == ID_PATTERN:
+            text = "id"
+        return text
+    return "any value"
+
+
+def _models() -> dict[str, type[BaseModel]]:
+    found: dict[str, type[BaseModel]] = {}
+    stack: list[type[BaseModel]] = [StrictModel]
+    while stack:
+        cls = stack.pop()
+        found[cls.__name__] = cls
+        stack.extend(cls.__subclasses__())
+    return found
+
+
+def _default_of(model: type[BaseModel] | None, name: str, required: bool) -> str:
+    if required:
+        return "required"
+    field_info = None
+    if model is not None:
+        for field_name, info in model.model_fields.items():
+            if (info.alias or field_name) == name:
+                field_info = info
+    if field_info is None:
+        return ""
+    default = field_info.get_default(call_default_factory=True)
+    if default is None:
+        return "none"
+    if isinstance(default, BaseModel):
+        return "see the model"
+    if default in ({}, []):
+        return "empty"
+    if isinstance(default, bool):
+        return "true" if default else "false"
+    if isinstance(default, list):
+        return ", ".join(f"`{item}`" for item in default)
+    return f"`{default}`"
+
+
+def _model_section(name: str, node: dict[str, Any]) -> list[str]:
+    model = _models().get(name)
+    lines = [f"### {name}", ""]
+    description = str(node.get("description", "")).strip()
+    if description:
+        lines += [" ".join(description.split()), ""]
+    properties = node.get("properties", {})
+    if properties:
+        required = set(node.get("required", []))
+        lines += ["| Field | Type | Default | Description |", "| --- | --- | --- | --- |"]
+        for field_name, field_node in properties.items():
+            lines.append(
+                f"| `{field_name}` | {_type_of(field_node)} | "
+                f"{_default_of(model, field_name, field_name in required)} | "
+                f"{field_node.get('description', '')} |"
+            )
+        lines.append("")
+    extra = node.get("additionalProperties")
+    if isinstance(extra, dict):
+        lines += [f"Every other key is an id with a value of type {_type_of(extra)}.", ""]
+    return lines
+
+
+def field_reference() -> str:
+    """Render every field of every package file as Markdown.
+
+    Returns:
+        The reference, one section per file kind with a table per model,
+        generated from the schemas so that it cannot drift from them.
+    """
+    lines = [
+        "# Package field reference",
+        "",
+        "Generated from the schemas in `app/galdr/pkg/schemas.py`. Do not edit by hand: "
+        "the test `test_field_reference_is_current` fails until the file is regenerated.",
+        "",
+    ]
+    done: set[str] = set()
+    for kind, model in FILE_SCHEMAS.items():
+        schema = model.model_json_schema()
+        lines += [f"## {FILE_TITLES[kind]}", ""]
+        lines += _model_section(schema["title"], schema)
+        for name, node in schema.get("$defs", {}).items():
+            if name in done or name == "JsonValue":
+                continue
+            done.add(name)
+            lines += _model_section(name, node)
+    return "\n".join(lines).rstrip() + "\n"

@@ -16,6 +16,34 @@ Scenarios are loaded by Python class `Scenario` (Pydantic v2). Every field name 
 
 ---
 
+## Game Packages (format 2)
+
+The JSON scenario format described in the rest of this guide is format 1, which the engine plays today. Format 2 is a game package: a folder of YAML files that the engine validates and compiles. Every field of every file is listed in [`PACKAGE_REFERENCE.md`](PACKAGE_REFERENCE.md), which is generated from the schemas in `app/galdr/pkg/schemas.py` and therefore always matches them.
+
+| File | Holds |
+| --- | --- |
+| `game.yaml` | id, version, `engine_api`, ruleset and its options, language, players, modes, start scene, evenings, the narrator's identity and rules, turn policy, sources, limits, budget |
+| `state.yaml` | declared counters and flags with bounds, start values, `secret`, and what the narrator is told about them (hidden unless written); hooks |
+| `party.yaml` | roles and player characters |
+| `cast.yaml` | every cast member by id; `narrator` is required; `never_reveal` goes only to the output guard and needs a `cover` line that the model gets instead |
+| `voices.yaml` | an abstract voice per id with a binding per provider |
+| `scenes/<evening>/<scene>.yaml` | one scene per file: title, present cast, direction, written opening, actions, triggers, entry effects |
+| `lang/<locale>.yaml` | overrides of existing language keys; the engine's invariants cannot be overridden |
+
+Rules for the YAML in every file:
+
+- Only `true` and `false` are booleans. `on`, `off`, `yes`, `no`, `y`, `n`, `True` and every other word stay text, so `end: yes` is an error, not a yes.
+- Numbers are plain decimals. Dates such as `2026-11-27` and times such as `1:20` stay text.
+- A key appears once per mapping. Anchors and aliases (`&name`, `*name`) and tags (`!!binary`, `!custom`) are not allowed. A key is text or a whole number; write `"true":` in quotes when the key is the word.
+- Ids are lowercase ASCII letters, digits and `_`, starting with a letter.
+- A scene is referred to as `evening/scene`, or as `scene` from another scene in the same evening folder.
+- Every file starts with its `schema` line, such as `schema: galdr/scene@2`.
+- An unknown field, a wrong type or a missing field stops the load with the file, the line and, for a misspelt field, the closest field name.
+
+Expressions such as `available_when` and `when` are text until the expression language is built; ruleset names, abilities, skills and outcome tiers are checked against the ruleset once rulesets are packages.
+
+---
+
 ## Scenario Top Level
 
 ```json

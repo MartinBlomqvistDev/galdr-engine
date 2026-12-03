@@ -373,10 +373,13 @@ def _field_names_at(model: type[BaseModel], loc: tuple[str | int, ...]) -> set[s
         for node in _expand(nodes, defs):
             properties = node.get("properties", {})
             extra = node.get("additionalProperties")
+            patterns = node.get("patternProperties", {})
             if isinstance(elem, str) and elem in properties:
                 following.append(properties[elem])
             elif isinstance(extra, dict) and not isinstance(elem, bool):
                 following.append(extra)
+            elif patterns and not isinstance(elem, bool):
+                following.extend(patterns.values())
             elif isinstance(elem, int) and isinstance(node.get("items"), dict):
                 following.append(node["items"])
         if following:
