@@ -9,7 +9,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - Every turn can be written to a JSONL journal. A journal replays to the same state from the session's dice seed.
 - Every generated sentence passes deterministic output guards before it is spoken.
 - Game packages (format 2, a folder of YAML files) are checked and compiled by `galdr validate`. The engine does not play them yet.
-- Engine language packages for `en-GB` and `sv-SE` hold every word the engine itself says, prompts or matches on.
+- Engine language packages for `en-GB` and `sv-SE` hold the words the engine itself says, prompts and matches on. Only CALLOUSED's frozen legacy prompt keeps its English text in code.
 - 600 tests in 33 modules. Without the game files kept outside the repository, 596 pass and 4 are skipped.
 
 **What is being built next**
