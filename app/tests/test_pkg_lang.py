@@ -188,3 +188,12 @@ def test_calloused_overrides_the_same_texts_in_its_package_and_its_scenario():
     assert scenario.lang_override == override.override
     ai = MockAIService()
     assert GaldrEngine(scenario, ai, ai).lang.pack.stt.locale == "en-US"
+
+
+def test_a_change_to_one_loaded_package_does_not_reach_the_next_load():
+    first = load_lang("sv-SE")
+    first.pack.matcher.min_prefix = 99
+    first.pack.matcher.stopwords.append("robot")
+    second = load_lang("sv-SE")
+    assert second.pack.matcher.min_prefix == 4
+    assert "robot" not in second.pack.matcher.stopwords

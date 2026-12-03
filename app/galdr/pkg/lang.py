@@ -537,7 +537,9 @@ def load_lang(
         override_doc: The file the overrides were loaded from, for lines.
 
     Returns:
-        The language as the engine uses it.
+        The language as the engine uses it. Its package is its own copy:
+        the file is read and checked once per locale, and a change made
+        through one engine never reaches another.
 
     Raises:
         PackageError: The package is missing or invalid, or an override is.
@@ -548,5 +550,5 @@ def load_lang(
         merged, issues = override_issues(pack, overrides, override_doc, file)
         if merged is None:
             raise PackageError(issues)
-        pack = merged
-    return Lang(pack)
+        return Lang(merged)
+    return Lang(pack.model_copy(deep=True))
