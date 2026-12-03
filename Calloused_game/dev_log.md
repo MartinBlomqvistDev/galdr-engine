@@ -1,7 +1,9 @@
-# CALLOUSED / GALDR Engine — Development Log
+# CALLOUSED / GALDR Engine: Development Log
 
 Examensarbete technical diary. Every entry documents what changed, why, and what was learned or measured.
 Format: `## YYYY-MM-DD — Title` → What / Why / Impact.
+
+The log runs from 24 April to 22 May 2026 and is kept as written. The engine has been rebuilt since then; its current state is described in the root `README.md` and in the commit history.
 
 ---
 
@@ -1335,7 +1337,7 @@ All LLM-generated nodes used em dashes ("The air -- dry, cool -- fills your lung
 - [ ] **Barge-in**: Requires headphones or echo cancellation. Windows WASAPI concurrent stream conflict on speakers. Post-thesis.
 - [ ] **Act 1**: Overland travel from crater to The Cleft. Lo as guide and world-knowledge delivery. Post-thesis.
 
-### Thesis (COWORK session, 2026-05-22)
+### Thesis (2026-05-22)
 
 **RQ tasks — write these today:**
 
