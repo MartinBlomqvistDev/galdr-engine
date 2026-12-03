@@ -1,0 +1,200 @@
+"""Contracts of one turn: what comes in, what the engine decided, what is said.
+
+Every client (the voice loop, REST, WebSocket, the text runner, the golden
+walker) sends an ``InputEvent`` to ``GaldrEngine.process_turn`` and gets a
+``TurnResult`` back. The result holds the deterministic resolution, the
+ordered speech segments and the events a client reacts to (checkpoint, end).
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Awaitable, Callable
+from enum import Enum
+
+from pydantic import BaseModel, Field, model_validator
+
+from galdr.core.dice import SkillCheckResult
+from galdr.core.nodes import NodeAction
+
+
+class InputKind(str, Enum):
+    """How the player's input arrived."""
+    SAY = "say"        # free text or speech, matched to an action
+    CHOOSE = "choose"  # an action picked by id, no matching
+    SIGNAL = "signal"  # a control signal, see ``Signal``
+
+
+class Signal(str, Enum):
+    """Control signals a client can send."""
+    START = "start"  # enter the session's current node; a read once started
+
+
+class InputEvent(BaseModel):
+    """One input to the engine.
+
+    Attributes:
+        kind: How the input arrived.
+        text: The player's line for ``say``; optional words for ``choose``.
+        action_id: The chosen action for ``choose``.
+        signal: The signal for ``signal``.
+        seat: Who spoke, for a table with several players; empty for one.
+        lat: Player latitude when on location, else None.
+        lon: Player longitude when on location, else None.
+    """
+    kind: InputKind = InputKind.SAY
+    text: str = ""
+    action_id: str = ""
+    signal: Signal | None = None
+    seat: str = ""
+    lat: float | None = None
+    lon: float | None = None
+
+    @model_validator(mode="after")
+    def _fields_match_kind(self) -> InputEvent:
+        if self.kind == InputKind.CHOOSE and not self.action_id:
+            raise ValueError("a 'choose' input needs an action_id")
+        if self.kind == InputKind.SIGNAL and self.signal is None:
+            raise ValueError("a 'signal' input needs a signal")
+        return self
+
+    @classmethod
+    def say(cls, text: str, lat: float | None = None, lon: float | None = None) -> InputEvent:
+        """A free line of player input."""
+        return cls(kind=InputKind.SAY, text=text, lat=lat, lon=lon)
+
+    @classmethod
+    def choose(cls, action_id: str, text: str = "") -> InputEvent:
+        """An action picked by id, with the words to record for it, if any."""
+        return cls(kind=InputKind.CHOOSE, action_id=action_id, text=text)
+
+    @classmethod
+    def start(cls) -> InputEvent:
+        """Enter the session's current node."""
+        return cls(kind=InputKind.SIGNAL, signal=Signal.START)
+
+
+class SegmentSource(str, Enum):
+    """Where the words of a segment come from."""
+    AUTHORED = "authored"    # written in the scenario or by the engine
+    GENERATED = "generated"  # written by the narrator model
+
+
+class SegmentKind(str, Enum):
+    """What a segment is for."""
+    NARRATION = "narration"  # an opening, a generated reply, a fallback line
+    LISTEN = "listen"        # the scenario's line that asks for the next input
+
+
+class Segment(BaseModel):
+    """One stretch of speech in a turn, in the voice of one node.
+
+    Attributes:
+        source: Authored or generated.
+        kind: Narration or the listen line.
+        node_id: The node whose voice speaks the segment.
+        speaker: The voice's character name.
+        text: The words. A generated segment is filled in as it is spoken.
+        delay_seconds: Pause before the segment, from an ``auto_delay_seconds``.
+    """
+    source: SegmentSource
+    kind: SegmentKind = SegmentKind.NARRATION
+    node_id: str
+    speaker: str = ""
+    text: str = ""
+    delay_seconds: float = 0.0
+
+
+class GuardEvent(BaseModel):
+    """A generated sentence the output guard replaced before it was spoken.
+
+    Attributes:
+        kind: The guard that fired, e.g. ``global_block`` or ``node_block``.
+        node_id: The node being narrated.
+        sentence: The sentence that was replaced.
+    """
+    kind: str
+    node_id: str
+    sentence: str
+
+
+class TurnResolution(BaseModel):
+    """What the deterministic part of a player turn decided, before narration.
+
+    Attributes:
+        action: The matched action, or None when the input matched nothing.
+        method: How the action was found: ``choose``, ``intent``, ``offline``,
+            or ``none`` when nothing matched.
+        dice: The skill check, when the action rolled one.
+        from_node: The node the turn started in.
+        node_id: The node the action led to (before any ``auto_next``).
+        effects: Descriptions of the state changes, in the order applied.
+        blocked: The node the action would have led to when its entry
+            conditions refused the player; empty otherwise.
+    """
+    action: NodeAction | None = None
+    method: str = "none"
+    dice: SkillCheckResult | None = None
+    from_node: str
+    node_id: str
+    effects: list[str] = Field(default_factory=list)
+    blocked: str = ""
+
+    @property
+    def moved(self) -> bool:
+        """True when the action moved the session to another node."""
+        return self.node_id != self.from_node
+
+
+class TurnResult(BaseModel):
+    """Everything one turn decided and said.
+
+    Attributes:
+        session_id: The session.
+        event: The input the turn answered.
+        resolution: The player turn's resolution; None for a signal or an error.
+        segments: The speech, in the order it is spoken.
+        node_id: The node the session stands in after the turn.
+        path: The nodes entered during the turn, in order, ``auto_next``
+            hops included.
+        effects: Every state change of the turn, in order: the action's
+            consequences and the ``on_enter`` effects of each entered node.
+        blocked: Nodes whose entry conditions refused the player this turn.
+        guard_events: Generated sentences the output guard replaced.
+        available_actions: The actions the player can take next, as id and label.
+        checkpoint: True when the turn entered a checkpoint node.
+        ended: True when the session stands on an end node.
+        error: Why the turn could not run; empty when it ran.
+        step_latencies: Time per step in ms.
+        latency_ms: Time for the whole turn in ms.
+    """
+    session_id: str
+    event: InputEvent
+    resolution: TurnResolution | None = None
+    segments: list[Segment] = Field(default_factory=list)
+    node_id: str = ""
+    path: list[str] = Field(default_factory=list)
+    effects: list[str] = Field(default_factory=list)
+    blocked: list[str] = Field(default_factory=list)
+    guard_events: list[GuardEvent] = Field(default_factory=list)
+    available_actions: list[dict[str, str]] = Field(default_factory=list)
+    checkpoint: bool = False
+    ended: bool = False
+    error: str = ""
+    step_latencies: dict[str, float] = Field(default_factory=dict)
+    latency_ms: int = 0
+
+    @property
+    def text(self) -> str:
+        """All spoken words of the turn, segments separated by blank lines."""
+        return "\n\n".join(s.text for s in self.segments if s.text)
+
+    @property
+    def dice(self) -> SkillCheckResult | None:
+        """The turn's skill check, if any."""
+        return self.resolution.dice if self.resolution else None
+
+
+# A consumer of speech while the turn runs. It gets each segment in order: an
+# authored segment with None and its full text, a generated segment with an
+# async iterator of sentences that drives the narrator model as it is read.
+SegmentSink = Callable[[Segment, AsyncIterator[str] | None], Awaitable[None]]

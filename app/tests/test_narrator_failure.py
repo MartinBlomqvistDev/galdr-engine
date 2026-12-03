@@ -70,7 +70,8 @@ def _drain(stream: AsyncIterator[str]) -> list[str]:
 def test_failing_model_without_fallback_line_says_nothing(caplog):
     engine, state, tts, _ = _setup(NoStreamFailingLLM())
     with caplog.at_level("ERROR", logger="galdr.core.engine"):
-        response = asyncio.run(engine.process_input(state.session_id, "charge_at_it"))
+        # go_still leads to cryo_room on both outcomes, a node without opening text
+        response = asyncio.run(engine.process_input(state.session_id, "go_still"))
     assert response.dice_result is not None
     assert response.text == ""
     assert tts.spoken == []
@@ -78,10 +79,13 @@ def test_failing_model_without_fallback_line_says_nothing(caplog):
     assert "no fallback_line" in caplog.text
 
 
-@pytest.mark.parametrize("line", ["charge_at_it", "hold_position", "Hmm."])
-def test_failing_model_never_speaks_direction_or_numbers(line):
-    engine, state, tts, scenario = _setup(NoStreamFailingLLM(), FALLBACK)
-    node = scenario.get_node("the_dark")
+@pytest.mark.parametrize(
+    ("node_id", "line"),
+    [("the_dark", "go_still"), ("cryo_room", "take_it_in"), ("cryo_room", "Hmm.")],
+)
+def test_failing_model_never_speaks_direction_or_numbers(node_id, line):
+    engine, state, tts, scenario = _setup(NoStreamFailingLLM(), FALLBACK, node_id=node_id)
+    node = scenario.get_node(node_id)
     response = asyncio.run(engine.process_input(state.session_id, line))
     assert response.text == FALLBACK
     assert tts.spoken == [FALLBACK]
@@ -114,11 +118,13 @@ def test_stream_error_before_any_text_without_fallback_line_yields_nothing():
 
 
 def test_stream_error_after_two_chunks_adds_nothing():
+    """Speech goes out sentence by sentence, so the sentence still open when
+    the model fails is not spoken, and no fallback line follows."""
     chunks = ["The pods hum. ", "Frost creeps along the glass."]
     engine, state, _, _ = _setup(FailingLLM(chunks), FALLBACK, node_id="cryo_room")
     _, stream = asyncio.run(engine.process_input_stream(state.session_id, "Hmm."))
-    assert _drain(stream) == chunks
-    assert _narrator_entries(state) == ["".join(chunks)]
+    assert _drain(stream) == ["The pods hum."]
+    assert _narrator_entries(state) == ["The pods hum."]
 
 
 def test_fallback_line_loads_from_scenario_data():

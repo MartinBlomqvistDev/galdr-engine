@@ -1,10 +1,16 @@
-"""GALDR Engine — the main orchestration loop.
+"""GALDR Engine: the turn loop.
 
-Coordinates all subsystems in a fixed 8-step order. The ordering is
-not arbitrary; each step depends on the result of the previous one.
-See process_input() for the reasoning behind each step's position.
+Every turn, from every client, runs through ``GaldrEngine.process_turn``. The
+deterministic part comes first and is written to the session once: intent,
+dice, consequences, the transition with its entry conditions, ``on_enter``
+effects and every ``auto_next`` hop. The narration follows: scripted
+openings are read, the narrator model is streamed sentence by sentence
+through the output guard, and the engine decides which. A failure in the
+narrator or in speech after the resolution is not fatal; the turn still
+returns its result, so a client never sends the same input twice.
 
-Target: <2s end-to-end latency (p95) from player input to voice response.
+``process_input``, ``process_input_stream`` and ``enter_node`` are thin
+wrappers that keep the older REST and test entry points working.
 """
 
 from __future__ import annotations
@@ -12,8 +18,8 @@ from __future__ import annotations
 import logging
 import secrets
 import time
+from collections.abc import AsyncIterator
 from enum import Enum
-from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -24,13 +30,35 @@ from galdr.core.prompt_director import (
     build_dice_narrative,
     build_system_prompt,
 )
-from galdr.core.state import Ability, GameState
+from galdr.core.state import GameState
+from galdr.core.turn import (
+    GuardEvent,
+    InputEvent,
+    InputKind,
+    Segment,
+    SegmentKind,
+    SegmentSink,
+    SegmentSource,
+    Signal,
+    TurnResolution,
+    TurnResult,
+)
 from galdr.ambient.context import build_ambient_context
 from galdr.geo.geofence import GeoPoint, check_proximity, calculate_reverb
 from galdr.guardrails.filter import ContentFilter
 from galdr.services.interfaces import LLMService, TTSService, VoiceParams
+from galdr.utils.sentence_splitter import split_sentences
 
 logger = logging.getLogger(__name__)
+
+SESSION_NOT_FOUND = "Session not found."
+
+# The narrator's direction when the player arrives in a node without scripted
+# opening text. Kept word for word: CALLOUSED's narrator messages stay
+# byte-identical until its composer is replaced (decision 18).
+ARRIVAL_DIRECTION = (
+    "[Spelaren anländer till denna plats. Beskriv scenen och bjud in till interaktion.]"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -38,7 +66,10 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 class EngineResponse(BaseModel):
-    """Komplett respons från motorn tillbaka till spelaren."""
+    """The older response shape, kept for REST, WebSocket and the tests.
+
+    Built from a ``TurnResult`` by the wrappers around ``process_turn``.
+    """
     text: str = ""
     audio: bytes = b""
     node_id: str = ""
@@ -68,29 +99,19 @@ class IntentResult(BaseModel):
     action: NodeAction | None = None
 
 
-class TurnResolution(BaseModel):
-    """What the deterministic part of a turn decided, before any narration.
+class _Beat(BaseModel):
+    """One planned piece of a turn's narration, before it is spoken.
 
     Attributes:
-        action: The matched action, or None when the input matched nothing.
-        dice: The skill check, when the action rolled one.
-        from_node: The node the turn started in.
-        node_id: The node the session stands in after the turn.
-        effects: Descriptions of the state changes, in the order applied.
-        blocked: The node the action would have led to when its entry
-            conditions refused the player; empty otherwise.
+        node: The node whose voice speaks.
+        kind: ``opening`` (the node's scripted text), ``listen`` (the
+            scenario's listen line), ``reply`` (generated from the player's
+            line) or ``arrival`` (generated on entering a node without text).
+        delay_seconds: Pause before the beat.
     """
-    action: NodeAction | None = None
-    dice: SkillCheckResult | None = None
-    from_node: str
-    node_id: str
-    effects: list[str] = Field(default_factory=list)
-    blocked: str = ""
-
-    @property
-    def moved(self) -> bool:
-        """True when the turn moved the session to another node."""
-        return self.node_id != self.from_node
+    node: NarrativeNode
+    kind: str
+    delay_seconds: float = 0.0
 
 
 # Characters stripped from both ends of the intent model's answer: whitespace,
@@ -169,8 +190,8 @@ def normalize_intent_answer(answer: str) -> str:
 # ---------------------------------------------------------------------------
 
 class GaldrEngine:
-    """Core narrative engine — orchestrates state, mechanics, and AI generation.
-    
+    """Core narrative engine: orchestrates state, mechanics, and AI generation.
+
     Implements Dependency Injection for AI services to support modular
     backending and deterministic test mocking. The engine never reads the
     settings: every service it uses is passed in here.
@@ -188,7 +209,7 @@ class GaldrEngine:
         Args:
             scenario: The loaded scenario.
             llm: The narrator model.
-            tts: The speech synthesis service.
+            tts: The speech synthesis service, used by the one-block wrappers.
             intent_llm: The model that matches free speech to an action. None
                 means the offline word matcher alone resolves player input.
         """
@@ -226,7 +247,344 @@ class GaldrEngine:
     def get_session(self, session_id: str) -> GameState | None:
         return self.sessions.get(session_id)
 
-    # ----- Main loop -----
+    # ----- The turn -----
+
+    async def process_turn(
+        self,
+        session_id: str,
+        event: InputEvent,
+        sink: SegmentSink | None = None,
+    ) -> TurnResult:
+        """Run one turn: resolve it, write it to the session, then narrate it.
+
+        A ``say`` or ``choose`` input is a player turn. The ``start`` signal
+        enters the session's current node once; on a session that has started
+        it only reads the current scene, like ``read_turn``.
+
+        With a sink, each segment is handed to it as it comes: an authored
+        segment with its text, a generated one with an iterator of guarded
+        sentences that drives the narrator model as the sink reads it.
+        Without a sink the engine reads the narration itself. An exception in
+        the sink, such as a speech synthesis failure, is logged and the turn
+        still returns its result.
+
+        Args:
+            session_id: The session.
+            event: The input.
+            sink: The consumer of speech while the turn runs, or None.
+
+        Returns:
+            The turn's resolution, segments and events. ``error`` is set and
+            nothing changed when the session or its node does not exist.
+        """
+        state = self.get_session(session_id)
+        if state is None:
+            return TurnResult(session_id=session_id, event=event, error=SESSION_NOT_FOUND)
+        return await self._run_turn(state, event, sink)
+
+    def read_turn(self, session_id: str) -> TurnResult:
+        """Describe the session's current scene without changing anything.
+
+        Args:
+            session_id: The session.
+
+        Returns:
+            A result with no segments, the current node, its available
+            actions and whether it is an end node.
+        """
+        event = InputEvent.start()
+        state = self.get_session(session_id)
+        if state is None:
+            return TurnResult(session_id=session_id, event=event, error=SESSION_NOT_FOUND)
+        result = TurnResult(session_id=session_id, event=event)
+        return self._finish(state, result, time.perf_counter())
+
+    async def _run_turn(
+        self, state: GameState, event: InputEvent, sink: SegmentSink | None
+    ) -> TurnResult:
+        """The body of ``process_turn`` for a session that exists."""
+        start_time = time.perf_counter()
+        result = TurnResult(session_id=state.session_id, event=event)
+        step_times = result.step_latencies
+
+        if event.lat is not None:
+            state.player_lat = event.lat
+            state.player_lon = event.lon
+
+        node = self.scenario.get_node(state.current_node_id)
+        if node is None:
+            result.error = f"Node '{state.current_node_id}' not found in scenario."
+            return result
+
+        player_line = ""
+        context = ""
+        if event.kind == InputKind.SIGNAL:
+            if event.signal != Signal.START or state.started:
+                return self._finish(state, result, start_time)
+            state.started = True
+            t0 = time.perf_counter()
+            self._apply_entry(state, node, result)
+            beats = [_Beat(node=node, kind="opening" if node.opening_text else "arrival")]
+            beats += self._follow_auto(state, node, result)
+            step_times["mechanics"] = (time.perf_counter() - t0) * 1000
+        else:
+            player_line = self._player_line(event, node)
+            state.record_dialog("player", player_line, node_id=node.id)
+            context = await self._scene_context(state, node, step_times)
+            resolution = await self._resolve_turn(state, node, event, result)
+            result.resolution = resolution
+            if resolution.moved:
+                target = self.scenario.nodes[resolution.node_id]
+                beats = [_Beat(node=target, kind="opening" if target.opening_text else "reply")]
+                beats += self._follow_auto(state, target, result)
+            else:
+                beats = [_Beat(node=node, kind="listen" if node.opening_text else "reply")]
+
+        t0 = time.perf_counter()
+        step_times.setdefault("content_filter", 0.0)
+        dice = result.resolution.dice if result.resolution else None
+        for beat in beats:
+            await self._narrate_beat(state, beat, player_line, dice, context, result, sink)
+        step_times["llm_gen"] = (time.perf_counter() - t0) * 1000
+        return self._finish(state, result, start_time)
+
+    def _finish(self, state: GameState, result: TurnResult, start_time: float) -> TurnResult:
+        """Fill in where the session stands after the turn.
+
+        Args:
+            state: The session state after the turn.
+            result: The result to complete.
+            start_time: ``time.perf_counter()`` at the start of the turn.
+
+        Returns:
+            The completed result.
+        """
+        node = self.scenario.get_node(state.current_node_id)
+        result.node_id = state.current_node_id
+        if node is not None:
+            result.available_actions = [
+                {"id": a.id, "label": a.label} for a in node.get_available_actions(state)
+            ]
+        result.effects = [e for e in result.effects if e]
+        result.checkpoint = any(self.scenario.nodes[n].is_checkpoint for n in result.path)
+        result.ended = state.current_node_id in self.scenario.end_nodes
+        result.latency_ms = int((time.perf_counter() - start_time) * 1000)
+        return result
+
+    def _player_line(self, event: InputEvent, node: NarrativeNode) -> str:
+        """The words recorded and narrated for a player input.
+
+        Args:
+            event: A ``say`` or ``choose`` input.
+            node: The node the turn starts in.
+
+        Returns:
+            The player's text, or for a ``choose`` without text the chosen
+            action's label (its id when the node has no such action).
+        """
+        if event.text or event.kind == InputKind.SAY:
+            return event.text
+        for action in node.actions:
+            if action.id == event.action_id:
+                return action.label
+        return event.action_id
+
+    def _apply_entry(self, state: GameState, node: NarrativeNode, result: TurnResult) -> None:
+        """Enter a node: run its ``on_enter`` effects and mark the visit.
+
+        The session's node must already be ``node``. Called exactly once per
+        entry, from the transition, an ``auto_next`` hop or the start signal.
+
+        Args:
+            state: The session state.
+            node: The node entered.
+            result: The turn result; the node and the effects are added.
+        """
+        result.path.append(node.id)
+        for c in node.on_enter:
+            result.effects.append(c.apply(state))
+        state.visit_location(node.id, node.title)
+
+    def _follow_auto(
+        self, state: GameState, node: NarrativeNode, result: TurnResult
+    ) -> list[_Beat]:
+        """Follow ``auto_next`` from a node the session has just entered.
+
+        Each hop goes through the same entry as an action's transition: the
+        target's entry conditions are checked first, and a refused or missing
+        target stops the chain where it is and is logged and reported. The
+        chain stops on an end node and after as many hops as the scenario has
+        nodes.
+
+        Args:
+            state: The session state, standing on ``node``.
+            node: The node just entered.
+            result: The turn result; entered nodes, effects and blocked
+                targets are added.
+
+        Returns:
+            One narration beat per node entered, with the source node's
+            ``auto_delay_seconds`` as its pause.
+        """
+        beats: list[_Beat] = []
+        for _ in range(len(self.scenario.nodes)):
+            if not node.auto_next or node.actions or node.id in self.scenario.end_nodes:
+                return beats
+            target = self.scenario.get_node(node.auto_next)
+            if target is None or not target.can_enter(state):
+                result.blocked.append(node.auto_next)
+                logger.warning(
+                    "Transition blocked: auto_next from %s cannot enter %s", node.id, node.auto_next
+                )
+                return beats
+            state.current_node_id = target.id
+            state.turns_in_node = 0
+            self._apply_entry(state, target, result)
+            beats.append(_Beat(
+                node=target,
+                kind="opening" if target.opening_text else "arrival",
+                delay_seconds=node.auto_delay_seconds,
+            ))
+            node = target
+        logger.error("auto_next chain stopped after %d hops at %s", len(self.scenario.nodes), node.id)
+        return beats
+
+    async def _narrate_beat(
+        self,
+        state: GameState,
+        beat: _Beat,
+        player_line: str,
+        dice: SkillCheckResult | None,
+        context: str,
+        result: TurnResult,
+        sink: SegmentSink | None,
+    ) -> None:
+        """Speak one beat and record what was spoken.
+
+        Args:
+            state: The session state.
+            beat: What to say and in which node's voice.
+            player_line: The player's line, for a reply.
+            dice: The turn's skill check, for a reply.
+            context: The geofence and ambient lines, for a reply.
+            result: The turn result; the segment is added when it has text.
+            sink: The consumer of speech, or None.
+        """
+        node = beat.node
+        voice = node.voice
+        if beat.kind == "opening":
+            segment = Segment(
+                source=SegmentSource.AUTHORED, node_id=node.id, speaker=voice.character_name,
+                text=node.opening_text, delay_seconds=beat.delay_seconds,
+            )
+            state.record_dialog(voice.character_name, node.opening_text, node_id=node.id, emotion=voice.emotion)
+            await self._emit(segment, None, sink)
+        elif beat.kind == "listen":
+            segment = Segment(
+                source=SegmentSource.AUTHORED, kind=SegmentKind.LISTEN, node_id=node.id,
+                speaker=voice.character_name, text=self.scenario.listen_line,
+            )
+            if segment.text:
+                await self._emit(segment, None, sink)
+        else:
+            if beat.kind == "reply":
+                messages = self._build_messages(state, node, player_line, dice, context)
+            else:
+                messages = self._build_messages(state, node, ARRIVAL_DIRECTION, None, "")
+            segment = Segment(
+                source=SegmentSource.GENERATED, node_id=node.id, speaker=voice.character_name,
+                delay_seconds=beat.delay_seconds,
+            )
+            spoken: list[str] = []
+            await self._emit(segment, self._sentences(node, messages, spoken, result), sink)
+            segment.text = " ".join(spoken)
+            if segment.text:
+                state.record_dialog(voice.character_name, segment.text, node_id=node.id, emotion=voice.emotion)
+        if segment.text:
+            result.segments.append(segment)
+
+    @staticmethod
+    async def _emit(
+        segment: Segment, stream: AsyncIterator[str] | None, sink: SegmentSink | None
+    ) -> None:
+        """Hand a segment to the sink, or read its stream when there is none.
+
+        An exception in the sink is logged and swallowed: the turn is already
+        resolved and written, so a speech failure must not lose it.
+
+        Args:
+            segment: The segment.
+            stream: The guarded sentences of a generated segment, else None.
+            sink: The consumer of speech, or None.
+        """
+        try:
+            if sink is not None:
+                await sink(segment, stream)
+            elif stream is not None:
+                async for _ in stream:
+                    pass
+        except Exception as exc:
+            logger.error("Speech failed in %s: %s", segment.node_id, exc)
+        finally:
+            if stream is not None:
+                await stream.aclose()
+
+    async def _sentences(
+        self,
+        node: NarrativeNode,
+        messages: list[dict[str, str]],
+        spoken: list[str],
+        result: TurnResult,
+    ) -> AsyncIterator[str]:
+        """Stream the narrator's answer sentence by sentence through the guard.
+
+        Each sentence is checked by the content filter (the global blocks and
+        the node's ``forbidden_topics``) before it is yielded. A blocked
+        sentence is replaced by the scenario's ``fallback_line``, or dropped
+        when there is none, and the event is logged and added to the result.
+        When the model fails before anything was yielded, the fallback line
+        is yielded instead; when it fails later, nothing is added.
+
+        Args:
+            node: The node being narrated.
+            messages: The narrator's message list.
+            spoken: Filled with every sentence yielded, in order.
+            result: The turn result; guard events and filter time are added.
+
+        Yields:
+            Sentences ready for speech.
+        """
+        content_filter = ContentFilter(node.forbidden_topics)
+        chunks = self.llm.generate_text_stream(messages=messages, max_tokens=self._max_tokens(node))
+        sentences = split_sentences(chunks)
+        try:
+            async for sentence in sentences:
+                t0 = time.perf_counter()
+                checked = content_filter.check(sentence)
+                result.step_latencies["content_filter"] += (time.perf_counter() - t0) * 1000
+                if checked.passed:
+                    sentence = checked.text
+                else:
+                    logger.warning("Guard %s replaced a sentence in %s", checked.reason, node.id)
+                    result.guard_events.append(
+                        GuardEvent(kind=checked.reason, node_id=node.id, sentence=sentence)
+                    )
+                    sentence = self.scenario.fallback_line
+                    if not sentence:
+                        continue
+                spoken.append(sentence)
+                yield sentence
+        except Exception as exc:
+            logger.error("LLM stream error: %s", exc)
+            if not spoken:
+                fallback = self._generate_fallback()
+                if fallback:
+                    spoken.append(fallback)
+                    yield fallback
+        finally:
+            await sentences.aclose()
+
+    # ----- Thin wrappers -----
 
     async def process_input(
         self,
@@ -235,91 +593,21 @@ class GaldrEngine:
         player_lat: float | None = None,
         player_lon: float | None = None,
     ) -> EngineResponse:
-        """Process player input and return a complete engine response."""
-        start_time = time.perf_counter()
-        step_times: dict[str, float] = {}
+        """Run a player turn and synthesize all its speech in one block.
 
-        state = self.get_session(session_id)
-        if not state:
-            return EngineResponse(text="Session not found.", latency_ms=0)
+        Args:
+            session_id: The session.
+            player_input: The player's line.
+            player_lat: Player latitude when on location.
+            player_lon: Player longitude when on location.
 
-        if player_lat is not None:
-            state.player_lat = player_lat
-            state.player_lon = player_lon
-
-        node = self.scenario.get_node(state.current_node_id)
-        if not node:
-            return EngineResponse(
-                text=f"Node '{state.current_node_id}' not found in scenario.",
-                latency_ms=0,
-            )
-
-        state.record_dialog("player", player_input, node_id=node.id)
-
-        combined_context = await self._scene_context(state, node, step_times)
-        resolution = await self._resolve_turn(state, node, player_input, step_times)
-        node = self.scenario.get_node(resolution.node_id) or node
-        dice_result = resolution.dice
-        state_changes = resolution.effects
-
-        # Step 5: LLM generation
-        t0 = time.perf_counter()
-        ai_response = await self._generate_response(
-            state, node, player_input, dice_result, combined_context
+        Returns:
+            The turn as an ``EngineResponse`` with audio.
+        """
+        result = await self.process_turn(
+            session_id, InputEvent.say(player_input, player_lat, player_lon)
         )
-        step_times["llm_gen"] = (time.perf_counter() - t0) * 1000
-
-        # Step 6: Content filter
-        t0 = time.perf_counter()
-        content_filter = ContentFilter(node.forbidden_topics)
-        filter_result = content_filter.check(ai_response)
-        final_text = filter_result.text
-        step_times["content_filter"] = (time.perf_counter() - t0) * 1000
-
-        if final_text:
-            state.record_dialog(
-                node.voice.character_name, final_text,
-                node_id=node.id, emotion=node.voice.emotion,
-            )
-
-        # Step 7: TTS
-        t0 = time.perf_counter()
-        audio = b""
-        voice_params = VoiceParams(
-            character_name=node.voice.character_name,
-            emotion=node.voice.emotion,
-            style=node.voice.style,
-        )
-        
-        if state.player_lat and node.geo_lat:
-            player_point = GeoPoint(state.player_lat, state.player_lon or 0)
-            prox = check_proximity(player_point, node)
-            if prox:
-                voice_params.reverb = calculate_reverb(
-                    prox.distance_meters, node.geo_radius_meters
-                )
-        
-        audio = await self.tts.synthesize(final_text, voice_params) if final_text else b""
-        step_times["tts"] = (time.perf_counter() - t0) * 1000
-
-        available = node.get_available_actions(state)
-        action_list = [{"id": a.id, "label": a.label} for a in available]
-
-        latency = int((time.perf_counter() - start_time) * 1000)
-        logger.info(f"Response generated in {latency}ms (session: {session_id})")
-
-        return EngineResponse(
-            text=final_text,
-            audio=audio,
-            node_id=node.id,
-            available_actions=action_list,
-            dice_result=dice_result,
-            state_changes=[s for s in state_changes if s],
-            latency_ms=latency,
-            step_latencies=step_times
-        )
-
-    # ----- Streaming input processing -----
+        return await self._respond(result)
 
     async def process_input_stream(
         self,
@@ -327,171 +615,128 @@ class GaldrEngine:
         player_input: str,
         player_lat: float | None = None,
         player_lon: float | None = None,
-    ):
-        """Run steps 1-4 (GPS, intent, mechanics, transition) and return immediately.
+    ) -> tuple[EngineResponse, AsyncIterator[str]]:
+        """Run a player turn and return its speech as a stream of pieces.
 
-        Returns (EngineResponse, async_token_generator).
-        The token generator is LAZY — no LLM call happens until the caller
-        iterates it. If the caller discards the generator (e.g. because the
-        new node has scripted opening_text), no LLM call is made at all.
+        The turn runs to its end before this returns; the stream replays the
+        turn's speech: an authored segment as one piece, a generated segment
+        sentence by sentence. Callers that want speech while the model is
+        still writing pass a sink to ``process_turn`` instead.
 
-        TTFA improvement: callers pipe the token generator through
-        galdr.utils.sentence_splitter.split_sentences and speak each
-        sentence as it completes, instead of waiting for the full response.
+        Args:
+            session_id: The session.
+            player_input: The player's line.
+            player_lat: Player latitude when on location.
+            player_lon: Player longitude when on location.
+
+        Returns:
+            The turn without text, and the stream of its speech.
         """
-        start_time = time.perf_counter()
-        step_times: dict[str, float] = {}
+        pieces: list[str] = []
 
-        state = self.get_session(session_id)
-        if not state:
-            async def _err():
-                yield "Session not found."
-            return EngineResponse(text="Session not found.", latency_ms=0), _err()
+        async def collect(segment: Segment, stream: AsyncIterator[str] | None) -> None:
+            if stream is None:
+                pieces.append(segment.text)
+                return
+            async for sentence in stream:
+                pieces.append(sentence)
 
-        if player_lat is not None:
-            state.player_lat = player_lat
-            state.player_lon = player_lon
-
-        node = self.scenario.get_node(state.current_node_id)
-        if not node:
-            async def _err2():
-                yield f"Node '{state.current_node_id}' not found."
-            return EngineResponse(latency_ms=0), _err2()
-
-        state.record_dialog("player", player_input, node_id=node.id)
-
-        combined_context = await self._scene_context(state, node, step_times)
-        resolution = await self._resolve_turn(state, node, player_input, step_times)
-        node = self.scenario.get_node(resolution.node_id) or node
-        dice_result = resolution.dice
-        state_changes = resolution.effects
-
-        available = node.get_available_actions(state)
-        pre_latency = int((time.perf_counter() - start_time) * 1000)
-        logger.info("[STREAM] steps 1-4 done in %dms; LLM stream is lazy", pre_latency)
-
-        partial = EngineResponse(
-            text="",
-            audio=b"",
-            node_id=node.id,
-            available_actions=[{"id": a.id, "label": a.label} for a in available],
-            dice_result=dice_result,
-            state_changes=[s for s in state_changes if s],
-            latency_ms=pre_latency,
-            step_latencies=step_times,
+        result = await self.process_turn(
+            session_id, InputEvent.say(player_input, player_lat, player_lon), sink=collect
         )
+        if result.error:
+            pieces = [result.error]
 
-        return partial, self._generate_response_stream(
-            state, node, player_input, dice_result, combined_context
-        )
+        async def replay() -> AsyncIterator[str]:
+            for piece in pieces:
+                yield piece
 
-    async def _generate_response_stream(
-        self,
-        state: GameState,
-        node: NarrativeNode,
-        player_input: str,
-        dice_result,
-        context: str,
-    ):
-        """Async generator — yields LLM tokens as they arrive.
-
-        Records dialog to state once the stream is complete or abandoned, and
-        only what was yielded. When the model fails before anything was
-        yielded, the scenario's fallback line is yielded instead; when it fails
-        after text was already yielded, nothing is added.
-        """
-        messages = self._build_messages(state, node, player_input, dice_result, context)
-        max_tokens = self._max_tokens(node)
-        collected: list[str] = []
-
-        try:
-            async for chunk in self.llm.generate_text_stream(messages=messages, max_tokens=max_tokens):
-                collected.append(chunk)
-                yield chunk
-
-        except Exception as e:
-            logger.error("LLM stream error: %s", e)
-            if not collected:
-                fallback = self._generate_fallback()
-                if fallback:
-                    collected.append(fallback)
-                    yield fallback
-        finally:
-            if collected:
-                full_text = "".join(collected)
-                state.record_dialog(
-                    node.voice.character_name, full_text,
-                    node_id=node.id, emotion=node.voice.emotion,
-                )
-
-    # ----- Node entry -----
+        partial = self._response_without_speech(result)
+        return partial, replay()
 
     async def enter_node(self, session_id: str) -> EngineResponse:
-        """Trigger a node's opening text — called on first visit or after a transition."""
-        start_time = time.perf_counter()
-        step_times: dict[str, float] = {}
+        """Send the start signal and synthesize the speech in one block.
 
-        state = self.get_session(session_id)
-        if not state:
-            return EngineResponse(text="Session not found.")
+        The first call enters the current node: its ``on_enter`` effects run,
+        its opening is read or generated and any ``auto_next`` is followed.
+        Later calls only read the scene and say nothing.
 
-        node = self.scenario.get_node(state.current_node_id)
-        if not node:
-            return EngineResponse(text="Node not found.")
+        Args:
+            session_id: The session.
 
+        Returns:
+            The turn as an ``EngineResponse`` with audio.
+        """
+        return await self._respond(await self.process_turn(session_id, InputEvent.start()))
+
+    def _response_without_speech(self, result: TurnResult) -> EngineResponse:
+        """Convert a turn result to the older response shape, without audio."""
+        if result.error:
+            return EngineResponse(text=result.error)
+        return EngineResponse(
+            text="",
+            node_id=result.node_id,
+            available_actions=result.available_actions,
+            dice_result=result.dice,
+            state_changes=result.effects,
+            latency_ms=result.latency_ms,
+            step_latencies=result.step_latencies,
+        )
+
+    async def _respond(self, result: TurnResult) -> EngineResponse:
+        """Convert a turn result to the older response shape and synthesize it.
+
+        A speech failure is logged and gives empty audio; the response still
+        carries the turn.
+
+        Args:
+            result: The finished turn.
+
+        Returns:
+            The response with the turn's text and audio.
+        """
+        response = self._response_without_speech(result)
+        if result.error:
+            return response
+        response.text = result.text
         t0 = time.perf_counter()
-        state_changes: list[str] = []
-        for c in node.on_enter:
-            state_changes.append(c.apply(state))
-        state.visit_location(node.id, node.title)
-        step_times["mechanics"] = (time.perf_counter() - t0) * 1000
+        response.audio = await self._synthesize(result)
+        response.step_latencies["tts"] = (time.perf_counter() - t0) * 1000
+        response.latency_ms += int(response.step_latencies["tts"])
+        logger.info("Response generated in %dms (session: %s)", response.latency_ms, result.session_id)
+        return response
 
-        # Use the scripted opening text if one exists; otherwise generate
-        t0 = time.perf_counter()
-        if node.opening_text:
-            text = node.opening_text
-        else:
-            text = await self._generate_response(
-                state, node,
-                "[Spelaren anländer till denna plats. Beskriv scenen och bjud in till interaktion.]",
-                None, "",
-            )
-        step_times["llm_gen"] = (time.perf_counter() - t0) * 1000
+    async def _synthesize(self, result: TurnResult) -> bytes:
+        """Speech for a turn's whole text in the voice of the node it ends in.
 
-        t0 = time.perf_counter()
-        content_filter = ContentFilter(node.forbidden_topics)
-        filter_result = content_filter.check(text)
-        final_text = filter_result.text
-        step_times["content_filter"] = (time.perf_counter() - t0) * 1000
+        Args:
+            result: The finished turn.
 
-        if final_text:
-            state.record_dialog(
-                node.voice.character_name, final_text,
-                node_id=node.id, emotion=node.voice.emotion,
-            )
-
-        t0 = time.perf_counter()
-        audio = b""
+        Returns:
+            The audio, or empty bytes when there is no text or synthesis fails.
+        """
+        text = result.text
+        node = self.scenario.get_node(result.node_id)
+        state = self.get_session(result.session_id)
+        if not text or node is None or state is None:
+            return b""
         voice_params = VoiceParams(
             character_name=node.voice.character_name,
             emotion=node.voice.emotion,
             style=node.voice.style,
         )
-        audio = await self.tts.synthesize(final_text, voice_params) if final_text else b""
-        step_times["tts"] = (time.perf_counter() - t0) * 1000
-
-        available = node.get_available_actions(state)
-        latency = int((time.perf_counter() - start_time) * 1000)
-
-        return EngineResponse(
-            text=final_text,
-            audio=audio,
-            node_id=node.id,
-            available_actions=[{"id": a.id, "label": a.label} for a in available],
-            state_changes=[s for s in state_changes if s],
-            latency_ms=latency,
-            step_latencies=step_times
-        )
+        if state.player_lat and node.geo_lat:
+            player_point = GeoPoint(state.player_lat, state.player_lon or 0)
+            prox = check_proximity(player_point, node)
+            if prox:
+                voice_params.reverb = calculate_reverb(
+                    prox.distance_meters, node.geo_radius_meters
+                )
+        try:
+            return await self.tts.synthesize(text, voice_params)
+        except Exception as exc:
+            logger.error("Speech synthesis failed after the turn was resolved: %s", exc)
+            return b""
 
     # ----- Internal helpers -----
 
@@ -520,8 +765,8 @@ class GaldrEngine:
         self,
         state: GameState,
         node: NarrativeNode,
-        player_input: str,
-        step_times: dict[str, float],
+        event: InputEvent,
+        result: TurnResult,
     ) -> TurnResolution:
         """Steps 2 to 4: match the input, apply the mechanics, move between nodes.
 
@@ -534,19 +779,32 @@ class GaldrEngine:
         blocked transition is logged and reported. The roll and the stat
         weights still count: the player made the choice.
 
+        A ``choose`` input takes the available action with its id and skips
+        matching; a ``say`` input goes through ``_match_action``.
+
         Args:
             state: The session state; it is changed in place.
             node: The node the turn starts in.
-            player_input: The player's line.
-            step_times: Step latencies in ms; ``intent_match``, ``mechanics``
-                and ``transition`` are added.
+            event: A ``say`` or ``choose`` input.
+            result: The turn result. Step latencies ``intent_match``,
+                ``mechanics`` and ``transition`` are added, and so are the
+                consequences, the entered node with its ``on_enter`` effects
+                and a blocked target.
 
         Returns:
-            What the turn decided.
+            What the turn decided. Its ``effects`` are the action's
+            consequences only.
         """
+        step_times = result.step_latencies
         # Step 2: Intent matching
         t0 = time.perf_counter()
-        matched_action = await self._match_action(player_input, node, state)
+        if event.kind == InputKind.CHOOSE:
+            matched_action = next(
+                (a for a in node.get_available_actions(state) if a.id == event.action_id), None
+            )
+            method = "choose" if matched_action else "none"
+        else:
+            matched_action, method = await self._match_action(event.text, node, state)
         step_times["intent_match"] = (time.perf_counter() - t0) * 1000
 
         # Step 3: Mechanics
@@ -592,22 +850,25 @@ class GaldrEngine:
 
         # Step 4: Node transition
         t0 = time.perf_counter()
+        effects = [s for s in state_changes if s]
+        result.effects.extend(effects)
+        if blocked:
+            result.blocked.append(blocked)
         if next_node_id != state.current_node_id:
             new_node = self.scenario.get_node(next_node_id)
             assert new_node is not None  # checked above, before the consequences
             state.current_node_id = next_node_id
             state.turns_in_node = 0
-            for c in new_node.on_enter:
-                state_changes.append(c.apply(state))
-            state.visit_location(new_node.id, new_node.title)
+            self._apply_entry(state, new_node, result)
         step_times["transition"] = (time.perf_counter() - t0) * 1000
 
         return TurnResolution(
             action=matched_action,
+            method=method,
             dice=dice_result,
             from_node=node.id,
             node_id=state.current_node_id,
-            effects=[s for s in state_changes if s],
+            effects=effects,
             blocked=blocked,
         )
 
@@ -662,29 +923,36 @@ class GaldrEngine:
         player_input: str,
         node: NarrativeNode,
         state: GameState,
-    ) -> NodeAction | None:
+    ) -> tuple[NodeAction | None, str]:
         """Match the player's line to an available action, or to none.
 
         With an intent model, its answer decides: a named action is taken, and
         an explicit "none" leaves the turn in the node without a roll. The
         offline word matcher runs only when the model call fails or its answer
         names nothing known, and when no intent model was passed in.
+
+        Args:
+            player_input: The player's line.
+            node: The node the turn starts in.
+            state: The session state.
+
+        Returns:
+            The matched action or None, and the method that decided:
+            ``intent``, ``offline`` or ``none``.
         """
         available = node.get_available_actions(state)
         if not available:
-            return None
+            return None, "none"
 
-        if self.intent_llm is None:
-            return self._match_action_offline(player_input, available)
-
-        result = await self._match_action_llm(player_input, available)
-        match result.outcome:
-            case IntentOutcome.MATCH:
-                return result.action
-            case IntentOutcome.NONE:
-                return None
-            case _:
-                return self._match_action_offline(player_input, available)
+        if self.intent_llm is not None:
+            result = await self._match_action_llm(player_input, available)
+            match result.outcome:
+                case IntentOutcome.MATCH:
+                    return result.action, "intent"
+                case IntentOutcome.NONE:
+                    return None, "none"
+        action = self._match_action_offline(player_input, available)
+        return action, "offline" if action else "none"
 
     @staticmethod
     def _match_action_offline(
@@ -798,23 +1066,6 @@ class GaldrEngine:
                 return IntentResult(outcome=IntentOutcome.MATCH, action=action)
         logger.warning("Intent model answered %r, which names no available action", raw)
         return IntentResult(outcome=IntentOutcome.ERROR)
-
-    async def _generate_response(
-        self,
-        state: GameState,
-        node: NarrativeNode,
-        player_input: str,
-        dice_result: SkillCheckResult | None,
-        context: str,
-    ) -> str:
-        """Orchestrates LLM generation with current narrative and mechanical context."""
-        messages = self._build_messages(state, node, player_input, dice_result, context)
-        max_tokens = self._max_tokens(node)
-        try:
-            return await self.llm.generate_text(messages=messages, max_tokens=max_tokens)
-        except Exception as e:
-            logger.error(f"LLM error: {e}")
-            return self._generate_fallback()
 
     def _generate_fallback(self) -> str:
         """The line spoken when the narrator model fails.

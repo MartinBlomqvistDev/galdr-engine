@@ -44,7 +44,8 @@ Scenarios are loaded by Python class `Scenario` (Pydantic v2). Every field name 
 | `start_node` | string | yes | Must match a key in `nodes` |
 | `end_nodes` | array of strings | yes | At least one. These nodes end the session. |
 | `default_voice` | VoiceParams | no | Used when a node has no `voice` field |
-| `fallback_line` | string | no | Default `""`. Spoken when the narrator model fails before it has said anything. Write it in the scenario's language and voice, without numbers. Empty means the engine says nothing and logs the error. If the model fails after it has started speaking, nothing is added. |
+| `fallback_line` | string | no | Default `""`. Spoken when the narrator model fails before it has said anything, and in place of a generated sentence the output guard blocks. Write it in the scenario's language and voice, without numbers. Empty means the engine says nothing and logs the error. If the model fails after it has started speaking, nothing is added. |
+| `listen_line` | string | no | Default `"What do you do?"`. Said when the player's input leaves them in a node with `opening_text`, instead of a generated reply. Write it in the scenario's language. Empty says nothing. |
 | `nodes` | object | yes | Keys are node IDs; values are NarrativeNode objects |
 
 ---
@@ -84,7 +85,7 @@ Each value in `nodes` is a node object:
 | `actions` | array of NodeAction | `[]` | What the player can do. Empty = end node or auto-transition. |
 | `on_enter` | array of Consequence | `[]` | State mutations applied automatically when the node is entered, before actions. |
 | `entry_conditions` | array of Condition | `[]` | Node is locked unless all conditions pass. Rarely needed — prefer gating via action conditions. They are checked before the action's consequences: when they refuse the player, the player stays, the action's consequences are not applied (the roll and `stat_weights` still count), and the engine logs the blocked transition. |
-| `auto_next` | string or null | `null` | Node ID to transition to automatically without player input. Use sparingly. |
+| `auto_next` | string or null | `null` | Node ID to transition to automatically without player input. Use sparingly. The engine follows it in the same turn, for every client, through the same entry as an action: the target's `entry_conditions` are checked, its `on_enter` runs once, and a chain of `auto_next` nodes is followed to its end. |
 | `auto_delay_seconds` | float | `0.0` | Seconds to wait before `auto_next` triggers. |
 
 ### End nodes

@@ -371,21 +371,9 @@
         });
         const data = await res.json();
 
-        // Check for node change
-        if (data.node_id !== prevNode && prevNode !== '') {
-          // Get the new node's opening
-          const enterRes = await fetch(`${API}/sessions/${sessionId}/enter`, { method: 'POST' });
-          const enterData = await enterRes.json();
-
-          // Show dice from original response
-          if (data.dice_result) showDice(data.dice_result);
-          data.state_changes.forEach(c => { if (c) addStateChange(c); });
-
-          // Show scene transition + opening text
-          handleResponse(enterData, true);
-        } else {
-          handleResponse(data, false);
-        }
+        // One turn: the response already holds the outcome and any new
+        // scene's opening, so /enter is never called after /input.
+        handleResponse(data, data.node_id !== prevNode && prevNode !== '');
 
         // Update status
         await updateStatus();

@@ -176,6 +176,9 @@ class GameState(BaseModel):
     world: WorldState = Field(default_factory=WorldState)
 
     current_node_id: str = "start"
+    # Set when the start signal has entered the first node, so a second start
+    # signal only reads the scene instead of running on_enter again.
+    started: bool = False
     narrative_flags: NarrativeFlags = Field(default_factory=NarrativeFlags)
     dialog_history: list[DialogEntry] = Field(default_factory=list)
 

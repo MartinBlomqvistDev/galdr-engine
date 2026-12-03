@@ -145,23 +145,19 @@ def test_calloused_prompts_cover_every_node():
 
 def test_calloused_message_goldens_cover_every_turn():
     rendered = _render_calloused()
+    kinds: set[str] = set()
     for seed in CALLOUSED_SEEDS:
         journal = json.loads(rendered[f"journals/seed_{seed:02d}.json"])
         log = json.loads(rendered[f"messages/journals/seed_{seed:02d}.json"])
         assert [t["turn"] for t in log["turns"]] == [t["turn"] for t in journal["turns"]]
-        for entry in log["turns"]:
-            if entry["kind"] == "choose":
-                assert len(entry["calls"]) == 1, (seed, entry["turn"])
+        for entry, turn in zip(log["turns"], journal["turns"]):
+            generated = [s for s in turn["speech"] if s.startswith("generated:")]
+            assert len(entry["calls"]) == len(generated), (seed, entry["turn"])
+            kinds.update(s.split(":")[0] for s in turn["speech"])
             for call in entry["calls"]:
                 roles = [m["role"] for m in call["messages"]]
                 assert roles[0] == "system" and roles[-1] == "user", (seed, entry["turn"])
-    narrated = {
-        call["narrated"]
-        for rel, content in rendered.items() if rel.startswith("messages/journals/")
-        for entry in json.loads(content)["turns"]
-        for call in entry["calls"]
-    }
-    assert narrated == {True, False}
+    assert kinds == {"authored", "generated"}
 
 
 def test_kvall1_goldens_match():

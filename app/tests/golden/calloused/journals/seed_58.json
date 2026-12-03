@@ -6,8 +6,6 @@
   "end": "end_node",
   "node_sequence": [
     "crater_investigation",
-    "the_fall",
-    "facility_scan",
     "the_dark",
     "cryo_room",
     "cryo_corridor",
@@ -25,6 +23,12 @@
     {
       "turn": 0,
       "kind": "enter",
+      "path": [
+        "crater_investigation"
+      ],
+      "speech": [
+        "authored:narration:crater_investigation"
+      ],
       "node": "crater_investigation",
       "changes": {
         "time_of_day": "dawn",
@@ -44,42 +48,32 @@
       ],
       "action": "call_to_lo",
       "dice": null,
-      "node": "the_fall",
+      "path": [
+        "the_fall",
+        "facility_scan",
+        "the_dark"
+      ],
+      "speech": [
+        "authored:narration:the_fall",
+        "authored:narration:facility_scan",
+        "authored:narration:the_dark"
+      ],
+      "node": "the_dark",
       "changes": {
-        "node": "the_fall",
+        "node": "the_dark",
         "pressure": 1,
         "stat_accumulator.charisma": 1.5,
         "flags.lo_heard_you_go": true,
         "flags.fell_through": true,
         "locations.facility": 1,
-        "locations.the_fall": 1
-      },
-      "prompt_sha256": "4fcf53049913d6e14919c471eed4954a073e064cf3fbc021ebf06c9c685fa651"
-    },
-    {
-      "turn": 2,
-      "kind": "auto",
-      "from": "the_fall",
-      "node": "facility_scan",
-      "changes": {
-        "node": "facility_scan",
-        "locations.facility_scan": 1
-      },
-      "prompt_sha256": "125523dafe4aa35c202ddcccd57958a829ff48b7ce809e3a8afdd5903f9f34fe"
-    },
-    {
-      "turn": 3,
-      "kind": "auto",
-      "from": "facility_scan",
-      "node": "the_dark",
-      "changes": {
-        "node": "the_dark",
+        "locations.the_fall": 1,
+        "locations.facility_scan": 1,
         "locations.the_dark": 1
       },
       "prompt_sha256": "655024f1a9a79e1f5f3ff29ed2f1df7e6ad776b74e761478cb3d50550babccc7"
     },
     {
-      "turn": 4,
+      "turn": 2,
       "kind": "choose",
       "from": "the_dark",
       "available": [
@@ -105,6 +99,12 @@
         "natural_20": false,
         "natural_1": false
       },
+      "path": [
+        "cryo_room"
+      ],
+      "speech": [
+        "generated:narration:cryo_room"
+      ],
       "node": "cryo_room",
       "changes": {
         "node": "cryo_room",
@@ -115,7 +115,7 @@
       "prompt_sha256": "fa9a291310ab7073af9c88ab086a1f38e7cbfc4cc8796c369be46eb48920760e"
     },
     {
-      "turn": 5,
+      "turn": 3,
       "kind": "choose",
       "from": "cryo_room",
       "available": [
@@ -127,6 +127,12 @@
       ],
       "action": "walk_the_row",
       "dice": null,
+      "path": [
+        "cryo_corridor"
+      ],
+      "speech": [
+        "generated:narration:cryo_corridor"
+      ],
       "node": "cryo_corridor",
       "changes": {
         "node": "cryo_corridor",
@@ -137,7 +143,7 @@
       "prompt_sha256": "7584abc18b708d268ce062a9d46e2da6ec71079976f16d9885719c60236e84fa"
     },
     {
-      "turn": 6,
+      "turn": 4,
       "kind": "choose",
       "from": "cryo_corridor",
       "available": [
@@ -146,6 +152,10 @@
       ],
       "action": "stop_and_look",
       "dice": null,
+      "path": [],
+      "speech": [
+        "generated:narration:cryo_corridor"
+      ],
       "node": "cryo_corridor",
       "changes": {
         "stat_accumulator.wisdom": 1.0
@@ -153,7 +163,7 @@
       "prompt_sha256": "7584abc18b708d268ce062a9d46e2da6ec71079976f16d9885719c60236e84fa"
     },
     {
-      "turn": 7,
+      "turn": 5,
       "kind": "choose",
       "from": "cryo_corridor",
       "available": [
@@ -162,6 +172,12 @@
       ],
       "action": "continue_to_console",
       "dice": null,
+      "path": [
+        "console_chamber"
+      ],
+      "speech": [
+        "authored:narration:console_chamber"
+      ],
       "node": "console_chamber",
       "changes": {
         "node": "console_chamber",
@@ -171,7 +187,7 @@
       "prompt_sha256": "2bb880599e7523ff5e44e388c99de536ae70a353bf431417157d07515a592354"
     },
     {
-      "turn": 8,
+      "turn": 6,
       "kind": "choose",
       "from": "console_chamber",
       "available": [
@@ -183,6 +199,12 @@
       ],
       "action": "take_the_data_card",
       "dice": null,
+      "path": [
+        "proximity_auth"
+      ],
+      "speech": [
+        "authored:narration:proximity_auth"
+      ],
       "node": "proximity_auth",
       "changes": {
         "node": "proximity_auth",
@@ -199,7 +221,7 @@
       "prompt_sha256": "1af983997eb99ea3a4e315175816de0a835eade8435b2b3463180f667e1c994e"
     },
     {
-      "turn": 9,
+      "turn": 7,
       "kind": "choose",
       "from": "proximity_auth",
       "available": [
@@ -209,6 +231,10 @@
       ],
       "action": "read_the_screen",
       "dice": null,
+      "path": [],
+      "speech": [
+        "authored:listen:proximity_auth"
+      ],
       "node": "proximity_auth",
       "changes": {
         "stat_accumulator.intelligence": 3.3
@@ -216,7 +242,7 @@
       "prompt_sha256": "1af983997eb99ea3a4e315175816de0a835eade8435b2b3463180f667e1c994e"
     },
     {
-      "turn": 10,
+      "turn": 8,
       "kind": "choose",
       "from": "proximity_auth",
       "available": [
@@ -226,6 +252,12 @@
       ],
       "action": "leave",
       "dice": null,
+      "path": [
+        "the_ascent"
+      ],
+      "speech": [
+        "generated:narration:the_ascent"
+      ],
       "node": "the_ascent",
       "changes": {
         "node": "the_ascent",
@@ -236,7 +268,7 @@
       "prompt_sha256": "f9825ab69d483a8d9b09b2d54d04cc0cf36f96e9ee572099a4f668c4b44027be"
     },
     {
-      "turn": 11,
+      "turn": 9,
       "kind": "choose",
       "from": "the_ascent",
       "available": [
@@ -246,6 +278,12 @@
       ],
       "action": "look_back_down",
       "dice": null,
+      "path": [
+        "shaft_look_down"
+      ],
+      "speech": [
+        "generated:narration:shaft_look_down"
+      ],
       "node": "shaft_look_down",
       "changes": {
         "node": "shaft_look_down",
@@ -256,7 +294,7 @@
       "prompt_sha256": "2bcae4736d97223e954c72481584183e0dca3211006bc62ed2121ad1c503f373"
     },
     {
-      "turn": 12,
+      "turn": 10,
       "kind": "choose",
       "from": "shaft_look_down",
       "available": [
@@ -265,6 +303,12 @@
       ],
       "action": "surface_now",
       "dice": null,
+      "path": [
+        "crater_surface"
+      ],
+      "speech": [
+        "authored:narration:crater_surface"
+      ],
       "node": "crater_surface",
       "changes": {
         "node": "crater_surface",
@@ -274,7 +318,7 @@
       "prompt_sha256": "25d7d8ea0dd95a56e0293b2f10f9abb947bdd8b845017bcda51707f4a3d78a75"
     },
     {
-      "turn": 13,
+      "turn": 11,
       "kind": "choose",
       "from": "crater_surface",
       "available": [
@@ -283,6 +327,12 @@
       ],
       "action": "face_lo",
       "dice": null,
+      "path": [
+        "lo_aftermath"
+      ],
+      "speech": [
+        "generated:narration:lo_aftermath"
+      ],
       "node": "lo_aftermath",
       "changes": {
         "node": "lo_aftermath",
@@ -292,7 +342,7 @@
       "prompt_sha256": "d88116a56a8effb5b10cd1514ba2d14a55e0025202a8d9628521e30f521eeb8b"
     },
     {
-      "turn": 14,
+      "turn": 12,
       "kind": "choose",
       "from": "lo_aftermath",
       "available": [
@@ -303,6 +353,12 @@
       ],
       "action": "tell_lo_what_you_found",
       "dice": null,
+      "path": [
+        "prologue_close"
+      ],
+      "speech": [
+        "authored:narration:prologue_close"
+      ],
       "node": "prologue_close",
       "changes": {
         "node": "prologue_close",

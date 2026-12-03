@@ -308,7 +308,7 @@ class NarrativeNode(BaseModel):
     geo_radius_meters: float = 50.0
 
     entry_conditions: list[Condition] = Field(default_factory=list)
-    on_enter: list[Consequence] = Field(default_factory=list)  # run when node is first entered
+    on_enter: list[Consequence] = Field(default_factory=list)  # run once on every entry
 
     # Checkpoint — saves GameState to disk on entry (Neural Sync)
     is_checkpoint: bool = False
@@ -343,6 +343,8 @@ class Scenario(BaseModel):
     end_nodes: list[str] = Field(default_factory=list)
 
     global_system_prompt: str = ""  # applied to every node as the base layer
+    # Said when input leaves the player in a node with scripted opening text.
+    listen_line: str = "What do you do?"
     # Spoken when the narrator model fails. Empty means the engine says nothing.
     fallback_line: str = ""
     default_voice: VoiceParams = Field(default_factory=VoiceParams)

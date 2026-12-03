@@ -17,6 +17,7 @@ import asyncio
 import logging
 import re
 import sys
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Protocol
 
@@ -45,6 +46,7 @@ from galdr.services.azure_service import (
 )
 from galdr.services.elevenlabs_service import ElevenLabsTTSService
 from galdr.core.state import GameState
+from galdr.core.turn import InputEvent, Segment, SegmentKind, TurnResult
 from galdr.services.interfaces import LLMService, TTSService, VoiceParams
 
 logging.basicConfig(
@@ -309,6 +311,10 @@ async def voice_loop(
 ) -> None:
     """Play a scenario by voice until an end node, a quit word or Ctrl+C.
 
+    The loop holds no game rules: it sends what it hears to
+    ``GaldrEngine.process_turn``, speaks the segments as they come, saves when
+    the result reports a checkpoint and stops when it reports the end.
+
     Args:
         scenario_path: The scenario JSON.
         llm: The narrator model.
@@ -325,12 +331,24 @@ async def voice_loop(
         intent_llm=intent_llm,
     )
 
+    async def sink(segment: Segment, stream: AsyncIterator[str] | None) -> None:
+        """Speak one segment: a scripted block at once, generated text as it streams."""
+        node = scenario.get_node(segment.node_id)
+        voice = _node_voice(node) if node else _NARRATOR_VOICE
+        if segment.delay_seconds:
+            await asyncio.sleep(segment.delay_seconds)
+        if stream is not None:
+            await narrate_stream(tts, stream, voice)
+        elif segment.kind == SegmentKind.LISTEN:
+            await speak(tts, segment.text, voice)
+        else:
+            await narrate_sentences(tts, segment.text, voice)
+
     print("\n" + "=" * 50)
     print("              CALLOUSED")
     print("=" * 50)
 
     # 3. Resume from checkpoint or start fresh
-    resuming = False
     saved_state = None
     if checkpoint_exists(scenario.id):
         try:
@@ -346,6 +364,7 @@ async def voice_loop(
                 return
             delete_checkpoint(scenario.id)
 
+    result: TurnResult | None = None
     if saved_state is not None:
         await speak(tts, "A previous session was found. Do you want to continue from your last checkpoint? Say yes or no.", _NARRATOR_VOICE)
         print("\n[Listening for resume choice...]")
@@ -353,73 +372,47 @@ async def voice_loop(
         if resume_answer.lower().strip().startswith("y"):
             engine.sessions[saved_state.session_id] = saved_state
             state = saved_state
-            resuming = True
             logger.info(
                 "[RESUME] Continuing as %s at node %s, seed %s",
                 state.character.name, state.current_node_id, state.rng_seed,
             )
             await speak(tts, f"Welcome back, {state.character.name}. Biometrics confirmed.", _NARRATOR_VOICE)
+            result = engine.read_turn(state.session_id)
         else:
             delete_checkpoint(scenario.id)
             state = engine.create_session()
     else:
         state = engine.create_session()
 
-    # 4. Opening Narration — sentence-level playback; barge-in per sentence
-    pending_input = ""
-    if not resuming:
-        initial_response = await engine.enter_node(state.session_id)
-        opening_node = scenario.get_node(state.current_node_id)
-        opening_voice = _node_voice(opening_node) if opening_node else _NARRATOR_VOICE
-        pending_input = await narrate_sentences(tts, initial_response.text, opening_voice)
-        if pending_input:
-            logger.info("[BARGE-IN during opening] captured: %s", pending_input)
+    # 4. Opening: the start signal enters the first node
+    if result is None:
+        result = await engine.process_turn(state.session_id, InputEvent.start(), sink=sink)
 
     # 5. Main Loop
     while True:
-        state = engine.get_session(state.session_id)
-        current_node = scenario.get_node(state.current_node_id)
-        if not current_node:
+        if result.error:
+            logger.error("[TURN] %s", result.error)
+            break
+        if result.checkpoint:
+            # Neural Sync: the engine reports entering a checkpoint node
+            await _checkpoint(tts, engine.get_session(state.session_id), scenario.id)
+        if result.ended:
             break
 
-        # End node — opening already spoken, just exit
-        if state.current_node_id in scenario.end_nodes:
-            break
-
-        # Determine player input
-        if pending_input:
-            # Player already spoke during narration — use it directly
-            user_input = pending_input
-            pending_input = ""
-            logger.info("[INPUT from barge-in]: %s", user_input)
-        elif not current_node.actions and current_node.auto_next:
-            # Auto-transition node — no player input required
-            logger.info("[AUTO_NEXT] %s -> %s (delay=%.1fs)", current_node.id, current_node.auto_next, current_node.auto_delay_seconds)
-            print(f"\n[AUTO] {current_node.id} -> {current_node.auto_next} in {current_node.auto_delay_seconds:.0f}s")
-            state.current_node_id = current_node.auto_next
-            enter_task = asyncio.create_task(engine.enter_node(state.session_id))
-            await asyncio.sleep(current_node.auto_delay_seconds)
-            response = await enter_task
-            next_node = scenario.get_node(state.current_node_id)
-            if next_node:
-                voice = _node_voice(next_node)
-                pending_input = await narrate_sentences(tts, response.text, voice)
-                if next_node.is_checkpoint:
-                    await _checkpoint(tts, state, scenario.id)
-            continue
-        elif current_node.actions:
-            print(f"\n[Listening — node: {current_node.id}]")
-            await speak(tts, "What do you do?", _node_voice(current_node))
-            user_input = await stt.listen_from_mic()
+        listen_voice = _node_voice(scenario.get_node(result.node_id))
+        if result.available_actions:
+            print(f"\n[Listening, node: {result.node_id}]")
+            await speak(tts, "What do you do?", listen_voice)
         else:
             print("\n[Listening...]")
-            user_input = await stt.listen_from_mic()
+        user_input = await stt.listen_from_mic()
 
         if not user_input:
-            logger.info("[LISTEN] no input detected — re-prompting")
-            await speak(tts, "What do you do?", _node_voice(current_node))
+            logger.info("[LISTEN] no input detected; re-prompting")
+            await speak(tts, "What do you do?", listen_voice)
             user_input = await stt.listen_from_mic()
             if not user_input:
+                result = engine.read_turn(state.session_id)
                 continue
 
         if user_input.lower().strip() in ["quit", "exit", "stop"]:
@@ -427,42 +420,8 @@ async def voice_loop(
 
         logger.info("[USER INPUT]: %s", user_input)
 
-        # 6. Process Input — streaming: steps 1-4 execute now, LLM is lazy
-        prev_node_id = state.current_node_id
-        partial, token_stream = await engine.process_input_stream(state.session_id, user_input)
-
-        state = engine.get_session(state.session_id)
-        current_node = scenario.get_node(state.current_node_id)
-        if not current_node:
-            break
-
-        voice = _node_voice(current_node)
-
-        if state.current_node_id != prev_node_id and current_node.opening_text:
-            # Node has scripted opening — discard token_stream (no LLM call made)
-            state.record_dialog(
-                current_node.voice.character_name,
-                current_node.opening_text,
-                node_id=current_node.id,
-                emotion=current_node.voice.emotion,
-            )
-            pending_input = await narrate_sentences(tts, current_node.opening_text, voice)
-            # Neural Sync: save on checkpoint nodes, end nodes included
-            if current_node.is_checkpoint:
-                await _checkpoint(tts, state, scenario.id)
-            # End node reached — break before loop restarts and speaks again
-            if state.current_node_id in scenario.end_nodes:
-                break
-        elif state.current_node_id == prev_node_id and current_node.opening_text:
-            # Node didn't change and has scripted text — player gave unrecognized input.
-            # Re-prompt rather than letting the LLM generate off-piste narration.
-            await speak(tts, "What do you do?", _node_voice(current_node))
-        else:
-            # No scripted text — stream LLM response sentence by sentence
-            pending_input = await narrate_stream(tts, token_stream, voice)
-            # Neural Sync: save on entering a checkpoint node without scripted text
-            if state.current_node_id != prev_node_id and current_node.is_checkpoint:
-                await _checkpoint(tts, state, scenario.id)
+        # 6. One turn: the engine resolves it, then streams its speech to the sink
+        result = await engine.process_turn(state.session_id, InputEvent.say(user_input), sink=sink)
 
     logger.info("Session ended.")
 

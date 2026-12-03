@@ -58,8 +58,8 @@ def test_result_is_the_same_with_and_without_env_keys(monkeypatch, with_keys):
     response = asyncio.run(engine.process_input(state.session_id, "charge_at_it"))
     assert response.dice_result is not None
     assert response.dice_result.ability.value == "strength"
-    assert len(narrator.calls) == 1
-    assert narrator.calls[0][0]["role"] == "system"
+    assert len(narrator.requests) == 1
+    assert narrator.requests[0][0]["role"] == "system"
 
 
 def test_injected_intent_model_is_asked_and_its_answer_used():
@@ -70,7 +70,7 @@ def test_injected_intent_model_is_asked_and_its_answer_used():
     assert "I freeze and listen" in intent.calls[0][0]["content"]
     assert response.dice_result is not None
     assert response.dice_result.ability.value == "wisdom"
-    assert len(narrator.calls) == 1
+    assert len(narrator.requests) == 1
 
 
 def test_intent_none_gives_no_action_and_no_roll():

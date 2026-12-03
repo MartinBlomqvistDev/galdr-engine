@@ -130,3 +130,201 @@ def test_turn_condition_reads_turns_in_the_node_with_min_and_max():
         state.turns_in_node = turns
         seen.append("leave" in [a.id for a in room.get_available_actions(state)])
     assert seen == [False, False, True, True, False]
+
+
+# ---------------------------------------------------------------------------
+# process_turn: one set of turn rules for every client
+# ---------------------------------------------------------------------------
+
+from pathlib import Path
+
+from galdr.core.turn import InputEvent, SegmentKind, SegmentSource
+
+
+def _chain_scenario(gate_flag: bool = False) -> Scenario:
+    """Start, an action into a bridge with an opening that auto-advances twice.
+
+    ``bridge`` costs 2 HP on entry and leads on to ``hall``, which leads on
+    to ``end``, a checkpoint end node. With ``gate_flag`` the hall needs a
+    flag the player does not have.
+    """
+    hall: dict = {
+        "id": "hall", "title": "Hall", "description": "d",
+        "opening_text": "A long hall.", "auto_next": "end", "auto_delay_seconds": 1.5,
+    }
+    if gate_flag:
+        hall["entry_conditions"] = [{"type": "flag", "key": "pass", "value": True}]
+    return Scenario.model_validate({
+        "id": "chain", "title": "Chain", "description": "auto_next in the engine.",
+        "start_node": "start", "end_nodes": ["end"],
+        "nodes": {
+            "start": {
+                "id": "start", "title": "Start", "description": "d",
+                "opening_text": "You stand at the start.",
+                "on_enter": [{"type": "modify_hp", "amount": -1}],
+                "actions": [{"id": "go", "label": "Go", "target_node": "bridge"}],
+            },
+            "bridge": {
+                "id": "bridge", "title": "Bridge", "description": "d",
+                "opening_text": "The bridge sways.", "auto_next": "hall",
+                "on_enter": [{"type": "modify_hp", "amount": -2}],
+            },
+            "hall": hall,
+            "end": {
+                "id": "end", "title": "End", "description": "d",
+                "opening_text": "The end.", "is_checkpoint": True,
+            },
+        },
+    })
+
+
+def _turn(engine: GaldrEngine, sid: str, event: InputEvent, sink=None):
+    return asyncio.run(engine.process_turn(sid, event, sink=sink))
+
+
+def test_the_engine_follows_auto_next_and_reports_end_and_checkpoint():
+    engine, _ = _engine(_chain_scenario())
+    state = engine.create_session(rng_seed=1)
+    _turn(engine, state.session_id, InputEvent.start())
+    result = _turn(engine, state.session_id, InputEvent.say("go"))
+    assert result.path == ["bridge", "hall", "end"]
+    assert [s.text for s in result.segments] == ["The bridge sways.", "A long hall.", "The end."]
+    assert [s.delay_seconds for s in result.segments] == [0.0, 0.0, 1.5]
+    assert all(s.source == SegmentSource.AUTHORED for s in result.segments)
+    assert result.checkpoint and result.ended
+    assert state.current_node_id == "end"
+
+
+def test_rest_follows_auto_next_too():
+    engine, _ = _engine(_chain_scenario())
+    state = engine.create_session(rng_seed=1)
+    response = asyncio.run(engine.process_input(state.session_id, "go"))
+    assert response.node_id == "end"
+    assert response.text == "The bridge sways.\n\nA long hall.\n\nThe end."
+
+
+def test_auto_next_checks_entry_conditions_and_reports_the_block(caplog):
+    engine, _ = _engine(_chain_scenario(gate_flag=True))
+    state = engine.create_session(rng_seed=1)
+    with caplog.at_level("WARNING", logger="galdr.core.engine"):
+        result = _turn(engine, state.session_id, InputEvent.say("go"))
+    assert result.path == ["bridge"]
+    assert result.blocked == ["hall"]
+    assert state.current_node_id == "bridge"
+    assert "auto_next from bridge cannot enter hall" in caplog.text
+
+
+def test_on_enter_runs_once_per_entry_whatever_the_client_calls():
+    engine, _ = _engine(_chain_scenario())
+    state = engine.create_session(rng_seed=1)
+    asyncio.run(engine.enter_node(state.session_id))
+    asyncio.run(engine.enter_node(state.session_id))
+    assert state.character.hp == 19
+    asyncio.run(engine.process_input(state.session_id, "go"))
+    # the old web client called /enter after every /input
+    asyncio.run(engine.enter_node(state.session_id))
+    assert state.character.hp == 17
+
+
+def test_start_reads_once_started():
+    engine, _ = _engine(_chain_scenario())
+    state = engine.create_session(rng_seed=1)
+    first = _turn(engine, state.session_id, InputEvent.start())
+    second = _turn(engine, state.session_id, InputEvent.start())
+    assert [s.text for s in first.segments] == ["You stand at the start."]
+    assert second.segments == [] and second.path == []
+    assert second.available_actions == [{"id": "go", "label": "Go"}]
+
+
+def test_choose_takes_the_action_without_matching():
+    engine, ai = _engine(_chain_scenario())
+    state = engine.create_session(rng_seed=1)
+    result = _turn(engine, state.session_id, InputEvent.choose("go"))
+    assert result.resolution.method == "choose"
+    assert result.resolution.action.id == "go"
+    assert state.dialog_history[0].text == "Go"
+
+
+def test_unmatched_input_in_a_scripted_scene_gets_the_listen_line():
+    engine, ai = _engine(_chain_scenario())
+    state = engine.create_session(rng_seed=1)
+    result = _turn(engine, state.session_id, InputEvent.say("Hmm."))
+    assert [(s.kind, s.text) for s in result.segments] == [(SegmentKind.LISTEN, "What do you do?")]
+    assert ai.requests == []
+
+
+class _BrokenTTS:
+    """Speech synthesis that always fails."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def synthesize(self, text, params) -> bytes:
+        self.calls += 1
+        raise RuntimeError("speech service down")
+
+
+def test_a_speech_failure_after_the_resolution_still_returns_the_turn(caplog):
+    tts = _BrokenTTS()
+    engine = GaldrEngine(_gate_scenario(), MockAIService(), tts)
+    state = engine.create_session(rng_seed=1)
+    state.narrative_flags.set_flag("has_key", True)
+    with caplog.at_level("ERROR", logger="galdr.core.engine"):
+        response = asyncio.run(engine.process_input(state.session_id, "open_the_door"))
+    assert tts.calls == 1
+    assert response.node_id == "vault"
+    assert response.text == "Mock AI response"
+    assert response.audio == b""
+    assert state.character.hp == 17
+    assert "Speech synthesis failed after the turn was resolved" in caplog.text
+
+
+def test_a_failing_sink_still_returns_the_turn_and_records_only_what_was_spoken(caplog):
+    engine, ai = _engine(_gate_scenario())
+    ai.responses.extend(["First sentence. Second sentence."])
+    state = engine.create_session(rng_seed=1)
+    heard: list[str] = []
+
+    async def sink(segment, stream):
+        async for sentence in stream:
+            heard.append(sentence)
+            raise RuntimeError("speaker unplugged")
+
+    with caplog.at_level("ERROR", logger="galdr.core.engine"):
+        result = _turn(engine, state.session_id, InputEvent.say("Hmm."), sink=sink)
+    assert heard == ["First sentence."]
+    assert [s.text for s in result.segments] == ["First sentence."]
+    assert state.dialog_history[-1].text == "First sentence."
+    assert "Speech failed in hall" in caplog.text
+
+
+def test_a_forbidden_word_in_the_stream_never_reaches_the_consumer():
+    scenario = _gate_scenario()
+    scenario.nodes["hall"].forbidden_topics = ["religion"]
+    scenario.fallback_line = "The signal fades."
+    ai = MockAIService(["The hall is quiet. Your religion means nothing here. Dust falls."])
+    engine = GaldrEngine(scenario, ai, ai)
+    state = engine.create_session(rng_seed=1)
+    heard: list[str] = []
+
+    async def sink(segment, stream):
+        async for sentence in stream:
+            heard.append(sentence)
+
+    result = _turn(engine, state.session_id, InputEvent.say("Hmm."), sink=sink)
+    assert heard == ["The hall is quiet.", "The signal fades.", "Dust falls."]
+    assert not any("religion" in s for s in heard)
+    assert [e.kind for e in result.guard_events] == ["node_block"]
+    assert "religion" not in state.dialog_history[-1].text
+
+
+def test_clients_hold_no_turn_rules():
+    """The voice loop and the server only send inputs and present results."""
+    app_dir = Path(__file__).resolve().parents[1]
+    rules = ("auto_next", "opening_text", "end_nodes", "is_checkpoint", "on_enter", "record_dialog")
+    for rel in ("voice_play.py", "galdr/api/routes.py", "galdr/api/websocket.py"):
+        source = (app_dir / rel).read_text(encoding="utf-8")
+        assert not [r for r in rules if r in source], rel
+    html = (app_dir / "static" / "index.html").read_text(encoding="utf-8")
+    assert "/enter`" in html  # the first scene is entered once, at session start
+    assert html.count("/enter`") == 1

@@ -10,33 +10,29 @@ shown to change nothing:
   Lo status, a lowered HP, a carried item and the Narrative State section are
   stored as text. The seeded walks only reach pressure 1 to 4 and lo_trust 2
   to 4 and never change HP.
-* ``journals/seed_<n>.json``: a seeded session played with the mock services.
-  A walker with its own seeded RNG picks one available action per turn and
-  sends the action's id as the player's input, which the offline matcher
-  resolves by exact id. The journal records the node sequence, every dice
-  roll (faces, modifier, total, margin, tier), each turn's state changes
-  (flags, pressure, lo_trust, HP, inventory, stat accumulator, crystallized
-  stats, locations), a hash of the system prompt the narrator would see next,
-  and the final state.
-* ``messages/journals/seed_<n>.json``: for every turn of the same walk, the
-  full message list the narrator call receives (system prompt, history and the
-  user content with the dice narrative) together with its keyword arguments.
-  A turn into or inside a node with scripted opening text is not narrated; its
-  entry still holds the message list the engine builds for it, marked
-  ``"narrated": false``.
+* ``journals/seed_<n>.json``: a seeded session played with the mock services
+  through ``GaldrEngine.process_turn``, one entry per turn. Turn 0 is the
+  start signal. A walker with its own seeded RNG then picks one available
+  action per turn and says the action's id, which the offline matcher
+  resolves by exact id. Each entry records the nodes entered during the turn
+  (``auto_next`` hops included), the dice roll (faces, modifier, total,
+  margin, tier), the speech as source, kind and node per segment, the state
+  changes (flags, pressure, lo_trust, HP, inventory, stat accumulator,
+  crystallized stats, locations) and a hash of the system prompt for the node
+  the turn ends in. The journal ends with the final state.
+* ``messages/journals/seed_<n>.json``: for every turn of the same walk, each
+  narrator call with its full message list (system prompt, history and the
+  user content with the dice narrative) and its keyword arguments.
 * ``messages/nodes/<node_id>.json``: the message list the narrator receives
   when the player says a line that matches no action, in a fresh session
-  standing on each node.
+  standing on each node. These pin the composer, so they are rendered on a
+  copy of the scenario without scripted opening texts, which never reach the
+  narrator's messages: every node then answers the line with a generated
+  reply instead of the listen line.
 
-The turn loop mirrors ``voice_play.py``: the start node is entered with
-``enter_node``, auto-transition nodes advance without input, and a turn into
-a node with scripted opening text records that text instead of narrating.
-
-The narrator calls are recorded by ``RecordingLLM``, a mock with a streaming
-method. On a turn that is not narrated the walk still drains the engine's lazy
-token stream, with the recorder set to yield nothing, so the engine builds and
-hands over the message list while the session state stays exactly as if the
-stream had been discarded.
+The engine owns the turn rules, so the walk has none of its own: it sends
+inputs and records what ``process_turn`` returns. The narrator calls are
+recorded by ``RecordingLLM``, a mock with a streaming method.
 
 Without GPS the engine appends an ambient daylight line to every narrator
 call, taken from the system clock. The message goldens are rendered with that
@@ -77,6 +73,7 @@ from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
 from galdr.core.prompt_director import build_system_prompt
 from galdr.core.state import GameState, InventoryItem
+from galdr.core.turn import InputEvent, TurnResult
 from galdr.services.mock_service import MockAIService
 
 APP_DIR = Path(__file__).resolve().parents[2]
@@ -166,18 +163,18 @@ class RecordingLLM(MockAIService):
     """Mock LLM that records every call it receives.
 
     ``generate_text`` answers like ``MockAIService``. ``generate_text_stream``
-    yields the same answer as one chunk, or nothing while ``silent`` is set,
-    so a drained stream leaves no dialog entry behind.
+    yields the same answer as one chunk. Each record carries ``"narrated":
+    true``: the engine calls the narrator only for speech, and the key keeps
+    the records in the form of the first baseline.
     """
 
     def __init__(self) -> None:
         super().__init__()
         self.calls: list[dict[str, Any]] = []
-        self.silent = False
 
     def _record(self, messages: list[dict[str, str]], kwargs: dict[str, Any]) -> None:
         self.calls.append({
-            "narrated": not self.silent,
+            "narrated": True,
             "kwargs": dict(sorted(kwargs.items())),
             "messages": copy.deepcopy(messages),
         })
@@ -190,8 +187,7 @@ class RecordingLLM(MockAIService):
         self, messages: list[dict[str, str]], **kwargs: Any
     ) -> AsyncIterator[str]:
         self._record(messages, kwargs)
-        if not self.silent:
-            yield self.next_response
+        yield self.next_response
 
     def take_calls(self) -> list[dict[str, Any]]:
         """Return the calls recorded since the last take and forget them."""
@@ -301,21 +297,9 @@ def _diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
 # Seeded walk
 # ---------------------------------------------------------------------------
 
-async def _drain(token_stream: AsyncIterator[str], ai: RecordingLLM, narrated: bool) -> None:
-    """Run the engine's lazy narrator stream to its end.
-
-    Args:
-        token_stream: The stream ``process_input_stream`` returned.
-        ai: The recorder the engine calls.
-        narrated: False for a turn the voice loop does not narrate; the
-            recorder then yields nothing, so no dialog entry is written.
-    """
-    ai.silent = not narrated
-    try:
-        async for _ in token_stream:
-            pass
-    finally:
-        ai.silent = False
+def _speech(result: TurnResult) -> list[str]:
+    """The turn's segments as ``source:kind:node`` strings, in spoken order."""
+    return [f"{s.source.value}:{s.kind.value}:{s.node_id}" for s in result.segments]
 
 
 async def run_walk(
@@ -355,59 +339,44 @@ async def run_walk(
             "calls": ai.take_calls(),
         })
 
-    await engine.enter_node(sid)
-    record({"turn": 0, "kind": "enter", "node": state.current_node_id})
+    result = await engine.process_turn(sid, InputEvent.start())
+    record({
+        "turn": 0,
+        "kind": "enter",
+        "path": result.path,
+        "speech": _speech(result),
+        "node": state.current_node_id,
+    })
 
     end = "max_turns"
     for turn in range(1, max_turns + 1):
-        node = scenario.get_node(state.current_node_id)
-        if node is None:
-            end = "missing_node"
+        if result.error:
+            end = "error"
             break
-        if state.current_node_id in scenario.end_nodes:
+        if result.ended:
             end = "end_node"
             break
-
-        if not node.actions and node.auto_next:
-            state.current_node_id = node.auto_next
-            await engine.enter_node(sid)
-            record({"turn": turn, "kind": "auto", "from": node.id, "node": state.current_node_id})
-            continue
-
-        available = node.get_available_actions(state)
-        if not available:
+        if not result.available_actions:
             end = "no_actions"
             break
 
-        action = walker.choice(available)
+        available = [a["id"] for a in result.available_actions]
+        action_id = walker.choice(available)
         prev_node_id = state.current_node_id
-        partial, token_stream = await engine.process_input_stream(sid, action.id)
-        new_node = scenario.get_node(state.current_node_id)
-
-        if new_node is not None and new_node.opening_text and state.current_node_id != prev_node_id:
-            await _drain(token_stream, ai, narrated=False)
-            state.record_dialog(
-                new_node.voice.character_name,
-                new_node.opening_text,
-                node_id=new_node.id,
-                emotion=new_node.voice.emotion,
-            )
-        elif new_node is not None and new_node.opening_text:
-            await _drain(token_stream, ai, narrated=False)
-        else:
-            await _drain(token_stream, ai, narrated=True)
-
+        result = await engine.process_turn(sid, InputEvent.say(action_id))
         record({
             "turn": turn,
             "kind": "choose",
             "from": prev_node_id,
-            "available": [a.id for a in available],
-            "action": action.id,
-            "dice": _dice_record(partial.dice_result),
+            "available": available,
+            "action": action_id,
+            "dice": _dice_record(result.dice),
+            "path": result.path,
+            "speech": _speech(result),
             "node": state.current_node_id,
         })
     else:
-        if state.current_node_id in scenario.end_nodes:
+        if result.ended:
             end = "end_node"
 
     journal = {
@@ -428,6 +397,22 @@ async def run_walk(
     return journal, messages
 
 
+def _without_openings(scenario: Scenario) -> Scenario:
+    """A copy of the scenario with every scripted opening text removed.
+
+    Args:
+        scenario: The loaded scenario.
+
+    Returns:
+        The copy. Opening texts are never part of the narrator's messages in
+        a fresh session, so its composed messages equal the original's.
+    """
+    copy_ = scenario.model_copy(deep=True)
+    for node in copy_.nodes.values():
+        node.opening_text = ""
+    return copy_
+
+
 async def node_messages(scenario: Scenario, node_id: str) -> dict[str, Any]:
     """Record what the narrator receives for an unmatched line on one node.
 
@@ -439,11 +424,10 @@ async def node_messages(scenario: Scenario, node_id: str) -> dict[str, Any]:
         The input line and the recorded narrator calls.
     """
     ai = RecordingLLM()
-    engine = GaldrEngine(scenario=scenario, llm=ai, tts=ai)
+    engine = GaldrEngine(scenario=_without_openings(scenario), llm=ai, tts=ai)
     state = engine.create_session(CHARACTER_NAME, rng_seed=0)
     state.current_node_id = node_id
-    _, token_stream = await engine.process_input_stream(state.session_id, UNMATCHED_LINE)
-    await _drain(token_stream, ai, narrated=True)
+    await engine.process_turn(state.session_id, InputEvent.say(UNMATCHED_LINE))
     return {
         "scenario": scenario.id,
         "node": node_id,
