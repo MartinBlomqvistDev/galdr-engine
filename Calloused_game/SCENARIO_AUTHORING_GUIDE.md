@@ -379,6 +379,9 @@ If a node has BOTH `opening_text` AND a player action that might generate a long
 
 Before handing a node or scenario to the engine:
 
+The engine checks the references itself when it loads a scenario: `start_node`, every entry in `end_nodes`, every `target_node`, `failure_node` and `auto_next` must name a node in `nodes`, every node's key must equal its `id`, and no node may have both `actions` and `auto_next`. A broken reference stops the load, and the error lists every one with its node, action and field.
+
+
 - [ ] Every `id` in `nodes` matches its own `"id"` field exactly
 - [ ] Every `target_node` and `failure_node` points to a node that exists in `nodes`, or is `""` (stay in node)
 - [ ] `start_node` exists in `nodes`

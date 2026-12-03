@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from galdr.core.state import Ability, GameState
 
@@ -334,6 +334,44 @@ class Scenario(BaseModel):
 
     global_system_prompt: str = ""  # applied to every node as the base layer
     default_voice: VoiceParams = Field(default_factory=VoiceParams)
+
+    @model_validator(mode="after")
+    def _check_references(self) -> Scenario:
+        """Stop the load when the graph points at a node that does not exist.
+
+        Checks ``start_node``, ``end_nodes``, every ``target_node``,
+        ``failure_node`` and ``auto_next``, that each node's key is its id, and
+        that no node has both actions and ``auto_next``. Every broken reference
+        is listed with its node and field.
+
+        Raises:
+            ValueError: If any reference is broken.
+        """
+        errors: list[str] = []
+        known = self.nodes
+        if self.start_node not in known:
+            errors.append(f"start_node: unknown node {self.start_node!r}")
+        for end in self.end_nodes:
+            if end not in known:
+                errors.append(f"end_nodes: unknown node {end!r}")
+        for key, node in self.nodes.items():
+            where = f"node {key!r}"
+            if node.id != key:
+                errors.append(f"{where}, field id: {node.id!r} does not match its key")
+            if node.auto_next and node.auto_next not in known:
+                errors.append(f"{where}, field auto_next: unknown node {node.auto_next!r}")
+            if node.actions and node.auto_next:
+                errors.append(f"{where}: has both actions and auto_next")
+            for action in node.actions:
+                for field in ("target_node", "failure_node"):
+                    target = getattr(action, field)
+                    if target and target not in known:
+                        errors.append(
+                            f"{where}, action {action.id!r}, field {field}: unknown node {target!r}"
+                        )
+        if errors:
+            raise ValueError("broken references in scenario:\n" + "\n".join(errors))
+        return self
 
     def get_node(self, node_id: str) -> NarrativeNode | None:
         return self.nodes.get(node_id)

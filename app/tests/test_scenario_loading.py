@@ -65,3 +65,63 @@ def test_unknown_condition_field_stops_the_load():
         {"type": "flag", "kye": "met", "value": True}
     ]
     assert "nodes.the_dark.actions.0.conditions.0.kye" in _load_error(data)
+
+
+# ---------------------------------------------------------------------------
+# References between nodes
+# ---------------------------------------------------------------------------
+
+def test_dangling_target_names_node_action_and_field():
+    data = _data()
+    data["nodes"]["the_dark"]["actions"][2]["target_node"] = "nowhere"
+    message = _load_error(data)
+    assert "node 'the_dark', action 'charge_at_it', field target_node: unknown node 'nowhere'" in message
+
+
+def test_dangling_failure_node_stops_the_load():
+    data = _data()
+    data["nodes"]["the_dark"]["actions"][2]["failure_node"] = "dark_wonded"
+    assert "field failure_node: unknown node 'dark_wonded'" in _load_error(data)
+
+
+def test_dangling_auto_next_stops_the_load():
+    data = _data()
+    data["nodes"]["the_fall"]["auto_next"] = "facility_scna"
+    assert "node 'the_fall', field auto_next: unknown node 'facility_scna'" in _load_error(data)
+
+
+def test_unknown_start_and_end_nodes_stop_the_load():
+    data = _data()
+    data["start_node"] = "crater"
+    data["end_nodes"] = ["prologue_end"]
+    message = _load_error(data)
+    assert "start_node: unknown node 'crater'" in message
+    assert "end_nodes: unknown node 'prologue_end'" in message
+
+
+def test_node_key_must_be_its_id():
+    data = _data()
+    data["nodes"]["the_dark"]["id"] = "dark"
+    assert "node 'the_dark', field id: 'dark' does not match its key" in _load_error(data)
+
+
+def test_node_cannot_have_both_actions_and_auto_next():
+    data = _data()
+    data["nodes"]["the_dark"]["auto_next"] = "cryo_room"
+    assert "node 'the_dark': has both actions and auto_next" in _load_error(data)
+
+
+def test_every_broken_reference_is_listed():
+    data = _data()
+    data["nodes"]["the_dark"]["actions"][0]["target_node"] = "a"
+    data["nodes"]["cryo_room"]["actions"][0]["target_node"] = "b"
+    message = _load_error(data)
+    assert "unknown node 'a'" in message
+    assert "unknown node 'b'" in message
+
+
+def test_empty_target_means_stay():
+    data = _data()
+    data["nodes"]["the_dark"]["actions"][0]["target_node"] = ""
+    data["nodes"]["the_dark"]["actions"][0]["failure_node"] = ""
+    Scenario.model_validate(data)
