@@ -121,10 +121,15 @@ pip install -e ".[azure,elevenlabs,audio,dev]"
 # CALLOUSED voice PoC (--scenario is required and relative to the working directory)
 python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
 
-# Text runner: no audio, no keys with the default mock model. "Name: line" sets the
+# Text runner: galdr play takes a game package folder, its compiled.json or a format 1
+# scenario file. No audio, no keys with the default mock model. "Name: line" sets the
 # speaker; --show-direction prints every request the narrator model would get, and
-# each --mock-reply "text" gives the mock narrator's next reply word for word.
-python app/play_text.py --scenario app/scenarios/calloused_prologue.json --seed 7 --show-direction
+# each --mock-reply "text" gives the mock narrator's next reply word for word. Its own
+# lines come from the game's language package. From the repo root, once installed:
+galdr play packages/games/calloused --seed 7 --show-direction
+galdr play packages/games/fixture_ship --seed 7
+# From app/, without installing:
+python -m galdr.cli play ../packages/games/calloused --seed 7
 
 # FastAPI server: run from app/ with SCENARIO_PATH set in app/.env (see .env.example).
 # Listens on 127.0.0.1:8000 unless HOST says otherwise.

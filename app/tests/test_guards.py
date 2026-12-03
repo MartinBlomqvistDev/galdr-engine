@@ -8,7 +8,6 @@ import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-import play_text
 import pytest
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
@@ -24,6 +23,7 @@ from galdr.regi.guards import (
     number_tokens,
     package_guard_spec,
 )
+from galdr.runtime import text_runner
 from galdr.runtime.journal import TurnJournal, read_journal
 from galdr.services.mock_service import MockAIService
 from galdr.utils.sentence_splitter import split_sentences
@@ -277,7 +277,7 @@ def test_no_generated_sentence_reaches_text_mode_without_the_guards(tmp_path):
 
     out = io.StringIO()
     replies = ["Måsarna skriker. Du slår 17 mot 12. The hatch swings open and the wind howls hard."]
-    asyncio.run(play_text.play(path, read, out, seed=3, mock_replies=replies))
+    asyncio.run(text_runner.play(path, read, out, seed=3, mock_replies=replies))
     text = out.getvalue()
     assert "Måsarna skriker." in text and SV_FALLBACK in text
     assert "17" not in text and "hatch" not in text

@@ -14,6 +14,22 @@ engine_lines:
   resume: "Welcome back, {{ slot.name }}."
   # Said in place of a generated sentence a guard stopped, and when the narrator model fails.
   fallback: "Sorry, I lost the thread."
+  # Written by the text runner (galdr play) around the game.
+  play_title: "{{ slot.title }} (seed {{ slot.seed }})"
+  play_options: "options: {{ slot.options }}"
+  play_action: "action: {{ slot.label }}"
+  play_no_action: "no action"
+  play_check: "{{ slot.ability }} check: {{ slot.tier }}"
+  play_tier_spectacular: "spectacular"
+  play_tier_solid: "solid"
+  play_tier_narrow: "narrow"
+  play_tier_failure: "failure"
+  play_tier_disaster: "disaster"
+  play_path: "to {{ slot.path }}"
+  play_blocked: "blocked: {{ slot.scene }}"
+  play_checkpoint: "checkpoint"
+  play_end: "the end"
+  play_error: "error: {{ slot.code }}"
 meta:
   quit: [quit, exit, stop]
 yes_words: [yes, yeah, yep, yup, y, ok, okay, sure, alright]

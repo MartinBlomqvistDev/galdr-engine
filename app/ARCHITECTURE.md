@@ -38,7 +38,7 @@ Every step of the 8-step orchestration loop is measured using high-precision tim
 
 ## One turn: `process_turn`
 
-Every client sends an `InputEvent` (`say`, `choose`, or the `start` signal) to `engine.process_turn()` and gets a `TurnResult` back: the voice loop, REST, WebSocket, the text runner `play_text.py` and the golden walker. `process_input`, `process_input_stream` and `enter_node` are thin wrappers around it, so none of the clients holds a turn rule. Turns of one session run one after the other behind an `asyncio.Lock`. The order inside a turn isn't arbitrary:
+Every client sends an `InputEvent` (`say`, `choose`, or the `start` signal) to `engine.process_turn()` and gets a `TurnResult` back: the voice loop, REST, WebSocket, the text runner `galdr play` (`galdr/runtime/text_runner.py`) and the golden walker. `process_input`, `process_input_stream` and `enter_node` are thin wrappers around it, so none of the clients holds a turn rule. Turns of one session run one after the other behind an `asyncio.Lock`. The order inside a turn isn't arbitrary:
 
 ```
 1. Intent matching (or the chosen action id)

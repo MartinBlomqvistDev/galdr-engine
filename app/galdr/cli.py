@@ -1,4 +1,4 @@
-"""The ``galdr`` command: validate, compile and migrate packages, export their schemas.
+"""The ``galdr`` command: validate, compile, migrate and play packages, export their schemas.
 
 Run from ``app/`` as ``python -m galdr.cli``, or as ``galdr`` once the
 project is installed:
@@ -9,16 +9,19 @@ project is installed:
     galdr schema --all schemas/          # every kind, one file each
     galdr schema --reference             # the Markdown field reference
     galdr migrate old.json path/to/game  # a format 1 scenario to a package folder
+    galdr play path/to/game --seed 7     # play a package or a scenario as text
 
 ``validate`` prints every issue with its file and line and exits with 1 when
 there is any; otherwise it prints the package id and its content hash.
 ``migrate`` writes a format 1 scenario as a package, then compiles it and
 checks that the engine can play it; it lists every part it does not take.
+``play`` is the text runner (``galdr.runtime.text_runner``).
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sys
 from pathlib import Path
@@ -34,6 +37,7 @@ from galdr.pkg.compiler import (
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.migrate_v1 import migrate, write_package
 from galdr.pkg.schemas import FILE_SCHEMAS, field_reference
+from galdr.runtime.text_runner import play, read_stdin
 
 SCHEMA_KINDS: dict[str, type] = {**FILE_SCHEMAS, "compiled": CompiledPackage}
 
@@ -121,6 +125,32 @@ def _migrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _play(args: argparse.Namespace) -> int:
+    path: Path = args.path.expanduser().resolve()
+    if not path.exists():
+        _write(sys.stderr, f"no game at {path}\n")
+        return 2
+    if args.mock_reply and args.llm != "mock":
+        _write(sys.stderr, "--mock-reply needs --llm mock\n")
+        return 2
+    if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    journal = args.journal.expanduser().resolve() if args.journal else None
+    from galdr.config import settings
+
+    try:
+        asyncio.run(play(
+            path, read_stdin, sys.stdout, seed=args.seed, llm=args.llm,
+            show_direction=args.show_direction, journal_path=journal,
+            wait_after_seconds=settings.wait_line_after_seconds, mock_replies=args.mock_reply,
+        ))
+    except PackageError as exc:
+        return _issues(exc.issues, "the game was not played.")
+    except KeyboardInterrupt:
+        _write(sys.stdout, "\n")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser for the ``galdr`` command."""
     parser = argparse.ArgumentParser(prog="galdr", description="GALDR package tools.")
@@ -158,6 +188,30 @@ def build_parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="write into a folder that holds files"
     )
     migrate_.set_defaults(run=_migrate)
+
+    play_ = commands.add_parser("play", help="play a game as text at the keyboard")
+    play_.add_argument(
+        "path", type=Path, help="a package folder, its compiled.json or a format 1 scenario JSON"
+    )
+    play_.add_argument(
+        "--seed", type=int, default=None, help="dice seed (default: random, printed)"
+    )
+    play_.add_argument(
+        "--llm", choices=("mock", "azure", "openai"), default="mock",
+        help="narrator model (default: mock, no keys needed)",
+    )
+    play_.add_argument(
+        "--show-direction", action="store_true", help="print every request the narrator gets"
+    )
+    play_.add_argument(
+        "--mock-reply", action="append", default=None, metavar="TEXT",
+        help="the mock narrator's next reply, word for word; repeat for later replies",
+    )
+    play_.add_argument(
+        "--journal", type=Path, default=None,
+        help="write every turn to this JSONL file (holds the players' lines in full)",
+    )
+    play_.set_defaults(run=_play)
     return parser
 
 

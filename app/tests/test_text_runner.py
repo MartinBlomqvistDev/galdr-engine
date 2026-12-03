@@ -1,0 +1,115 @@
+"""galdr play: a game by keyboard on the mock, with seats, the full request and its own language."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import re
+from pathlib import Path
+
+import pytest
+from galdr.cli import main
+from galdr.pkg.lang import load_lang
+from galdr.runtime import text_runner
+from galdr.runtime.journal import read_journal
+
+ROOT = Path(__file__).resolve().parents[2]
+CALLOUSED = ROOT / "app" / "scenarios" / "calloused_prologue.json"
+CALLOUSED_PACKAGE = ROOT / "packages" / "games" / "calloused"
+FIXTURE_SHIP = ROOT / "packages" / "games" / "fixture_ship"
+
+
+def _reader(lines: list[str]):
+    pending = list(lines)
+
+    async def read() -> str | None:
+        return pending.pop(0) if pending else None
+
+    return read
+
+
+def _play(lines: list[str], path: Path = CALLOUSED, seed: int = 8, **kwargs) -> tuple[str, object]:
+    out = io.StringIO()
+    result = asyncio.run(text_runner.play(path, _reader(lines), out, seed=seed, **kwargs))
+    return out.getvalue(), result
+
+
+def test_parse_line_takes_a_seat_from_a_name_and_colon():
+    event = text_runner.parse_line("Ines: I read the ground")
+    assert (event.seat, event.text) == ("Ines", "I read the ground")
+    assert text_runner.parse_line("read the ground").seat == ""
+    assert text_runner.parse_line("a long name: words").seat == ""
+
+
+def test_the_runner_plays_on_the_mock_and_reports_the_roll():
+    text, result = _play(["read_the_ground", "quit"])
+    assert text.startswith("CALLOUSED")
+    assert "(seed 8)" in text
+    assert "It's been three days since the Eternal Breath stopped." in text
+    assert "[action: Crouch. Press your hand to the obsidian.; wisdom check:" in text
+    assert "to the_fall > facility_scan > the_dark" in text
+    assert result.node_id == "the_dark"
+
+
+def test_the_runner_plays_calloused_from_its_package_as_from_its_scenario():
+    lines = ["read_the_ground", "go_still", "quit"]
+    assert _play(lines, CALLOUSED_PACKAGE)[0] == _play(lines)[0]
+
+
+def test_show_direction_prints_the_full_request():
+    text, _ = _play(["survey_the_crater"], show_direction=True)
+    assert "--- request" in text
+    assert "[system]\nLANGUAGE: English only." in text
+    assert "[user]\nsurvey_the_crater" in text
+
+
+def test_seats_and_the_journal(tmp_path):
+    journal = tmp_path / "text.jsonl"
+    _play(["Ines: survey_the_crater", "Kestrel: call_to_lo"], journal_path=journal)
+    records = read_journal(journal)
+    assert [(r.seat, r.text) for r in records[1:]] == [
+        ("Ines", "survey_the_crater"), ("Kestrel", "call_to_lo"),
+    ]
+
+
+def test_a_mock_reply_is_what_the_narrator_says():
+    text, _ = _play(["survey_the_crater"], mock_replies=["The crater is glass.", "Unused."])
+    label = "Look around — read what the crater tells you"
+    assert f"\nNarrator: The crater is glass. \n[action: {label}]" in text
+    assert "Mock AI response" not in text and "Unused." not in text
+
+
+def test_fixture_ship_is_played_in_text_without_an_english_line_from_the_engine():
+    """Every line the runner and the engine write in a Swedish game is Swedish.
+
+    The narrator's words are the model's; here they are written Swedish
+    replies, since the mock's own canned reply is not a line of the engine.
+    """
+    english = set(load_lang("en-GB").pack.guards.language_check.marker_words)
+    english |= {"action", "check", "options", "seed", "end", "blocked", "error", "mock"}
+    replies = ["Dimman tätnar kring skutan."] * 10
+    seen: set[str] = set()
+    for seed in range(1, 40):
+        lines = ["vad händer här egentligen?", "oppna_luckan", "oppna_luckan", "oppna_luckan"]
+        text, result = _play(lines, FIXTURE_SHIP, seed=seed, mock_replies=replies)
+        for line in text.splitlines():
+            words = set(re.findall(r"[^\W\d_]+", line.lower()))
+            assert not words & english, (seed, line)
+        assert text.startswith(f"Skutan Kråkan (frö {seed})\n")
+        assert "  val: Bänd upp lastluckan" in text
+        assert "[ingen handling]" in text
+        seen |= {tier for tier in ("misslyckande", "framgång", "lysande") if tier in text}
+        if result.ended:
+            assert "till lastrummet]" in text and text.endswith("[slut]\n")
+            seen.add("slut")
+    assert {"misslyckande", "slut"} <= seen
+
+
+def test_galdr_play_needs_a_game_and_the_mock_for_mock_replies(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        main(["play"])
+    assert "path" in capsys.readouterr().err
+    assert main(["play", str(tmp_path / "nothing")]) == 2
+    assert "no game at" in capsys.readouterr().err
+    assert main(["play", str(CALLOUSED), "--llm", "azure", "--mock-reply", "Hej."]) == 2
+    assert "--mock-reply needs --llm mock" in capsys.readouterr().err

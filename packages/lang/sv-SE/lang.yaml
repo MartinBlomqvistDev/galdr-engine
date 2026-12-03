@@ -14,6 +14,22 @@ engine_lines:
   resume: "Välkommen tillbaka, {{ slot.name }}. Vi fortsätter där vi slutade."
   # Sägs i stället för en genererad mening som en vakt stoppade, och när berättarmodellen fallerar.
   fallback: "Förlåt, jag tappade tråden."
+  # Skrivs av textköraren (galdr play) runt spelet.
+  play_title: "{{ slot.title }} (frö {{ slot.seed }})"
+  play_options: "val: {{ slot.options }}"
+  play_action: "handling: {{ slot.label }}"
+  play_no_action: "ingen handling"
+  play_check: "slag för {{ slot.ability }}: {{ slot.tier }}"
+  play_tier_spectacular: "lysande"
+  play_tier_solid: "framgång"
+  play_tier_narrow: "knapp framgång"
+  play_tier_failure: "misslyckande"
+  play_tier_disaster: "allvarligt misslyckande"
+  play_path: "till {{ slot.path }}"
+  play_blocked: "spärrad: {{ slot.scene }}"
+  play_checkpoint: "sparpunkt"
+  play_end: "slut"
+  play_error: "fel: {{ slot.code }}"
 meta:
   quit: [sluta, avsluta, avsluta spelet, vi slutar för i kväll]
 yes_words: [ja, japp, jajamän, kör, absolut, precis, okej, ok]

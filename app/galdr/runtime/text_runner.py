@@ -1,40 +1,40 @@
-"""GALDR text runner: play a scenario at the keyboard, without audio.
+"""The text runner behind ``galdr play``: a game at the keyboard, without audio.
 
-Run from ``app/`` (the scenario path is resolved against the working directory):
+``galdr play`` takes a game package folder, its ``build/compiled.json`` or a
+format 1 scenario file::
 
-    python play_text.py --scenario scenarios/calloused_prologue.json --seed 7
-    python play_text.py --scenario scenarios/calloused_prologue.json --show-direction
+    galdr play packages/games/fixture_ship --seed 7
+    galdr play app/scenarios/calloused_prologue.json --show-direction
 
-Each line you type is one turn. Several players share the keyboard by starting
+Each line typed is one turn. Several players share the keyboard by starting
 a line with a name and a colon, ``Ines: I force the hatch``; the name is the
 turn's seat, which the journal records and the ``outcome`` narrator input
-names as the actor. ``quit`` or an empty input stream ends the session.
+names as the actor. A quit word or the end of the input ends the session.
 
-``--llm mock`` (the default) needs no keys and costs nothing; with
-``--show-direction`` every request the narrator model would get is printed in
-full, and each ``--mock-reply`` gives the mock narrator's next reply in
-words, in order. ``--llm azure`` and ``--llm openai`` use the keys in ``app/.env``.
+Every line the runner writes itself comes from the game's language package
+(``engine_lines.play_*``), so a Swedish game is played without an English
+line from the engine. ``--llm mock`` (the default) needs no keys and costs
+nothing; with ``--show-direction`` every request the narrator model would get
+is printed in full, and each ``--mock-reply`` gives the mock narrator's next
+reply in words, in order. ``--llm azure`` and ``--llm openai`` use the keys in
+``app/.env``.
 """
 
 from __future__ import annotations
 
-import argparse
 import asyncio
-import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import TextIO
 
-sys.path.insert(0, str(Path(__file__).parent))
-
 from galdr.core.engine import GaldrEngine
-from galdr.core.nodes import Scenario
 from galdr.core.turn import InputEvent, Segment, TurnResult
+from galdr.pkg.bridge import load_game
+from galdr.pkg.lang import Lang
 from galdr.runtime.journal import TurnJournal
 from galdr.services.interfaces import LLMService
 from galdr.services.mock_service import MockAIService
 
-QUIT_WORDS = {"quit", "exit"}
 LineReader = Callable[[], Awaitable[str | None]]
 
 
@@ -122,28 +122,43 @@ def build_models(
     return narrator, model
 
 
-def _describe(result: TurnResult) -> str:
-    """One line on what the engine decided, for the player at the keyboard."""
+def describe(result: TurnResult, lang: Lang) -> str:
+    """One line on what the engine decided, in the game's language.
+
+    Args:
+        result: The turn's result.
+        lang: The game's language package.
+
+    Returns:
+        The matched action by label (or that there was none), the check's
+        ability and result tier, the scenes entered, a blocked move and a
+        checkpoint, in brackets; an empty string when the turn decided
+        nothing to report.
+    """
     parts: list[str] = []
     resolution = result.resolution
     if resolution is not None:
         if resolution.action is not None:
-            parts.append(f"action {resolution.action.id} ({resolution.method})")
+            parts.append(lang.text("engine_lines.play_action", label=resolution.action.label))
         else:
-            parts.append("no action")
+            parts.append(lang.text("engine_lines.play_no_action"))
         if resolution.dice is not None:
             dice = resolution.dice
-            parts.append(f"{dice.ability.value} check: {dice.narrative_quality}")
+            parts.append(lang.text(
+                "engine_lines.play_check",
+                ability=lang.text(f"prompt.abilities.{dice.ability.value}"),
+                tier=lang.text(f"engine_lines.play_tier_{dice.narrative_quality}"),
+            ))
     if result.path:
-        parts.append("to " + " > ".join(result.path))
-    parts.extend(f"blocked: {node}" for node in result.blocked)
+        parts.append(lang.text("engine_lines.play_path", path=" > ".join(result.path)))
+    parts.extend(lang.text("engine_lines.play_blocked", scene=node) for node in result.blocked)
     if result.checkpoint:
-        parts.append("checkpoint")
+        parts.append(lang.text("engine_lines.play_checkpoint"))
     return "[" + "; ".join(parts) + "]" if parts else ""
 
 
 async def play(
-    scenario_path: Path,
+    path: Path,
     read_line: LineReader,
     out: TextIO,
     seed: int | None = None,
@@ -153,10 +168,11 @@ async def play(
     wait_after_seconds: float | None = None,
     mock_replies: list[str] | None = None,
 ) -> TurnResult:
-    """Play a scenario as text until an end node, a quit word or the end of input.
+    """Play a game as text until its end, a quit word or the end of input.
 
     Args:
-        scenario_path: The scenario JSON.
+        path: A game package folder, a ``compiled.json`` or a format 1
+            scenario JSON.
         read_line: Returns the next typed line, or None at the end of input.
         out: Where the game is written.
         seed: The dice seed, or None to draw one.
@@ -170,14 +186,17 @@ async def play(
     Returns:
         The last turn's result.
     """
+    game = load_game(path)
     narrator, intent = build_models(llm, show_direction, out, mock_replies)
     engine = GaldrEngine(
-        Scenario.load_from_file(scenario_path), narrator, narrator, intent_llm=intent,
+        game.scenario, narrator, narrator, intent_llm=intent,
         journal=TurnJournal(journal_path) if journal_path else None,
-        wait_after_seconds=wait_after_seconds,
+        wait_after_seconds=wait_after_seconds, package=game.package,
     )
+    lang = engine.lang
     state = engine.create_session(rng_seed=seed)
-    out.write(f"{engine.scenario.title} (seed {state.rng_seed})\n")
+    out.write(lang.text("engine_lines.play_title", title=game.scenario.title, seed=state.rng_seed))
+    out.write("\n")
 
     async def sink(segment: Segment, stream: AsyncIterator[str] | None) -> None:
         if stream is None:
@@ -188,73 +207,31 @@ async def play(
             out.write(sentence + " ")
         out.write("\n")
 
+    separator = lang.pack.list_join.sep
     result = await engine.process_turn(state.session_id, InputEvent.start(), sink=sink)
     while not result.ended and not result.error:
         if result.available_actions:
-            out.write("  options: " + ", ".join(a["label"] for a in result.available_actions) + "\n")
+            options = separator.join(a["label"] for a in result.available_actions)
+            out.write("  " + lang.text("engine_lines.play_options", options=options) + "\n")
         line = await read_line()
-        if line is None or line.strip().lower() in QUIT_WORDS:
+        if line is None or lang.is_phrase(line, "meta.quit"):
             break
         if not line.strip():
             continue
         result = await engine.process_turn(state.session_id, parse_line(line), sink=sink)
-        note = _describe(result)
+        note = describe(result, lang)
         if note:
             out.write(note + "\n")
     if result.error:
-        out.write(f"[{result.error}]\n")
+        out.write("[" + lang.text("engine_lines.play_error", code=result.error) + "]\n")
     elif result.ended:
-        out.write("[the end]\n")
+        out.write("[" + lang.text("engine_lines.play_end") + "]\n")
     return result
 
 
-async def _read_stdin() -> str | None:
+async def read_stdin() -> str | None:
     """Read one line from the keyboard without blocking the event loop."""
     try:
         return await asyncio.to_thread(input, "> ")
     except EOFError:
         return None
-
-
-def main(argv: list[str] | None = None) -> None:
-    """Command-line entry point.
-
-    Args:
-        argv: The arguments, or None to read them from the command line.
-    """
-    parser = argparse.ArgumentParser(description="GALDR text runner")
-    parser.add_argument("--scenario", required=True, type=Path,
-                        help="Path to the scenario JSON, relative to the working directory")
-    parser.add_argument("--seed", type=int, default=None, help="Dice seed (default: random, printed)")
-    parser.add_argument("--llm", choices=("mock", "azure", "openai"), default="mock",
-                        help="Narrator model (default: mock, no keys needed)")
-    parser.add_argument("--show-direction", action="store_true",
-                        help="Print every request the narrator model gets")
-    parser.add_argument("--mock-reply", action="append", default=None, metavar="TEXT",
-                        help="The mock narrator's next reply, word for word; repeat for later replies")
-    parser.add_argument("--journal", type=Path, default=None,
-                        help="Write every turn to this JSONL file (holds the players' lines in full)")
-    args = parser.parse_args(argv)
-    scenario_path = args.scenario.expanduser().resolve()
-    if not scenario_path.is_file():
-        parser.error(f"scenario file not found: {scenario_path}")
-    if args.mock_reply and args.llm != "mock":
-        parser.error("--mock-reply needs --llm mock")
-    if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    journal_path = args.journal.expanduser().resolve() if args.journal else None
-    from galdr.config import settings
-
-    try:
-        asyncio.run(play(
-            scenario_path, _read_stdin, sys.stdout, seed=args.seed, llm=args.llm,
-            show_direction=args.show_direction, journal_path=journal_path,
-            wait_after_seconds=settings.wait_line_after_seconds,
-            mock_replies=args.mock_reply,
-        ))
-    except KeyboardInterrupt:
-        print("\n[interrupted]")
-
-
-if __name__ == "__main__":
-    main()
