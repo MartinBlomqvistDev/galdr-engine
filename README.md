@@ -4,17 +4,18 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 
 **What runs today**
 
-- Plays a scenario written as one JSON file (format 1). The repository ships one: the prologue of CALLOUSED, a voice-only RPG in English, 19 nodes.
-- Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional), a text runner that needs no API keys, and a local FastAPI server with REST, WebSocket and a browser client.
+- Plays a game written as one JSON scenario (format 1) or as a game package (format 2, a folder of YAML files that `galdr validate` checks and compiles).
+- The repository ships the prologue of CALLOUSED, a voice-only RPG in English with 19 nodes, in both formats: `app/scenarios/calloused_prologue.json` and `packages/games/calloused`. `galdr migrate` wrote the package from the scenario file. Played from the package, CALLOUSED sends the narrator the same prompts byte for byte. It also ships `packages/games/fixture_ship`, a small Swedish package with two scenes.
+- Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional), the text runner `galdr play`, which needs no API keys, and a local FastAPI server with REST, WebSocket and a browser client. `galdr play` takes a package or a scenario file. The voice loop and the server load scenario files only.
+- A package plays through a bridge onto the state code that plays format 1. Anything in a package that code cannot play exactly stops the load with the scene and the action.
 - Turns can be written to a JSONL journal, one line per turn. A journal replays to the same state from the session's dice seed.
 - Deterministic output guards check each generated sentence before it is spoken.
-- Game packages (format 2, a folder of YAML files) are checked and compiled by `galdr validate`. The engine does not play them yet.
-- Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts and the words it matches input against. CALLOUSED's frozen legacy prompt keeps its English text in code. A format 1 node without a voice name also gets the English default `Narrator` as its cast name.
-- 600 tests in 33 modules. Without the game files kept outside the repository, 596 pass and 4 are skipped.
+- Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. CALLOUSED's frozen legacy prompt keeps its English text in code. A format 1 node without a voice name also gets the English default `Narrator` as its cast name.
+- 645 tests in 37 modules. Without the game files kept outside the repository, 639 pass and 6 are skipped.
 
 **What is being built next**
 
-- The engine plays compiled game packages, starting with CALLOUSED moved into one.
+- Declared state and an expression language for conditions and effects. They replace the bridge onto the format 1 state code.
 - Model choice per role from a YAML profile.
 - A new latency measurement of the voice chain as it is now.
 - Later: rules as packages, several players at one table, and GPS triggering of scenes.
@@ -189,6 +190,10 @@ galdr validate packages/games/fixture_ship
 galdr validate packages/lang/sv-SE
 galdr schema scene
 
+# Write a format 1 scenario as a package folder, then compile it and check that it
+# plays. This is how packages/games/calloused was written; build/ is ignored by git.
+galdr migrate app/scenarios/calloused_prologue.json build/calloused --evening prologue --keep-hints-as-comments
+
 # Benchmark analysis
 python app/parse_benchmark.py app/benchmark_09.log --no-transcript
 
@@ -227,7 +232,7 @@ ELEVENLABS_API_KEY=...
 ELEVENLABS_VOICE_ID=...
 
 # Optional: narrator and WebSocket audio transcription for the server without
-# Azure, and the narrator for play_text.py --llm openai
+# Azure, and the narrator for galdr play --llm openai
 OPENAI_API_KEY=...
 
 SCENARIO_PATH=scenarios/calloused_prologue.json
@@ -243,7 +248,7 @@ The other settings the clients read have defaults and are listed with them in `a
 python -m pytest app/tests
 ```
 
-600 tests in 33 modules: 596 pass and 4 are skipped. The skipped four compare the goldens of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 600 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte.
+645 tests in 37 modules: 639 pass and 6 are skipped. The skipped six read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 645 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte, once with the game played from the scenario file and once from `packages/games/calloused`. Over 1000 seeded walks the package and the scenario file crystallize the same ability scores. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
 
 ---
 
