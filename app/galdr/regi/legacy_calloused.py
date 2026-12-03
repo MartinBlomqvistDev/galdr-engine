@@ -34,12 +34,12 @@ def build_system_prompt(
 ) -> str:
     """Stack all instruction layers into one system prompt.
 
-    Order matters — it's a funnel:
+    Order matters, since it is a funnel:
     1. Global character identity (who GALDR is, what it never does)
     2. Scenario context (genre, world, tone)
     3. Node-specific direction (this scene's emotional register)
     4. Voice character (how to speak)
-    5. Player context (inventory, HP — the AI needs to know the stakes)
+    5. Player context (inventory, HP: the AI needs to know the stakes)
     6. Available actions (implicit stage directions toward valid choices)
     7. Forbidden topics (per-node guardrails)
     8. Hard rules (response length, language, never break character)
@@ -59,7 +59,7 @@ def build_system_prompt(
     if scenario.global_system_prompt:
         parts.append(f"\n## Scenario: {scenario.title}\n{scenario.global_system_prompt}")
 
-    # Layer 2b: biome context — sense of place and possible threats
+    # Layer 2b: biome context, the sense of place and possible threats
     if node.biome:
         b = node.biome
         biome_text = f"\n## Biome: {b.name}\n{b.description}"
@@ -90,7 +90,7 @@ def build_system_prompt(
         f"\nStyle: {voice.style}"
     )
 
-    # Layer 5: player context — what the AI needs to understand the stakes
+    # Layer 5: player context, what the AI needs to understand the stakes
     char = state.character
     pressure = char.pressure
     if pressure <= 3:
@@ -122,7 +122,7 @@ def build_system_prompt(
             f"\nTime: {state.world.time_of_day}, Weather: {state.world.weather}"
         )
 
-    # Layer 5b: narrative flags — structured state for conditional narration
+    # Layer 5b: narrative flags, structured state for conditional narration
     active_flags = {k: v for k, v in state.narrative_flags.flags.items() if v}
     if active_flags:
         flag_lines = "\n".join(f"- {k}: {v}" for k, v in active_flags.items())
