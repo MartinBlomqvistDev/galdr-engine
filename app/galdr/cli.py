@@ -1,4 +1,4 @@
-"""The ``galdr`` command: validate and compile packages, export their schemas.
+"""The ``galdr`` command: validate, compile and migrate packages, export their schemas.
 
 Run from ``app/`` as ``python -m galdr.cli``, or as ``galdr`` once the
 project is installed:
@@ -8,9 +8,12 @@ project is installed:
     galdr schema scene                   # JSON Schema of one file kind
     galdr schema --all schemas/          # every kind, one file each
     galdr schema --reference             # the Markdown field reference
+    galdr migrate old.json path/to/game  # a format 1 scenario to a package folder
 
 ``validate`` prints every issue with its file and line and exits with 1 when
 there is any; otherwise it prints the package id and its content hash.
+``migrate`` writes a format 1 scenario as a package, then compiles it and
+checks that the engine can play it; it lists every part it does not take.
 """
 
 from __future__ import annotations
@@ -21,13 +24,15 @@ import sys
 from pathlib import Path
 from typing import TextIO
 
+from galdr.pkg.bridge import load_game
 from galdr.pkg.compiler import (
     CompiledPackage,
     compile_package,
     validate_lang_pack,
     write_compiled,
 )
-from galdr.pkg.loader import PackageError
+from galdr.pkg.loader import PackageError, PackageIssue
+from galdr.pkg.migrate_v1 import migrate, write_package
 from galdr.pkg.schemas import FILE_SCHEMAS, field_reference
 
 SCHEMA_KINDS: dict[str, type] = {**FILE_SCHEMAS, "compiled": CompiledPackage}
@@ -44,6 +49,15 @@ def _write(stream: TextIO, text: str) -> None:
         stream.write(text)
 
 
+def _issues(issues: list[PackageIssue], what: str) -> int:
+    """Print every issue with its file and line, then a count and what happened."""
+    lines = [issue.render() for issue in issues]
+    count = len(lines)
+    lines.append(f"{count} issue{'s' if count != 1 else ''}; {what}")
+    _write(sys.stderr, "\n".join(lines) + "\n")
+    return 1
+
+
 def _validate(args: argparse.Namespace) -> int:
     target: Path = args.path
     try:
@@ -54,11 +68,7 @@ def _validate(args: argparse.Namespace) -> int:
         compiled = compile_package(target)
         path = write_compiled(compiled, target)
     except PackageError as exc:
-        lines = [issue.render() for issue in exc.issues]
-        count = len(lines)
-        lines.append(f"{count} issue{'s' if count != 1 else ''}; nothing was compiled.")
-        _write(sys.stderr, "\n".join(lines) + "\n")
-        return 1
+        return _issues(exc.issues, "nothing was compiled.")
     _write(
         sys.stdout,
         f"OK: {compiled.game.id} {compiled.game.version} {compiled.content_hash}\n"
@@ -87,6 +97,30 @@ def _schema(args: argparse.Namespace) -> int:
     return 0
 
 
+def _migrate(args: argparse.Namespace) -> int:
+    target: Path = args.package
+    if target.exists() and any(target.iterdir()) and not args.force:
+        _write(sys.stderr, f"{target} is not empty; use --force to write into it\n")
+        return 2
+    try:
+        files = migrate(args.scenario, args.evening, args.keep_hints_as_comments)
+    except PackageError as exc:
+        return _issues(exc.issues, "nothing was written.")
+    write_package(files, target)
+    try:
+        game = load_game(target)
+    except PackageError as exc:
+        return _issues(exc.issues, "the package was written but does not play.")
+    assert game.package is not None
+    compiled = game.package.compiled
+    _write(
+        sys.stdout,
+        f"OK: {compiled.game.id} {compiled.game.version} {compiled.content_hash}\n"
+        f"Wrote {len(files)} files to {target}\n",
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser for the ``galdr`` command."""
     parser = argparse.ArgumentParser(prog="galdr", description="GALDR package tools.")
@@ -106,6 +140,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--reference", action="store_true", help="print the Markdown field reference"
     )
     schema.set_defaults(run=_schema)
+
+    migrate_ = commands.add_parser(
+        "migrate", help="write a format 1 scenario JSON as a game package folder"
+    )
+    migrate_.add_argument("scenario", type=Path, help="the format 1 scenario JSON")
+    migrate_.add_argument("package", type=Path, help="the package folder to write")
+    migrate_.add_argument(
+        "--evening", default="evening1", help="the evening folder the scenes go to"
+    )
+    migrate_.add_argument(
+        "--keep-hints-as-comments",
+        action="store_true",
+        help="keep lore and loot hints the legacy prompt never read as comments",
+    )
+    migrate_.add_argument(
+        "--force", action="store_true", help="write into a folder that holds files"
+    )
+    migrate_.set_defaults(run=_migrate)
     return parser
 
 
