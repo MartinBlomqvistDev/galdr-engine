@@ -18,6 +18,7 @@ import logging
 import re
 import sys
 from pathlib import Path
+from typing import Protocol
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -43,13 +44,26 @@ from galdr.services.azure_service import (
     AzureSpeechTTSService,
 )
 from galdr.services.elevenlabs_service import ElevenLabsTTSService
-from galdr.services.interfaces import VoiceParams
+from galdr.core.state import GameState
+from galdr.services.interfaces import LLMService, TTSService, VoiceParams
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+
+class MicrophoneSTT(Protocol):
+    """A speech recognizer that listens on the microphone for one line."""
+
+    async def listen_from_mic(self) -> str:
+        """Listen until the player stops speaking.
+
+        Returns:
+            The recognized line, or an empty string when nothing was heard.
+        """
+        ...
 
 _NARRATOR_VOICE = VoiceParams(character_name="Narrator", style="narrator")
 _BROKEN_SAVE_QUESTION = (
@@ -237,7 +251,7 @@ async def narrate_sentences(tts, text: str, voice: VoiceParams) -> str:
     return ""
 
 
-def _build_tts():
+def _build_tts() -> TTSService:
     if settings.elevenlabs_api_key:
         logger.info("Initializing ElevenLabs TTS (High Fidelity)")
         return ElevenLabsTTSService(
@@ -251,13 +265,19 @@ def _build_tts():
     )
 
 
-async def _checkpoint(tts, state, scenario_id: str) -> None:
-    """Save the session and tell the player it was saved."""
+async def _checkpoint(tts: TTSService, state: GameState, scenario_id: str) -> None:
+    """Save the session and tell the player it was saved.
+
+    Args:
+        tts: The speech synthesizer used for playback.
+        state: The session to save.
+        scenario_id: The scenario the save belongs to; it names the save file.
+    """
     save_checkpoint(state, scenario_id)
     await speak(tts, "Biometrics stabilizing. Neural backup synchronized.", _NARRATOR_VOICE)
 
 
-async def build_services():
+async def build_services() -> tuple[LLMService, MicrophoneSTT, TTSService]:
     """Build the cloud services the voice loop runs on, from the settings.
 
     Returns:
@@ -280,7 +300,13 @@ async def build_services():
     return llm, stt, tts
 
 
-async def voice_loop(scenario_path: Path, llm, stt, tts, intent_llm=None) -> None:
+async def voice_loop(
+    scenario_path: Path,
+    llm: LLMService,
+    stt: MicrophoneSTT,
+    tts: TTSService,
+    intent_llm: LLMService | None = None,
+) -> None:
     """Play a scenario by voice until an end node, a quit word or Ctrl+C.
 
     Args:
@@ -442,6 +468,14 @@ async def voice_loop(scenario_path: Path, llm, stt, tts, intent_llm=None) -> Non
 
 
 async def _run(scenario_path: Path) -> None:
+    """Build the cloud services from the settings and play the scenario.
+
+    The narrator model doubles as the intent model when Azure is configured;
+    otherwise the engine matches intent offline.
+
+    Args:
+        scenario_path: The scenario JSON.
+    """
     llm, stt, tts = await build_services()
     await voice_loop(scenario_path, llm, stt, tts, intent_llm=llm if settings.use_azure else None)
 
