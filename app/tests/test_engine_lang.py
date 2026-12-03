@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Consequence, Scenario
-from galdr.core.state import GameState
+from galdr.core.state import Ability, GameState
 from galdr.core.turn import InputEvent
 from galdr.services.mock_service import MockAIService
 
@@ -115,6 +115,26 @@ def test_the_outcome_message_is_written_in_the_scenario_language():
             assert word in user, (language, word)
         for word in foreign:
             assert word not in user, (language, word)
+
+
+def test_a_rolled_outcome_names_the_ability_in_the_scenario_language():
+    for language, said, foreign in [
+        ("sv-SE", "Resultat (visdom): ", "wisdom"),
+        ("en-GB", "Result (wisdom): ", "visdom"),
+    ]:
+        ai = MockAIService()
+        scenario = _scenario(
+            language=language, narrator_input="outcome", unmatched_input="generate"
+        )
+        action = scenario.nodes["first"].actions[0]
+        action.skill_check, action.dc, action.failure_node = Ability.WISDOM, 10, "second"
+        scenario.nodes["second"].opening_text = ""
+        engine = GaldrEngine(scenario, ai, ai)
+        state = engine.create_session(rng_seed=1)
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.choose("go_on")))
+        user = ai.last_messages[-1]["content"]
+        assert said in user, language
+        assert foreign not in user, language
 
 
 def test_the_geofence_direction_is_in_the_scenario_language():

@@ -217,7 +217,8 @@ def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang:
 
     Every word comes from the language package: the heading and lines under
     ``prompt.outcome``, the actor line ``prompt.outcome_actor``, the result
-    tiers under ``prompt.tiers`` and ``prompt.no_action``.
+    tiers under ``prompt.tiers``, the ability names under ``prompt.abilities``
+    and ``prompt.no_action``.
 
     Args:
         resolution: The turn's resolution, or None when there was none.
@@ -243,9 +244,8 @@ def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang:
         lines.append(lang.text("prompt.outcome.no_roll"))
     else:
         tier = lang.text(f"prompt.tiers.{resolution.dice.narrative_quality}")
-        lines.append(
-            lang.text("prompt.outcome.rolled", ability=resolution.dice.ability.value, tier=tier)
-        )
+        ability = lang.text(f"prompt.abilities.{resolution.dice.ability.value}")
+        lines.append(lang.text("prompt.outcome.rolled", ability=ability, tier=tier))
     if resolution.blocked:
         lines.append(lang.text("prompt.outcome.blocked"))
     return "\n".join(lines)
