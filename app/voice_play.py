@@ -7,8 +7,8 @@ Run (the scenario path is resolved against the working directory):
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --journal turns.jsonl
 
 Needs the Azure keys in ``app/.env`` and a microphone. Azure OpenAI is the
-narrator and the intent model. Azure AI Speech recognizes the player in
-en-US. Speech is synthesized by ElevenLabs when ``ELEVENLABS_API_KEY`` is
+narrator and the intent model. Azure AI Speech recognises the player in
+en-US. Speech is synthesised by ElevenLabs when ``ELEVENLABS_API_KEY`` is
 set, otherwise by Azure AI Speech with the narrator voice en-GB-RyanNeural. Streamed
 narration is merged into chunks of at least 200 characters before synthesis.
 """
@@ -115,13 +115,9 @@ async def speak(tts, text: str, voice: VoiceParams) -> None:
 async def narrate_stream(tts, token_stream, voice: VoiceParams) -> str:
     """Sentence-level streaming narration with synthesis pipelining.
 
-    Merges the engine's short sentences into chunks. First sentence
-    synthesizes immediately on arrival. Each subsequent sentence synthesizes
-    concurrently with playback of the previous one — same pipeline as
-    narrate_sentences, applied to a live token stream.
-
-    Without pipelining: synthesis + playback sequential per sentence (~2-5s gap).
-    With pipelining: synthesis of N+1 overlaps playback of N (~0ms gap after first).
+    Merges the engine's sentences into chunks of at least _MIN_TTS_CHARS. The
+    first chunk is synthesised as soon as it is complete. Each later chunk is
+    synthesised while the previous one plays.
 
     Returns '' always.
     """
@@ -203,9 +199,8 @@ async def _chunked_stream(sentences, min_chars: int = _MIN_TTS_CHARS):
 
     The engine has already split the narrator's text into sentences with the
     language package's abbreviations, so they are merged here, never split
-    again. Same merging logic as _merge_chunks applied to a live stream.
-    Delays TTFA by at most one sentence boundary rather than playing
-    each tiny fragment as a separate TTS call.
+    again. Yields a chunk when the next sentence arrives and the buffer holds
+    at least min_chars, and the rest when the stream ends.
     """
     buf = ""
     async for sentence in sentences:
@@ -291,6 +286,7 @@ async def build_services() -> tuple[LLMService, MicrophoneSTT, TTSService]:
         api_key=settings.azure_openai_api_key,
         endpoint=settings.azure_openai_endpoint,
         deployment=settings.azure_openai_deployment,
+        api_version=settings.azure_openai_api_version,
         timeout=settings.llm_timeout_seconds,
         max_retries=settings.llm_max_retries,
     )
