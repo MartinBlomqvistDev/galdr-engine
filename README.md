@@ -125,9 +125,11 @@ python app/play_text.py --scenario app/scenarios/calloused_prologue.json --seed 
 # Game packages (format 2): check a package and write its build/compiled.json, or
 # export the JSON Schema of a file kind. From the repo root, once installed as above:
 galdr validate app/tests/fixtures/packages/skeleton
+galdr validate packages/lang/sv-SE    # an engine language package
 galdr schema scene
 # From app/, without installing:
 python -m galdr.cli validate tests/fixtures/packages/skeleton
+python -m galdr.cli validate ../packages/lang/sv-SE
 python -m galdr.cli schema scene
 
 # FastAPI server: run from app/ with SCENARIO_PATH set in app/.env (see .env.example).
