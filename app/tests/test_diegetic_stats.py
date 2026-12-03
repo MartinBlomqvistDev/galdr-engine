@@ -238,15 +238,26 @@ class TestCrystallizeStats:
         ]
         assert len(vals) == len(set(vals)), f"Duplicate stat values: {vals}"
 
-    def test_crystallize_after_crystallize_still_valid(self):
-        """Second call (on cleared accumulator) still produces valid standard array."""
+    def test_crystallize_after_crystallize_keeps_the_scores(self):
+        """A second call does nothing: the scores from the first call stay."""
+        char = Character()
+        char.stat_accumulator = {"wisdom": 5.0}
+        assert char.crystallize_stats() is True
+        assert char.stats.wisdom == 15
+        first = char.stats.model_dump()
+
+        assert char.crystallize_stats() is False  # accumulator is now empty
+        assert char.stats.model_dump() == first
+        assert char.stats.wisdom == 15
+
+    def test_crystallize_ignores_weights_added_afterwards(self):
         char = Character()
         char.stat_accumulator = {"wisdom": 5.0}
         char.crystallize_stats()
+        char.stat_accumulator = {"strength": 9.0}
+        char.crystallize_stats()
         assert char.stats.wisdom == 15
-
-        char.crystallize_stats()  # accumulator is now empty
-        assert _stat_set(char) == STANDARD_ARRAY
+        assert char.stats.strength != 15
 
     def test_negative_weight_still_produces_valid_array(self):
         """Negative weight shouldn't crash — wisdom still wins with positive weight."""
@@ -290,6 +301,20 @@ class TestCrystallizeConsequence:
         state = GameState()
         Consequence(type="crystallize_stats").apply(state)
         assert _stat_set(state.character) == STANDARD_ARRAY
+
+    def test_consequence_on_crystallized_character_does_nothing(self):
+        state = GameState()
+        state.character.stat_accumulator = {"wisdom": 5.0}
+        Consequence(type="crystallize_stats").apply(state)
+        result = Consequence(type="crystallize_stats").apply(state)
+        assert result == "Stats already crystallized"
+        assert state.character.stats.wisdom == 15
+
+    def test_crystallized_flag_survives_a_save(self):
+        state = GameState()
+        state.character.crystallize_stats()
+        restored = GameState.model_validate_json(state.model_dump_json())
+        assert restored.character.stats_crystallized is True
 
     def test_consequence_return_string_is_constant(self):
         for _ in range(3):
@@ -664,8 +689,9 @@ class TestCrystallizeEndToEnd:
         state = engine.create_session()
         asyncio.run(engine.process_input(state.session_id, "go"))
 
-        # First call crystallizes correctly; second call runs on empty accumulator
+        # First call crystallizes; the duplicate does nothing
         assert _stat_set(state.character) == STANDARD_ARRAY
+        assert state.character.stats.wisdom == 15
         assert state.character.stat_accumulator == {}
 
     def test_game_state_serializes_after_crystallize(self):

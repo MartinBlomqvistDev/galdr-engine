@@ -73,15 +73,25 @@ class Character(BaseModel):
     # Diegetic stat accumulator: weighted by player actions during the prologue.
     # Crystallized into CharacterStats at the designated crystallization node.
     stat_accumulator: dict[str, float] = Field(default_factory=dict)
+    # Set by crystallize_stats; a crystallized character keeps its scores.
+    stats_crystallized: bool = False
 
-    def crystallize_stats(self) -> None:
+    def crystallize_stats(self) -> bool:
         """Map accumulated action weights to final CharacterStats via standard array.
 
         Ranks all six abilities by accumulated weight, then assigns the D&D 5e
         standard array (15, 14, 13, 12, 10, 8) in rank order. Equal weights
         rank by first letter, earlier first, then by the order of ``all_stats``, so
         constitution ranks before charisma. Clears the accumulator.
+
+        Does nothing when the scores are already crystallized, so a second
+        crystallization cannot overwrite them from an empty accumulator.
+
+        Returns:
+            True if the scores were crystallized now, False if they already were.
         """
+        if self.stats_crystallized:
+            return False
         import logging
         _log = logging.getLogger(__name__)
         standard = [15, 14, 13, 12, 10, 8]
@@ -91,6 +101,8 @@ class Character(BaseModel):
         _log.info("[CRYSTALLIZE] accumulator=%s -> stats=%s", self.stat_accumulator, result)
         self.stats = CharacterStats(**result)
         self.stat_accumulator = {}
+        self.stats_crystallized = True
+        return True
 
 
 # ---------------------------------------------------------------------------

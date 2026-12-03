@@ -181,8 +181,9 @@ class Consequence(BaseModel):
                 state.visit_location(self.location, self.location_name)
                 return f"Du besökte {self.location_name or self.location}"
             case "crystallize_stats":
-                state.character.crystallize_stats()
-                return "Stats crystallized from prologue actions"
+                if state.character.crystallize_stats():
+                    return "Stats crystallized from prologue actions"
+                return "Stats already crystallized"
             case _:
                 raise ValueError(f"Unhandled consequence type: {self.type!r}")
 

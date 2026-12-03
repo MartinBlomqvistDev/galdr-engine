@@ -192,6 +192,7 @@ Applied via `consequences`, `failure_consequences`, or `on_enter`.
 | `set_weather` | `value` | String describing current weather |
 | `set_time` | `value` | String describing time of day |
 | `visit_location` | `location`, optionally `location_name` | Marks a location as visited |
+| `crystallize_stats` | none | Fixes the six ability scores from the accumulated `stat_weights` (standard array 15, 14, 13, 12, 10, 8 by weight). Works once per character: a second `crystallize_stats` does nothing. |
 
 ---
 
