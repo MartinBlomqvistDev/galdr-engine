@@ -210,3 +210,27 @@ def test_kvall1_free_questions_match_no_action():
     ]:
         actions = scenario.nodes[node_id].actions
         assert GaldrEngine._match_action_offline(line, actions) is None, (node_id, line)
+
+
+def test_kvall1_is_played_with_the_swedish_language_package():
+    """Evening 1 tells its narrator the outcome in Swedish, not in English."""
+    from galdr.core.engine import GaldrEngine
+    from galdr.core.nodes import Scenario
+    from galdr.services.mock_service import MockAIService
+
+    folder = _extra_package_dir()
+    if folder is None:
+        pytest.skip(f"{EXTRA_ENV} is not set")
+    scenario = Scenario.load_from_file(folder / KVALL1_FILE)
+    ai = MockAIService()
+    assert GaldrEngine(scenario, ai, ai).lang.locale == "sv-SE"
+    calls = json.loads(
+        (folder / KVALL1_GOLDEN_DIRNAME / "messages" / "journals" / "seed_01.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    users = [
+        call["messages"][-1]["content"]
+        for turn in calls["turns"] for call in turn["calls"]
+    ]
+    assert users and all("[Utfall]" in text and "[Outcome]" not in text for text in users)
