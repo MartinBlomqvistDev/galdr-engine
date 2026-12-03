@@ -30,6 +30,8 @@ engine_lines:
   play_checkpoint: "sparpunkt"
   play_end: "slut"
   play_error: "fel: {{ slot.code }}"
+  # Mockberättarens svar när inget --mock-reply ger den ord.
+  play_mock_reply: "(berättarens svar)"
 meta:
   quit: [sluta, avsluta, avsluta spelet, vi slutar för i kväll]
 yes_words: [ja, japp, jajamän, kör, absolut, precis, okej, ok]

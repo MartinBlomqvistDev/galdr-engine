@@ -82,8 +82,8 @@ def test_a_mock_reply_is_what_the_narrator_says():
 def test_fixture_ship_is_played_in_text_without_an_english_line_from_the_engine():
     """Every line the runner and the engine write in a Swedish game is Swedish.
 
-    The narrator's words are the model's; here they are written Swedish
-    replies, since the mock's own canned reply is not a line of the engine.
+    The narrator's words are the model's: written Swedish replies, and once
+    they run out, or with none, the mock's reply from the language package.
     """
     english = set(load_lang("en-GB").pack.guards.language_check.marker_words)
     english |= {"action", "check", "options", "seed", "end", "blocked", "error", "mock"}
@@ -91,7 +91,8 @@ def test_fixture_ship_is_played_in_text_without_an_english_line_from_the_engine(
     seen: set[str] = set()
     for seed in range(1, 40):
         lines = ["vad händer här egentligen?", "oppna_luckan", "oppna_luckan", "oppna_luckan"]
-        text, result = _play(lines, FIXTURE_SHIP, seed=seed, mock_replies=replies)
+        given = replies if seed % 2 else None
+        text, result = _play(lines, FIXTURE_SHIP, seed=seed, mock_replies=given)
         for line in text.splitlines():
             words = set(re.findall(r"[^\W\d_]+", line.lower()))
             assert not words & english, (seed, line)
@@ -102,11 +103,14 @@ def test_fixture_ship_is_played_in_text_without_an_english_line_from_the_engine(
         )
         assert "  val: Bänd upp lastluckan" in text
         assert "[ingen handling]" in text
+        if given is None:
+            assert "Berättaren: (berättarens svar) \n" in text
+            seen.add("(berättarens svar)")
         seen |= {tier for tier in ("misslyckande", "framgång", "lysande") if tier in text}
         if result.ended:
             assert "till lastrummet]" in text and text.endswith("[slut]\n")
             seen.add("slut")
-    assert {"misslyckande", "slut"} <= seen
+    assert {"misslyckande", "slut", "(berättarens svar)"} <= seen
 
 
 def test_galdr_play_needs_a_game_and_the_mock_for_mock_replies(tmp_path, capsys):

@@ -16,7 +16,8 @@ Every line the runner writes itself comes from the game's language package
 line from the engine. ``--llm mock`` (the default) needs no keys and costs
 nothing; with ``--show-direction`` every request the narrator model would get
 is printed in full, and each ``--mock-reply`` gives the mock narrator's next
-reply in words, in order. ``--llm azure`` and ``--llm openai`` use the keys in
+reply in words, in order. Without one, or once they run out, the mock says
+``engine_lines.play_mock_reply`` in the game's language. ``--llm azure`` and ``--llm openai`` use the keys in
 ``app/.env``.
 """
 
@@ -194,6 +195,8 @@ async def play(
         wait_after_seconds=wait_after_seconds, package=game.package,
     )
     lang = engine.lang
+    if isinstance(narrator, MockAIService):
+        narrator.next_response = lang.text("engine_lines.play_mock_reply")
     state = engine.create_session(rng_seed=seed)
     out.write(lang.text("engine_lines.play_title", title=game.scenario.title, seed=state.rng_seed))
     out.write("\n")

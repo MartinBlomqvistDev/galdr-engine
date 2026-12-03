@@ -30,6 +30,8 @@ engine_lines:
   play_checkpoint: "checkpoint"
   play_end: "the end"
   play_error: "error: {{ slot.code }}"
+  # What the mock narrator says when no --mock-reply gives it words.
+  play_mock_reply: "Mock AI response"
 meta:
   quit: [quit, exit, stop]
 yes_words: [yes, yeah, yep, yup, y, ok, okay, sure, alright]
