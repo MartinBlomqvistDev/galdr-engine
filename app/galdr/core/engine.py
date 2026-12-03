@@ -49,6 +49,7 @@ from galdr.ambient.context import build_ambient_context
 from galdr.geo.geofence import GeoPoint, check_proximity, calculate_reverb
 from galdr.guardrails.filter import ContentFilter
 from galdr.pkg.lang import Lang, load_lang
+from galdr.pkg.schemas import Matcher
 from galdr.runtime.journal import TurnJournal, record_turn
 from galdr.services.interfaces import LLMService, LLMUsage, TTSService, VoiceParams
 from galdr.utils.sentence_splitter import split_sentences
@@ -140,54 +141,30 @@ _ANSWER_TRIM = " \t\r\n`'\".,;:!?*"
 
 # Characters stripped from both ends of a player's line before an exact match.
 _INPUT_TRIM = " \t\r\n.,;:!?'\"`*()"
-# A word shorter than this never counts in the offline word matcher.
-MIN_CONTENT_WORD_LENGTH = 4
-
-# Function words that never count in the offline word matcher, in the two
-# languages the shipped games are written in. Without them a free question
-# such as "what was that" hits any action whose text holds "whatever" or
-# "that". Words that can carry a move in a scene ("still", "down", "back")
-# are deliberately absent. The list belongs in per-language data once a game
-# declares its language.
-FUNCTION_WORDS: frozenset[str] = frozenset({
-    # English
-    "about", "after", "again", "also", "anyone", "anything", "been", "before",
-    "being", "both", "could", "does", "doing", "done", "each", "even", "ever",
-    "from", "have", "having", "here", "hers", "herself", "himself", "into",
-    "itself", "just", "more", "most", "much", "must", "only", "other",
-    "others", "ourselves", "really", "same", "should", "some", "someone",
-    "something", "such", "than", "that", "their", "theirs", "them",
-    "themselves", "then", "there", "these", "they", "this", "those", "very",
-    "want", "were", "what", "whatever", "when", "where", "which", "while",
-    "whom", "whose", "will", "with", "would", "your", "yours", "yourself",
-    # Swedish
-    "alla", "allt", "bara", "blev", "blir", "denna", "deras", "dessa", "detta",
-    "dina", "ditt", "efter", "egentligen", "eller", "finns", "hade", "hans",
-    "hennes", "honom", "inte", "kunde", "mina", "mitt", "mycket", "måste",
-    "någon", "något", "några", "också", "samma", "sedan", "sina", "sitt",
-    "skulle", "utan", "vara", "varför", "varit", "vilka", "vilken", "vilket",
-    "våra", "vårt",
-})
 
 
-def _content_words(text: str) -> set[str]:
-    """Lower-case words of a text with punctuation and function words removed.
+def _content_words(text: str, matcher: Matcher) -> set[str]:
+    """Lower-case words of a text with punctuation and stopwords removed.
 
     Letters, digits and underscores make up words; everything else separates
     them, so "slip?" and "slip" are the same word and an action id stays one
-    word.
+    word. Without the stopwords a free question such as "what was that" hits
+    any action whose text holds "whatever" or "that".
 
     Args:
         text: Any text.
+        matcher: The language package's matcher words: ``stopwords`` and
+            ``min_prefix``, the shortest word that counts.
 
     Returns:
-        The words of at least ``MIN_CONTENT_WORD_LENGTH`` characters that are
-        not in ``FUNCTION_WORDS``.
+        The words of at least ``min_prefix`` characters that are not
+        stopwords.
     """
+    stopwords = set(matcher.stopwords)
     cleaned = "".join(ch if ch.isalnum() or ch == "_" else " " for ch in text.lower())
     return {
         word for word in cleaned.split()
-        if len(word) >= MIN_CONTENT_WORD_LENGTH and word not in FUNCTION_WORDS
+        if len(word) >= matcher.min_prefix and word not in stopwords
     }
 
 
@@ -1280,26 +1257,27 @@ class GaldrEngine:
             return None, "none"
 
         if self.intent_llm is not None:
-            result = await self._match_action_llm(player_input, available)
+            result = await self._match_action_llm(player_input, available, state)
             match result.outcome:
                 case IntentOutcome.MATCH:
                     return result.action, "intent"
                 case IntentOutcome.NONE:
                     return None, "none"
-        action = self._match_action_offline(player_input, available)
+        action = self._match_action_offline(player_input, available, self.lang.pack.matcher)
         return action, "offline" if action else "none"
 
     @staticmethod
     def _match_action_offline(
         player_input: str,
         available: list[NodeAction],
+        matcher: Matcher,
     ) -> NodeAction | None:
         """Offline matching, no LLM required. Priority order:
 
         1. A number: the 1-based index into the available actions.
         2. An action id, ignoring case and surrounding punctuation.
-        3. Content words: an input word of at least
-           ``MIN_CONTENT_WORD_LENGTH`` letters hits a word of an action when
+        3. Content words: an input word of at least the language's
+           ``min_prefix`` letters hits a word of an action when
            either of the two starts with the other, so "wait" hits
            "waiting" but "searched" does not hit "searching". Each action
            scores its hits on the label and id first and its hits on all of
@@ -1308,14 +1286,15 @@ class GaldrEngine:
            rank first because a description may name the other actions, as
            "not searching the wall" does in the_dark.
 
-        Short words ("I", "no", "am") and the words in ``FUNCTION_WORDS``
-        ("what", "that", "egentligen") never match, so free questions such as
-        "where am I" or "what was that" resolve to nothing instead of an
+        Short words ("I", "no", "am") and the language's stopwords ("what",
+        "that"; "egentligen" in Swedish) never match, so free questions such
+        as "where am I" or "what was that" resolve to nothing instead of an
         action with a roll.
 
         Args:
             player_input: The player's line.
             available: The actions the player can take now.
+            matcher: The language package's matcher words.
 
         Returns:
             The matched action, or None.
@@ -1331,7 +1310,7 @@ class GaldrEngine:
             if action.id.lower() == text:
                 return action
 
-        input_words = _content_words(text)
+        input_words = _content_words(text, matcher)
         if not input_words or not available:
             return None
 
@@ -1343,8 +1322,8 @@ class GaldrEngine:
 
         scores: list[tuple[tuple[int, int], NodeAction]] = []
         for action in available:
-            label_words = _content_words(f"{action.label} {action.id}")
-            all_words = label_words | _content_words(action.description)
+            label_words = _content_words(f"{action.label} {action.id}", matcher)
+            all_words = label_words | _content_words(action.description, matcher)
             scores.append(((hits(label_words), hits(all_words)), action))
 
         best = max(score for score, _ in scores)
@@ -1357,30 +1336,30 @@ class GaldrEngine:
         self,
         player_input: str,
         available: list[NodeAction],
+        state: GameState,
     ) -> IntentResult:
         """Ask the intent model which available action the player means.
+
+        The prompt is the language package's ``matcher.intent_prompt``, with
+        one ``matcher.intent_menu_line`` per available action.
 
         Args:
             player_input: The player's line.
             available: The actions the player can take now.
+            state: The session state, for the speaker's name.
 
         Returns:
             A match with the action, an explicit none, or an error when the
             call raised or the answer is neither an action id nor "none".
         """
         assert self.intent_llm is not None
-        action_descriptions = "\n".join(
-            f"- ID: {a.id} | Label: {a.label} | Description: {a.description}"
+        lang = self.lang
+        menu = "\n".join(
+            lang.text("matcher.intent_menu_line", id=a.id, label=a.label, description=a.description)
             for a in available
         )
-
-        prompt = (
-            f"The player said: \"{player_input}\"\n\n"
-            f"Available actions:\n{action_descriptions}\n\n"
-            f"Which action best matches the player's intent? "
-            f"Consider synonyms and creative phrasings (e.g. 'headbutt' matches 'charge at it'). "
-            f"Reply with ONLY the action ID, or 'none' if nothing matches.\n"
-            f"Answer:"
+        prompt = lang.text(
+            "matcher.intent_prompt", text=player_input, menu=menu, speaker=state.character.name
         )
 
         try:

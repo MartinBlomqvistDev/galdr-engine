@@ -193,11 +193,13 @@ def test_kvall1_free_questions_match_no_action():
     """Questions to Pia and Ruth that used to resolve to an action with a roll."""
     from galdr.core.engine import GaldrEngine
     from galdr.core.nodes import Scenario
+    from galdr.pkg.lang import load_lang
 
     folder = _extra_package_dir()
     if folder is None:
         pytest.skip(f"{EXTRA_ENV} is not set")
     scenario = Scenario.load_from_file(folder / KVALL1_FILE)
+    matcher = load_lang(scenario.language).pack.matcher
     for node_id, line in [
         ("pia", "vad mäter du på?"),
         ("ruth_radio", "vem är du egentligen"),
@@ -209,7 +211,7 @@ def test_kvall1_free_questions_match_no_action():
         ("pia", "nej"),
     ]:
         actions = scenario.nodes[node_id].actions
-        assert GaldrEngine._match_action_offline(line, actions) is None, (node_id, line)
+        assert GaldrEngine._match_action_offline(line, actions, matcher) is None, (node_id, line)
 
 
 def test_kvall1_is_played_with_the_swedish_language_package():

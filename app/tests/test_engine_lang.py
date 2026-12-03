@@ -168,3 +168,15 @@ def test_a_turn_reports_its_state_changes_in_the_scenario_language():
     state = engine.create_session(rng_seed=1)
     result = asyncio.run(engine.process_turn(state.session_id, InputEvent.choose("go_on")))
     assert result.effects == ["Flagga 'gick_vidare' satt till True"]
+
+
+def test_the_matcher_words_come_from_the_language():
+    from galdr.core.engine import _content_words
+    from galdr.pkg.lang import load_lang
+
+    en, sv = load_lang("en-GB").pack.matcher, load_lang("sv-SE").pack.matcher
+    line = "what is that, egentligen? Öppna luckan"
+    assert _content_words(line, en) == {"egentligen", "öppna", "luckan"}
+    assert _content_words(line, sv) == {"what", "that", "öppna", "luckan"}
+    short = en.model_copy(update={"min_prefix": 6})
+    assert _content_words(line, short) == {"egentligen", "luckan"}

@@ -34,10 +34,14 @@ def load_dark_actions():
 
 
 from galdr.core.engine import GaldrEngine
+from galdr.pkg.lang import load_lang
+
+# CALLOUSED is played with the British English language package.
+MATCHER = load_lang("en-GB").pack.matcher
 
 def _match(text: str):
     actions = load_dark_actions()
-    return GaldrEngine._match_action_offline(text, actions)
+    return GaldrEngine._match_action_offline(text, actions, MATCHER)
 
 
 def _id(text: str) -> str | None:
@@ -189,4 +193,4 @@ def test_short_words_never_count():
     assert _id("it") is None
 
 def test_no_available_actions_matches_nothing():
-    assert GaldrEngine._match_action_offline("charge at it", []) is None
+    assert GaldrEngine._match_action_offline("charge at it", [], MATCHER) is None

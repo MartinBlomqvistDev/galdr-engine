@@ -12,6 +12,7 @@ import galdr.core.engine as engine_module
 from galdr.config import settings
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
+from galdr.pkg.lang import load_lang
 from galdr.services.mock_service import MockAIService
 
 SCENARIO_PATH = Path(__file__).parent.parent / "scenarios" / "calloused_prologue.json"
@@ -137,3 +138,37 @@ def test_free_questions_roll_nothing_without_an_intent_model(line):
     response = asyncio.run(engine.process_input(state.session_id, line))
     assert response.dice_result is None
     assert state.current_node_id == "the_dark"
+
+
+def _old_intent_prompt(player_input: str, available) -> str:
+    """The intent prompt as the engine wrote it in code, before the language package."""
+    action_descriptions = "\n".join(
+        f"- ID: {a.id} | Label: {a.label} | Description: {a.description}" for a in available
+    )
+    return (
+        f"The player said: \"{player_input}\"\n\n"
+        f"Available actions:\n{action_descriptions}\n\n"
+        f"Which action best matches the player's intent? "
+        f"Consider synonyms and creative phrasings (e.g. 'headbutt' matches 'charge at it'). "
+        f"Reply with ONLY the action ID, or 'none' if nothing matches.\n"
+        f"Answer:"
+    )
+
+
+def test_the_intent_prompt_comes_from_the_language_package():
+    intent = ScriptedLLM(["none"])
+    engine, state, _ = _engine_in_the_dark(intent)
+    asyncio.run(engine.process_input(state.session_id, "I headbutt it"))
+    available = engine.scenario.nodes["the_dark"].get_available_actions(state)
+    assert intent.calls[0] == [
+        {"role": "user", "content": _old_intent_prompt("I headbutt it", available)}
+    ]
+
+    swedish = ScriptedLLM(["none"])
+    engine, state, _ = _engine_in_the_dark(swedish)
+    engine.lang = load_lang("sv-SE")
+    asyncio.run(engine.process_input(state.session_id, "jag skallar den"))
+    prompt = swedish.calls[0][0]["content"]
+    assert 'Spelaren säger: "jag skallar den"' in prompt
+    assert "Möjliga handlingar:" in prompt and "- id: charge_at_it | Etikett:" in prompt
+    assert "Available actions" not in prompt and "headbutt" not in prompt

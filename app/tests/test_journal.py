@@ -11,6 +11,7 @@ import pytest
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
 from galdr.core.turn import InputEvent
+from galdr.pkg.lang import load_lang
 from galdr.runtime.journal import ReplayMismatch, TurnJournal, read_journal, replay_journal
 from galdr.services.mock_service import MockAIService
 
@@ -128,7 +129,9 @@ def test_a_journal_from_an_intent_model_replays(tmp_path):
     records = read_journal(path)
     assert [r.matched for r in records[1:]] == ["", "read_the_ground"]
     assert GaldrEngine._match_action_offline(
-        "survey_the_crater", Scenario.load_from_file(CALLOUSED).nodes["crater_investigation"].actions
+        "survey_the_crater",
+        Scenario.load_from_file(CALLOUSED).nodes["crater_investigation"].actions,
+        load_lang("en-GB").pack.matcher,
     ) is not None
     replayed = asyncio.run(replay_journal(_fresh_engine(), records))
     assert _mechanics(replayed) == _mechanics(state)
