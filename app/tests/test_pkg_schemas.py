@@ -224,3 +224,24 @@ def test_a_game_chooses_its_composer_with_narrator_input():
     issues = _issues(game + "narrator_input: classic\n", "game")
     line = len(game.splitlines()) + 1
     assert [(issue.file, issue.line) for issue in issues] == [("game.yaml", line)]
+
+
+def test_a_scene_with_a_route_has_no_actions_and_a_scene_voice_needs_the_member():
+    base = "schema: galdr/scene@2\nid: kajen\ntitle: Kajen\n"
+    route = "route: {goto: luckan}\n"
+    action = "actions: [{id: ga, label: Gå, do: [{goto: luckan}]}]\n"
+    assert _validate(base + route).route.pause == 0.0
+    assert "route has no actions" in _issues(base + route + action)[0].message
+    assert "needs 'ines' in present" in _issues(base + "voices: {ines: narrator}\n")[0].message
+
+
+def test_a_voice_has_an_emotion_and_a_style_and_a_save_a_line():
+    voices = _validate(
+        "schema: galdr/voices@2\nvoices:\n  narrator: {emotion: whisper, tempo: 0.85}\n",
+        "voices",
+    )
+    assert (voices.voices["narrator"].emotion, voices.voices["narrator"].style) == (
+        "whisper", "narrator",
+    )
+    save = Effect.model_validate({"save": {"slot": "checkpoint", "line": "Sparat."}})
+    assert save.save is not None and save.save.line == "Sparat."

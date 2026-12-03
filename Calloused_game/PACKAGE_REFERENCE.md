@@ -294,6 +294,7 @@ Save the session in a named slot.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `slot` | id | required | The save slot. |
+| `line` | text | none | Said by the voice loop after the save; without it the save is silent. |
 
 ### StartArgs
 
@@ -402,6 +403,8 @@ An abstract voice, bound per provider.
 | `tempo` | number | `1.0` | Speed, 1.0 is normal. |
 | `pitch` | number | `0.0` | Pitch shift, 0.0 is none. |
 | `reverb` | number | `0.0` | Reverb, 0.0 is dry. |
+| `emotion` | id | `neutral` | The speech service's emotion, such as `whisper`; a speech setting, not direction. |
+| `style` | id | `narrator` | The speech service's style, such as `narrator`. |
 | `bind` | map from id to [Binding] | empty | The voice per provider. |
 
 ## `scenes/<evening>/<scene>.yaml`
@@ -416,12 +419,18 @@ A scene: one file under `scenes/`, named after the scene's id.
 | `id` | id | required | The scene's id; the file is `<id>.yaml`. |
 | `title` | text | required | The scene's title. |
 | `end` | true or false | false | The scene ends the evening. |
-| `present` | list of id | `narrator` | The cast members the model may voice here. |
+| `present` | list of id | `narrator` | The cast members the model may voice here; the first one speaks the scene's generated narration. |
+| `voices` | map from id to id | empty | A voice from `voices.yaml` per cast member present, used in this scene in place of the member's own. |
 | `max_words` | whole number | none | Most words in a generated reply. |
 | `direction` | text | `` | The scene's direction for the model. |
+| `legacy` | [LegacyScene] | none | Layers only the legacy composer reads; only with `narrator_input: legacy`. |
 | `opening` | list of map from id to text | empty | Written segments read on entry: `- narrator: text`. |
 | `forbidden_topics` | list of text | empty | Topics the guard blocks here. |
+| `enter_when` | text | none | The scene can be entered only while this holds. |
+| `unmatched_input` | `respond_in_direction` or `listen` or `silence` | none | This scene's `turn_policy.unmatched_input`; none takes the game's. |
+| `outcome_on_scripted_entry` | `narrate_then_opening` or `opening_only` | none | This scene's `turn_policy.outcome_on_scripted_entry`; none takes the game's. |
 | `actions` | list of [Action] | empty | What the players can do. |
+| `route` | [Route] | none | The scene the players go on to without input; a scene with a route has no actions. |
 | `triggers` | list of [Trigger] | empty | Conditional effects. |
 | `on_enter` | list of [Effect] | empty | Effects on each entry. |
 
@@ -454,6 +463,36 @@ A check the ruleset resolves before any narration.
 | `dc` | whole number | none | The difficulty. |
 | `advantage_when` | text | none | Advantage while this holds. |
 | `disadvantage_when` | text | none | Disadvantage while this holds. |
+
+### LegacyBiome
+
+A place's atmosphere as the engine's original prompt renders it.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` | text | required | The place's name, after `## Biome:`. |
+| `description` | text | required | One or two sentences about the place. |
+| `ambient_tags` | list of text | empty | Words the narrator may draw on, after `Ambient:`. |
+| `encounter_hints` | list of text | empty | Possible threats, after `Possible threats:`. |
+| `pressure_base` | whole number | `0` | Printed as `Environmental pressure: +N`; text in the prompt only, it never changes the state. |
+
+### LegacyScene
+
+The layers of the engine's original prompt that a scene's direction does not hold. Read only when `game.yaml` has `narrator_input: legacy`, whose frozen prompt renders them apart from the scene's `direction`.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `tone` | text | `` | Printed as `Tone/Genre:` after the scene. |
+| `biome` | [LegacyBiome] | none | Printed as `## Biome:`. |
+
+### Route
+
+Where a scene goes on by itself, without input, once it has been entered.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `goto` | text | required | The next scene: `name` in the same folder or `evening/name` from `scenes/`. |
+| `pause` | number | `0.0` | Seconds of silence before the next scene is spoken. |
 
 ### Trigger
 

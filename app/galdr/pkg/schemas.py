@@ -113,6 +113,10 @@ class SaveArgs(StrictModel):
     """Save the session in a named slot."""
 
     slot: Id = Field(description="The save slot.")
+    line: Text | None = Field(
+        default=None,
+        description="Said by the voice loop after the save; without it the save is silent.",
+    )
 
 
 class StartArgs(StrictModel):
@@ -687,6 +691,15 @@ class Voice(StrictModel):
     tempo: float = Field(default=1.0, gt=0, description="Speed, 1.0 is normal.")
     pitch: float = Field(default=0.0, ge=-1, le=1, description="Pitch shift, 0.0 is none.")
     reverb: float = Field(default=0.0, ge=0, le=1, description="Reverb, 0.0 is dry.")
+    emotion: Id = Field(
+        default="neutral",
+        description=(
+            "The speech service's emotion, such as `whisper`; a speech setting, not direction."
+        ),
+    )
+    style: Id = Field(
+        default="narrator", description="The speech service's style, such as `narrator`.",
+    )
     bind: dict[Id, Binding] = Field(default_factory=dict, description="The voice per provider.")
 
 
@@ -771,6 +784,49 @@ class Trigger(StrictModel):
     do: list[Effect] = Field(min_length=1, description="The effects.")
 
 
+class Route(StrictModel):
+    """Where a scene goes on by itself, without input, once it has been entered."""
+
+    goto: SceneRef = Field(
+        description="The next scene: `name` in the same folder or `evening/name` from `scenes/`.",
+    )
+    pause: float = Field(
+        default=0.0, ge=0, description="Seconds of silence before the next scene is spoken.",
+    )
+
+
+class LegacyBiome(StrictModel):
+    """A place's atmosphere as the engine's original prompt renders it."""
+
+    name: Text = Field(description="The place's name, after `## Biome:`.")
+    description: Text = Field(description="One or two sentences about the place.")
+    ambient_tags: list[Text] = Field(
+        default_factory=list, description="Words the narrator may draw on, after `Ambient:`.",
+    )
+    encounter_hints: list[Text] = Field(
+        default_factory=list, description="Possible threats, after `Possible threats:`.",
+    )
+    pressure_base: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Printed as `Environmental pressure: +N`; text in the prompt only, it never "
+            "changes the state."
+        ),
+    )
+
+
+class LegacyScene(StrictModel):
+    """The layers of the engine's original prompt that a scene's direction does not hold.
+
+    Read only when `game.yaml` has `narrator_input: legacy`, whose frozen prompt
+    renders them apart from the scene's `direction`.
+    """
+
+    tone: str = Field(default="", description="Printed as `Tone/Genre:` after the scene.")
+    biome: LegacyBiome | None = Field(default=None, description="Printed as `## Biome:`.")
+
+
 class SceneFile(StrictModel):
     """A scene: one file under `scenes/`, named after the scene's id."""
 
@@ -781,19 +837,50 @@ class SceneFile(StrictModel):
     present: list[Id] = Field(
         default_factory=lambda: ["narrator"],
         min_length=1,
-        description="The cast members the model may voice here.",
+        description=(
+            "The cast members the model may voice here; the first one speaks the "
+            "scene's generated narration."
+        ),
+    )
+    voices: dict[Id, Id] = Field(
+        default_factory=dict,
+        description=(
+            "A voice from `voices.yaml` per cast member present, used in this scene in "
+            "place of the member's own."
+        ),
     )
     max_words: int | None = Field(
         default=None, ge=1, description="Most words in a generated reply.",
     )
     direction: str = Field(default="", description="The scene's direction for the model.")
+    legacy: LegacyScene | None = Field(
+        default=None,
+        description="Layers only the legacy composer reads; only with `narrator_input: legacy`.",
+    )
     opening: list[Segment] = Field(
         default_factory=list, description="Written segments read on entry: `- narrator: text`."
     )
     forbidden_topics: list[Text] = Field(
         default_factory=list, description="Topics the guard blocks here.",
     )
+    enter_when: Expr | None = Field(
+        default=None, description="The scene can be entered only while this holds.",
+    )
+    unmatched_input: Literal["respond_in_direction", "listen", "silence"] | None = Field(
+        default=None,
+        description="This scene's `turn_policy.unmatched_input`; none takes the game's.",
+    )
+    outcome_on_scripted_entry: Literal["narrate_then_opening", "opening_only"] | None = Field(
+        default=None,
+        description="This scene's `turn_policy.outcome_on_scripted_entry`; none takes the game's.",
+    )
     actions: list[Action] = Field(default_factory=list, description="What the players can do.")
+    route: Route | None = Field(
+        default=None,
+        description=(
+            "The scene the players go on to without input; a scene with a route has no actions."
+        ),
+    )
     triggers: list[Trigger] = Field(default_factory=list, description="Conditional effects.")
     on_enter: list[Effect] = Field(default_factory=list, description="Effects on each entry.")
 
@@ -802,6 +889,11 @@ class SceneFile(StrictModel):
         _unique([action.id for action in self.actions], "the action")
         _unique([trigger.id for trigger in self.triggers], "the trigger")
         _unique(list(self.present), "the cast member")
+        if self.route is not None and self.actions:
+            raise ValueError("a scene with a route has no actions")
+        for member in self.voices:
+            if member not in self.present:
+                raise ValueError(f"the voice for '{member}' needs '{member}' in present")
         return self
 
 

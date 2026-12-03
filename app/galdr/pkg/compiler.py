@@ -15,9 +15,11 @@ References resolved here:
 - a scene's ``id`` is its file name;
 - ``present`` and the speakers of ``opening`` name cast members, and so does
   every ``line`` effect;
-- every ``goto`` names a scene, as ``evening/scene`` or, from a scene, as
-  ``scene`` in the same folder; the compiled package holds only the full
-  form;
+- every ``goto``, in an effect or in a scene's ``route``, names a scene, as
+  ``evening/scene`` or, from a scene, as ``scene`` in the same folder; the
+  compiled package holds only the full form;
+- a scene's ``voices`` name voices in ``voices.yaml``, and a scene has a
+  ``legacy`` block only when ``game.yaml`` chooses ``narrator_input: legacy``;
 - ``set`` and ``add`` name declared flags and counters, and ``set`` gives a
   bool flag true or false and an enum flag one of its values;
 - every cast member's ``voice`` is in ``voices.yaml``, and every player
@@ -407,6 +409,7 @@ class _Resolver:
                     )
                 )
 
+        voice_ids = set(loaded.voices.voices) if loaded.voices else set()
         scenes: dict[str, Any] = {}
         for qualified, (rel, scene) in sorted(loaded.scenes.items()):
             doc = docs[rel]
@@ -423,6 +426,22 @@ class _Resolver:
             data = _dump(scene)
             for index, member in enumerate(data["present"]):
                 self.cast_ref(doc, ("present", index), member)
+            for member, voice in data["voices"].items():
+                if voice not in voice_ids:
+                    self._unknown(doc, ("voices", member), "the voice", voice, voice_ids)
+            if "legacy" in data and self.game.narrator_input != "legacy":
+                self.issues.append(
+                    _issue(
+                        doc,
+                        ("legacy",),
+                        "err.legacy_only",
+                        "legacy is read only by the legacy composer; game.yaml chooses "
+                        f"narrator_input: {self.game.narrator_input}.",
+                    )
+                )
+            if "route" in data:
+                route = data["route"]
+                route["goto"] = self.scene_ref(doc, ("route", "goto"), route["goto"], folder)
             for index, segment in enumerate(data["opening"]):
                 for speaker in segment:
                     self.cast_ref(doc, ("opening", index, speaker), speaker)
@@ -442,7 +461,6 @@ class _Resolver:
 
         cast = _dump(loaded.cast)
         cast_doc = docs["cast.yaml"]
-        voice_ids = set(loaded.voices.voices) if loaded.voices else set()
         for member_id, member in loaded.cast.members.items():
             if member.voice not in voice_ids:
                 self._unknown(cast_doc, (member_id, "voice"), "the voice", member.voice, voice_ids)
