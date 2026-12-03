@@ -1,0 +1,23 @@
+schema: galdr/scene@2
+id: kajen
+title: Kajen i dimman
+present: [narrator, styrman]
+max_words: 40
+direction: |
+  Skutan ligger förtöjd vid en kaj i tät dimma. Märta står vid relingen och räknar lårar.
+  Lastluckan till lastrummet är stängd. Någon lår saknas, men ingen säger det högt.
+opening:
+  - narrator: "Dimman ligger så tät att lanternorna bara syns som gula fläckar. Märta räknar lårar vid relingen."
+  - styrman: "Ni kommer sent. Hjälp mig med luckan innan tidvattnet vänder."
+actions:
+  - id: oppna_luckan
+    label: Bänd upp lastluckan
+    examples: [jag bänder upp luckan, vi öppnar lastluckan]
+    narration: "Någon försöker bända upp den tunga lastluckan."
+    by: speaker
+    check: {use: skill_check, ability: strength, dc: 12}
+    outcomes:
+      success:
+        - {goto: lastrummet}
+      failure:
+        - {set: {flag.luckan_fast: true}}

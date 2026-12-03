@@ -345,6 +345,15 @@ class GameFile(StrictModel):
         description="`keyed` dice for new games; `stream` only for games migrated with goldens.",
     )
     direction: Direction = Field(description="The narrator's identity and rules.")
+    narrator_input: Literal["outcome", "legacy"] = Field(
+        default="outcome",
+        description=(
+            "The composer of the narrator's prompt. `outcome` composes it from the game's "
+            "data and language package and tells the narrator the decided outcome in words. "
+            "`legacy` is the engine's original prompt, frozen for the one migrated game that "
+            "still uses it until it moves to the composer; a new game never sets it."
+        ),
+    )
     turn_policy: TurnPolicy = Field(default_factory=TurnPolicy, description="Turn rules.")
     sources: Sources = Field(default_factory=Sources, description="Outside sources.")
     limits: Limits = Field(default_factory=Limits, description="Caps per turn.")

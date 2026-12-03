@@ -1,0 +1,8 @@
+schema: galdr/scene@2
+id: lastrummet
+title: Lastrummet
+end: true
+direction: |
+  Lastrummet är mörkt och luktar tjära. Lårarna står i rader, och en rad har en lucka där tre lårar borde stå.
+opening:
+  - narrator: "Luckan ger efter. Nedanför luktar det tjära, och raden av lårar har ett hål i mitten."

@@ -1,0 +1,10 @@
+schema: galdr/voices@2
+voices:
+  narrator:
+    tempo: 0.95
+    bind:
+      mock: {voice: narrator}
+  marta:
+    tempo: 1.05
+    bind:
+      mock: {voice: marta}

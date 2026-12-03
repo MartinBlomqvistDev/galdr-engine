@@ -1,0 +1,6 @@
+schema: galdr/scene@2
+id: gallery
+title: The lamp gallery
+present: [narrator, keeper]
+direction: |
+  The players stand in the lamp gallery at the top of the tower. The storm beats on the glass.

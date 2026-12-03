@@ -1,0 +1,23 @@
+# fixture_ship: an invented Swedish game in the repository that grows with the
+# engine's steps. Data only. The engine's tests read it; it carries no story
+# anyone plays.
+schema: galdr/game@2
+engine_api: 1
+id: fixture_ship
+version: 0.1.0
+title: Skutan Kråkan
+ruleset:
+  use: galdr-classic@1.0.0
+language: sv-SE
+players: {min: 1, max: 4}
+start: kvall1/kajen
+evenings:
+  - {id: kvall1, start: kvall1/kajen}
+direction:
+  identity: |
+    Du är berättaren i Skutan Kråkan, ett kort äventyr på en fraktskuta som ligger förtöjd i dimma.
+    Spelarna är skutans däcksbesättning. Tala till dem som ni, och till en av dem med namn när den har handlat.
+  rules:
+    - "Svara kort, högst två meningar åt gången."
+    - "Beskriv ljud, lukt och väder. Förklara aldrig hur reglerna fungerar."
+limits: {max_words: 50}

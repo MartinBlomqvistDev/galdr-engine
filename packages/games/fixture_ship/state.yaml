@@ -1,0 +1,6 @@
+schema: galdr/state@2
+flags:
+  luckan_fast:
+    type: bool
+    default: false
+    narrator: {"true": "Lastluckan har kärvat och sitter fast."}

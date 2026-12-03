@@ -23,6 +23,7 @@ Generated from the schemas in `app/galdr/pkg/schemas.py` by `galdr schema --refe
 | `evenings` | list of [Evening] | empty | The evenings, in order. |
 | `dice` | `keyed` or `stream` | `keyed` | `keyed` dice for new games; `stream` only for games migrated with goldens. |
 | `direction` | [Direction] | required | The narrator's identity and rules. |
+| `narrator_input` | `outcome` or `legacy` | `outcome` | The composer of the narrator's prompt. `outcome` composes it from the game's data and language package and tells the narrator the decided outcome in words. `legacy` is the engine's original prompt, frozen for the one migrated game that still uses it until it moves to the composer; a new game never sets it. |
 | `turn_policy` | [TurnPolicy] | see the model | Turn rules. |
 | `sources` | [Sources] | see the model | Outside sources. |
 | `limits` | [Limits] | see the model | Caps per turn. |

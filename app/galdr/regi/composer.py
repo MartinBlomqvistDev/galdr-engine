@@ -27,6 +27,11 @@ A cast member's ``never_reveal`` text never reaches the composer, since
 ``CastDirection`` has no field for it; the model gets the ``cover`` line
 instead.
 
+The same composer serves a game package (``compose_package``, from its
+``build/compiled.json``) and a format 1 scenario with ``narrator_input:
+outcome`` (``scenario_direction`` and ``node_direction``). A package chooses
+its composer with ``game.yaml: narrator_input``.
+
 Speaker tags (``prompt.output_format``), visible state and the party come
 with the tag parser and the composer's turn slots in step 7. The engine's
 original prompt is kept, frozen, in ``galdr.regi.legacy_calloused``.
@@ -41,11 +46,12 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from galdr.pkg.lang import REGISTRY, Lang
+from galdr.pkg.lang import REGISTRY, Lang, load_lang
 
 if TYPE_CHECKING:
     from galdr.core.nodes import NarrativeNode, Scenario
     from galdr.core.turn import TurnResolution
+    from galdr.pkg.compiler import CompiledPackage
 
 # Separates the slots of one message.
 SLOT_SEPARATOR = "\n\n"
@@ -427,4 +433,109 @@ def node_direction(node: NarrativeNode) -> SceneDirection:
         ),
         max_words=node.max_response_length,
         present=[CastDirection(name=node.voice.character_name)],
+    )
+
+
+class LegacyPackageError(ValueError):
+    """A game package chose the legacy composer, which composes no package."""
+
+
+def package_lang(package: CompiledPackage) -> Lang:
+    """The engine language package for a game, with the game's overrides.
+
+    Args:
+        package: The compiled game.
+
+    Returns:
+        The language of ``game.yaml: language`` with the overrides of the
+        game's ``lang/<language>.yaml``.
+    """
+    language = package.game.language
+    override = package.lang.get(language)
+    return load_lang(language, override.override if override else None)
+
+
+def package_direction(package: CompiledPackage) -> GameDirection:
+    """The game direction of a package: ``game.yaml: direction`` and ``turn_policy``.
+
+    Args:
+        package: The compiled game.
+
+    Returns:
+        The identity, the rules and whether numbers may be said.
+    """
+    game = package.game
+    return GameDirection(
+        identity=game.direction.identity,
+        rules=list(game.direction.rules),
+        numbers_aloud=game.turn_policy.numbers_aloud,
+    )
+
+
+def package_scene(package: CompiledPackage, scene_ref: str) -> SceneDirection:
+    """The scene direction of one scene of a package.
+
+    Args:
+        package: The compiled game.
+        scene_ref: The scene, as ``evening/scene``.
+
+    Returns:
+        The scene's title and direction, its ``max_words`` or the game's
+        ``limits.max_words``, and its ``present`` cast with each member's
+        name, direction and cover line. ``never_reveal`` is not read.
+
+    Raises:
+        KeyError: The package has no such scene.
+    """
+    scene = package.scenes[scene_ref]
+    members = package.cast.members
+    return SceneDirection(
+        title=scene.title,
+        direction=scene.direction,
+        max_words=scene.max_words or package.game.limits.max_words,
+        present=[
+            CastDirection(
+                name=members[member].name,
+                direction=members[member].direction,
+                cover=members[member].cover or "",
+            )
+            for member in scene.present
+        ],
+    )
+
+
+def compose_package(
+    package: CompiledPackage,
+    scene_ref: str,
+    turn: Sequence[PromptSlot],
+    history: Sequence[dict[str, str]] = (),
+    lang: Lang | None = None,
+) -> Composition:
+    """Compose the narrator's messages for a scene of a game package.
+
+    Args:
+        package: The compiled game.
+        scene_ref: The scene, as ``evening/scene``.
+        turn: The turn slots.
+        history: Earlier messages.
+        lang: The game's language; None loads it with ``package_lang``.
+
+    Returns:
+        The slots and the messages.
+
+    Raises:
+        LegacyPackageError: The game's ``narrator_input`` is ``legacy``.
+        KeyError: The package has no such scene.
+    """
+    if package.game.narrator_input != "outcome":
+        raise LegacyPackageError(
+            f"{package.game.id} chooses narrator_input: legacy, the engine's original prompt, "
+            "which composes a format 1 scenario only"
+        )
+    return compose(
+        lang or package_lang(package),
+        package_direction(package),
+        package_scene(package, scene_ref),
+        turn,
+        history,
     )

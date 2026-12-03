@@ -1,0 +1,19 @@
+# A small English game package for the tests: the same composer gives it an
+# English prompt and fixture_ship a Swedish one.
+schema: galdr/game@2
+engine_api: 1
+id: lighthouse_en
+version: 0.1.0
+title: The Lighthouse
+ruleset:
+  use: galdr-classic@1.0.0
+language: en-GB
+players: {min: 1, max: 4}
+start: night1/gallery
+evenings:
+  - {id: night1, start: night1/gallery}
+direction:
+  identity: |
+    You are the narrator of The Lighthouse, a short story about a keeper and a storm.
+  rules:
+    - "Answer briefly, two sentences at most."

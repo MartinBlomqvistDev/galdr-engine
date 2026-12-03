@@ -3,22 +3,30 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from pathlib import Path
 
 import pytest
+from galdr.core.dice import skill_check
 from galdr.core.engine import GaldrEngine
-from galdr.core.nodes import NarrativeNode, Scenario
-from galdr.core.turn import InputEvent
+from galdr.core.nodes import NarrativeNode, NodeAction, Scenario
+from galdr.core.state import Ability, GameState
+from galdr.core.turn import InputEvent, TurnResolution
+from galdr.pkg.compiler import compile_package
 from galdr.pkg.lang import load_lang
 from galdr.regi.composer import (
     CastDirection,
     GameDirection,
+    LegacyPackageError,
     PromptClass,
     PromptOrderError,
     PromptSlot,
     SceneDirection,
     compose,
+    compose_package,
     node_direction,
+    outcome_turn_slots,
+    package_lang,
     scenario_direction,
     scene_slots,
     stable_slots,
@@ -207,3 +215,103 @@ def test_the_engine_rule_never_comes_after_the_scene_direction():
     assert scene.endswith(f"\nAt most {node.max_response_length} words.")
     for rule in ("Drive the story forward", "End with an implicit or explicit question", "ENGLISH ONLY"):
         assert rule not in prompt
+
+
+# ---------------------------------------------------------------------------
+# Game packages: fixture_ship in Swedish, lighthouse_en in English
+# ---------------------------------------------------------------------------
+
+REPO = Path(__file__).resolve().parents[2]
+FIXTURE_SHIP = REPO / "packages" / "games" / "fixture_ship"
+LIGHTHOUSE = Path(__file__).parent / "fixtures" / "packages" / "lighthouse_en"
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[^\W\d_]+", text.lower()))
+
+
+def _rolled_turn(package, scene_ref: str, action_id: str, seed: int):
+    """Turn slots for an action of the scene that rolled, and the roll."""
+    action = next(a for a in package.scenes[scene_ref].actions if a.id == action_id)
+    state = GameState(rng_seed=seed)
+    dice = skill_check(state, Ability(action.check.ability), action.check.dc)
+    resolution = TurnResolution(
+        action=NodeAction(id=action.id, label=action.label, description=action.narration),
+        method="choose", dice=dice, from_node=scene_ref, node_id=scene_ref,
+    )
+    lang = package_lang(package)
+    return outcome_turn_slots(lang, "reply", "Kestrel", action.examples[0], resolution, ""), dice
+
+
+def test_fixture_ship_prompt_has_no_english_no_calloused_no_lo_and_no_dice_numbers():
+    package = compile_package(FIXTURE_SHIP)
+    english = set(load_lang("en-GB").pack.guards.language_check.marker_words)
+    word_cap = re.compile(r"^Högst \d+ ord\.$", re.MULTILINE)
+    for seed in range(1, 30):
+        turn, dice = _rolled_turn(package, "kvall1/kajen", "oppna_luckan", seed)
+        messages = compose_package(package, "kvall1/kajen", turn).messages
+        text = "\n".join(m["content"] for m in messages)
+        assert not _words(text) & english
+        assert "calloused" not in text.lower() and "lo" not in _words(text)
+        assert not any(ch.isdigit() for ch in word_cap.sub("", text)), seed
+        assert "Resultat (styrka):" in messages[-1]["content"]
+    assert dice.dc == 12
+
+
+def test_never_reveal_reaches_no_prompt():
+    for folder in (FIXTURE_SHIP, LIGHTHOUSE):
+        package = compile_package(folder)
+        members = package.cast.members
+        secrets = [text for m in members.values() for text in m.never_reveal]
+        assert secrets, folder.name
+        for scene_ref, scene in package.scenes.items():
+            turn = [PromptSlot(name="player", prompt_class=PromptClass.TURN, text="Kestrel: Varför?")]
+            composition = compose_package(package, scene_ref, turn)
+            text = "\n".join(m["content"] for m in composition.messages)
+            for secret in secrets:
+                assert secret not in text, (folder.name, scene_ref)
+                assert secret[:30] not in text, (folder.name, scene_ref)
+            for member_id in scene.present:
+                if members[member_id].cover:
+                    assert members[member_id].cover in composition.prefix
+
+
+def test_the_stable_prefix_is_identical_between_turns_in_a_scene():
+    package = compile_package(FIXTURE_SHIP)
+    first, _ = _rolled_turn(package, "kvall1/kajen", "oppna_luckan", 1)
+    second, _ = _rolled_turn(package, "kvall1/kajen", "oppna_luckan", 2)
+    history = [{"role": "user", "content": "Kestrel: Hallå?"}, {"role": "assistant", "content": "Ja."}]
+    one = compose_package(package, "kvall1/kajen", first)
+    two = compose_package(package, "kvall1/kajen", second, history)
+    assert one.messages[0] == two.messages[0]
+    assert one.prefix_hash == two.prefix_hash
+    other = compose_package(package, "kvall1/lastrummet", first)
+    stable = "\n\n".join(s.text for s in one.slots if s.prompt_class == PromptClass.STABLE)
+    assert one.prefix.startswith(stable + "\n\n") and other.prefix.startswith(stable + "\n\n")
+    assert one.prefix != other.prefix
+
+
+def test_two_packages_in_different_languages_get_their_own_prompt_from_the_same_code():
+    turn = [PromptSlot(name="player", prompt_class=PromptClass.TURN, text="Kestrel: ?")]
+    ship = compile_package(FIXTURE_SHIP)
+    lighthouse = compile_package(LIGHTHOUSE)
+    swedish = compose_package(ship, "kvall1/kajen", turn).prefix
+    english = compose_package(lighthouse, "night1/gallery", turn).prefix
+    sv, en = load_lang("sv-SE"), load_lang("en-GB")
+    assert swedish.startswith(sv.text("prompt.language_rule") + "\n\n")
+    assert english.startswith(en.text("prompt.language_rule") + "\n\n")
+    assert "## Scenen: Kajen i dimman\n" in swedish and "Högst 40 ord." in swedish
+    assert "## The scene: The lamp gallery\n" in english and "At most 60 words." in english
+    assert not _words(swedish) & set(en.pack.guards.language_check.marker_words)
+    assert not _words(english) & set(sv.pack.guards.language_check.marker_words)
+    assert "- Svara kort, högst två meningar åt gången." in swedish
+    assert "- Answer briefly, two sentences at most." in english
+
+
+def test_a_package_that_chooses_the_legacy_composer_is_not_composed_here():
+    package = compile_package(FIXTURE_SHIP)
+    legacy = package.model_copy(
+        update={"game": package.game.model_copy(update={"narrator_input": "legacy"})}
+    )
+    with pytest.raises(LegacyPackageError, match="narrator_input: legacy"):
+        compose_package(legacy, "kvall1/kajen", [])
