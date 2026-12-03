@@ -111,10 +111,12 @@ app/
 
 ## Running
 
-Requires Python 3.12 and a microphone.
+Requires Python 3.12 (`requires-python = ">=3.12,<3.13"` in the root `pyproject.toml`) and, for the voice loop, a microphone. The engine itself needs only the runtime dependencies; the voice loop also needs the `azure` and `audio` extras, ElevenLabs TTS the `elevenlabs` extra, and the tests the `dev` extra. `requirements-lock.txt` holds the exact versions the test suite passed on.
 
 ```bash
-pip install -e .
+python -m venv .venv   # then activate it
+pip install -e ".[azure,elevenlabs,audio,dev]"
+# or, pinned: pip install -r requirements-lock.txt
 
 # CALLOUSED voice PoC
 python app/voice_play.py
