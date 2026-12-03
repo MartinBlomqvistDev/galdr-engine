@@ -681,8 +681,8 @@ class GaldrEngine:
     ) -> AsyncIterator[str]:
         """Stream the narrator's answer sentence by sentence through the guard.
 
-        Each sentence is checked by the content filter (the global blocks and
-        the node's ``forbidden_topics``) before it is yielded. A blocked
+        Each sentence is checked by the content filter (the language package's
+        safety floor and the node's ``forbidden_topics``) before it is yielded. A blocked
         sentence is replaced by the scenario's ``fallback_line``, or dropped
         when there is none, and the event is logged and added to the result.
         When the model fails before anything was yielded, the fallback line
@@ -697,7 +697,9 @@ class GaldrEngine:
         Yields:
             Sentences ready for speech.
         """
-        content_filter = ContentFilter(node.forbidden_topics)
+        content_filter = ContentFilter(
+            self.lang.pack.guards.safety_floor_stems, node.forbidden_topics
+        )
         result.usage.llm_calls += 1
         sentences = split_sentences(
             self._text_chunks(messages, self._max_tokens(node), result),

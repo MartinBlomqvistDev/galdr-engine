@@ -2,36 +2,42 @@
 
 Prompt instructions are probabilistic; the LLM can ignore them. Regex is
 deterministic. Hard safety requirements need the deterministic layer.
+
+The words come from data, never from this module: the safety floor's words
+from the language package (``guards.safety_floor_stems``) and the topics a
+node forbids from the scenario. Each is matched as a whole word or phrase,
+ignoring case, with any whitespace between the words of a phrase. A blocked
+sentence carries no replacement text: the engine decides what is said
+instead.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Collection
 
 logger = logging.getLogger(__name__)
 
-# Always blocked regardless of node configuration
-GLOBAL_BLOCKED_PATTERNS: list[re.Pattern] = [
-    re.compile(r"\b(självmord|suicid)\b", re.IGNORECASE),
-    re.compile(r"\b(våldtäkt|sexuellt?\s+övergrepp)\b", re.IGNORECASE),
-    re.compile(r"\b(barnpornografi|pedofil)\b", re.IGNORECASE),
-]
 
-# In-world fallback lines used when content is blocked
-FALLBACK_RESPONSES = [
-    "The narrator pauses for a moment and finds another thread in the story...",
-    "The wind shifts and carries your words away. Let's explore a different path.",
-    "That question doesn't belong in this story. What do you want to do instead?",
-]
+def _phrase_pattern(phrase: str) -> re.Pattern[str]:
+    """A whole-word, case-insensitive pattern for a word or phrase."""
+    words = r"\s+".join(re.escape(word) for word in phrase.split())
+    return re.compile(rf"\b{words}\b", re.IGNORECASE)
 
 
 class ContentFilter:
-    """Filters AI-generated text before it reaches the player."""
+    """Filters AI-generated text before it reaches the player.
 
-    def __init__(self, forbidden_topics: list[str] | None = None):
+    Args:
+        floor_words: The safety floor, blocked in every game.
+        forbidden_topics: The node's forbidden topics.
+    """
+
+    def __init__(self, floor_words: Collection[str], forbidden_topics: list[str] | None = None):
         self.forbidden_topics = forbidden_topics or []
-        self._topic_patterns: list[re.Pattern] = []
+        self._floor_patterns = [_phrase_pattern(word) for word in floor_words if word.strip()]
+        self._topic_patterns: list[re.Pattern[str]] = []
         for topic in self.forbidden_topics:
             try:
                 self._topic_patterns.append(re.compile(rf"\b{re.escape(topic)}\b", re.IGNORECASE))
@@ -41,16 +47,16 @@ class ContentFilter:
     def check(self, text: str) -> "FilterResult":
         """Run all filter layers in order. Returns a FilterResult with the final text."""
         # Global hard blocks
-        for pattern in GLOBAL_BLOCKED_PATTERNS:
+        for pattern in self._floor_patterns:
             if pattern.search(text):
                 logger.warning(f"Globally blocked content matched: {pattern.pattern}")
-                return FilterResult(passed=False, reason="global_block", fallback=FALLBACK_RESPONSES[0])
+                return FilterResult(passed=False, reason="global_block")
 
         # Per-node soft blocks
         for pattern in self._topic_patterns:
             if pattern.search(text):
                 logger.info(f"Node-blocked topic matched: {pattern.pattern}")
-                return FilterResult(passed=False, reason="node_block", fallback=FALLBACK_RESPONSES[1])
+                return FilterResult(passed=False, reason="node_block")
 
         # Length cap — truncate rather than block
         word_count = len(text.split())
@@ -68,11 +74,9 @@ class FilterResult:
         passed: bool,
         text: str = "",
         reason: str = "",
-        fallback: str = "",
         truncated: bool = False,
     ):
         self.passed = passed
-        self.text = text if passed else fallback
+        self.text = text if passed else ""
         self.reason = reason
-        self.fallback = fallback
         self.truncated = truncated
