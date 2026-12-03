@@ -102,6 +102,15 @@ def test_voice_loop_plays_to_the_end_node_on_mocks(tmp_path, spoken, saves_dir):
     assert "The end." in spoken
 
 
+def test_the_listen_line_is_said_once_after_unmatched_input(tmp_path, spoken, saves_dir):
+    path = _write_scenario(tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["nodes"]["start"]["unmatched_input"] = "listen"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    _play(path, ["Hmm.", "quit"])
+    assert spoken == ["You stand at the start.", "What do you do?", "What do you do?"]
+
+
 def _write_broken_save(saves_dir: Path) -> Path:
     saves_dir.mkdir(parents=True, exist_ok=True)
     path = saves_dir / "loop_test.json"

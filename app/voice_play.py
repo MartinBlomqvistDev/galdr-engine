@@ -400,7 +400,11 @@ async def voice_loop(
             break
 
         listen_voice = _node_voice(scenario.get_node(result.node_id))
-        if result.available_actions:
+        # The scenario's listen line already asked; do not ask twice in a row.
+        asked = bool(result.segments) and result.segments[-1].kind == SegmentKind.LISTEN
+        if asked:
+            print(f"\n[Listening, node: {result.node_id}]")
+        elif result.available_actions:
             print(f"\n[Listening, node: {result.node_id}]")
             await speak(tts, "What do you do?", listen_voice)
         else:
