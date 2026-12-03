@@ -41,11 +41,14 @@ def test_natural_20():
 
 
 def test_skill_check_success():
-    state = GameState()
-    state.character.stats.charisma = 20  # +5 modifier
-    # Med +5 och d20 (1-20) → total 6-25 mot DC 5 → alltid framgång
-    result = skill_check(state, Ability.CHARISMA, dc=5)
-    assert result.success is True
+    # Med +5 och d20 (1-20) → total 6-25 mot DC 5 → framgång på allt utom en
+    # naturlig etta, som alltid misslyckas. Frösatt, så att testet inte faller
+    # slumpmässigt en gång på tjugo.
+    for seed in range(100):
+        state = GameState(rng_seed=seed)
+        state.character.stats.charisma = 20  # +5 modifier
+        result = skill_check(state, Ability.CHARISMA, dc=5)
+        assert result.success is (result.roll.rolls[0] != 1)
 
 
 def test_skill_check_modifiers():
