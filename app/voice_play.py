@@ -284,7 +284,10 @@ async def voice_loop(scenario_path: Path) -> None:
                 engine.sessions[saved_state.session_id] = saved_state
                 state = saved_state
                 resuming = True
-                logger.info("[RESUME] Continuing as %s at node %s", state.character.name, state.current_node_id)
+                logger.info(
+                    "[RESUME] Continuing as %s at node %s, seed %s",
+                    state.character.name, state.current_node_id, state.rng_seed,
+                )
                 await speak(tts, f"Welcome back, {state.character.name}. Biometrics confirmed.", _NARRATOR_VOICE)
             else:
                 state = engine.create_session()

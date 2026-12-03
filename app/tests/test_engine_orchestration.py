@@ -55,3 +55,29 @@ async def test_engine_orchestration_loop(mock_scenario):
     for step in steps:
         assert step in response.step_latencies
         assert response.step_latencies[step] >= 0
+
+
+def test_every_session_gets_a_logged_seed(mock_scenario, caplog):
+    ai = MockAIService()
+    engine = GaldrEngine(mock_scenario, ai, ai)
+    with caplog.at_level("INFO", logger="galdr.core.engine"):
+        first = engine.create_session("Tester")
+        second = engine.create_session("Tester")
+    assert isinstance(first.rng_seed, int)
+    assert isinstance(second.rng_seed, int)
+    assert f"seed {first.rng_seed}" in caplog.text
+    assert f"seed {second.rng_seed}" in caplog.text
+
+
+def test_a_given_seed_is_kept(mock_scenario):
+    ai = MockAIService()
+    engine = GaldrEngine(mock_scenario, ai, ai)
+    assert engine.create_session("Tester", rng_seed=0).rng_seed == 0
+
+
+def test_a_logged_seed_replays_the_same_dice(mock_scenario):
+    ai = MockAIService()
+    engine = GaldrEngine(mock_scenario, ai, ai)
+    first = engine.create_session("Tester")
+    replay = engine.create_session("Tester", rng_seed=first.rng_seed)
+    assert [first.rng.randint(1, 20) for _ in range(5)] == [replay.rng.randint(1, 20) for _ in range(5)]

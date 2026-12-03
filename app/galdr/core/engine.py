@@ -10,6 +10,7 @@ Target: <2s end-to-end latency (p95) from player input to voice response.
 from __future__ import annotations
 
 import logging
+import secrets
 import time
 from enum import Enum
 from typing import Any
@@ -147,11 +148,24 @@ class GaldrEngine:
     def create_session(
         self, character_name: str = "Traveler", rng_seed: int | None = None
     ) -> GameState:
-        state = GameState(rng_seed=rng_seed)
+        """Start a session at the scenario's start node.
+
+        Every session gets a dice seed, drawn at random when none is given,
+        and the seed is logged so the session's dice can be replayed.
+
+        Args:
+            character_name: The player character's name.
+            rng_seed: The dice seed, or None to draw one.
+
+        Returns:
+            The new session state.
+        """
+        seed = rng_seed if rng_seed is not None else secrets.randbits(32)
+        state = GameState(rng_seed=seed)
         state.character.name = character_name
         state.current_node_id = self.scenario.start_node
         self.sessions[state.session_id] = state
-        logger.info(f"New session: {state.session_id} ({character_name})")
+        logger.info("New session: %s (%s), seed %d", state.session_id, character_name, seed)
         return state
 
     def get_session(self, session_id: str) -> GameState | None:
