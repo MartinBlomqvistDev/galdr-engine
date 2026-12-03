@@ -9,8 +9,10 @@ The narrator's answer is checked sentence by sentence, in this order:
 3. ``never_reveal``: words in a row from a cast member's ``never_reveal``,
    which never reaches a model: as many words as the language package's
    ``guards.overlap_words``, or the whole secret when it is shorter;
-4. ``direction_overlap``: ``guards.overlap_words`` words in a row from the
-   narrator's system message, which is the prompt leaking;
+4. ``direction_overlap``: ``guards.direction_overlap_words`` words in a row
+   from the narrator's system message, which is the prompt leaking. The run
+   is longer than for a secret, because a direction may give the narrator a
+   short line to read out, such as the text on a screen;
 5. ``numbers``: a number, unless the game lets the narrator say numbers or
    the author wrote that very number in the game's own text, such as a ship
    called 418/1 in the direction (dice totals and difficulties are never
@@ -127,8 +129,8 @@ class ReplyGuard:
 
     Args:
         lang: The game's language package: the safety floor, the matcher
-            words, ``guards.overlap_words``, ``guards.language_check`` and
-            ``guards.contradiction.resolved``.
+            words, ``guards.overlap_words``, ``guards.direction_overlap_words``,
+            ``guards.language_check`` and ``guards.contradiction.resolved``.
         spec: What this answer is checked against.
 
     Attributes:
@@ -153,10 +155,10 @@ class ReplyGuard:
             if words:
                 run = min(size, len(words))
                 self._secrets.append((run, _grams(words, run)))
-        self._overlap_size = size
+        self._overlap_size = guards.direction_overlap_words
         self._direction_grams: set[tuple[str, ...]] = set()
         for text in spec.direction:
-            self._direction_grams |= _grams(words_of(text), size)
+            self._direction_grams |= _grams(words_of(text), self._overlap_size)
         check = guards.language_check
         self._markers = {word.lower() for word in check.marker_words}
         self._min_share = check.min_share_permille

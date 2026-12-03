@@ -952,8 +952,16 @@ class Guards(StrictModel):
     overlap_words: int = Field(
         ge=1,
         description=(
-            "Words in a row that make a sentence an overlap with the narrator's direction or "
-            "with a `never_reveal` text (the whole text when it is shorter)."
+            "Words in a row that make a sentence an overlap with a `never_reveal` text "
+            "(the whole text when it is shorter)."
+        ),
+    )
+    direction_overlap_words: int = Field(
+        ge=1,
+        description=(
+            "Words in a row from the narrator's direction that make a sentence a prompt leak; "
+            "longer than `overlap_words`, so that a short line the direction gives to be read "
+            "out may be said."
         ),
     )
 

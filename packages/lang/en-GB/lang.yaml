@@ -128,8 +128,11 @@ guards:
     marker_words: [the, and, to, of, a, in, is, you, your, that, it, not, with, on, he, she, his, her, they, their, was, are, at, but, from, this, have, we, an, into, out, up, there]
     min_share_permille: 80
     min_words: 8
-  # Words in a row that make a sentence an overlap with the narrator's direction or a never_reveal text.
+  # Words in a row that make a sentence an overlap with a never_reveal text.
   overlap_words: 6
+  # Words in a row from the narrator's direction that make a sentence a prompt leak. A leak
+  # repeats long passages; a short line the direction gives to be read out may be said.
+  direction_overlap_words: 12
 effects:
   flag_set: "Flag '{{ slot.key }}' set to {{ slot.value }}"
   item_gained: "You got: {{ slot.item }}"

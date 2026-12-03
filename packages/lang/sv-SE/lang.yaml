@@ -129,8 +129,11 @@ guards:
     marker_words: [och, att, det, är, inte, som, på, en, ett, jag, med, ni, er, i, av, för, till, den, de, han, hon, du, vi, om, har, hade, var, sig, sin, sina, sitt, så, när, från, där, här, mot, kan, ska]
     min_share_permille: 80
     min_words: 8
-  # Words in a row that make a sentence an overlap with the narrator's direction or a never_reveal text.
+  # Words in a row that make a sentence an overlap with a never_reveal text.
   overlap_words: 6
+  # Words in a row from the narrator's direction that make a sentence a prompt leak. A leak
+  # repeats long passages; a short line the direction gives to be read out may be said.
+  direction_overlap_words: 12
 effects:
   flag_set: "Flagga '{{ slot.key }}' satt till {{ slot.value }}"
   item_gained: "Du fick: {{ slot.item }}"

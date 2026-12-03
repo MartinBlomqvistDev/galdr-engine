@@ -105,10 +105,42 @@ def test_a_short_sentence_is_not_judged_by_language():
 
 
 def test_words_in_a_row_from_the_direction_are_replaced():
-    leak = "Spelarna står vid lastluckan på kajen i Visby."
+    leak = "Spelarna står vid lastluckan på kajen i Visby medan stormen drar in."
     result, heard = _turn([f"{leak} Märta väntar."])
     assert heard == [SV_FALLBACK, "Märta väntar."]
     assert _kinds(result) == ["direction_overlap"]
+
+
+def test_a_screen_line_the_direction_scripts_may_be_read_out():
+    scenario = Scenario.model_validate(json.loads(
+        (REPO / "app" / "scenarios" / "calloused_prologue.json").read_text(encoding="utf-8")
+    ))
+    reply = (
+        "The screen holds steady. It reads: census discrepancy, 479/480 registered units. "
+        "Startup authorization suspended."
+    )
+    ai = MockAIService(replies=[reply])
+    engine = GaldrEngine(scenario, ai, ai)
+    state = engine.create_session(rng_seed=3)
+    state.current_node_id = "terminal_query"
+    heard: list[str] = []
+
+    async def sink(segment, stream: AsyncIterator[str] | None) -> None:
+        if stream is None:
+            heard.append(segment.text)
+            return
+        async for sentence in stream:
+            heard.append(sentence)
+
+    result = asyncio.run(
+        engine.process_turn(state.session_id, InputEvent.say("I read the screen."), sink)
+    )
+    assert heard == [
+        "The screen holds steady.",
+        "It reads: census discrepancy, 479/480 registered units.",
+        "Startup authorization suspended.",
+    ]
+    assert result.guard_events == []
 
 
 def test_the_fallback_line_is_said_once_in_an_answer():
