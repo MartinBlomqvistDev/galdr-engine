@@ -628,19 +628,27 @@ class GaldrEngine:
             player_index: Where the player's line sits in the dialog history,
                 or None on a signal.
             context: The geofence and ambient lines, for a reply.
-            result: The turn result; the segment is added when it has text.
+            result: The turn result; each segment is added when it has text,
+                an opening's segments one by one.
             sink: The consumer of speech, or None.
         """
         node = beat.node
         voice = node.voice
         if beat.kind == "opening":
-            segment = Segment(
-                source=SegmentSource.AUTHORED, node_id=node.id, speaker=voice.character_name,
-                text=node.opening_text, delay_seconds=beat.delay_seconds,
-            )
-            state.record_dialog(voice.character_name, node.opening_text, node_id=node.id, emotion=voice.emotion)
-            await self._emit(segment, None, sink)
-        elif beat.kind == "listen":
+            delay = beat.delay_seconds
+            for line_voice, text in self._opening_lines(node):
+                segment = Segment(
+                    source=SegmentSource.AUTHORED, node_id=node.id,
+                    speaker=line_voice.character_name, text=text, delay_seconds=delay,
+                )
+                delay = 0.0
+                state.record_dialog(
+                    line_voice.character_name, text, node_id=node.id, emotion=line_voice.emotion
+                )
+                await self._emit(segment, None, sink)
+                result.segments.append(segment)
+            return
+        if beat.kind == "listen":
             segment = Segment(
                 source=SegmentSource.AUTHORED, kind=SegmentKind.LISTEN, node_id=node.id,
                 speaker=voice.character_name, text=self.listen_line,
@@ -671,6 +679,23 @@ class GaldrEngine:
                 state.record_dialog(voice.character_name, segment.text, node_id=node.id, emotion=voice.emotion)
         if segment.text:
             result.segments.append(segment)
+
+    def _opening_lines(self, node: NarrativeNode) -> list[tuple[VoiceParams, str]]:
+        """A node's written opening as it is read: each segment with its speaker's voice.
+
+        A package's opening is read segment by segment, each in the name and
+        voice of the cast member who speaks it; a format 1 opening is one
+        segment in the node's voice.
+
+        Args:
+            node: The node entered.
+
+        Returns:
+            The segments in order, as the speaker's voice and the words.
+        """
+        if self.package is not None and node.id in self.package.openings:
+            return [(line.voice, line.text) for line in self.package.openings[node.id]]
+        return [(node.voice, node.opening_text)]
 
     @staticmethod
     async def _emit(

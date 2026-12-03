@@ -208,6 +208,34 @@ def test_a_secret_said_in_a_package_scene_is_replaced_and_journalled(tmp_path):
     ]
 
 
+def test_each_opening_segment_is_said_by_its_own_speaker_in_its_voice():
+    """kajen opens with the narrator and then Märta; each line keeps its speaker."""
+    game = load_game(FIXTURE_SHIP)
+    lines = game.package.openings["kajen"]
+    assert [(line.voice.character_name, line.voice.tempo) for line in lines] == [
+        ("Berättaren", 0.95), ("Märta Lind", 1.05),
+    ]
+    engine, _ = _engine(game)
+    state = engine.create_session(rng_seed=1)
+    heard: list[tuple[str, str]] = []
+
+    async def sink(segment, stream):
+        heard.append((segment.speaker, segment.text))
+
+    result = asyncio.run(engine.process_turn(state.session_id, InputEvent.start(), sink=sink))
+    expected = [
+        ("Berättaren", (
+            "Dimman ligger så tät att lanternorna bara syns som gula fläckar. "
+            "Märta räknar lårar vid relingen."
+        )),
+        ("Märta Lind", "Ni kommer sent. Hjälp mig med luckan innan tidvattnet vänder."),
+    ]
+    assert heard == expected
+    assert [(s.speaker, s.text) for s in result.segments] == expected
+    assert result.segments[1].node_id == "kajen" and result.segments[1].delay_seconds == 0.0
+    assert [(d.speaker, d.text) for d in state.dialog_history] == expected
+
+
 def test_an_outcome_package_is_composed_from_the_package_with_its_cast():
     game = load_game(FIXTURE_SHIP)
     engine, _ = _engine(game)

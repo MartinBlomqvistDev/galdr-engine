@@ -92,13 +92,15 @@ class SegmentKind(str, Enum):
 
 
 class Segment(BaseModel):
-    """One stretch of speech in a turn, in the voice of one node.
+    """One stretch of speech in a turn, by one speaker in one node.
 
     Attributes:
         source: Authored or generated.
         kind: Narration or the listen line.
-        node_id: The node whose voice speaks the segment.
-        speaker: The voice's character name.
+        node_id: The node the segment is spoken in.
+        speaker: Who speaks it: the node voice's character name, or for a
+            segment of a package's written opening the cast member who
+            speaks that segment.
         text: The words. A generated segment is filled in as it is spoken.
         delay_seconds: Pause before the segment, from an ``auto_delay_seconds``.
     """

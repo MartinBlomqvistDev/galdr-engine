@@ -14,7 +14,9 @@ What the bridge plays:
   ``system_prompt``, its ``legacy`` block the node's ``context_hint`` and
   biome, and the first member in ``present`` speaks its generated narration,
   in the scene's voice for that member or the member's own;
-- the written opening is the node's opening text, its segments joined;
+- the written opening is the node's opening text, its segments joined, and
+  the engine reads it segment by segment, each in the name and the voice of
+  the member who speaks it (``PackageGame.openings``);
 - ``route`` is ``auto_next`` with the pause as its delay, ``enter_when`` the
   entry conditions, and a ``save`` effect in ``on_enter`` makes the node a
   checkpoint whose ``line`` is the scenario's ``checkpoint_line``;
@@ -99,18 +101,36 @@ _UNMATCHED = {"respond_in_direction": "generate", "listen": "listen", "silence":
 _NARRATE_FIRST = {"narrate_then_opening": True, "opening_only": False}
 
 
+class OpeningLine(BaseModel):
+    """One written segment of a scene's opening, said by the member who speaks it.
+
+    Attributes:
+        voice: The member's voice in the scene; ``character_name`` is the
+            member's name.
+        text: The words, read verbatim.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    voice: VoiceParams
+    text: str
+
+
 class PackageGame(BaseModel):
     """A compiled package as the engine plays it.
 
     Attributes:
         compiled: The compiled package; the composer and the guards read it.
         scene_refs: The scene, as ``evening/scene``, of every node id.
+        openings: The written opening of every node that has one, segment by
+            segment, each with its speaker's voice.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     compiled: CompiledPackage
     scene_refs: dict[str, str]
+    openings: dict[str, list[OpeningLine]] = {}
 
 
 class Game(BaseModel):
@@ -169,6 +189,7 @@ class _Bridge:
         self._check_state()
         nodes: dict[str, NarrativeNode] = {}
         refs: dict[str, str] = {}
+        openings: dict[str, list[OpeningLine]] = {}
         checkpoint_lines: set[str] = set()
         for ref, scene in self.compiled.scenes.items():
             file = f"scenes/{ref}.yaml"
@@ -186,6 +207,8 @@ class _Bridge:
                 checkpoint_lines.add(line)
             nodes[node_id] = node
             refs[node_id] = ref
+            if scene.opening:
+                openings[node_id] = [self._opening_line(scene, segment) for segment in scene.opening]
         if len(checkpoint_lines - {""}) > 1:
             self.refuse("scenes/", "every save says the same line or none: a scenario has one "
                         "checkpoint line")
@@ -213,7 +236,8 @@ class _Bridge:
             default_voice=self._voice(narrator.name, narrator.voice),
             sources=game.sources,
         )
-        return Game(scenario=scenario, package=PackageGame(compiled=self.compiled, scene_refs=refs))
+        package = PackageGame(compiled=self.compiled, scene_refs=refs, openings=openings)
+        return Game(scenario=scenario, package=package)
 
     def _check_state(self) -> None:
         """Refuse declared counters and flags that today's state cannot hold as declared."""
@@ -252,6 +276,14 @@ class _Bridge:
             emotion=voice.emotion,
             reverb=voice.reverb,
             style=voice.style,
+        )
+
+    def _opening_line(self, scene: SceneFile, segment: dict[str, str]) -> OpeningLine:
+        """One opening segment in its speaker's name and voice in the scene."""
+        speaker, text = next(iter(segment.items()))
+        member = self.compiled.cast.members[speaker]
+        return OpeningLine(
+            voice=self._voice(member.name, scene.voices.get(speaker, member.voice)), text=text,
         )
 
     def _node(self, scene: SceneFile, file: str) -> tuple[NarrativeNode, str | None]:
