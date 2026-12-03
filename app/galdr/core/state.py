@@ -78,8 +78,9 @@ class Character(BaseModel):
         """Map accumulated action weights to final CharacterStats via standard array.
 
         Ranks all six abilities by accumulated weight, then assigns the D&D 5e
-        standard array (15, 14, 13, 12, 10, 8) in rank order. Ties broken
-        alphabetically so results are deterministic. Clears the accumulator.
+        standard array (15, 14, 13, 12, 10, 8) in rank order. Equal weights
+        rank by first letter, then by the order of ``all_stats``, so
+        constitution ranks before charisma. Clears the accumulator.
         """
         import logging
         _log = logging.getLogger(__name__)

@@ -162,6 +162,8 @@ Without keys the engine runs in mock mode: full game mechanics, scripted node te
 
 The included scenario is CALLOUSED, a voice-only RPG and exam PoC. Player and Lo investigate a stopped geothermal vent on a glass crater floor. The ground cracks. The player falls through into an Ancestor Facility 50,000 years dormant: a ceramic maintenance unit on a fixed circuit, hundreds of sleeping Ancestors, a census frozen at 479 of 480. 19 nodes. D&D 5e mechanics. Diegetic stat emergence. No screen.
 
+Stats emerge from play. Every action carries `stat_weights`, which add up across the prologue. At `prologue_close` the six abilities are ranked and given the standard array 15, 14, 13, 12, 10, 8 in rank order. The rank is the accumulated weight, highest first. Equal weights go to the ability whose name starts earlier in the alphabet. Constitution and charisma share a first letter, so between them the declaration order in `state.py` decides (strength, dexterity, constitution, intelligence, wisdom, charisma), and constitution ranks first. An empty accumulator gives constitution 15, charisma 14, dexterity 13, intelligence 12, strength 10, wisdom 8.
+
 GPS-triggered scenarios, multi-character casts and outdoor performance are planned and not exercised in this PoC.
 
 ---
