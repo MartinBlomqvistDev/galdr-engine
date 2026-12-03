@@ -1,0 +1,371 @@
+{
+  "scenario": "calloused_prologue",
+  "scenario_version": "3.2.0",
+  "seed": 58,
+  "max_turns": 60,
+  "end": "end_node",
+  "node_sequence": [
+    "crater_investigation",
+    "the_fall",
+    "facility_scan",
+    "the_dark",
+    "cryo_room",
+    "cryo_corridor",
+    "cryo_corridor",
+    "console_chamber",
+    "proximity_auth",
+    "proximity_auth",
+    "the_ascent",
+    "shaft_look_down",
+    "crater_surface",
+    "lo_aftermath",
+    "prologue_close"
+  ],
+  "turns": [
+    {
+      "turn": 0,
+      "kind": "enter",
+      "node": "crater_investigation",
+      "changes": {
+        "time_of_day": "dawn",
+        "flags.prologue_begun": true,
+        "locations.crater_investigation": 2
+      },
+      "prompt_sha256": "fc4cc14259f9ab4b4d13b124a4176282d475a9d3f0318972c6f25f5e3cc74ad8"
+    },
+    {
+      "turn": 1,
+      "kind": "choose",
+      "from": "crater_investigation",
+      "available": [
+        "read_the_ground",
+        "call_to_lo",
+        "survey_the_crater"
+      ],
+      "action": "call_to_lo",
+      "dice": null,
+      "node": "the_fall",
+      "changes": {
+        "node": "the_fall",
+        "pressure": 1,
+        "stat_accumulator.charisma": 1.5,
+        "flags.lo_heard_you_go": true,
+        "flags.fell_through": true,
+        "locations.facility": 1,
+        "locations.the_fall": 1
+      },
+      "prompt_sha256": "4fcf53049913d6e14919c471eed4954a073e064cf3fbc021ebf06c9c685fa651"
+    },
+    {
+      "turn": 2,
+      "kind": "auto",
+      "from": "the_fall",
+      "node": "facility_scan",
+      "changes": {
+        "node": "facility_scan",
+        "locations.facility_scan": 1
+      },
+      "prompt_sha256": "125523dafe4aa35c202ddcccd57958a829ff48b7ce809e3a8afdd5903f9f34fe"
+    },
+    {
+      "turn": 3,
+      "kind": "auto",
+      "from": "facility_scan",
+      "node": "the_dark",
+      "changes": {
+        "node": "the_dark",
+        "locations.the_dark": 1
+      },
+      "prompt_sha256": "655024f1a9a79e1f5f3ff29ed2f1df7e6ad776b74e761478cb3d50550babccc7"
+    },
+    {
+      "turn": 4,
+      "kind": "choose",
+      "from": "the_dark",
+      "available": [
+        "slip_through",
+        "go_still",
+        "charge_at_it",
+        "find_the_panel",
+        "probe_with_sound",
+        "hold_position"
+      ],
+      "action": "find_the_panel",
+      "dice": {
+        "ability": "intelligence",
+        "dc": 13,
+        "faces": [
+          19
+        ],
+        "modifier": 0,
+        "total": 19,
+        "margin": 6,
+        "tier": "solid",
+        "success": true,
+        "natural_20": false,
+        "natural_1": false
+      },
+      "node": "cryo_room",
+      "changes": {
+        "node": "cryo_room",
+        "stat_accumulator.intelligence": 2.5,
+        "flags.shut_down_the_unit": true,
+        "locations.cryo_room": 1
+      },
+      "prompt_sha256": "fa9a291310ab7073af9c88ab086a1f38e7cbfc4cc8796c369be46eb48920760e"
+    },
+    {
+      "turn": 5,
+      "kind": "choose",
+      "from": "cryo_room",
+      "available": [
+        "catalog_the_pods",
+        "examine_one_pod",
+        "move_to_the_far_door",
+        "walk_the_row",
+        "take_it_in"
+      ],
+      "action": "walk_the_row",
+      "dice": null,
+      "node": "cryo_corridor",
+      "changes": {
+        "node": "cryo_corridor",
+        "stat_accumulator.intelligence": 3.0,
+        "stat_accumulator.wisdom": 0.5,
+        "locations.cryo_corridor": 1
+      },
+      "prompt_sha256": "7584abc18b708d268ce062a9d46e2da6ec71079976f16d9885719c60236e84fa"
+    },
+    {
+      "turn": 6,
+      "kind": "choose",
+      "from": "cryo_corridor",
+      "available": [
+        "continue_to_console",
+        "stop_and_look"
+      ],
+      "action": "stop_and_look",
+      "dice": null,
+      "node": "cryo_corridor",
+      "changes": {
+        "stat_accumulator.wisdom": 1.0
+      },
+      "prompt_sha256": "7584abc18b708d268ce062a9d46e2da6ec71079976f16d9885719c60236e84fa"
+    },
+    {
+      "turn": 7,
+      "kind": "choose",
+      "from": "cryo_corridor",
+      "available": [
+        "continue_to_console",
+        "stop_and_look"
+      ],
+      "action": "continue_to_console",
+      "dice": null,
+      "node": "console_chamber",
+      "changes": {
+        "node": "console_chamber",
+        "flags.walked_the_cryo_row": true,
+        "locations.console_chamber": 2
+      },
+      "prompt_sha256": "2bb880599e7523ff5e44e388c99de536ae70a353bf431417157d07515a592354"
+    },
+    {
+      "turn": 8,
+      "kind": "choose",
+      "from": "console_chamber",
+      "available": [
+        "study_the_terminal",
+        "take_the_data_card",
+        "turn_to_leave",
+        "speak_to_the_system",
+        "look_around_the_chamber"
+      ],
+      "action": "take_the_data_card",
+      "dice": null,
+      "node": "proximity_auth",
+      "changes": {
+        "node": "proximity_auth",
+        "pressure": 2,
+        "inventory": [
+          "Worker Log Fragment"
+        ],
+        "stat_accumulator.wisdom": 1.5,
+        "stat_accumulator.constitution": 0.5,
+        "flags.found_worker_log": true,
+        "flags.system_detected_player": true,
+        "locations.proximity_auth": 1
+      },
+      "prompt_sha256": "1af983997eb99ea3a4e315175816de0a835eade8435b2b3463180f667e1c994e"
+    },
+    {
+      "turn": 9,
+      "kind": "choose",
+      "from": "proximity_auth",
+      "available": [
+        "leave",
+        "try_to_force_the_terminal",
+        "read_the_screen"
+      ],
+      "action": "read_the_screen",
+      "dice": null,
+      "node": "proximity_auth",
+      "changes": {
+        "stat_accumulator.intelligence": 3.3
+      },
+      "prompt_sha256": "1af983997eb99ea3a4e315175816de0a835eade8435b2b3463180f667e1c994e"
+    },
+    {
+      "turn": 10,
+      "kind": "choose",
+      "from": "proximity_auth",
+      "available": [
+        "leave",
+        "try_to_force_the_terminal",
+        "read_the_screen"
+      ],
+      "action": "leave",
+      "dice": null,
+      "node": "the_ascent",
+      "changes": {
+        "node": "the_ascent",
+        "stat_accumulator.constitution": 1.0,
+        "flags.found_maintenance_shaft": true,
+        "locations.the_ascent": 1
+      },
+      "prompt_sha256": "f9825ab69d483a8d9b09b2d54d04cc0cf36f96e9ee572099a4f668c4b44027be"
+    },
+    {
+      "turn": 11,
+      "kind": "choose",
+      "from": "the_ascent",
+      "available": [
+        "surface",
+        "look_back_down",
+        "pause_at_the_shaft"
+      ],
+      "action": "look_back_down",
+      "dice": null,
+      "node": "shaft_look_down",
+      "changes": {
+        "node": "shaft_look_down",
+        "stat_accumulator.wisdom": 2.5,
+        "flags.looked_back_down": true,
+        "locations.shaft_look_down": 1
+      },
+      "prompt_sha256": "2bcae4736d97223e954c72481584183e0dca3211006bc62ed2121ad1c503f373"
+    },
+    {
+      "turn": 12,
+      "kind": "choose",
+      "from": "shaft_look_down",
+      "available": [
+        "surface_now",
+        "look_longer"
+      ],
+      "action": "surface_now",
+      "dice": null,
+      "node": "crater_surface",
+      "changes": {
+        "node": "crater_surface",
+        "flags.saw_the_ancestors": true,
+        "locations.crater_surface": 2
+      },
+      "prompt_sha256": "25d7d8ea0dd95a56e0293b2f10f9abb947bdd8b845017bcda51707f4a3d78a75"
+    },
+    {
+      "turn": 13,
+      "kind": "choose",
+      "from": "crater_surface",
+      "available": [
+        "face_lo",
+        "take_in_the_surface"
+      ],
+      "action": "face_lo",
+      "dice": null,
+      "node": "lo_aftermath",
+      "changes": {
+        "node": "lo_aftermath",
+        "flags.faced_lo": true,
+        "locations.lo_aftermath": 1
+      },
+      "prompt_sha256": "d88116a56a8effb5b10cd1514ba2d14a55e0025202a8d9628521e30f521eeb8b"
+    },
+    {
+      "turn": 14,
+      "kind": "choose",
+      "from": "lo_aftermath",
+      "available": [
+        "tell_lo_what_you_found",
+        "say_nothing",
+        "watch_lo",
+        "take_a_beat"
+      ],
+      "action": "tell_lo_what_you_found",
+      "dice": null,
+      "node": "prologue_close",
+      "changes": {
+        "node": "prologue_close",
+        "lo_trust": 4,
+        "stats.strength": 8,
+        "stats.constitution": 12,
+        "stats.intelligence": 14,
+        "stats.wisdom": 13,
+        "stats.charisma": 15,
+        "flags.told_lo_the_truth": true,
+        "flags.prologue_complete": true,
+        "locations.prologue_close": 1,
+        "stat_accumulator.charisma": null,
+        "stat_accumulator.intelligence": null,
+        "stat_accumulator.wisdom": null,
+        "stat_accumulator.constitution": null
+      },
+      "prompt_sha256": "91d8eeb4e9f581835f905d032197999b474578fef5817bf4dd9c26ea423099f4"
+    }
+  ],
+  "final": {
+    "node": "prologue_close",
+    "hp": 20,
+    "max_hp": 20,
+    "pressure": 2,
+    "lo_trust": 4,
+    "inventory": [
+      "Worker Log Fragment"
+    ],
+    "time_of_day": "dawn",
+    "weather": "clear",
+    "stats.strength": 8,
+    "stats.dexterity": 10,
+    "stats.constitution": 12,
+    "stats.intelligence": 14,
+    "stats.wisdom": 13,
+    "stats.charisma": 15,
+    "flags.prologue_begun": true,
+    "flags.lo_heard_you_go": true,
+    "flags.fell_through": true,
+    "flags.shut_down_the_unit": true,
+    "flags.walked_the_cryo_row": true,
+    "flags.found_worker_log": true,
+    "flags.system_detected_player": true,
+    "flags.found_maintenance_shaft": true,
+    "flags.looked_back_down": true,
+    "flags.saw_the_ancestors": true,
+    "flags.faced_lo": true,
+    "flags.told_lo_the_truth": true,
+    "flags.prologue_complete": true,
+    "locations.crater_investigation": 2,
+    "locations.facility": 1,
+    "locations.the_fall": 1,
+    "locations.facility_scan": 1,
+    "locations.the_dark": 1,
+    "locations.cryo_room": 1,
+    "locations.cryo_corridor": 1,
+    "locations.console_chamber": 2,
+    "locations.proximity_auth": 1,
+    "locations.the_ascent": 1,
+    "locations.shaft_look_down": 1,
+    "locations.crater_surface": 2,
+    "locations.lo_aftermath": 1,
+    "locations.prologue_close": 1
+  }
+}

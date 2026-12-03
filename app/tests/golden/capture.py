@@ -1,0 +1,367 @@
+"""Capture golden baseline files from the engine as it behaves today.
+
+Two kinds of golden file pin the current behaviour, so that a refactor can be
+shown to change nothing:
+
+* ``prompts/<node_id>.txt``: the output of ``build_system_prompt`` for every
+  node of a scenario, rendered against a fresh session.
+* ``journals/seed_<n>.json``: a seeded session played with the mock services.
+  A walker with its own seeded RNG picks one available action per turn and
+  sends the action's id as the player's input, which the offline matcher
+  resolves by exact id. The journal records the node sequence, every dice
+  roll (faces, modifier, total, margin, tier), each turn's state changes
+  (flags, pressure, lo_trust, HP, inventory, stat accumulator, crystallized
+  stats, locations), a hash of the system prompt the narrator would see next,
+  and the final state.
+
+The turn loop mirrors ``voice_play.py``: the start node is entered with
+``enter_node``, auto-transition nodes advance without input, and a turn into
+a node with scripted opening text records that text instead of narrating.
+
+Run from ``app/``::
+
+    python -m tests.golden.capture
+    python -m tests.golden.capture --extra C:/GALDR/docs/spel
+
+The first form writes the CALLOUSED goldens into ``tests/golden/calloused``.
+The second also writes the goldens for Frövaktarna evening 1 into
+``golden_kvall1`` next to ``frovaktarna_kvall1.json``, outside the repository.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import random
+from pathlib import Path
+from typing import Any
+
+from galdr.core.dice import SkillCheckResult
+from galdr.core.engine import GaldrEngine
+from galdr.core.nodes import Scenario
+from galdr.core.prompt_director import build_system_prompt
+from galdr.core.state import GameState
+from galdr.services.mock_service import MockAIService
+
+APP_DIR = Path(__file__).resolve().parents[2]
+GOLDEN_DIR = Path(__file__).resolve().parent
+
+CALLOUSED_SCENARIO = APP_DIR / "scenarios" / "calloused_prologue.json"
+CALLOUSED_GOLDEN = GOLDEN_DIR / "calloused"
+# Chosen so that together the walks take every reachable action and see both
+# outcomes of every skill check. Two actions are unreachable today and stay
+# uncovered: take_fragment (its flag condition expects False from a flag that
+# is never set) and stand_alone (lo_trust never reaches 0 in the prologue).
+CALLOUSED_SEEDS: tuple[int, ...] = (5, 6, 8, 15, 28, 44, 58, 70, 80, 163)
+
+KVALL1_FILE = "frovaktarna_kvall1.json"
+KVALL1_GOLDEN_DIRNAME = "golden_kvall1"
+# Seeds 1 to 12 already take every action and both outcomes of every check.
+KVALL1_SEEDS: tuple[int, ...] = tuple(range(1, 13))
+
+MAX_TURNS = 60
+CHARACTER_NAME = "Traveler"
+
+
+# ---------------------------------------------------------------------------
+# Rendering helpers
+# ---------------------------------------------------------------------------
+
+def _dump_json(data: Any) -> str:
+    """Serialise to the canonical golden form: indented UTF-8 JSON, one final newline."""
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def _prompt_sha256(scenario: Scenario, state: GameState) -> str:
+    """Hash the system prompt for the session's current node.
+
+    Args:
+        scenario: The loaded scenario.
+        state: The session state.
+
+    Returns:
+        The hex SHA-256 of the UTF-8 prompt, or an empty string when the
+        current node does not exist.
+    """
+    node = scenario.get_node(state.current_node_id)
+    if node is None:
+        return ""
+    prompt = build_system_prompt(scenario, node, state)
+    return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+
+
+def _dice_record(result: SkillCheckResult | None) -> dict[str, Any] | None:
+    """Reduce a skill check to the fields the golden journal pins.
+
+    Args:
+        result: The skill check of the turn, if any.
+
+    Returns:
+        A plain dict, or None when the turn rolled no dice.
+    """
+    if result is None:
+        return None
+    return {
+        "ability": result.ability.value,
+        "dc": result.dc,
+        "faces": list(result.roll.rolls),
+        "modifier": result.ability_modifier,
+        "total": result.total,
+        "margin": result.margin,
+        "tier": result.narrative_quality,
+        "success": result.success,
+        "natural_20": result.critical_success,
+        "natural_1": result.critical_failure,
+    }
+
+
+def _snapshot(state: GameState) -> dict[str, Any]:
+    """Flatten the game-relevant state into dotted keys.
+
+    Session ids, timestamps, dialog and inventory item ids are left out: they
+    are random or carry no game mechanics.
+
+    Args:
+        state: The session state.
+
+    Returns:
+        A flat dict from dotted key to value.
+    """
+    char = state.character
+    flat: dict[str, Any] = {
+        "node": state.current_node_id,
+        "hp": char.hp,
+        "max_hp": char.max_hp,
+        "pressure": char.pressure,
+        "lo_trust": char.lo_trust,
+        "inventory": [item.name for item in char.inventory],
+        "time_of_day": state.world.time_of_day,
+        "weather": state.world.weather,
+    }
+    for ability, score in char.stats.model_dump().items():
+        flat[f"stats.{ability}"] = score
+    for stat, weight in char.stat_accumulator.items():
+        flat[f"stat_accumulator.{stat}"] = weight
+    for key, value in state.narrative_flags.flags.items():
+        flat[f"flags.{key}"] = value
+    for loc_id, loc in state.world.locations.items():
+        flat[f"locations.{loc_id}"] = loc.visit_count
+    return flat
+
+
+def _diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    """Keys whose value changed between two snapshots; removed keys map to None."""
+    changes: dict[str, Any] = {}
+    for key, value in after.items():
+        if key not in before or before[key] != value:
+            changes[key] = value
+    for key in before:
+        if key not in after:
+            changes[key] = None
+    return changes
+
+
+# ---------------------------------------------------------------------------
+# Seeded walk
+# ---------------------------------------------------------------------------
+
+async def run_walk(scenario: Scenario, seed: int, max_turns: int = MAX_TURNS) -> dict[str, Any]:
+    """Play one seeded session with the mock services and journal it.
+
+    Args:
+        scenario: The scenario to play.
+        seed: Seed for both the session's dice RNG and the walker's RNG.
+        max_turns: Upper bound on loop iterations before the walk stops.
+
+    Returns:
+        The journal as a JSON-serialisable dict.
+    """
+    ai = MockAIService()
+    engine = GaldrEngine(scenario=scenario, llm=ai, tts=ai)
+    state = engine.create_session(CHARACTER_NAME, rng_seed=seed)
+    sid = state.session_id
+    walker = random.Random(f"walk:{seed}")
+
+    turns: list[dict[str, Any]] = []
+    previous = _snapshot(state)
+
+    def record(entry: dict[str, Any]) -> None:
+        nonlocal previous
+        current = _snapshot(state)
+        entry["changes"] = _diff(previous, current)
+        entry["prompt_sha256"] = _prompt_sha256(scenario, state)
+        previous = current
+        turns.append(entry)
+
+    await engine.enter_node(sid)
+    record({"turn": 0, "kind": "enter", "node": state.current_node_id})
+
+    end = "max_turns"
+    for turn in range(1, max_turns + 1):
+        node = scenario.get_node(state.current_node_id)
+        if node is None:
+            end = "missing_node"
+            break
+        if state.current_node_id in scenario.end_nodes:
+            end = "end_node"
+            break
+
+        if not node.actions and node.auto_next:
+            state.current_node_id = node.auto_next
+            await engine.enter_node(sid)
+            record({"turn": turn, "kind": "auto", "from": node.id, "node": state.current_node_id})
+            continue
+
+        available = node.get_available_actions(state)
+        if not available:
+            end = "no_actions"
+            break
+
+        action = walker.choice(available)
+        prev_node_id = state.current_node_id
+        partial, token_stream = await engine.process_input_stream(sid, action.id)
+        new_node = scenario.get_node(state.current_node_id)
+
+        if new_node is not None and new_node.opening_text and state.current_node_id != prev_node_id:
+            await token_stream.aclose()
+            state.record_dialog(
+                new_node.voice.character_name,
+                new_node.opening_text,
+                node_id=new_node.id,
+                emotion=new_node.voice.emotion,
+            )
+        elif new_node is not None and new_node.opening_text:
+            await token_stream.aclose()
+        else:
+            async for _ in token_stream:
+                pass
+
+        record({
+            "turn": turn,
+            "kind": "choose",
+            "from": prev_node_id,
+            "available": [a.id for a in available],
+            "action": action.id,
+            "dice": _dice_record(partial.dice_result),
+            "node": state.current_node_id,
+        })
+    else:
+        if state.current_node_id in scenario.end_nodes:
+            end = "end_node"
+
+    return {
+        "scenario": scenario.id,
+        "scenario_version": scenario.version,
+        "seed": seed,
+        "max_turns": max_turns,
+        "end": end,
+        "node_sequence": [t["node"] for t in turns],
+        "turns": turns,
+        "final": _snapshot(state),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Golden file sets
+# ---------------------------------------------------------------------------
+
+def render_prompts(scenario: Scenario) -> dict[str, str]:
+    """Render ``build_system_prompt`` for every node against a fresh session.
+
+    Args:
+        scenario: The loaded scenario.
+
+    Returns:
+        Relative golden path to file content.
+    """
+    files: dict[str, str] = {}
+    for node_id, node in scenario.nodes.items():
+        state = GameState(rng_seed=0)
+        state.character.name = CHARACTER_NAME
+        state.current_node_id = node_id
+        files[f"prompts/{node_id}.txt"] = build_system_prompt(scenario, node, state)
+    return files
+
+
+def render_journals(scenario: Scenario, seeds: tuple[int, ...]) -> dict[str, str]:
+    """Play one seeded walk per seed and serialise each journal.
+
+    Args:
+        scenario: The loaded scenario.
+        seeds: The seeds to play.
+
+    Returns:
+        Relative golden path to file content.
+    """
+    return {
+        f"journals/seed_{seed:02d}.json": _dump_json(asyncio.run(run_walk(scenario, seed)))
+        for seed in seeds
+    }
+
+
+def render_goldens(scenario_path: Path, seeds: tuple[int, ...]) -> dict[str, str]:
+    """Render the full golden set for one scenario file.
+
+    Args:
+        scenario_path: Path to the scenario JSON.
+        seeds: The seeds to play.
+
+    Returns:
+        Relative golden path to file content, prompts first.
+    """
+    scenario = Scenario.load_from_file(scenario_path)
+    files = render_prompts(scenario)
+    files.update(render_journals(scenario, seeds))
+    return files
+
+
+def write_goldens(files: dict[str, str], out_dir: Path) -> None:
+    """Write a golden set as UTF-8 with LF line endings.
+
+    Args:
+        files: Relative path to content.
+        out_dir: Directory the relative paths resolve against.
+    """
+    for rel, content in files.items():
+        path = out_dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
+
+
+def main() -> None:
+    """Command-line entry point."""
+    parser = argparse.ArgumentParser(description="Capture golden baseline files.")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=CALLOUSED_GOLDEN,
+        help="Directory for the CALLOUSED goldens (default: tests/golden/calloused).",
+    )
+    parser.add_argument(
+        "--extra",
+        type=Path,
+        default=None,
+        help=f"Folder holding {KVALL1_FILE}; its goldens go to <folder>/{KVALL1_GOLDEN_DIRNAME}.",
+    )
+    parser.add_argument(
+        "--extra-out",
+        type=Path,
+        default=None,
+        help="Override the output directory for the evening 1 goldens.",
+    )
+    args = parser.parse_args()
+
+    write_goldens(render_goldens(CALLOUSED_SCENARIO, CALLOUSED_SEEDS), args.out)
+    print(f"CALLOUSED goldens written to {args.out}")
+
+    if args.extra is not None:
+        out = args.extra_out or args.extra / KVALL1_GOLDEN_DIRNAME
+        write_goldens(render_goldens(args.extra / KVALL1_FILE, KVALL1_SEEDS), out)
+        print(f"Evening 1 goldens written to {out}")
+
+
+if __name__ == "__main__":
+    main()
