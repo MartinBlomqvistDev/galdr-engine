@@ -127,7 +127,7 @@ async def handle_websocket(
                         "character": state.character.name,
                         "hp": state.character.hp,
                         "node": state.current_node_id,
-                        "turn": state.turn_count,
+                        "turn": state.player_turns,
                     })
 
     except WebSocketDisconnect:

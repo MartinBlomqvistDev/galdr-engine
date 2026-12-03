@@ -183,7 +183,10 @@ class GameState(BaseModel):
     player_lat: float | None = None
     player_lon: float | None = None
 
-    turn_count: int = 0
+    # Player turns the engine has resolved in this session, and in the
+    # current node since the player entered it. Dialog lines do not count.
+    player_turns: int = Field(default=0, ge=0)
+    turns_in_node: int = Field(default=0, ge=0)
 
     # Dice seed. None means an unseeded RNG (fresh entropy each session).
     rng_seed: int | None = None
@@ -205,11 +208,11 @@ class GameState(BaseModel):
         return self._rng
 
     def record_dialog(self, speaker: str, text: str, node_id: str = "", emotion: str = "neutral"):
+        """Append one line to the dialog history. It does not count as a turn."""
         self.dialog_history.append(
             DialogEntry(speaker=speaker, text=text, node_id=node_id, emotion=emotion)
         )
         self.updated_at = datetime.now()
-        self.turn_count += 1
 
     def visit_location(self, location_id: str, location_name: str = ""):
         if location_id not in self.world.locations:

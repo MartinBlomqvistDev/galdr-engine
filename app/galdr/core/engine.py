@@ -525,6 +525,9 @@ class GaldrEngine:
     ) -> TurnResolution:
         """Steps 2 to 4: match the input, apply the mechanics, move between nodes.
 
+        The turn counts once in ``player_turns`` and in ``turns_in_node``,
+        which starts again from 0 when the turn enters another node.
+
         The target node's entry conditions are checked before the action's
         consequences are applied. When they refuse the player, the turn stays
         in the node, the branch's consequences are not applied, and the
@@ -583,6 +586,8 @@ class GaldrEngine:
                         state.character.stat_accumulator.get(stat.value, 0.0) + weight
                     )
                 logger.info("[STAT ACCUM] action=%s -> %s", matched_action.id, state.character.stat_accumulator)
+        state.player_turns += 1
+        state.turns_in_node += 1
         step_times["mechanics"] = (time.perf_counter() - t0) * 1000
 
         # Step 4: Node transition
@@ -591,6 +596,7 @@ class GaldrEngine:
             new_node = self.scenario.get_node(next_node_id)
             assert new_node is not None  # checked above, before the consequences
             state.current_node_id = next_node_id
+            state.turns_in_node = 0
             for c in new_node.on_enter:
                 state_changes.append(c.apply(state))
             state.visit_location(new_node.id, new_node.title)

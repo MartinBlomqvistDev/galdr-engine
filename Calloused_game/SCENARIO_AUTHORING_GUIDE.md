@@ -162,7 +162,7 @@ Used in `conditions` (action visibility) and `entry_conditions` (node access). A
 | `stat` | `ability`, optionally `min` and/or `max` | True if ability score is within range |
 | `item` | `item_name` | True if player has this item in inventory |
 | `visited` | `location` | True if location was visited this session |
-| `turn` | `min` | True if turn count >= min |
+| `turn` | `min`, `max` | True if the player turns taken in the current node are at least `min` and at most `max` (either may be left out). Every resolved player input counts once, matched or not; the count starts at 0 on entering a node, and narration lines do not count. |
 | `always` | — | Always true. Useful as a default condition. |
 
 ---

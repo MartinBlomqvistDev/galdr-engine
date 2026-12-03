@@ -66,3 +66,67 @@ def test_open_transition_applies_the_consequences():
     assert state.current_node_id == "vault"
     assert state.character.hp == 17
     assert state.narrative_flags.get_flag("door_tried") is True
+
+
+def _loop_scenario() -> Scenario:
+    """A room with a wait action that stays, and a door that opens after two turns."""
+    return Scenario.model_validate({
+        "id": "loop",
+        "title": "Loop",
+        "description": "Turn counting.",
+        "start_node": "room",
+        "nodes": {
+            "room": {
+                "id": "room",
+                "title": "Room",
+                "description": "d",
+                "actions": [
+                    {"id": "wait", "label": "Wait", "target_node": "room"},
+                    {
+                        "id": "leave",
+                        "label": "Leave",
+                        "target_node": "yard",
+                        "conditions": [{"type": "turn", "min": 2, "max": 3}],
+                    },
+                ],
+            },
+            "yard": {
+                "id": "yard",
+                "title": "Yard",
+                "description": "d",
+                "actions": [{"id": "rest", "label": "Rest", "target_node": "yard"}],
+            },
+        },
+    })
+
+
+def test_one_exchange_is_one_player_turn():
+    engine, _ = _engine(_loop_scenario())
+    state = engine.create_session(rng_seed=1)
+    asyncio.run(engine.process_input(state.session_id, "wait"))
+    assert len(state.dialog_history) == 2
+    assert state.player_turns == 1
+    assert state.turns_in_node == 1
+
+
+def test_turns_in_node_start_again_in_a_new_node():
+    engine, _ = _engine(_loop_scenario())
+    state = engine.create_session(rng_seed=1)
+    for _ in range(2):
+        asyncio.run(engine.process_input(state.session_id, "wait"))
+    asyncio.run(engine.process_input(state.session_id, "leave"))
+    assert state.current_node_id == "yard"
+    assert state.player_turns == 3
+    assert state.turns_in_node == 0
+
+
+def test_turn_condition_reads_turns_in_the_node_with_min_and_max():
+    scenario = _loop_scenario()
+    room = scenario.nodes["room"]
+    engine, _ = _engine(scenario)
+    state = engine.create_session(rng_seed=1)
+    seen: list[bool] = []
+    for turns in range(5):
+        state.turns_in_node = turns
+        seen.append("leave" in [a.id for a in room.get_available_actions(state)])
+    assert seen == [False, False, True, True, False]

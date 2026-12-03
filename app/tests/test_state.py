@@ -33,8 +33,15 @@ def test_game_state_record_dialog():
     state.record_dialog("player", "Hello!")
     state.record_dialog("Narrator", "Welcome, traveler.")
     assert len(state.dialog_history) == 2
-    assert state.turn_count == 2
     assert state.dialog_history[0].speaker == "player"
+
+
+def test_dialog_lines_are_not_turns():
+    state = GameState()
+    state.record_dialog("player", "Hello!")
+    state.record_dialog("Narrator", "Welcome, traveler.")
+    assert state.player_turns == 0
+    assert state.turns_in_node == 0
 
 
 def test_game_state_visit_location():

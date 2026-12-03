@@ -94,7 +94,7 @@ class SessionStateResponse(BaseModel):
     hp: int
     max_hp: int
     current_node: str
-    turn_count: int
+    player_turns: int
     inventory: list[str]
     flags: dict
 
@@ -166,7 +166,7 @@ async def get_session_state(session_id: str):
         hp=state.character.hp,
         max_hp=state.character.max_hp,
         current_node=state.current_node_id,
-        turn_count=state.turn_count,
+        player_turns=state.player_turns,
         inventory=[i.name for i in state.character.inventory],
         flags=state.narrative_flags.flags,
     )

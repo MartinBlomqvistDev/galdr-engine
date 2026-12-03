@@ -488,7 +488,7 @@
       if (ending === 'ljus') {
         div.innerHTML = `<h2 class="light">Ljuset återvänder</h2>
           <p style="color:#5a6a5a">Platser: ${Object.keys(state.flags).filter(k=>k.startsWith('visited')).length} |
-          Föremål: ${state.inventory.length} | Turer: ${state.turn_count || '?'}</p>
+          Föremål: ${state.inventory.length} | Turer: ${state.player_turns ?? '?'}</p>
           <p style="margin-top:1rem;color:#5a5a6a;font-style:italic">Tack för att du spelade Ekokammaren.</p>`;
       } else {
         div.innerHTML = `<h2 class="dark">Skuggorna stannar</h2>

@@ -33,7 +33,7 @@ class Condition(BaseModel):
     - stat:      check an ability score    {"type": "stat", "ability": "charisma", "min": 14}
     - item:      check inventory           {"type": "item", "item_name": "nyckel"}
     - visited:   check location history   {"type": "visited", "location": "torget"}
-    - turn:      check turn count          {"type": "turn", "min": 5}
+    - turn:      player turns in this node {"type": "turn", "min": 5, "max": 8}
     - lo_trust:  check Lo companion trust  {"type": "lo_trust", "min": 2}
     - pressure:  check current pressure    {"type": "pressure", "max": 6}
     - always:    unconditionally true
@@ -77,7 +77,10 @@ class Condition(BaseModel):
                 loc = state.world.locations.get(self.location)
                 return loc is not None and loc.visited
             case "turn":
-                if self.min is not None and state.turn_count < self.min:
+                turns = state.turns_in_node
+                if self.min is not None and turns < self.min:
+                    return False
+                if self.max is not None and turns > self.max:
                     return False
                 return True
             case "lo_trust":

@@ -76,12 +76,13 @@ def test_injected_intent_model_is_asked_and_its_answer_used():
 def test_intent_none_gives_no_action_and_no_roll():
     intent = ScriptedLLM(["none"])
     engine, state, narrator = _engine_in_the_dark(intent)
-    before = state.model_dump(exclude={"dialog_history", "updated_at", "turn_count"})
+    counters = {"dialog_history", "updated_at", "player_turns", "turns_in_node"}
+    before = state.model_dump(exclude=counters)
     response = asyncio.run(engine.process_input(state.session_id, "where am I"))
     assert response.dice_result is None
     assert response.state_changes == []
     assert state.current_node_id == "the_dark"
-    assert state.model_dump(exclude={"dialog_history", "updated_at", "turn_count"}) == before
+    assert state.model_dump(exclude=counters) == before
 
 
 def test_intent_none_also_holds_on_the_streaming_path():
