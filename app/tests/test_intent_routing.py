@@ -71,3 +71,60 @@ def test_injected_intent_model_is_asked_and_its_answer_used():
     assert response.dice_result is not None
     assert response.dice_result.ability.value == "wisdom"
     assert len(narrator.calls) == 1
+
+
+def test_intent_none_gives_no_action_and_no_roll():
+    intent = ScriptedLLM(["none"])
+    engine, state, narrator = _engine_in_the_dark(intent)
+    before = state.model_dump(exclude={"dialog_history", "updated_at", "turn_count"})
+    response = asyncio.run(engine.process_input(state.session_id, "where am I"))
+    assert response.dice_result is None
+    assert response.state_changes == []
+    assert state.current_node_id == "the_dark"
+    assert state.model_dump(exclude={"dialog_history", "updated_at", "turn_count"}) == before
+
+
+def test_intent_none_also_holds_on_the_streaming_path():
+    intent = ScriptedLLM(["None."])
+    engine, state, _ = _engine_in_the_dark(intent)
+    partial, stream = asyncio.run(engine.process_input_stream(state.session_id, "what is this place"))
+    asyncio.run(stream.aclose())
+    assert partial.dice_result is None
+    assert state.current_node_id == "the_dark"
+
+
+@pytest.mark.parametrize(
+    "answer", ["go_still", "`go_still`", "go_still.", "'go_still'", " GO_STILL\n", "**go_still**"]
+)
+def test_intent_answer_is_normalized_before_comparison(answer):
+    intent = ScriptedLLM([answer])
+    engine, state, _ = _engine_in_the_dark(intent)
+    response = asyncio.run(engine.process_input(state.session_id, "I freeze"))
+    assert response.dice_result is not None
+    assert response.dice_result.ability.value == "wisdom"
+
+
+def test_intent_error_falls_back_to_the_word_matcher():
+    intent = ScriptedLLM([RuntimeError("model down")])
+    engine, state, _ = _engine_in_the_dark(intent)
+    response = asyncio.run(engine.process_input(state.session_id, "charge_at_it"))
+    assert response.dice_result is not None
+    assert response.dice_result.ability.value == "strength"
+
+
+def test_unknown_intent_answer_counts_as_error_and_falls_back(caplog):
+    intent = ScriptedLLM(["the third one"])
+    engine, state, _ = _engine_in_the_dark(intent)
+    with caplog.at_level("WARNING", logger="galdr.core.engine"):
+        response = asyncio.run(engine.process_input(state.session_id, "charge_at_it"))
+    assert response.dice_result is not None
+    assert response.dice_result.ability.value == "strength"
+    assert "names no available action" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("`slip_through`", "slip_through"), ("None.", "none"), ('"none"', "none"), ("  x_y!  ", "x_y")],
+)
+def test_normalize_intent_answer(raw, expected):
+    assert engine_module.normalize_intent_answer(raw) == expected

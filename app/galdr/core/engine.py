@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import time
+from enum import Enum
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -47,6 +48,41 @@ class EngineResponse(BaseModel):
     step_latencies: dict[str, float] = Field(default_factory=dict)
 
     model_config = {"arbitrary_types_allowed": True}
+
+
+# ---------------------------------------------------------------------------
+# Intent matching result
+# ---------------------------------------------------------------------------
+
+class IntentOutcome(str, Enum):
+    """What the intent model made of the player's line."""
+    MATCH = "match"  # it named one of the available actions
+    NONE = "none"    # it said explicitly that no action matches
+    ERROR = "error"  # the call failed or the answer named nothing known
+
+
+class IntentResult(BaseModel):
+    """The intent model's verdict on one line of player input."""
+    outcome: IntentOutcome
+    action: NodeAction | None = None
+
+
+# Characters stripped from both ends of the intent model's answer: whitespace,
+# Markdown code marks, quotes and sentence punctuation.
+_ANSWER_TRIM = " \t\r\n`'\".,;:!?*"
+
+
+def normalize_intent_answer(answer: str) -> str:
+    """Reduce the intent model's raw answer to a bare, lower-case id.
+
+    Args:
+        answer: The model's text, e.g. ``"`go_still`."`` or ``"None."``.
+
+    Returns:
+        The answer without surrounding whitespace, backticks, quotes or
+        punctuation, lower-cased, e.g. ``"go_still"`` or ``"none"``.
+    """
+    return answer.strip(_ANSWER_TRIM).lower()
 
 
 # ---------------------------------------------------------------------------
@@ -480,7 +516,13 @@ class GaldrEngine:
         node: NarrativeNode,
         state: GameState,
     ) -> NodeAction | None:
-        """Try LLM intent matching, fall back to offline if no intent model or LLM fails."""
+        """Match the player's line to an available action, or to none.
+
+        With an intent model, its answer decides: a named action is taken, and
+        an explicit "none" leaves the turn in the node without a roll. The
+        offline word matcher runs only when the model call fails or its answer
+        names nothing known, and when no intent model was passed in.
+        """
         available = node.get_available_actions(state)
         if not available:
             return None
@@ -488,9 +530,14 @@ class GaldrEngine:
         if self.intent_llm is None:
             return self._match_action_offline(player_input, available)
 
-        # Try LLM first, fall back to offline matching
         result = await self._match_action_llm(player_input, available)
-        return result if result else self._match_action_offline(player_input, available)
+        match result.outcome:
+            case IntentOutcome.MATCH:
+                return result.action
+            case IntentOutcome.NONE:
+                return None
+            case _:
+                return self._match_action_offline(player_input, available)
 
     @staticmethod
     def _match_action_offline(
@@ -550,8 +597,18 @@ class GaldrEngine:
         self,
         player_input: str,
         available: list[NodeAction],
-    ) -> NodeAction | None:
-        """Identifies player intent using a constrained LLM prompt."""
+    ) -> IntentResult:
+        """Ask the intent model which available action the player means.
+
+        Args:
+            player_input: The player's line.
+            available: The actions the player can take now.
+
+        Returns:
+            A match with the action, an explicit none, or an error when the
+            call raised or the answer is neither an action id nor "none".
+        """
+        assert self.intent_llm is not None
         action_descriptions = "\n".join(
             f"- ID: {a.id} | Label: {a.label} | Description: {a.description}"
             for a in available
@@ -567,20 +624,23 @@ class GaldrEngine:
         )
 
         try:
-            intent = await self.intent_llm.generate_text(
+            raw = await self.intent_llm.generate_text(
                 messages=[{"role": "user", "content": prompt}],
                 max_tokens=20,
                 temperature=0,
             )
-            intent = intent.strip().lower()
-
-            for action in available:
-                if action.id.lower() == intent:
-                    return action
         except Exception as e:
             logger.error(f"Intent recognition failed: {e}")
+            return IntentResult(outcome=IntentOutcome.ERROR)
 
-        return None
+        intent = normalize_intent_answer(raw)
+        if intent == "none":
+            return IntentResult(outcome=IntentOutcome.NONE)
+        for action in available:
+            if action.id.lower() == intent:
+                return IntentResult(outcome=IntentOutcome.MATCH, action=action)
+        logger.warning("Intent model answered %r, which names no available action", raw)
+        return IntentResult(outcome=IntentOutcome.ERROR)
 
     async def _generate_response(
         self,

@@ -82,7 +82,7 @@ The tradeoff: Pydantic adds overhead on every mutation. At GALDR's scale (single
 
 Offline (no LLM): numeric selection (1/2/3) → exact action ID → fuzzy word overlap with starts-with stemming → yes/no heuristics. This priority order reflects how players actually interact: most reach for numbers first, then keywords.
 
-Online (with LLM): a small constrained prompt asks the model to return an action ID from the available list. Cheaper than full generation, fast, and falls back to offline matching if it fails. The intent model is passed to `GaldrEngine` as `intent_llm`; without one the engine matches offline. The engine never reads `.env` itself, so the same input takes the same path on every machine.
+Online (with LLM): a small constrained prompt asks the model to return an action ID from the available list, or `none`. The answer is trimmed of whitespace, backticks, quotes and punctuation before it is compared. A named action is taken; an explicit `none` keeps the player in the node without a roll. Only a failed call or an answer that names nothing known falls back to offline matching. The intent model is passed to `GaldrEngine` as `intent_llm`; without one the engine matches offline. The engine never reads `.env` itself, so the same input takes the same path on every machine.
 
 The two-tier approach means the engine is always playable. Losing API connectivity degrades response quality, not game functionality.
 
