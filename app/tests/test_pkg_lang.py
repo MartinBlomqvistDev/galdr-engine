@@ -125,11 +125,17 @@ def test_a_game_override_names_a_key_the_engine_reads(tmp_path):
 
 
 def test_a_game_language_needs_an_engine_language_package(tmp_path):
-    override = "schema: galdr/lang@1\nlocale: sv-SE\noverride:\n  engine_lines.listen: Hej.\n"
     with pytest.raises(PackageError) as excinfo:
         load_lang("de-DE")
     assert excinfo.value.issues[0].code == "err.missing_lang_pack"
-    assert compile_package(_package(tmp_path, {"lang/sv-SE.yaml": override})).lang
+    game = (SKELETON / "game.yaml").read_text(encoding="utf-8")
+    override = "schema: galdr/lang@1\nlocale: de-DE\noverride:\n  engine_lines.listen: Ja?\n"
+    package_dir = _package(tmp_path, {
+        "game.yaml": game.replace("language: sv-SE", "language: de-DE"),
+        "lang/de-DE.yaml": override,
+    })
+    [issue] = _issues(package_dir)
+    assert (issue.file, issue.line, issue.code) == ("lang/de-DE.yaml", 2, "err.missing_lang_pack")
 
 
 def test_yes_and_quit_ignore_case_and_punctuation():
