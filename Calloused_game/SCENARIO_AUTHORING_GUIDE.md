@@ -28,7 +28,6 @@ Scenarios are loaded by Python class `Scenario` (Pydantic v2). Every field name 
   "global_system_prompt": "Applied as base system prompt to every node. Set the narrator's overall tone here.",
   "start_node": "arrival",
   "end_nodes": ["ending_a", "ending_b"],
-  "calibration_enabled": false,
   "default_voice": { "character_name": "Narrator", "emotion": "neutral", "reverb": 0.1, "style": "narrator" },
   "nodes": { ... }
 }
@@ -44,7 +43,6 @@ Scenarios are loaded by Python class `Scenario` (Pydantic v2). Every field name 
 | `global_system_prompt` | string | no | Prepended to every node's `system_prompt` |
 | `start_node` | string | yes | Must match a key in `nodes` |
 | `end_nodes` | array of strings | yes | At least one. These nodes end the session. |
-| `calibration_enabled` | bool | no | Default `false`. If `true`, runs the 4-question Tribal Service stat calibration before the opening node. CALLOUSED has this disabled since v3.2.0 (diegetic stat emergence replaced it). |
 | `default_voice` | VoiceParams | no | Used when a node has no `voice` field |
 | `fallback_line` | string | no | Default `""`. Spoken when the narrator model fails before it has said anything. Write it in the scenario's language and voice, without numbers. Empty means the engine says nothing and logs the error. If the model fails after it has started speaking, nothing is added. |
 | `nodes` | object | yes | Keys are node IDs; values are NarrativeNode objects |
@@ -279,8 +277,8 @@ Applied via `consequences`, `failure_consequences`, or `on_enter`.
 - If `lo_dead` flag is `true`, the narrator stops mentioning Lo. No announcement. Absence does the work.
 - Never write a node that announces "you are alone" as a direct statement when Lo is gone.
 
-### Stat calibration (Tribal Service)
-Only active when `"calibration_enabled": true`. The engine asks 4 questions before the opening node; an LLM assigns the D&D standard array `{15, 14, 13, 12, 10, 8}` across the six stats. The narrator then confirms the dominant stat: "Calibration complete. Your strength runs deep." — or wisdom, dexterity, etc.
+### Ability scores
+The six scores emerge from play: actions carry `stat_weights`, and a `crystallize_stats` consequence fixes the standard array `{15, 14, 13, 12, 10, 8}` by accumulated weight (CALLOUSED does this on entering `prologue_close`). The question-based Tribal Service calibration and its `calibration_enabled` field were removed; a scenario file that still has the field no longer loads.
 
 ### Forbidden content (all scenarios)
 - Sexual content
@@ -397,4 +395,3 @@ The engine checks the references itself when it loads a scenario: `start_node`, 
 - [ ] `forbidden_topics` is present on any node near sensitive content
 - [ ] Second-person ("you") used throughout all text fields
 - [ ] No numbers read aloud in `opening_text` — outcomes are qualitative
-- [ ] `calibration_enabled` is only `true` if the scenario explicitly needs Tribal Service stat generation (CALLOUSED does; others don't)

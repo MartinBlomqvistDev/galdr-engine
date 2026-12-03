@@ -338,8 +338,6 @@ class Scenario(BaseModel):
     nodes: dict[str, NarrativeNode] = Field(default_factory=dict)
     start_node: str = "start"
     end_nodes: list[str] = Field(default_factory=list)
-    calibration_enabled: bool = False  # run Tribal Service stat generation before game starts (pre-loop)
-    calibration_node: str | None = None  # node that triggers diegetic mid-game calibration
 
     global_system_prompt: str = ""  # applied to every node as the base layer
     # Spoken when the narrator model fails. Empty means the engine says nothing.

@@ -9,8 +9,6 @@
   "end_nodes": [
     "prologue_close"
   ],
-  "calibration_enabled": false,
-  "calibration_node": null,
   "default_voice": {
     "character_name": "Narrator",
     "pitch_shift": 0.0,

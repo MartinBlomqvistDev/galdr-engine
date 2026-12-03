@@ -166,3 +166,28 @@ def test_stat_weights_accumulate_under_plain_ability_names():
     accumulator = state.character.stat_accumulator
     assert accumulator
     assert all(type(key) is str for key in accumulator)
+
+
+# ---------------------------------------------------------------------------
+# Removed calibration
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("field", ["calibration_enabled", "calibration_node"])
+def test_calibration_fields_are_unknown_now(field):
+    data = _data()
+    data[field] = None
+    assert field in _load_error(data)
+
+
+def test_db_package_is_gone():
+    import importlib
+
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("galdr.db")
+
+
+def test_calibration_module_is_gone():
+    import importlib
+
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("galdr.core.calibration")

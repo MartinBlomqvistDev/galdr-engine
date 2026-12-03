@@ -721,15 +721,15 @@ class TestPrologueScenarioJSON:
         data = _load_prologue()
         assert data["version"] == "3.2.0"
 
-    def test_calibration_node_is_null(self):
+    def test_scenario_has_no_calibration_fields(self):
         data = _load_prologue()
-        assert data.get("calibration_node") is None
+        assert "calibration_node" not in data
+        assert "calibration_enabled" not in data
 
     def test_scenario_parses_via_pydantic(self):
         scenario = Scenario.load_from_file(SCENARIO_PATH)
         assert scenario.id == "calloused_prologue"
         assert scenario.version == "3.2.0"
-        assert scenario.calibration_node is None
 
     def test_prologue_close_has_crystallize_on_enter(self):
         data = _load_prologue()

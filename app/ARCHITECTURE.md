@@ -118,7 +118,7 @@ The split exists because prompt instructions are probabilistic (the LLM can igno
 
 ## What's deliberately missing
 
-**No database yet.** `repository.py` has an in-memory store and a file-based store. PostgreSQL is the production target but adding it before the scenario content is stable would be premature.
+**No database yet.** Sessions live in memory and checkpoints are JSON files written by `saves.py`. PostgreSQL is the production target but adding it before the scenario content is stable would be premature.
 
 **No authentication.** Sessions are identified by UUID. For the Ekokammaren pilot, single-device use in a supervised context, this is fine. An auth layer would sit in FastAPI middleware and not touch the engine.
 

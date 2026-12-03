@@ -3,7 +3,6 @@
 Checks:
 - Every target_node, failure_node, auto_next target resolves to a real node
 - start_node and end_nodes exist
-- calibration_node exists
 - No node has a duplicate ID
 - Every node ID key matches its internal id field
 - No action references itself as target (trivial infinite loop)
@@ -38,13 +37,6 @@ def test_end_nodes_exist():
     node_ids = all_node_ids(data)
     for end in data["end_nodes"]:
         assert end in node_ids, f"end_node '{end}' not in nodes"
-
-
-def test_calibration_node_exists():
-    data = load()
-    cal = data.get("calibration_node")
-    if cal:
-        assert cal in all_node_ids(data), f"calibration_node '{cal}' not in nodes"
 
 
 def test_node_id_keys_match_internal_id():

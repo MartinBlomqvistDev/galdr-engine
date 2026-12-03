@@ -69,8 +69,7 @@ app/
 │   │   ├── prompt_director.py     # 8-layer system prompt builder
 │   │   ├── state.py               # GameState, Character, World: all Pydantic
 │   │   ├── dice.py                # Skill checks, DC, nat 20/1, narrative quality tiers
-│   │   ├── saves.py               # Checkpoint persistence
-│   │   └── calibration.py         # Stat calibration (legacy; replaced by diegetic emergence v3.2.0)
+│   │   └── saves.py               # Checkpoint persistence
 │   ├── services/
 │   │   ├── interfaces.py          # VoiceParams, service protocols
 │   │   ├── azure_service.py       # Azure OpenAI LLM + Azure Speech STT/TTS
@@ -92,8 +91,6 @@ app/
 │   │   ├── context.py             # Ambient context builder (daylight + weather)
 │   │   ├── daylight.py            # Daylight phase from lat/lon + time
 │   │   └── weather.py             # WMO weather codes to narrator-facing descriptions
-│   ├── db/
-│   │   └── repository.py          # In-memory store (PostgreSQL-shaped for production)
 │   ├── utils/
 │   │   ├── sentence_splitter.py   # Async token stream -> sentence iterator
 │   │   ├── audio.py               # Reverb post-processing (scipy fftconvolve)

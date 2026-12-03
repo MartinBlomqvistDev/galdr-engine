@@ -93,7 +93,7 @@ The player authenticates at the terminal not because of biology or lineage — b
 - The Cleft is **intact** at prologue end. Decontamination belongs at Phase 3 (midpoint), not here.
 - The system detects the player but **cannot authenticate**. Census reads 479/480. Startup authorization suspended.
 - The player is not special. They were the one who showed up when the Breath stopped.
-- Smart-dust calibration is **disabled** (`calibration_enabled: false`). Pending diegetic implementation: the correct design (v2.1) has ancient facility systems scan the player after descent — inside, framed as systems detecting the intruder, not a meta-game tutorial before play begins.
+- Smart-dust calibration is **not implemented**: the engine's calibration module and the `calibration_enabled` and `calibration_node` scenario fields were removed. Pending diegetic implementation, as a data-driven interview scene if the game needs it: the correct design (v2.1) has ancient facility systems scan the player after descent — inside, framed as systems detecting the intruder, not a meta-game tutorial before play begins.
 
 ---
 
@@ -923,7 +923,7 @@ No global narrator. No system voice. No radio transmission layer.
 **Dice:** D&D 5e-flavoured skill checks gate all state mutations before LLM generation. Failed checks branch story. LLM never called on a failed path.
 
 **Smart-dust calibration:**
-Status: `calibration_enabled: false` in calloused_prologue.json. Disabled pending diegetic implementation.
+Status: not implemented. The engine's calibration module and the `calibration_enabled` and `calibration_node` fields were removed; a diegetic version would come back as a data-driven interview scene.
 Correct design (v2.1): calibration fires inside the facility after descent, framed as ancient systems scanning the intruder. Voice: "The air changes. Something in the walls is reading you." Player answers the Registry's questions in-world. Not before game start. Implementation requires voice_play.py modification to trigger calibration after `facility_descent` opening_text.
 
 **calloused.json — pending cleanup:**
