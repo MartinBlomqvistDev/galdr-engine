@@ -4,9 +4,10 @@ Until declared state and the effect interpreter come (step 5 of the engine
 plan), the engine plays a game package through the state code that plays
 format 1 scenarios: ``Scenario``, ``NarrativeNode``, ``Condition`` and
 ``Consequence``. ``bridge`` translates a compiled package into those models
-and refuses, with the scene and the action, every part of the package that
-code cannot play exactly. The engine never reads YAML: it gets the compiled
-package, and with it the bridged scenario for the turn's mechanics.
+and refuses every part of the package that code cannot play exactly, naming
+the file and, inside an action, the action. The engine never reads YAML: it
+gets the compiled package, and with it the bridged scenario for the turn's
+mechanics.
 
 What the bridge plays:
 

@@ -5,9 +5,9 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 **What runs today**
 
 - Plays a game written as one JSON scenario (format 1) or as a game package (format 2, a folder of YAML files that `galdr validate` checks and compiles).
-- The repository ships the prologue of CALLOUSED, a voice-only RPG in English with 19 nodes, in both formats: `app/scenarios/calloused_prologue.json` and `packages/games/calloused`. `galdr migrate` wrote the package from the scenario file. Played from the package, CALLOUSED sends the narrator the same prompts byte for byte. It also ships `packages/games/fixture_ship`, a small Swedish package with two scenes.
+- The repository ships the prologue of CALLOUSED, a voice-only RPG in English with 19 nodes, in both formats: `app/scenarios/calloused_prologue.json` and `packages/games/calloused`. `galdr migrate` wrote the package from the scenario file. The engine sends the narrator the same prompts, byte for byte, from the package as from the scenario file. The repository also ships `packages/games/fixture_ship`, a small Swedish package with two scenes.
 - Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional), the text runner `galdr play`, which needs no API keys, and a local FastAPI server with REST, WebSocket and a browser client. `galdr play` takes a package or a scenario file. The voice loop and the server load scenario files only.
-- A package plays through a bridge onto the state code that plays format 1. Anything in a package that code cannot play exactly stops the load with the scene and the action.
+- A package is played through a bridge onto the state code that plays format 1. Anything in a package that this code cannot play exactly stops the load. Each refusal names the file it is in; a refusal inside an action also names the action.
 - Turns can be written to a JSONL journal, one line per turn. A journal replays to the same state from the session's dice seed.
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. CALLOUSED's frozen legacy prompt keeps its English text in code. A format 1 node without a voice name also gets the English default `Narrator` as its cast name.
@@ -15,7 +15,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 
 **What is being built next**
 
-- Declared state and an expression language for conditions and effects. They replace the bridge onto the format 1 state code.
+- Declared state, the effect interpreter and an expression language for conditions and effects. Together they replace the bridge onto the format 1 state code.
 - Model choice per role from a YAML profile.
 - A new latency measurement of the voice chain as it is now.
 - Later: rules as packages, several players at one table, and GPS triggering of scenes.
@@ -104,7 +104,7 @@ app/
 │   │   ├── loader.py              # Package YAML with line marks; only true and false are booleans
 │   │   ├── schemas.py             # Strict schemas for every package file
 │   │   ├── compiler.py            # References resolved, build/compiled.json with a content hash
-│   │   ├── lint.py                # Warnings that stop nothing, such as an action without examples
+│   │   ├── lint.py                # Warnings that stop nothing; so far one, for an action without examples
 │   │   ├── lang.py                # Engine language packages and their key registry
 │   │   ├── bridge.py              # A compiled package played through the format 1 state code
 │   │   └── migrate_v1.py          # galdr migrate: a format 1 scenario to a package
@@ -190,8 +190,9 @@ galdr validate packages/games/fixture_ship
 galdr validate packages/lang/sv-SE
 galdr schema scene
 
-# Write a format 1 scenario as a package folder, then compile it and check that it
-# plays. This is how packages/games/calloused was written; build/ is ignored by git.
+# galdr migrate writes a format 1 scenario as a package folder, compiles it and checks
+# that the engine can play it. packages/games/calloused was written this way; the
+# comments in its lang/en-GB.yaml were added by hand. build/ is ignored by git.
 galdr migrate app/scenarios/calloused_prologue.json build/calloused --evening prologue --keep-hints-as-comments
 
 # Benchmark analysis
