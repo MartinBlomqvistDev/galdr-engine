@@ -73,6 +73,18 @@ app/
 │   │   ├── composer.py            # Narrator prompt from data: stable, scene and turn classes
 │   │   ├── guards.py              # Output guards on every generated sentence
 │   │   └── legacy_calloused.py    # CALLOUSED's original 8-layer prompt, frozen until step 7.5
+│   ├── pkg/
+│   │   ├── loader.py              # Safe YAML with line marks; only true and false are booleans
+│   │   ├── schemas.py             # Pydantic contracts for every package file
+│   │   ├── compiler.py            # References resolved, build/compiled.json with a content hash
+│   │   ├── lint.py                # Warnings that stop nothing, such as an action without examples
+│   │   ├── lang.py                # Engine language packages and their key registry
+│   │   ├── bridge.py              # A compiled package played through today's state code
+│   │   └── migrate_v1.py          # galdr migrate: a format 1 scenario to a package
+│   ├── runtime/
+│   │   ├── journal.py             # One JSON line per turn, replayable
+│   │   └── text_runner.py         # galdr play: a game as text at the keyboard
+│   ├── cli.py                     # The galdr command: validate, schema, migrate, play
 │   ├── services/
 │   │   ├── interfaces.py          # VoiceParams, service protocols
 │   │   ├── azure_service.py       # Azure OpenAI LLM + Azure Speech STT/TTS
@@ -102,6 +114,7 @@ app/
 │   └── main.py                    # FastAPI app entry point
 ├── scenarios/
 │   └── calloused_prologue.json    # 22-node prologue (CALLOUSED exam PoC)
+│                                  # (also packages/games/calloused, written by galdr migrate)
 ├── voice_play.py                  # Voice-only loop (CALLOUSED PoC entry point)
 ├── parse_benchmark.py             # Latency + word count analysis from log files
 └── tests/                         # 142 tests across 13 modules
