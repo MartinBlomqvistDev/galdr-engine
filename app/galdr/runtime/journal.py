@@ -195,16 +195,25 @@ class ReplayMismatch(Exception):
 
 
 def _replay_event(record: TurnRecord) -> InputEvent:
-    """The input to send again for a record.
+    """The input to send again for a record, with the record's seat.
 
-    A resolved action is chosen by id, so the replay does not depend on an
-    intent model; a line that matched nothing is said again.
+    A resolved action is chosen by id and a line that matched nothing is said
+    again without matching, so the replay depends on no intent model: a
+    journal recorded with one replays on an engine that has none.
     """
     if record.kind == InputKind.SIGNAL.value:
         return InputEvent.start()
     if record.matched:
-        return InputEvent.choose(record.matched, text=record.text or record.matched)
-    return InputEvent.say(record.text)
+        return InputEvent(
+            kind=InputKind.CHOOSE, action_id=record.matched,
+            text=record.text or record.matched, seat=record.seat,
+        )
+    if record.kind == InputKind.CHOOSE.value:
+        # An id that named no available action resolves to nothing again.
+        return InputEvent(
+            kind=InputKind.CHOOSE, action_id=record.action_id, text=record.text, seat=record.seat,
+        )
+    return InputEvent(kind=InputKind.SAY, text=record.text, seat=record.seat, match_input=False)
 
 
 async def replay_journal(engine, records: list[TurnRecord]) -> GameState:

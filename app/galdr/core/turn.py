@@ -38,6 +38,10 @@ class InputEvent(BaseModel):
         action_id: The chosen action for ``choose``.
         signal: The signal for ``signal``.
         seat: Who spoke, for a table with several players; empty for one.
+        match_input: False resolves a ``say`` input to no action without
+            matching it. A journal replay sends a line that matched nothing
+            this way, so the replay does not depend on the intent model the
+            line was first matched with.
         lat: Player latitude when on location, else None.
         lon: Player longitude when on location, else None.
     """
@@ -46,6 +50,7 @@ class InputEvent(BaseModel):
     action_id: str = ""
     signal: Signal | None = None
     seat: str = ""
+    match_input: bool = True
     lat: float | None = None
     lon: float | None = None
 

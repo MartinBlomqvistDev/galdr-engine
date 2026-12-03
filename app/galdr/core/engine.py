@@ -893,7 +893,8 @@ class GaldrEngine:
         weights still count: the player made the choice.
 
         A ``choose`` input takes the available action with its id and skips
-        matching; a ``say`` input goes through ``_match_action``.
+        matching; a ``say`` input goes through ``_match_action`` unless its
+        ``match_input`` is False, which resolves it to no action.
 
         Args:
             state: The session state; it is changed in place.
@@ -916,6 +917,8 @@ class GaldrEngine:
                 (a for a in node.get_available_actions(state) if a.id == event.action_id), None
             )
             method = "choose" if matched_action else "none"
+        elif not event.match_input:
+            matched_action, method = None, "none"
         else:
             matched_action, method = await self._match_action(event.text, node, state)
         step_times["intent_match"] = (time.perf_counter() - t0) * 1000

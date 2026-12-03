@@ -104,3 +104,49 @@ def test_a_failed_journal_write_still_returns_the_turn(tmp_path, caplog):
     assert result.resolution is not None and result.resolution.action is not None
     assert state.player_turns == 1
     assert "Journal write failed" in caplog.text
+
+
+def test_a_journal_from_an_intent_model_replays(tmp_path):
+    """A line the intent model called none stays unmatched in the replay, even
+    though the offline word matcher, which the replay engine would fall back
+    on, matches it."""
+    path = tmp_path / "voice.jsonl"
+    narrator = MockAIService()
+    intent = MockAIService(responses=["none", "read_the_ground"])
+    engine = GaldrEngine(
+        Scenario.load_from_file(CALLOUSED), narrator, narrator,
+        intent_llm=intent, journal=TurnJournal(path),
+    )
+    state = engine.create_session(rng_seed=3)
+
+    async def run() -> None:
+        await engine.process_turn(state.session_id, InputEvent.start())
+        await engine.process_turn(state.session_id, InputEvent(text="survey_the_crater", seat="Ines"))
+        await engine.process_turn(state.session_id, InputEvent(text="I read the ground", seat="Ines"))
+
+    asyncio.run(run())
+    records = read_journal(path)
+    assert [r.matched for r in records[1:]] == ["", "read_the_ground"]
+    assert GaldrEngine._match_action_offline(
+        "survey_the_crater", Scenario.load_from_file(CALLOUSED).nodes["crater_investigation"].actions
+    ) is not None
+    replayed = asyncio.run(replay_journal(_fresh_engine(), records))
+    assert _mechanics(replayed) == _mechanics(state)
+
+
+def test_a_replay_keeps_the_seat_of_each_line(tmp_path):
+    path = tmp_path / "table.jsonl"
+    ai = MockAIService()
+    engine = GaldrEngine(Scenario.load_from_file(CALLOUSED), ai, ai, journal=TurnJournal(path))
+    state = engine.create_session(rng_seed=3)
+
+    async def run() -> None:
+        await engine.process_turn(state.session_id, InputEvent(text="Hmm.", seat="Pia"))
+        await engine.process_turn(state.session_id, InputEvent(text="survey_the_crater", seat="Ines"))
+
+    asyncio.run(run())
+    again_path = tmp_path / "again.jsonl"
+    again = _fresh_engine()
+    again.journal = TurnJournal(again_path)
+    asyncio.run(replay_journal(again, read_journal(path)))
+    assert [r.seat for r in read_journal(again_path)] == ["Pia", "Ines"]
