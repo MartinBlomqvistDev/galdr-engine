@@ -186,7 +186,7 @@ class GaldrEngine:
 
         state = self.get_session(session_id)
         if not state:
-            return EngineResponse(text="Session hittades inte.", latency_ms=0)
+            return EngineResponse(text="Session not found.", latency_ms=0)
 
         if player_lat is not None:
             state.player_lat = player_lat

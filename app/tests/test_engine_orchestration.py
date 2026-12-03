@@ -81,3 +81,24 @@ def test_a_logged_seed_replays_the_same_dice(mock_scenario):
     first = engine.create_session("Tester")
     replay = engine.create_session("Tester", rng_seed=first.rng_seed)
     assert [first.rng.randint(1, 20) for _ in range(5)] == [replay.rng.randint(1, 20) for _ in range(5)]
+
+
+def test_unknown_session_reads_the_same_on_every_path(mock_scenario):
+    import asyncio
+
+    ai = MockAIService()
+    engine = GaldrEngine(mock_scenario, ai, ai)
+    response = asyncio.run(engine.process_input("nope", "go"))
+    assert response.text == "Session not found."
+    assert response.node_id == ""
+    assert response.available_actions == []
+    assert response.dice_result is None
+
+    partial, stream = asyncio.run(engine.process_input_stream("nope", "go"))
+
+    async def drain():
+        return [chunk async for chunk in stream]
+
+    assert partial.text == "Session not found."
+    assert asyncio.run(drain()) == ["Session not found."]
+    assert asyncio.run(engine.enter_node("nope")).text == "Session not found."
