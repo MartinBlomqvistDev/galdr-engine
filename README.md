@@ -6,10 +6,10 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 
 - Plays a scenario written as one JSON file (format 1). The repository ships one: the prologue of CALLOUSED, a voice-only RPG in English, 19 nodes.
 - Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional), a text runner that needs no API keys, and a local FastAPI server with REST, WebSocket and a browser client.
-- Every turn can be written to a JSONL journal. A journal replays to the same state from the session's dice seed.
-- Every generated sentence passes deterministic output guards before it is spoken.
+- Turns can be written to a JSONL journal, one line per turn. A journal replays to the same state from the session's dice seed.
+- Deterministic output guards check each generated sentence before it is spoken.
 - Game packages (format 2, a folder of YAML files) are checked and compiled by `galdr validate`. The engine does not play them yet.
-- Engine language packages for `en-GB` and `sv-SE` hold the words the engine itself says, prompts and matches on. Only CALLOUSED's frozen legacy prompt keeps its English text in code.
+- Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts and the words it matches input against. CALLOUSED's frozen legacy prompt keeps its English text in code. A format 1 node without a voice name also gets the English default `Narrator` as its cast name.
 - 600 tests in 33 modules. Without the game files kept outside the repository, 596 pass and 4 are skipped.
 
 **What is being built next**
@@ -17,9 +17,9 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - The engine plays compiled game packages, starting with CALLOUSED moved into one.
 - Model choice per role from a YAML profile.
 - A new latency measurement of the voice chain as it is now.
-- Later: rules as packages, several players at one table, and GPS triggering of scenes, which is planned and not built.
+- Later: rules as packages, several players at one table, and GPS triggering of scenes.
 
-**Measured latency.** Input to first audio was 2.9s at p50 over 44 generated turns in May 2026 (Azure gpt-4o and Azure AI Speech), too slow for conversational turn-taking. That profile was measured on code from before commit `74bff2f`, which added the chunking of text before the first synthesis. It has not been measured again since. See [Latency profile](#latency-profile-n44-generated-turns-benchmarks-03-09-azure-gpt-4o--azure-ai-speech).
+**Measured latency.** Input to first audio was 2.9s at p50 over 44 generated turns in May 2026 (Azure gpt-4o and Azure AI Speech), too slow for conversational turn-taking. That profile was measured on code from before commit `74bff2f`, which made the voice loop merge streamed sentences into chunks before synthesis. It has not been measured again. See [Latency profile](#latency-profile-n44-generated-turns-benchmarks-03-09-azure-gpt-4o--azure-ai-speech).
 
 ---
 
@@ -28,8 +28,8 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - **Authored outcomes**: a player's line is matched to one of the scene's authored actions, the action's skill check is rolled (d20 plus ability modifier against a DC, D&D 5e style), and the authored consequences and transition are applied. Only then is the narrator model called, with the outcome already decided.
 - **Prompt composed from data**: `galdr/regi/composer.py` builds the narrator's messages in stable, scene and turn slots, with every fixed word from the language package. CALLOUSED keeps the engine's original eight-layer prompt, frozen byte for byte in `galdr/regi/legacy_calloused.py` until it moves to the composer.
 - **Output guards**: each generated sentence is checked for a safety floor matched by stem, the scene's forbidden topics, text from a cast member's `never_reveal`, a prompt leak, numbers the author did not write, a sentence in another language, an outcome told after input that resolved no action, and the scene's word cap. A stopped sentence is replaced by the fallback line and journalled. The guards match words. A paraphrase passes. A correct sentence can also be stopped.
-- **Streaming speech**: the model's token stream is split into sentences. The voice loop merges them into chunks of at least 200 characters (the last one may be shorter). Synthesis of the next chunk runs while the current one plays. Written openings are synthesized in one block without a model call.
-- **Narrator tonality**: each node carries authored `VoiceParams` (emotion, tempo, reverb) for the speech synthesizer. In CALLOUSED's legacy prompt, game state (pressure, Lo's trust, flags) also shapes the narrator's register.
+- **Streaming speech**: the model's token stream is split into sentences. The voice loop merges them into chunks of at least 200 characters (the last one may be shorter). Synthesis of the next chunk runs while the current one plays. Written openings are synthesised in one block without a model call.
+- **Narrator tonality**: each node carries authored `VoiceParams` (emotion, tempo, reverb) for the speech synthesiser. In CALLOUSED's legacy prompt, game state (pressure, Lo's trust, flags) also shapes the narrator's register.
 - **Outside sources, off by default**: a game turns on daylight, weather (Open-Meteo) and the players' position under `sources`. Answers are cached and a turn never waits for them. CALLOUSED turns on daylight from the local clock.
 - **Location**: a node can carry a GPS anchor. With `sources.geo`, a position sent over REST or WebSocket gives the narrator a proximity line and the voice its reverb. GPS triggering is planned and not built: no position activates a node or advances the story. The voice loop sends no position.
 - **Offline**: dice, flags, transitions and offline intent matching run without an API key. The mock model narrates in the text runner and in the tests.
@@ -75,7 +75,7 @@ Player speech (microphone)
          |
          v
     TTS synthesis            <- chunks of at least 200 characters; the next chunk
-         |                      synthesizes while the current one plays
+         |                      synthesises while the current one plays
          v
     Playback (sounddevice, 16kHz, reverb post-processing)
 ```
@@ -242,7 +242,7 @@ python -m pytest app/tests
 
 The included scenario is CALLOUSED, a voice-only RPG first built as a degree project. Player and Lo investigate a stopped geothermal vent on a glass crater floor. The ground cracks. The player falls through into an Ancestor Facility 50,000 years dormant: a ceramic maintenance unit on a fixed circuit, hundreds of sleeping Ancestors, a census frozen at 479 of 480. 19 nodes. D&D 5e mechanics. Diegetic stat emergence. No screen.
 
-Stats emerge from play. Every action carries `stat_weights`, which add up across the prologue. At `prologue_close` the six abilities are ranked and given the standard array 15, 14, 13, 12, 10, 8 in rank order. The rank is the accumulated weight, highest first. Equal weights go to the ability whose name starts earlier in the alphabet. Constitution and charisma share a first letter, so between them the declaration order in `state.py` decides (strength, dexterity, constitution, intelligence, wisdom, charisma). Constitution therefore ranks first. An empty accumulator gives constitution 15, charisma 14, dexterity 13, intelligence 12, strength 10, wisdom 8.
+Stats emerge from play. Every action carries `stat_weights`, which add up across the prologue. At `prologue_close` the six abilities are ranked and given the standard array 15, 14, 13, 12, 10, 8 in rank order. The rank is the accumulated weight, highest first. On equal weight, the ability whose name starts earlier in the alphabet ranks higher. Constitution and charisma share a first letter, so between them the order in `state.py` decides (strength, dexterity, constitution, intelligence, wisdom, charisma). Constitution ranks before charisma. An empty accumulator gives constitution 15, charisma 14, dexterity 13, intelligence 12, strength 10, wisdom 8.
 
 GPS-triggered scenes, several players at one table and outdoor performance are planned and not exercised in this prologue.
 
@@ -257,7 +257,7 @@ GPS-triggered scenes, several players at one table and outdoor performance are p
 | One turn function | `process_turn()` resolves the turn first and then narrates it for every client; a node's written opening is read without an LLM call |
 | Prompt slots by class | Stable slots, then scene slots, then the turn. The system message is byte-identical between turns in a scene. `validate_order` rejects a stable slot after a scene or turn slot |
 | Words from language packages | The lines the engine says, the composer's fixed prompt text and the matcher's words come from the language package. A Swedish game gets a Swedish prompt from the same code |
-| Guards after generation | The prompt shapes generation and the model can ignore it. The guards are deterministic and run on every generated sentence |
+| Guards after generation | The prompt shapes generation. The model can ignore it. The guards are deterministic and run on every generated sentence |
 | `never_reveal` outside every prompt | The model gets the cast member's `cover` line; only the output guard reads the secret |
 | Journal per turn | Seed, input, matched action, dice, effects, nodes and spoken segments, so a session can be replayed and checked |
 | Streaming sentence pipeline | Synthesis of the next chunk overlaps playback of the current one. The gap between chunks is not logged |
@@ -266,11 +266,11 @@ GPS-triggered scenes, several players at one table and outdoor performance are p
 
 ## Latency profile (n=44 generated turns, benchmarks 03-09, Azure gpt-4o + Azure AI Speech)
 
-Benchmarks 01-09 were recorded between 19 and 22 May 2026, on code from before commit `74bff2f`. That commit and the next one, `cac92c2`, changed what comes before the first synthesis: the voice loop now merges streamed sentences into chunks of at least 200 characters (`_MIN_TTS_CHARS` in `app/voice_play.py`), so the first synthesis now waits for 200 characters of text or the end of the reply. Every `[STREAM TTFA]` line in the logs still says "to first sentence", the wording before the chunking. Input to first audio has not been measured again since, so the figures below describe the earlier code.
+Benchmarks 01-09 were recorded between 19 and 22 May 2026, on code from before commit `74bff2f`. That commit and the next one, `cac92c2`, changed what comes before the first synthesis. The voice loop now merges streamed sentences into chunks of at least 200 characters (`_MIN_TTS_CHARS` in `app/voice_play.py`). It hands a chunk to synthesis when the next sentence arrives and the chunk already holds 200 characters, or when the reply ends. Every `[STREAM TTFA]` line in the logs says "to first sentence", the wording the voice loop used before the chunking. Input to first audio has not been measured again, so the figures below describe the earlier code.
 
-Three instruments measure three disjoint, sequential segments. The engine's `[STREAM] steps 1-4 done in` line covers pipeline steps 1-4, `first_token_ms` covers the narration LLM round trip, and `[STREAM TTFA]` starts when `narrate_stream()` begins, which is *after* the pipeline has returned. The first `[TTS]` line after `[STREAM TTFA]` is the synthesis of the turn's first sentence. Because the segments do not overlap, the end-to-end figure is their sum. The clock starts when the transcript is ready; the time from end of speech to transcript is not logged.
+Three log lines measure three disjoint, sequential segments. The engine's `[STREAM] steps 1-4 done in` line covers pipeline steps 1-4. `[STREAM TTFA]` runs from the start of `narrate_stream()`, after the pipeline has returned, to the first sentence. The first `[TTS]` line after it is the synthesis of that sentence. `first_token_ms`, the narration model's round trip, falls inside `[STREAM TTFA]`. Because the segments do not overlap, the end-to-end figure is their sum. The clock starts when the transcript is ready; the time from end of speech to transcript is not logged.
 
-Every row is computed over the same 44 generated turns, pairing each turn's segments; percentiles use linear interpolation, as in `parse_benchmark.py`. Benchmark 02 is left out: it synthesised and played each sentence in one blocking call, so its TTS figures include playback. The logs for benchmarks 01-09 are in `app/`. The player's own lines in them are redacted; every timing line is unchanged.
+Every row is computed over the same 44 generated turns, pairing each turn's segments; percentiles use linear interpolation, as in `parse_benchmark.py`. Benchmark 02 is left out: it synthesised and played each sentence in one blocking call, so its TTS figures include playback. The logs for benchmarks 01-09 are in `app/`. The player's spoken turns in them are redacted; every timing line is unchanged.
 
 | Segment | mean | p50 | p95 |
 |---------|------|-----|-----|
@@ -280,11 +280,11 @@ Every row is computed over the same 44 generated turns, pairing each turn's segm
 | Azure TTS synthesis, first sentence of the turn | 342ms | 326ms | 611ms |
 | **Input -> first audio (sum, paired n=44)** | **2991ms** | **2914ms** | **4401ms** |
 
-Time to first audio was therefore about **2.9s at p50**, against an original 500ms design target that a cloud LLM pipeline does not reach. Per-observation median shares: narration LLM 63%, steps 1-4 24%, TTS 11%.
+Time to first audio was therefore about **2.9s at p50**, against an original 500ms design target that this pipeline, two cloud model calls in sequence, did not reach. Per-observation median shares: narration LLM 63%, steps 1-4 24%, TTS 11%.
 
-The LLM round trip is the bottleneck and is measured directly: `first_token_ms` p50 1842ms over n=44 (min 815ms, max 4401ms). It accounts for essentially all of `[STREAM TTFA]`; the sentence splitter adds under 10ms. Steps 1-4 contribute 669ms at p50. That time is a second cloud call: intent matching sends the player's words to gpt-4o, which picks one of the node's authored actions. Dice, state mutation and the node transition take about 1ms. Each generated turn is therefore two LLM calls in sequence. An earlier local-inference estimate (roughly 950-1050ms) assumed the steps 1-4 time would remain. That time is itself an LLM call and would move local too. A local figure has not been measured. TTS cold start (5270ms on the first synthesis) is not structural; a `warmup()` at session start opens the Azure synthesiser WebSocket and removes it.
+The LLM round trip is the bottleneck and is measured directly: `first_token_ms` p50 1842ms over n=44 (min 815ms, max 4401ms). It accounts for essentially all of `[STREAM TTFA]`; the sentence splitter adds under 10ms. Steps 1-4 contribute 669ms at p50. That time is a second cloud call: intent matching sends the player's words to gpt-4o, which picks one of the node's authored actions. Dice, state mutation and the node transition take about 1ms. Each generated turn is therefore two LLM calls in sequence. An earlier local-inference estimate (roughly 950-1050ms) assumed the steps 1-4 time would remain. That time is itself an LLM call and would move local too. A local figure has not been measured. TTS cold start is not structural. In benchmark 01 the first call, which synthesised a line and played it in one call, took 5270ms. A `warmup()` at session start now opens the Azure synthesiser WebSocket; after it, the first synthesis in benchmark 03 took 520ms.
 
-`parse_benchmark.py` summarises one log at a time and reads these logs. It does not yet read a log from the current code: the voice loop's `[STREAM TTFA]` line now says "to first chunk"; the engine no longer writes the steps 1-4 line.
+`parse_benchmark.py` summarises one log at a time, segment by segment; the paired table above was computed from the same logs turn by turn. It reads only part of a log from the current code. Its `[STREAM TTFA]` pattern needs "to first sentence". The voice loop now writes "to first chunk". The engine no longer writes the steps 1-4 line.
 
 Two earlier errors, kept because the corrections are the useful part:
 
