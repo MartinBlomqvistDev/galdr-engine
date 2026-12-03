@@ -106,7 +106,7 @@ Natural 20 and natural 1 are treated as special cases regardless of modifiers. A
 
 Two layers:
 
-**Layer 1: prompt-level (pre-generation).** The legacy system prompt includes forbidden topics per node. This shapes generation before it starts and is cheap. The composer leaves them to the filter and to the scene's own direction.
+**Layer 1: prompt-level (pre-generation).** The legacy system prompt includes forbidden topics per node. This shapes generation before it starts and is cheap. The composer does not list them, and the filter blocks each topic only as the exact word or phrase, ignoring case, so a paraphrase passes until the guards of step 3.4; the scene's own direction has to say what must not be revealed.
 
 **Layer 2: filter-level (post-generation).** `ContentFilter` runs regex patterns against the generated text. Global hard blocks (self-harm, sexual violence against minors) apply on the non-streaming path; the streaming path does not run the filter yet. Per-node topics apply only in the relevant scene: "religion" might be forbidden in a secular urban narrative but fine in a medieval fantasy.
 
