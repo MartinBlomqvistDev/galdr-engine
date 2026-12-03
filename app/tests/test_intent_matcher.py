@@ -156,6 +156,15 @@ def test_ambiguous_multi_word():
 def test_free_questions_match_nothing(text):
     assert _id(text) is None
 
+@pytest.mark.parametrize(
+    "text",
+    ["what was that", "what should I do", "what do you want", "is there anyone there"],
+)
+def test_function_words_never_count(text):
+    """'what' is a prefix of 'whatever' and 'that' is in charge_at_it's text;
+    neither may turn a question into a charge with a strength roll."""
+    assert _id(text) is None
+
 def test_wait_holds_position_without_a_roll():
     """'wait' hits 'waiting' in hold_position's description, which has no roll."""
     assert _id("wait") == "hold_position"

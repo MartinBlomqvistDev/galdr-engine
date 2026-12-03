@@ -78,9 +78,35 @@ _INPUT_TRIM = " \t\r\n.,;:!?'\"`*()"
 # A word shorter than this never counts in the offline word matcher.
 MIN_CONTENT_WORD_LENGTH = 4
 
+# Function words that never count in the offline word matcher, in the two
+# languages the shipped games are written in. Without them a free question
+# such as "what was that" hits any action whose text holds "whatever" or
+# "that". Words that can carry a move in a scene ("still", "down", "back")
+# are deliberately absent. The list belongs in per-language data once a game
+# declares its language.
+FUNCTION_WORDS: frozenset[str] = frozenset({
+    # English
+    "about", "after", "again", "also", "anyone", "anything", "been", "before",
+    "being", "both", "could", "does", "doing", "done", "each", "even", "ever",
+    "from", "have", "having", "here", "hers", "herself", "himself", "into",
+    "itself", "just", "more", "most", "much", "must", "only", "other",
+    "others", "ourselves", "really", "same", "should", "some", "someone",
+    "something", "such", "than", "that", "their", "theirs", "them",
+    "themselves", "then", "there", "these", "they", "this", "those", "very",
+    "want", "were", "what", "whatever", "when", "where", "which", "while",
+    "whom", "whose", "will", "with", "would", "your", "yours", "yourself",
+    # Swedish
+    "alla", "allt", "bara", "blev", "blir", "denna", "deras", "dessa", "detta",
+    "dina", "ditt", "efter", "egentligen", "eller", "finns", "hade", "hans",
+    "hennes", "honom", "inte", "kunde", "mina", "mitt", "mycket", "måste",
+    "någon", "något", "några", "också", "samma", "sedan", "sina", "sitt",
+    "skulle", "utan", "vara", "varför", "varit", "vilka", "vilken", "vilket",
+    "våra", "vårt",
+})
+
 
 def _content_words(text: str) -> set[str]:
-    """Lower-case words of a text with punctuation removed, short words dropped.
+    """Lower-case words of a text with punctuation and function words removed.
 
     Letters, digits and underscores make up words; everything else separates
     them, so "slip?" and "slip" are the same word and an action id stays one
@@ -90,10 +116,14 @@ def _content_words(text: str) -> set[str]:
         text: Any text.
 
     Returns:
-        The words of at least ``MIN_CONTENT_WORD_LENGTH`` characters.
+        The words of at least ``MIN_CONTENT_WORD_LENGTH`` characters that are
+        not in ``FUNCTION_WORDS``.
     """
     cleaned = "".join(ch if ch.isalnum() or ch == "_" else " " for ch in text.lower())
-    return {word for word in cleaned.split() if len(word) >= MIN_CONTENT_WORD_LENGTH}
+    return {
+        word for word in cleaned.split()
+        if len(word) >= MIN_CONTENT_WORD_LENGTH and word not in FUNCTION_WORDS
+    }
 
 
 def normalize_intent_answer(answer: str) -> str:
@@ -602,8 +632,10 @@ class GaldrEngine:
            rank first because a description may name the other actions, as
            "not searching the wall" does in the_dark.
 
-        Short words ("I", "no", "am") never match, so free questions such as
-        "where am I" resolve to nothing instead of an action with a roll.
+        Short words ("I", "no", "am") and the words in ``FUNCTION_WORDS``
+        ("what", "that", "egentligen") never match, so free questions such as
+        "where am I" or "what was that" resolve to nothing instead of an
+        action with a roll.
 
         Args:
             player_input: The player's line.

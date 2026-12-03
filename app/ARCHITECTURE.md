@@ -80,7 +80,7 @@ The tradeoff: Pydantic adds overhead on every mutation. At GALDR's scale (single
 
 ## Intent matching
 
-Offline (no LLM): numeric selection (1/2/3) → exact action ID → content words. Punctuation is removed, words shorter than four letters never count, and a word hits when it shares a prefix of at least four letters with a word of the action. Hits on the label and id rank before hits on the description, and the best score must be unique, or nothing matches. A bare yes or no matches nothing. This priority order reflects how players actually interact: most reach for numbers first, then keywords.
+Offline (no LLM): numeric selection (1/2/3) → exact action ID → content words. Punctuation is removed, words shorter than four letters and common English and Swedish function words ("what", "that", "egentligen") never count, and a word hits when it shares a prefix of at least four letters with a word of the action. Hits on the label and id rank before hits on the description, and the best score must be unique, or nothing matches. A bare yes or no matches nothing. This priority order reflects how players actually interact: most reach for numbers first, then keywords.
 
 Online (with LLM): a small constrained prompt asks the model to return an action ID from the available list, or `none`. The answer is trimmed of whitespace, backticks, quotes and punctuation before it is compared. A named action is taken; an explicit `none` keeps the player in the node without a roll. Only a failed call or an answer that names nothing known falls back to offline matching. The intent model is passed to `GaldrEngine` as `intent_llm`; without one the engine matches offline. The engine never reads `.env` itself, so the same input takes the same path on every machine.
 

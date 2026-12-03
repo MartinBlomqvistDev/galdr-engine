@@ -205,6 +205,10 @@ def test_kvall1_free_questions_match_no_action():
     for node_id, line in [
         ("pia", "vad mäter du på?"),
         ("ruth_radio", "vem är du egentligen"),
+        ("ruth_radio", "what is the pay"),
+        ("pia", "vem är du egentligen"),
+        ("pia", "finns det någon här"),
+        ("pia", "inte nu"),
         ("pia", "ja"),
         ("pia", "nej"),
     ]:
