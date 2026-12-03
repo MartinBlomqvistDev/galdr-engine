@@ -41,19 +41,19 @@ Every step of the 8-step orchestration loop is measured using high-precision tim
 Every client sends an `InputEvent` (`say`, `choose`, or the `start` signal) to `engine.process_turn()` and gets a `TurnResult` back: the voice loop, REST, WebSocket, the text runner `play_text.py` and the golden walker. `process_input`, `process_input_stream` and `enter_node` are thin wrappers around it, so none of the clients holds a turn rule. Turns of one session run one after the other behind an `asyncio.Lock`. The order inside a turn isn't arbitrary:
 
 ```
-1. GPS check and ambient context
-2. Intent matching (or the chosen action id)
-3. Skill check (if required)
-4. Target's entry conditions, then the consequences
-5. Node transition, on_enter once, every auto_next hop
+1. Intent matching (or the chosen action id)
+2. Skill check (if required)
+3. Target's entry conditions, then the consequences
+4. Node transition, on_enter once, every auto_next hop
+5. Ambient line from the cache, geofence line for the node narrated
 6. Prompt construction (legacy or outcome composer)
 7. LLM generation, streamed
-8. Content filter per sentence → speech
+8. Output guards per sentence, then speech
 ```
 
-Steps 1 to 5 are written to the session once, before anything is said. Then the engine plans the narration (decision 17): an opening is read, a generated reply or a short outcome is streamed sentence by sentence through the content filter to the client's sink, and the scenario's listen line answers unmatched input where the scenario asks for it. When the narrator's first sentence is late, a live sink first hears the scenario's written wait line, once per turn. A narrator or speech failure after step 5 is logged and the turn still returns its result. The result reports the nodes entered, blocked transitions, guard events, checkpoints, the end, and the tokens and speech characters used; with a journal, every turn is also written as one JSON line (`galdr/runtime/journal.py`) that `replay_journal` can play back to the same state.
+Steps 1 to 4 are written to the session once, before anything is said. Then the engine plans the narration (decision 17): an opening is read, a generated reply or a short outcome is streamed sentence by sentence through the output guards to the client's sink, and the scenario's listen line answers unmatched input where the scenario asks for it. When the narrator's first sentence is late, a live sink first hears the scenario's written wait line, once per turn. A narrator or speech failure after step 4 is logged and the turn still returns its result. The result reports the nodes entered, blocked transitions, guard events, checkpoints, the end, and the tokens and speech characters used; with a journal, every turn is also written as one JSON line (`galdr/runtime/journal.py`) that `replay_journal` can play back to the same state.
 
-**Why GPS first?** Reverb parameters need to be ready before TTS at step 8. Calculating proximity early also allows geo-context to feed into the prompt at step 6.
+**Why the geofence after the transition?** The proximity line belongs to the scene being narrated. Computed before the transition, a new scene would get the line of the scene the turn left. The ambient line never waits for an outside service: it reads a cache that background fetches fill.
 
 **Why intent matching before skill checks?** Intent matching tells us *which action* the player is attempting. The action definition carries the skill check type and DC. You can't resolve the mechanics before knowing what's being attempted.
 
@@ -61,7 +61,7 @@ Steps 1 to 5 are written to the session once, before anything is said. Then the 
 
 **Why state mutation before prompt construction?** The prompt includes inventory, HP, flags, and world state. It needs to reflect the *post-action* state, not the state from before the player acted.
 
-**Why content filtering after LLM?** Pre-filtering happens in the prompt (forbidden topics, character constraints). Post-filtering catches anything that slipped through and applies length limits. Running both before and after the LLM would be redundant and slow.
+**Why guards after the LLM?** The prompt shapes generation but the model can ignore it. The guards are deterministic and catch what slipped through, sentence by sentence before speech, and end a reply at the word cap on a sentence boundary.
 
 ---
 
@@ -106,11 +106,11 @@ Natural 20 and natural 1 are treated as special cases regardless of modifiers. A
 
 Two layers:
 
-**Layer 1: prompt-level (pre-generation).** The legacy system prompt includes forbidden topics per node. This shapes generation before it starts and is cheap. The composer does not list them, and the filter blocks each topic only as the exact word or phrase, ignoring case, so a paraphrase passes until the guards of step 3.4; the scene's own direction has to say what must not be revealed.
+**Layer 1: prompt-level (pre-generation).** The legacy system prompt includes forbidden topics per node. The composer does not list them, and it never sends a cast member's `never_reveal`: the model gets the `cover` line instead. The scene's own direction says what must not be revealed.
 
-**Layer 2: filter-level (post-generation).** `ContentFilter` runs regex patterns against the generated text. Global hard blocks (self-harm, sexual violence against minors) apply on the non-streaming path; the streaming path does not run the filter yet. Per-node topics apply only in the relevant scene: "religion" might be forbidden in a secular urban narrative but fine in a medieval fantasy.
+**Layer 2: output guards (post-generation).** `galdr/regi/guards.py` checks every generated sentence before it is spoken, never a written opening: the safety floor by stem from the language package (self-harm, sexual violence, sexual abuse of children; a game can add stems and never remove one), the scene's forbidden topics by their content words, word-for-word overlap with `never_reveal` and with the system message, numbers the author did not write, a sentence in another language, an outcome told after input that resolved no action, and the word cap at a sentence boundary. A stopped sentence is replaced by the language package's fallback line once per reply and journalled as a guard event. The guards match words, not meaning: a paraphrase passes and a correct sentence can be stopped.
 
-The split exists because prompt instructions are probabilistic (the LLM can ignore them) while regex is deterministic. Hard safety requirements need the deterministic layer.
+The split exists because prompt instructions are probabilistic (the LLM can ignore them) while the guards are deterministic. Hard safety requirements need the deterministic layer.
 
 ---
 
@@ -118,7 +118,7 @@ The split exists because prompt instructions are probabilistic (the LLM can igno
 
 `VoiceParams` on each node defines pitch shift, tempo, emotion, and reverb level. These are passed to TTS at generation time. These drive SSML parameters (emotion style, rate) for Azure Neural TTS and output format/voice selection for ElevenLabs. Reverb is applied as post-processing via scipy fftconvolve on the raw PCM.
 
-`geofence.py` calculates Haversine distance to each node's GPS anchor. The location layer is planned: proximity is meant to feed a narrative context string injected into the prompt ("the player is 12m away and approaching; build tension") and the reverb parameter passed to TTS, but no position triggers a node yet, and the voice runner does not send one. Linear reverb falloff was chosen over exponential because outdoor performance is unpredictable and linear is easier to tune during field testing.
+`geofence.py` calculates Haversine distance to each node's GPS anchor. The location layer is planned: proximity is meant to feed a narrative context string injected into the prompt ("the player is 12m away and approaching; build tension") and the reverb parameter passed to TTS, but no position triggers a node yet, and the voice runner does not send one. Both read a position only when the game turns on `sources.geo`, and the thresholds are game data under `sources.geofence`. Linear reverb falloff was chosen over exponential because outdoor performance is unpredictable and linear is easier to tune during field testing.
 
 ---
 

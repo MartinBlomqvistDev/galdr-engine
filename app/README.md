@@ -12,7 +12,7 @@ A dramatist authors a directed graph of narrative nodes. Within each node, an AI
 - **D&D 5e skill checks**: every player action is mechanically resolved before the LLM generates. Dice result shapes what the AI says; the AI never decides outcomes.
 - **Streaming TTS pipeline**: LLM token stream splits into sentences. Sentence N+1 synthesizes while N plays. Near-zero inter-sentence gap after the first sentence.
 - **Two-layer narrator tonality**: authored `VoiceParams` per node (TTS acoustic delivery, static dramatist intent) + game state injected into system prompt (LLM narrative register, dynamic).
-- **Ambient context layer**: daylight phase, weather (WMO codes), biome tags injected per node. The narrator knows the time of day and conditions without being told in-scene.
+- **Ambient context layer**: daylight phase and weather (WMO codes) in the game's language, off unless a game turns them on under `sources`, cached and never waited for. The narrator knows the time of day and conditions without being told in-scene.
 - **Offline-first**: full game mechanics (dice, flags, transitions) run without any API key. Mock services substitute AI in tests and demos.
 - **Multi-backend**: Azure OpenAI + Azure Speech (current), ElevenLabs TTS (high fidelity, optional), OpenAI (alternative LLM), mock (offline/CI).
 
@@ -27,7 +27,7 @@ Player speech (microphone)
     Azure Speech STT
          |
          v
-    GPS + ambient context    <-- proximity check, daylight, weather
+    GPS + ambient context    <-- proximity check, daylight, weather (when the game turns them on)
          |
          v
     Intent matching          <-- LLM constrained to node's available actions
@@ -71,6 +71,7 @@ app/
 │   │   └── saves.py               # Checkpoint persistence
 │   ├── regi/
 │   │   ├── composer.py            # Narrator prompt from data: stable, scene and turn classes
+│   │   ├── guards.py              # Output guards on every generated sentence
 │   │   └── legacy_calloused.py    # CALLOUSED's original 8-layer prompt, frozen until step 7.5
 │   ├── services/
 │   │   ├── interfaces.py          # VoiceParams, service protocols
@@ -88,11 +89,11 @@ app/
 │   ├── geo/
 │   │   └── geofence.py            # Haversine proximity + reverb from distance
 │   ├── guardrails/
-│   │   └── filter.py              # Hard global blocks + soft per-scene topic filtering
+│   │   └── filter.py              # Safety floor and per-scene topics, matched by stem
 │   ├── ambient/
-│   │   ├── context.py             # Ambient context builder (daylight + weather)
-│   │   ├── daylight.py            # Daylight phase from lat/lon + time
-│   │   └── weather.py             # WMO weather codes to narrator-facing descriptions
+│   │   ├── context.py             # Ambient line: cached, never waited for, words from the language
+│   │   ├── daylight.py            # Daylight phase from sunrise and sunset or the clock
+│   │   └── weather.py             # Current weather from Open-Meteo
 │   ├── utils/
 │   │   ├── sentence_splitter.py   # Async token stream -> sentence iterator
 │   │   ├── audio.py               # Reverb post-processing (scipy fftconvolve)
