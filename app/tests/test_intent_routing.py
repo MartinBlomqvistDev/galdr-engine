@@ -128,3 +128,11 @@ def test_unknown_intent_answer_counts_as_error_and_falls_back(caplog):
 )
 def test_normalize_intent_answer(raw, expected):
     assert engine_module.normalize_intent_answer(raw) == expected
+
+
+@pytest.mark.parametrize("line", ["where am I", "what is this place", "I", "no"])
+def test_free_questions_roll_nothing_without_an_intent_model(line):
+    engine, state, _ = _engine_in_the_dark()
+    response = asyncio.run(engine.process_input(state.session_id, line))
+    assert response.dice_result is None
+    assert state.current_node_id == "the_dark"

@@ -76,54 +76,60 @@ def test_slip_keyword():
     assert _id("I slip past it") == "slip_through"
 
 def test_still_keyword():
-    assert _id("go still") == "go_still"
+    """'go still' is hold_position's label ("Hold still, don't move yet").
+    go_still's label is "Stop. Listen until the pattern makes sense."; only its
+    id holds the word 'still', and an id counts as one word.
+    """
+    assert _id("go still") == "hold_position"
+
+def test_listen_keyword():
+    assert _id("listen") == "go_still"
 
 def test_charge_keyword():
     assert _id("charge") == "charge_at_it"
 
 def test_panel_keyword():
+    """'find' shares a prefix with the id find_the_panel; no other action has it."""
     assert _id("find the panel") == "find_the_panel"
 
-def test_panel_partial():
-    """'panel' alone returns None because find_the_panel's label is
-    'Search the wall -- there must be a shutoff' (no word 'panel' in label).
-    Action ID is not split by underscore in the offline matcher.
-    LLM path is required for single-word-from-ID matching -- coverage boundary.
-    """
-    result = _id("panel")
-    print(f"\n  'panel' -> {result}  (None expected -- LLM needed for ID-word matching)")
+def test_label_spoken_verbatim():
+    """hold_position's description says "not searching the wall", so the
+    description words tie; the label words decide."""
+    assert _id("search the wall") == "find_the_panel"
+    assert _id("make a sound") == "probe_with_sound"
 
-# --- Creative / adversarial (offline will likely miss these -- document boundary) ---
+def test_panel_partial():
+    """'panel' alone matches nothing: find_the_panel's label is
+    'Search the wall, there must be a shutoff' (no word 'panel'), and the
+    action id is one word, not split at underscores. Needs the intent model.
+    """
+    assert _id("panel") is None
+
+# --- Creative / adversarial: the offline coverage boundary ---
 
 def test_headbutt_offline():
-    """Headbutt = charge. Offline matcher likely misses this -- needs LLM."""
-    result = _id("headbutt it")
-    # Document result, don't assert correctness -- this is the coverage boundary
-    print(f"\n  'headbutt it' -> {result}")
+    """Headbutt = charge. Only the intent model can know that."""
+    assert _id("headbutt it") is None
 
 def test_freeze_offline():
-    """Freeze = go_still. Offline may or may not catch it."""
-    result = _id("I freeze completely")
-    print(f"\n  'I freeze completely' -> {result}")
+    """'completely' is in no action text; 'freeze' hits hold_position's
+    description ("hesitates, freezes")."""
+    assert _id("I freeze completely") == "hold_position"
 
 def test_tackle_offline():
-    result = _id("tackle the thing")
-    print(f"\n  'tackle the thing' -> {result}")
+    assert _id("tackle the thing") is None
 
 def test_rush_offline():
-    result = _id("I rush it")
-    print(f"\n  'I rush it' -> {result}")
+    """'rush' is a short content word that no action text starts with."""
+    assert _id("I rush it") is None
 
 def test_maintenance_offline():
-    result = _id("look for a maintenance access")
-    print(f"\n  'look for a maintenance access' -> {result}")
+    """'maintenance' hits find_the_panel's description ("Maintenance workers")."""
+    assert _id("look for a maintenance access") == "find_the_panel"
 
 def test_completely_offscript():
-    """Scream at it -- no match expected."""
-    result = _id("I scream at the top of my lungs")
-    print(f"\n  'I scream at the top of my lungs' -> {result}")
-    # Offline should not match this to anything specific
-    # (any match here is suspicious -- could be false positive)
+    """Scream at it: no match, and any match would be a false positive."""
+    assert _id("I scream at the top of my lungs") is None
 
 def test_empty_input():
     assert _id("") is None
@@ -132,16 +138,43 @@ def test_whitespace_only():
     assert _id("   ") is None
 
 def test_yes_heuristic():
-    result = _id("yes")
-    assert result is not None  # Should match first action
+    """No yes heuristic: a bare yes picks no action."""
+    assert _id("yes") is None
 
 def test_no_heuristic():
-    result = _id("no")
-    assert result is not None  # Should match last or refusal action
+    """No no heuristic: a bare no picks no action."""
+    assert _id("no") is None
 
 def test_ambiguous_multi_word():
-    """'find slip' -- matches two actions. Which wins?"""
-    result = _id("find slip")
-    print(f"\n  'find slip' -> {result}")
-    # Both slip_through and find_the_panel contain matching words.
-    # Document which one wins for highest score.
+    """'find slip': 'find' hits find_the_panel's id and 'slip' hits
+    slip_through's label. Equal scores pick nothing."""
+    assert _id("find slip") is None
+
+# --- Free speech that must not become an action with a roll ---
+
+@pytest.mark.parametrize("text", ["where am I", "what is this place", "I", "no", "Where am I?"])
+def test_free_questions_match_nothing(text):
+    assert _id(text) is None
+
+def test_wait_holds_position_without_a_roll():
+    """'wait' hits 'waiting' in hold_position's description, which has no roll."""
+    assert _id("wait") == "hold_position"
+
+# --- Punctuation ---
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("charge?", "charge_at_it"),
+        ("Charge!", "charge_at_it"),
+        ("charge_at_it.", "charge_at_it"),
+        ("2.", "go_still"),
+        ("I slip past it?", "slip_through"),
+    ],
+)
+def test_punctuation_does_not_change_the_match(text, expected):
+    assert _id(text) == expected
+
+def test_short_words_never_count():
+    """'it' is in charge_at_it's label but is too short to count."""
+    assert _id("it") is None

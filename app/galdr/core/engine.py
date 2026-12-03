@@ -72,6 +72,29 @@ class IntentResult(BaseModel):
 _ANSWER_TRIM = " \t\r\n`'\".,;:!?*"
 
 
+# Characters stripped from both ends of a player's line before an exact match.
+_INPUT_TRIM = " \t\r\n.,;:!?'\"`*()"
+# A word shorter than this never counts in the offline word matcher.
+MIN_CONTENT_WORD_LENGTH = 4
+
+
+def _content_words(text: str) -> set[str]:
+    """Lower-case words of a text with punctuation removed, short words dropped.
+
+    Letters, digits and underscores make up words; everything else separates
+    them, so "slip?" and "slip" are the same word and an action id stays one
+    word.
+
+    Args:
+        text: Any text.
+
+    Returns:
+        The words of at least ``MIN_CONTENT_WORD_LENGTH`` characters.
+    """
+    cleaned = "".join(ch if ch.isalnum() or ch == "_" else " " for ch in text.lower())
+    return {word for word in cleaned.split() if len(word) >= MIN_CONTENT_WORD_LENGTH}
+
+
 def normalize_intent_answer(answer: str) -> str:
     """Reduce the intent model's raw answer to a bare, lower-case id.
 
@@ -544,13 +567,30 @@ class GaldrEngine:
         player_input: str,
         available: list[NodeAction],
     ) -> NodeAction | None:
-        """Offline matching — no LLM required. Priority order:
-        1. Exact digit -> 1-based list index
-        2. Exact action ID
-        3. Word-overlap fuzzy match against label, description, and ID
-        4. yes/no heuristics
+        """Offline matching, no LLM required. Priority order:
+
+        1. A number: the 1-based index into the available actions.
+        2. An action id, ignoring case and surrounding punctuation.
+        3. Content words: an input word of at least
+           ``MIN_CONTENT_WORD_LENGTH`` letters hits an action when it and a
+           word of the action share a prefix of that length. Each action
+           scores its hits on the label and id first and its hits on all of
+           label, description and id second. The action with the highest score
+           wins, but only when no other action has the same score. Label hits
+           rank first because a description may name the other actions, as
+           "not searching the wall" does in the_dark.
+
+        Short words ("I", "no", "am") never match, so free questions such as
+        "where am I" resolve to nothing instead of an action with a roll.
+
+        Args:
+            player_input: The player's line.
+            available: The actions the player can take now.
+
+        Returns:
+            The matched action, or None.
         """
-        text = player_input.lower().strip()
+        text = player_input.lower().strip(_INPUT_TRIM)
 
         if text.isdigit():
             idx = int(text) - 1
@@ -561,37 +601,27 @@ class GaldrEngine:
             if action.id.lower() == text:
                 return action
 
-        input_words = set(text.split())
-        best_score = 0
-        best_action = None
+        input_words = _content_words(text)
+        if not input_words:
+            return None
+
+        def hits(action_words: set[str]) -> int:
+            return sum(
+                1 for iw in input_words
+                if any(iw.startswith(aw) or aw.startswith(iw) for aw in action_words)
+            )
+
+        scores: list[tuple[tuple[int, int], NodeAction]] = []
         for action in available:
-            label_words = set(action.label.lower().split())
-            desc_words = set(action.description.lower().split())
-            all_words = label_words | desc_words | {action.id.lower()}
+            label_words = _content_words(f"{action.label} {action.id}")
+            all_words = label_words | _content_words(action.description)
+            scores.append(((hits(label_words), hits(all_words)), action))
 
-            score = 0
-            for iw in input_words:
-                for aw in all_words:
-                    if iw == aw or aw.startswith(iw) or iw.startswith(aw):
-                        score += 1
-                        break
-            if score > best_score:
-                best_score = score
-                best_action = action
-
-        if best_score > 0:
-            return best_action
-
-        if text in ("ok", "sure", "yes", "yeah", "yep", "alright"):
-            return available[0]
-        if text in ("nope", "no", "nah", "never"):
-            for action in available:
-                label_l = action.label.lower()
-                if any(w in label_l for w in ("no", "refuse", "leave", "go", "nothing")):
-                    return action
-            return available[-1] if len(available) > 1 else None
-
-        return None
+        best = max(score for score, _ in scores)
+        winners = [action for score, action in scores if score == best]
+        if best == (0, 0) or len(winners) > 1:
+            return None
+        return winners[0]
 
     async def _match_action_llm(
         self,
