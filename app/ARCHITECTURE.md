@@ -36,20 +36,22 @@ Every step of the 8-step orchestration loop is measured using high-precision tim
 
 ---
 
-## The 8-step orchestration loop
+## One turn: `process_turn`
 
-`engine.process_input()` runs in a fixed order. The order isn't arbitrary:
+Every client sends an `InputEvent` (`say`, `choose`, or the `start` signal) to `engine.process_turn()` and gets a `TurnResult` back: the voice loop, REST, WebSocket, the text runner `play_text.py` and the golden walker. `process_input`, `process_input_stream` and `enter_node` are thin wrappers around it, so none of the clients holds a turn rule. Turns of one session run one after the other behind an `asyncio.Lock`. The order inside a turn isn't arbitrary:
 
 ```
-1. GPS check
-2. Intent matching
+1. GPS check and ambient context
+2. Intent matching (or the chosen action id)
 3. Skill check (if required)
-4. State mutation
-5. Node transition
-6. Prompt construction
-7. LLM generation
-8. Content filter → TTS
+4. Target's entry conditions, then the consequences
+5. Node transition, on_enter once, every auto_next hop
+6. Prompt construction (legacy or outcome composer)
+7. LLM generation, streamed
+8. Content filter per sentence → speech
 ```
+
+Steps 1 to 5 are written to the session once, before anything is said. Then the engine plans the narration (decision 17): an opening is read, a generated reply or a short outcome is streamed sentence by sentence through the content filter to the client's sink, and the scenario's listen line answers unmatched input where the scenario asks for it. A narrator or speech failure after step 5 is logged and the turn still returns its result. The result reports the nodes entered, blocked transitions, guard events, checkpoints, the end, and the tokens and speech characters used; with a journal, every turn is also written as one JSON line (`galdr/runtime/journal.py`) that `replay_journal` can play back to the same state.
 
 **Why GPS first?** Reverb parameters need to be ready before TTS at step 8. Calculating proximity early also allows geo-context to feed into the prompt at step 6.
 

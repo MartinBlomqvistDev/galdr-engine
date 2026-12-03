@@ -177,7 +177,7 @@ GPS-triggered scenarios, multi-character casts and outdoor performance are plann
 | 8-layer system prompt | Broadest constraints first, scene-specific last. Order is a funnel, not a list |
 | LANGUAGE constraint in Layer 1 | Azure gpt-4o on swedencentral defaults to Swedish under dense context; Layer 1 placement overrides before generation direction is set |
 | Streaming sentence pipeline | Sentence N+1 synthesises while N plays. Inter-sentence gap 86-450ms (p95), under the 500ms conversational threshold |
-| Lazy token generator | `process_input_stream()` returns a generator; scripted nodes discard it without iterating, zero wasted LLM calls on scripted transitions |
+| One turn function | `process_turn()` resolves the turn first and then narrates it for every client; a node's scripted opening is read without an LLM call |
 | Two-layer tonality | Layer 1: authored VoiceParams per node (TTS acoustic, static). Layer 2: pressure/lo_trust/flags in system prompt (LLM register, dynamic) |
 | Narrative flags in system prompt | LLM reads structured state, not conversation history. Narrator only references events that actually happened |
 
