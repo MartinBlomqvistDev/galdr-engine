@@ -31,7 +31,13 @@ if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
 from galdr.config import settings
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
-from galdr.core.saves import checkpoint_exists, delete_checkpoint, load_checkpoint, save_checkpoint
+from galdr.core.saves import (
+    CheckpointError,
+    checkpoint_exists,
+    delete_checkpoint,
+    load_checkpoint,
+    save_checkpoint,
+)
 from galdr.services.azure_service import (
     AzureOpenAIService,
     AzureSpeechSTTService,
@@ -47,6 +53,10 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 _NARRATOR_VOICE = VoiceParams(character_name="Narrator", style="narrator")
+_BROKEN_SAVE_QUESTION = (
+    "The saved session could not be loaded. It is damaged or from an older version. "
+    "Do you want to start a new game instead? Say yes or no."
+)
 
 
 def _node_voice(node) -> VoiceParams:
@@ -290,23 +300,34 @@ async def voice_loop(scenario_path: Path, llm, stt, tts, intent_llm=None) -> Non
 
     # 3. Resume from checkpoint or start fresh
     resuming = False
+    saved_state = None
     if checkpoint_exists(scenario.id):
+        try:
+            saved_state = load_checkpoint(scenario.id, node_ids=scenario.nodes)
+        except CheckpointError as exc:
+            # A damaged or outdated save is never replaced by a new game silently.
+            logger.error("[RESUME] %s", exc)
+            await speak(tts, _BROKEN_SAVE_QUESTION, _NARRATOR_VOICE)
+            print("\n[Listening for new-game choice...]")
+            answer = await stt.listen_from_mic()
+            if not answer.lower().strip().startswith("y"):
+                logger.info("Session ended; the save file was kept.")
+                return
+            delete_checkpoint(scenario.id)
+
+    if saved_state is not None:
         await speak(tts, "A previous session was found. Do you want to continue from your last checkpoint? Say yes or no.", _NARRATOR_VOICE)
         print("\n[Listening for resume choice...]")
         resume_answer = await stt.listen_from_mic()
         if resume_answer.lower().strip().startswith("y"):
-            saved_state = load_checkpoint(scenario.id)
-            if saved_state:
-                engine.sessions[saved_state.session_id] = saved_state
-                state = saved_state
-                resuming = True
-                logger.info(
-                    "[RESUME] Continuing as %s at node %s, seed %s",
-                    state.character.name, state.current_node_id, state.rng_seed,
-                )
-                await speak(tts, f"Welcome back, {state.character.name}. Biometrics confirmed.", _NARRATOR_VOICE)
-            else:
-                state = engine.create_session()
+            engine.sessions[saved_state.session_id] = saved_state
+            state = saved_state
+            resuming = True
+            logger.info(
+                "[RESUME] Continuing as %s at node %s, seed %s",
+                state.character.name, state.current_node_id, state.rng_seed,
+            )
+            await speak(tts, f"Welcome back, {state.character.name}. Biometrics confirmed.", _NARRATOR_VOICE)
         else:
             delete_checkpoint(scenario.id)
             state = engine.create_session()

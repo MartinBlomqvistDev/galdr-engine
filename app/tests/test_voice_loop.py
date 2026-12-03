@@ -100,3 +100,25 @@ def test_voice_loop_plays_to_the_end_node_on_mocks(tmp_path, spoken, saves_dir):
     _play(_write_scenario(tmp_path), ["go"])
     assert spoken[0] == "You stand at the start."
     assert "The end." in spoken
+
+
+def _write_broken_save(saves_dir: Path) -> Path:
+    saves_dir.mkdir(parents=True, exist_ok=True)
+    path = saves_dir / "loop_test.json"
+    path.write_text("{ not json", encoding="utf-8")
+    return path
+
+
+def test_broken_save_asks_and_keeps_the_file_on_no(tmp_path, spoken, saves_dir):
+    save = _write_broken_save(saves_dir)
+    _play(_write_scenario(tmp_path), ["no"])
+    assert spoken == [voice_play._BROKEN_SAVE_QUESTION]
+    assert save.read_text(encoding="utf-8") == "{ not json"
+
+
+def test_broken_save_starts_a_new_game_only_on_yes(tmp_path, spoken, saves_dir):
+    save = _write_broken_save(saves_dir)
+    _play(_write_scenario(tmp_path), ["yes", "quit"])
+    assert spoken[0] == voice_play._BROKEN_SAVE_QUESTION
+    assert spoken[1] == "You stand at the start."
+    assert not save.exists()
