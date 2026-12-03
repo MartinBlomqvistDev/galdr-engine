@@ -123,9 +123,12 @@ python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
 python app/play_text.py --scenario app/scenarios/calloused_prologue.json --seed 7 --show-direction
 
 # Game packages (format 2): check a package and write its build/compiled.json, or
-# export the JSON Schema of a file kind. From app/: python -m galdr.cli ...
+# export the JSON Schema of a file kind. From the repo root, once installed as above:
 galdr validate app/tests/fixtures/packages/skeleton
 galdr schema scene
+# From app/, without installing:
+python -m galdr.cli validate tests/fixtures/packages/skeleton
+python -m galdr.cli schema scene
 
 # FastAPI server: run from app/ with SCENARIO_PATH set in app/.env (see .env.example).
 # Listens on 127.0.0.1:8000 unless HOST says otherwise.
