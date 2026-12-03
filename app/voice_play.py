@@ -242,8 +242,12 @@ def _build_tts():
     )
 
 
-async def voice_loop(scenario_path: Path) -> None:
-    # 1. Setup Services
+async def build_services():
+    """Build the cloud services the voice loop runs on, from the settings.
+
+    Returns:
+        The narrator model, the speech recognizer and the speech synthesizer.
+    """
     llm = AzureOpenAIService(
         api_key=settings.azure_openai_api_key,
         endpoint=settings.azure_openai_endpoint,
@@ -258,14 +262,26 @@ async def voice_loop(scenario_path: Path) -> None:
     if hasattr(tts, "warmup"):
         logger.info("[TTS] Pre-warming synthesizer connections...")
         await asyncio.get_event_loop().run_in_executor(None, tts.warmup)
+    return llm, stt, tts
 
-    # 2. Initialize Engine — NullTTS prevents double-billing on synthesize()
+
+async def voice_loop(scenario_path: Path, llm, stt, tts, intent_llm=None) -> None:
+    """Play a scenario by voice until an end node, a quit word or Ctrl+C.
+
+    Args:
+        scenario_path: The scenario JSON.
+        llm: The narrator model.
+        stt: The speech recognizer; ``listen_from_mic()`` returns the player's line.
+        tts: The speech synthesizer used for playback.
+        intent_llm: The intent model, or None for the offline word matcher.
+    """
+    # Initialize Engine — NullTTS prevents double-billing on synthesize()
     scenario = Scenario.load_from_file(scenario_path)
     engine = GaldrEngine(
         scenario=scenario,
         llm=llm,
         tts=_NullTTS(),
-        intent_llm=llm if settings.use_azure else None,
+        intent_llm=intent_llm,
     )
 
     print("\n" + "=" * 50)
@@ -398,6 +414,11 @@ async def voice_loop(scenario_path: Path) -> None:
     logger.info("Session ended.")
 
 
+async def _run(scenario_path: Path) -> None:
+    llm, stt, tts = await build_services()
+    await voice_loop(scenario_path, llm, stt, tts, intent_llm=llm if settings.use_azure else None)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="GALDR — voice-only game loop")
     parser.add_argument(
@@ -409,7 +430,7 @@ def main() -> None:
     scenario_path = Path(__file__).parent / args.scenario
 
     try:
-        asyncio.run(voice_loop(scenario_path))
+        asyncio.run(_run(scenario_path))
     except KeyboardInterrupt:
         print("\n[interrupted]")
 
