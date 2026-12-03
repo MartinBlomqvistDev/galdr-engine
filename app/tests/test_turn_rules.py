@@ -666,7 +666,8 @@ def test_the_turn_is_resolved_and_composed_in_one_place():
     assert source.count("def _resolve_turn(") == 1
     assert source.count("skill_check(") == 1
     assert "build_dice_narrative(" not in source
-    assert source.count("build_system_prompt(") == 1  # the outcome composer's system prompt
+    # The legacy composer's system prompt, in GaldrEngine.system_prompt.
+    assert source.count("build_system_prompt(") == 1
     legacy = Path(legacy_module.__file__).read_text(encoding="utf-8")
     assert legacy.count("build_dice_narrative(") == 2  # its definition and its one call
     assert "_generate_response" not in source
