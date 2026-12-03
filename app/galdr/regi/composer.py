@@ -1,16 +1,269 @@
-"""The prompt composer: the narrator's messages from data.
+"""The prompt composer: the narrator's messages from data, in three classes.
 
-``build_outcome_direction`` states what the engine decided in a turn, in the
-scenario's language and without numbers.
+Every slot of the narrator's prompt belongs to a class (section 4.6 of the
+engine plan):
+
+- **stable**, the same bytes for the whole game: the language rule, the
+  engine's invariants, the game's identity and rules, and the tone of each
+  result tier;
+- **scene**, the same bytes within a scene: who is present, with each cast
+  member's direction and ``cover`` line, and the scene's heading, direction
+  and word cap;
+- **turn**, the last user message: the player's line, the outcome and the
+  context lines.
+
+Stable and scene slots make the system message and turn slots the last user
+message, with the dialog history between them. The system message, which is
+the prefix a model provider can reuse, is therefore byte-identical between
+turns in a scene, and its stable part between scenes. ``validate_order``
+rejects a slot whose class comes before the class of a slot already placed,
+such as a stable slot after a scene or turn slot.
+
+Every fixed word comes from the language package under ``prompt``: the
+language rule, the invariants, the headings, the tiers and the word cap.
+The scene heading and the word cap are rendered in every scene. Nothing here
+names a game: identity, rules, cast and scenes come from the game's data.
+A cast member's ``never_reveal`` text never reaches the composer, since
+``CastDirection`` has no field for it; the model gets the ``cover`` line
+instead.
+
+Speaker tags (``prompt.output_format``), visible state and the party come
+with the tag parser and the composer's turn slots in step 7. The engine's
+original prompt is kept, frozen, in ``galdr.regi.legacy_calloused``.
 """
 
 from __future__ import annotations
 
+import hashlib
+from collections.abc import Sequence
+from enum import IntEnum
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel, ConfigDict, Field
+
+from galdr.pkg.lang import REGISTRY, Lang
+
 if TYPE_CHECKING:
+    from galdr.core.nodes import NarrativeNode, Scenario
     from galdr.core.turn import TurnResolution
-    from galdr.pkg.lang import Lang
+
+# Separates the slots of one message.
+SLOT_SEPARATOR = "\n\n"
+
+# The invariant left out when the game lets the narrator say numbers.
+NUMBERS_INVARIANT = "prompt.invariants.no_numbers"
+
+# The language keys of the engine's invariants and of the result tiers, in
+# the registry's order.
+INVARIANT_KEYS: tuple[str, ...] = tuple(k for k in REGISTRY if k.startswith("prompt.invariants."))
+TIER_KEYS: tuple[str, ...] = tuple(k for k in REGISTRY if k.startswith("prompt.tiers."))
+
+
+class PromptClass(IntEnum):
+    """How long a slot's bytes stay the same; slots are placed in this order."""
+
+    STABLE = 0
+    SCENE = 1
+    TURN = 2
+
+
+class PromptSlot(BaseModel):
+    """One rendered part of the narrator's prompt.
+
+    Attributes:
+        name: The slot's name, such as ``identity`` or ``scene``.
+        prompt_class: The slot's class.
+        text: The rendered text.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    prompt_class: PromptClass
+    text: str
+
+
+class PromptOrderError(ValueError):
+    """A slot comes after a slot of a later class."""
+
+
+class GameDirection(BaseModel):
+    """What the game tells the narrator for the whole game.
+
+    Attributes:
+        identity: Who the narrator is and what the game is.
+        rules: The game's rules for the narrator, in order.
+        numbers_aloud: Whether the narrator may say numbers; when False the
+            engine's invariant against numbers is part of the prompt.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    identity: str = ""
+    rules: list[str] = Field(default_factory=list)
+    numbers_aloud: bool = False
+
+
+class CastDirection(BaseModel):
+    """A cast member as the model may see it.
+
+    There is no field for ``never_reveal``: that text goes to the output
+    guard only and never to a model.
+
+    Attributes:
+        name: The member's name.
+        direction: How the model plays the member.
+        cover: What the model is told in place of the member's secret.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    direction: str = ""
+    cover: str = ""
+
+
+class SceneDirection(BaseModel):
+    """What the narrator is told for one scene.
+
+    Attributes:
+        title: The scene's title, rendered in its heading.
+        direction: The scene's direction.
+        max_words: The word cap for a generated reply.
+        present: The cast members the model may voice here.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    direction: str = ""
+    max_words: int = Field(ge=1)
+    present: list[CastDirection] = Field(min_length=1)
+
+
+class Composition(BaseModel):
+    """A composed narrator request.
+
+    Attributes:
+        slots: Every slot, in order.
+        messages: The chat messages: the system message from the stable and
+            scene slots, the history, and the user message from the turn
+            slots.
+    """
+
+    slots: list[PromptSlot]
+    messages: list[dict[str, str]]
+
+    @property
+    def prefix(self) -> str:
+        """The system message: the stable and scene slots."""
+        return self.messages[0]["content"]
+
+    @property
+    def prefix_hash(self) -> str:
+        """The SHA-256 of the prefix, as ``sha256:<hex>``."""
+        return "sha256:" + hashlib.sha256(self.prefix.encode("utf-8")).hexdigest()
+
+
+def validate_order(slots: Sequence[PromptSlot]) -> None:
+    """Check that the slots come stable first, then scene, then turn.
+
+    Args:
+        slots: The slots in the order they will be placed.
+
+    Raises:
+        PromptOrderError: A slot's class comes before the class of a slot
+            placed earlier, such as a stable slot after a turn slot.
+    """
+    latest: PromptSlot | None = None
+    for slot in slots:
+        if latest is not None and slot.prompt_class < latest.prompt_class:
+            raise PromptOrderError(
+                f"the {slot.prompt_class.name.lower()} slot '{slot.name}' comes after the "
+                f"{latest.prompt_class.name.lower()} slot '{latest.name}'; stable slots come "
+                "first, then scene slots, then turn slots"
+            )
+        if latest is None or slot.prompt_class > latest.prompt_class:
+            latest = slot
+
+
+def _heading(lang: Lang, key: str, title: str = "") -> str:
+    """A Markdown heading from ``prompt.headings.<key>``, with a title after a colon."""
+    heading = lang.text(f"prompt.headings.{key}")
+    return f"## {heading}: {title}" if title else f"## {heading}"
+
+
+def _join(*parts: str) -> str:
+    """The non-empty parts, one per line."""
+    return "\n".join(part.strip("\n") for part in parts if part.strip())
+
+
+def stable_slots(lang: Lang, game: GameDirection) -> list[PromptSlot]:
+    """The slots that stay the same for the whole game.
+
+    Args:
+        lang: The game's language package.
+        game: The game's direction.
+
+    Returns:
+        The language rule and the invariants; the identity and the rules
+        when the game has them; the tone of each result tier.
+    """
+    invariants = [
+        lang.text(key) for key in INVARIANT_KEYS
+        if not (game.numbers_aloud and key == NUMBERS_INVARIANT)
+    ]
+    slots = [
+        PromptSlot(
+            name="language_rule", prompt_class=PromptClass.STABLE,
+            text=lang.text("prompt.language_rule"),
+        ),
+        PromptSlot(name="invariants", prompt_class=PromptClass.STABLE, text=_join(*invariants)),
+    ]
+    if game.identity.strip():
+        slots.append(PromptSlot(
+            name="identity", prompt_class=PromptClass.STABLE,
+            text=_join(_heading(lang, "identity"), game.identity),
+        ))
+    if game.rules:
+        slots.append(PromptSlot(
+            name="rules", prompt_class=PromptClass.STABLE,
+            text=_join(_heading(lang, "rules"), *(f"- {rule}" for rule in game.rules)),
+        ))
+    slots.append(PromptSlot(
+        name="tiers", prompt_class=PromptClass.STABLE,
+        text=_join(_heading(lang, "tiers"), *(f"- {lang.text(key)}" for key in TIER_KEYS)),
+    ))
+    return slots
+
+
+def scene_slots(lang: Lang, scene: SceneDirection) -> list[PromptSlot]:
+    """The slots that stay the same within one scene.
+
+    Args:
+        lang: The game's language package.
+        scene: The scene's direction.
+
+    Returns:
+        The present cast, each member's name with its direction and cover
+        line, and the scene with its heading, direction and word cap. The
+        heading and the word cap are there in every scene.
+    """
+    members = [_join(m.name, m.direction, m.cover) for m in scene.present]
+    return [
+        PromptSlot(
+            name="cast", prompt_class=PromptClass.SCENE,
+            text=_join(_heading(lang, "cast"), *members),
+        ),
+        PromptSlot(
+            name="scene", prompt_class=PromptClass.SCENE,
+            text=_join(
+                _heading(lang, "scene", scene.title),
+                scene.direction,
+                lang.text("prompt.word_cap", words=scene.max_words),
+            ),
+        ),
+    ]
 
 
 def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang: Lang) -> str:
@@ -50,3 +303,128 @@ def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang:
     if resolution.blocked:
         lines.append(lang.text("prompt.outcome.blocked"))
     return "\n".join(lines)
+
+
+def outcome_turn_slots(
+    lang: Lang,
+    beat: str,
+    actor: str,
+    player_line: str,
+    resolution: TurnResolution | None,
+    context: str,
+) -> list[PromptSlot]:
+    """The turn slots: what happened this turn, without numbers.
+
+    Args:
+        lang: The game's language package.
+        beat: ``reply`` (an answer to the player's line), ``outcome`` (a
+            short outcome before a scene's written opening) or ``arrival``
+            (entering a scene without written text).
+        actor: Who acted.
+        player_line: The player's line; unused on arrival.
+        resolution: The turn's resolution, None on a signal.
+        context: The geofence and ambient lines, or an empty string.
+
+    Returns:
+        On arrival the arrival line; otherwise the player's line once with
+        the actor's name and the outcome block, and before an opening the
+        note to keep it short. The context lines come last.
+    """
+    turn = PromptClass.TURN
+    if beat == "arrival":
+        slots = [PromptSlot(
+            name="arrival", prompt_class=turn,
+            text=lang.text("prompt.outcome.arrival", actor=actor),
+        )]
+    else:
+        slots = [
+            PromptSlot(
+                name="player", prompt_class=turn,
+                text=lang.text("prompt.history_line", name=actor, text=player_line),
+            ),
+            PromptSlot(
+                name="outcome", prompt_class=turn,
+                text=build_outcome_direction(resolution, actor, lang),
+            ),
+        ]
+        if beat == "outcome":
+            slots.append(PromptSlot(
+                name="entry_note", prompt_class=turn, text=lang.text("prompt.outcome.entry_note"),
+            ))
+    if context:
+        slots.append(PromptSlot(name="context", prompt_class=turn, text=context))
+    return slots
+
+
+def compose(
+    lang: Lang,
+    game: GameDirection,
+    scene: SceneDirection,
+    turn: Sequence[PromptSlot],
+    history: Sequence[dict[str, str]] = (),
+) -> Composition:
+    """Compose the narrator's messages for one call.
+
+    Args:
+        lang: The game's language package.
+        game: The game's direction, for the stable slots.
+        scene: The scene's direction, for the scene slots.
+        turn: The turn slots, such as ``outcome_turn_slots`` gives.
+        history: Earlier messages, placed between the system message and the
+            turn's user message.
+
+    Returns:
+        The slots and the messages.
+
+    Raises:
+        PromptOrderError: A slot comes after a slot of a later class, such
+            as a turn slot passed with a stable class.
+    """
+    slots = [*stable_slots(lang, game), *scene_slots(lang, scene), *turn]
+    validate_order(slots)
+    system = SLOT_SEPARATOR.join(s.text for s in slots if s.prompt_class < PromptClass.TURN)
+    user = SLOT_SEPARATOR.join(s.text for s in slots if s.prompt_class == PromptClass.TURN)
+    messages = [
+        {"role": "system", "content": system},
+        *(dict(message) for message in history),
+        {"role": "user", "content": user},
+    ]
+    return Composition(slots=slots, messages=messages)
+
+
+def scenario_direction(scenario: Scenario) -> GameDirection:
+    """The game direction of a format 1 scenario: its ``global_system_prompt``.
+
+    Args:
+        scenario: A format 1 scenario.
+
+    Returns:
+        The direction, with the global prompt as identity and no rules.
+    """
+    return GameDirection(identity=scenario.global_system_prompt)
+
+
+def node_direction(node: NarrativeNode) -> SceneDirection:
+    """The scene direction of a format 1 node.
+
+    Args:
+        node: A node of a format 1 scenario.
+
+    Returns:
+        The node's title; its ``system_prompt``, ``context_hint`` and its
+        biome's name and description as direction; ``max_response_length``
+        as word cap; and the node's voice as the one member present, by
+        name. The voice's emotion and style are speech settings, not
+        direction, and stay out of the prompt.
+    """
+    biome = node.biome
+    return SceneDirection(
+        title=node.title,
+        direction=_join(
+            node.system_prompt,
+            node.context_hint,
+            _join(biome.name, biome.description) if biome else "",
+        ),
+        max_words=node.max_response_length,
+        present=[CastDirection(name=node.voice.character_name)],
+    )
