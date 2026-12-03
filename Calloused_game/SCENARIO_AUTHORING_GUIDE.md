@@ -18,7 +18,7 @@ Scenarios are loaded by Python class `Scenario` (Pydantic v2). Every field name 
 
 ## Game Packages (format 2)
 
-The JSON scenario format described in the rest of this guide is format 1, which the engine plays today. Format 2 is a game package: a folder of YAML files that the engine validates and compiles. Every field of every file is listed in [`PACKAGE_REFERENCE.md`](PACKAGE_REFERENCE.md), which is generated from the schemas in `app/galdr/pkg/schemas.py` and therefore always matches them.
+The JSON scenario format described in the rest of this guide is format 1, which every client plays. Format 2 is a game package: a folder of YAML files that the engine validates and compiles. The text runner `galdr play` plays packages; the voice loop and the server load format 1 scenario files only. CALLOUSED ships in both formats: `app/scenarios/calloused_prologue.json` and `packages/games/calloused`, which `galdr migrate` wrote from it. Every field of every file is listed in [`PACKAGE_REFERENCE.md`](PACKAGE_REFERENCE.md), which is generated from the schemas in `app/galdr/pkg/schemas.py` and therefore always matches them.
 
 | File | Holds |
 | --- | --- |
