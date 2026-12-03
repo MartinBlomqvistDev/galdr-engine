@@ -4,7 +4,7 @@ The goldens are captured with ``python -m tests.golden.capture`` (see that
 module). Each test recomputes the files in memory and compares them with the
 stored bytes, and checks that the stored set has no stale files.
 
-The CALLOUSED goldens live in ``tests/golden/calloused``. Frövaktarna evening 1
+The CALLOUSED goldens live in ``tests/golden/calloused``. Fröväktarna evening 1
 lives outside the repository: ``GALDR_EXTRA_PACKAGES`` names the folder (or an
 ``os.pathsep``-separated list of folders) holding ``frovaktarna_kvall1.json``,
 and its goldens are read from ``golden_kvall1`` in the same folder. The

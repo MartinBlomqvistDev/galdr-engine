@@ -24,7 +24,7 @@ Run from ``app/``::
     python -m tests.golden.capture --extra C:/GALDR/docs/spel
 
 The first form writes the CALLOUSED goldens into ``tests/golden/calloused``.
-The second also writes the goldens for Frövaktarna evening 1 into
+The second also writes the goldens for Fröväktarna evening 1 into
 ``golden_kvall1`` next to ``frovaktarna_kvall1.json``, outside the repository.
 """
 
