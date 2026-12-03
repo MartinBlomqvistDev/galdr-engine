@@ -239,10 +239,16 @@ class GaldrEngine:
                 before the scenario's ``wait_line`` is said to a live sink,
                 once per turn. None never says it.
             lang: The engine language package. None loads the package for
-                the scenario's ``language``.
+                the scenario's ``language`` with its ``lang_override``.
+
+        Raises:
+            PackageError: The scenario's language has no package, or an
+                override names a key the engine does not read.
         """
         self.scenario = scenario
-        self.lang = lang if lang is not None else load_lang(scenario.language)
+        if lang is None:
+            lang = load_lang(scenario.language, scenario.lang_override)
+        self.lang = lang
         self.sessions: dict[str, GameState] = {}
         self.llm = llm
         self.tts = tts

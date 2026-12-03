@@ -69,10 +69,6 @@ class MicrophoneSTT(Protocol):
         ...
 
 _NARRATOR_VOICE = VoiceParams(character_name="Narrator", style="narrator")
-_BROKEN_SAVE_QUESTION = (
-    "The saved session could not be loaded. It is damaged or from an older version. "
-    "Do you want to start a new game instead? Say yes or no."
-)
 
 
 def _node_voice(node) -> VoiceParams:
@@ -269,16 +265,17 @@ def _build_tts() -> TTSService:
     )
 
 
-async def _checkpoint(tts: TTSService, state: GameState, scenario_id: str) -> None:
-    """Save the session and tell the player it was saved.
+async def _checkpoint(tts: TTSService, state: GameState, scenario: Scenario) -> None:
+    """Save the session and say the scenario's ``checkpoint_line``, if it has one.
 
     Args:
         tts: The speech synthesizer used for playback.
         state: The session to save.
-        scenario_id: The scenario the save belongs to; it names the save file.
+        scenario: The scenario; its id names the save file.
     """
-    save_checkpoint(state, scenario_id)
-    await speak(tts, "Biometrics stabilizing. Neural backup synchronized.", _NARRATOR_VOICE)
+    save_checkpoint(state, scenario.id)
+    if scenario.checkpoint_line:
+        await speak(tts, scenario.checkpoint_line, _NARRATOR_VOICE)
 
 
 async def build_services() -> tuple[LLMService, MicrophoneSTT, TTSService]:
@@ -356,8 +353,9 @@ async def voice_loop(
         else:
             await narrate_sentences(tts, segment.text, voice)
 
+    lang = engine.lang
     print("\n" + "=" * 50)
-    print("              CALLOUSED")
+    print(scenario.title.center(50).rstrip())
     print("=" * 50)
 
     # 3. Resume from checkpoint or start fresh
@@ -368,7 +366,7 @@ async def voice_loop(
         except CheckpointError as exc:
             # A damaged or outdated save is never replaced by a new game silently.
             logger.error("[RESUME] %s", exc)
-            await speak(tts, _BROKEN_SAVE_QUESTION, _NARRATOR_VOICE)
+            await speak(tts, lang.text("engine_lines.broken_save_question"), _NARRATOR_VOICE)
             print("\n[Listening for new-game choice...]")
             answer = await stt.listen_from_mic()
             if not answer.lower().strip().startswith("y"):
@@ -378,7 +376,7 @@ async def voice_loop(
 
     result: TurnResult | None = None
     if saved_state is not None:
-        await speak(tts, "A previous session was found. Do you want to continue from your last checkpoint? Say yes or no.", _NARRATOR_VOICE)
+        await speak(tts, lang.text("engine_lines.resume_question"), _NARRATOR_VOICE)
         print("\n[Listening for resume choice...]")
         resume_answer = await stt.listen_from_mic()
         if resume_answer.lower().strip().startswith("y"):
@@ -388,7 +386,8 @@ async def voice_loop(
                 "[RESUME] Continuing as %s at node %s, seed %s",
                 state.character.name, state.current_node_id, state.rng_seed,
             )
-            await speak(tts, f"Welcome back, {state.character.name}. Biometrics confirmed.", _NARRATOR_VOICE)
+            welcome = lang.text("engine_lines.resume", name=state.character.name)
+            await speak(tts, welcome, _NARRATOR_VOICE)
             result = engine.read_turn(state.session_id)
         else:
             delete_checkpoint(scenario.id)
@@ -407,7 +406,7 @@ async def voice_loop(
             break
         if result.checkpoint:
             # Neural Sync: the engine reports entering a checkpoint node
-            await _checkpoint(tts, engine.get_session(state.session_id), scenario.id)
+            await _checkpoint(tts, engine.get_session(state.session_id), scenario)
         if result.ended:
             break
 
@@ -418,14 +417,16 @@ async def voice_loop(
             print(f"\n[Listening, node: {result.node_id}]")
         elif result.available_actions:
             print(f"\n[Listening, node: {result.node_id}]")
-            await speak(tts, "What do you do?", listen_voice)
+            if engine.listen_line:
+                await speak(tts, engine.listen_line, listen_voice)
         else:
             print("\n[Listening...]")
         user_input = await stt.listen_from_mic()
 
         if not user_input:
             logger.info("[LISTEN] no input detected; re-prompting")
-            await speak(tts, "What do you do?", listen_voice)
+            if engine.listen_line:
+                await speak(tts, engine.listen_line, listen_voice)
             user_input = await stt.listen_from_mic()
             if not user_input:
                 result = engine.read_turn(state.session_id)

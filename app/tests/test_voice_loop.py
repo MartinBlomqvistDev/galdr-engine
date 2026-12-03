@@ -11,8 +11,13 @@ import pytest
 
 import voice_play
 from galdr.core import saves
+from galdr.pkg.lang import load_lang
 from galdr.runtime.journal import read_journal
 from galdr.services.mock_service import MockAIService
+
+
+BROKEN_SAVE_QUESTION = load_lang("en-GB").text("engine_lines.broken_save_question")
+CHECKPOINT_LINE = "Biometrics stabilizing. Neural backup synchronized."
 
 
 class ScriptedSTT:
@@ -62,6 +67,7 @@ def _write_scenario(tmp_path: Path, end_opening_text: str = "The end.") -> Path:
         "description": "Start, one action, an end node that is a checkpoint.",
         "start_node": "start",
         "end_nodes": ["end"],
+        "checkpoint_line": CHECKPOINT_LINE,
         "nodes": {
             "start": {
                 "id": "start",
@@ -135,14 +141,14 @@ def _write_broken_save(saves_dir: Path) -> Path:
 def test_broken_save_asks_and_keeps_the_file_on_no(tmp_path, spoken, saves_dir):
     save = _write_broken_save(saves_dir)
     _play(_write_scenario(tmp_path), ["no"])
-    assert spoken == [voice_play._BROKEN_SAVE_QUESTION]
+    assert spoken == [BROKEN_SAVE_QUESTION]
     assert save.read_text(encoding="utf-8") == "{ not json"
 
 
 def test_broken_save_starts_a_new_game_only_on_yes(tmp_path, spoken, saves_dir):
     save = _write_broken_save(saves_dir)
     _play(_write_scenario(tmp_path), ["yes", "quit"])
-    assert spoken[0] == voice_play._BROKEN_SAVE_QUESTION
+    assert spoken[0] == BROKEN_SAVE_QUESTION
     assert spoken[1] == "You stand at the start."
     assert not save.exists()
 
@@ -153,7 +159,7 @@ def test_end_node_checkpoint_saves_the_crystallized_stats(tmp_path, spoken, save
     assert save["current_node_id"] == "end"
     assert save["character"]["stats"]["wisdom"] == 15
     assert save["character"]["stat_accumulator"] == {}
-    assert spoken[-1] == "Biometrics stabilizing. Neural backup synchronized."
+    assert spoken[-1] == CHECKPOINT_LINE
 
 
 def test_checkpoint_without_opening_text_is_saved_on_entry(tmp_path, spoken, saves_dir):
@@ -167,7 +173,46 @@ def test_checkpoint_without_opening_text_is_saved_on_entry(tmp_path, spoken, sav
     assert save["current_node_id"] == "end"
     assert save["character"]["stats"]["wisdom"] == 15
     assert "Mock AI response" in spoken
-    assert spoken.count("Biometrics stabilizing. Neural backup synchronized.") == 1
+    assert spoken.count(CHECKPOINT_LINE) == 1
+
+
+def test_a_checkpoint_without_a_checkpoint_line_saves_in_silence(tmp_path, spoken, saves_dir):
+    path = _write_scenario(tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["checkpoint_line"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    _play(path, ["go"])
+    assert (saves_dir / "loop_test.json").exists()
+    assert spoken == ["You stand at the start.", "What do you do?", "The end."]
+
+
+def test_the_voice_loop_speaks_the_scenario_language(tmp_path, spoken, saves_dir):
+    path = _write_scenario(tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["language"] = "sv-SE"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    _write_broken_save(saves_dir)
+    _play(path, ["nej"])
+    assert spoken == [load_lang("sv-SE").text("engine_lines.broken_save_question")]
+    (saves_dir / "loop_test.json").unlink()
+    spoken.clear()
+    _play(path, ["vad är det här", "quit"])
+    assert spoken[:2] == ["You stand at the start.", "Jag lyssnar."]
+
+
+def test_calloused_keeps_its_own_resume_and_checkpoint_lines():
+    from galdr.core.engine import GaldrEngine
+    from galdr.core.nodes import Scenario
+
+    path = Path(voice_play.__file__).parent / "scenarios" / "calloused_prologue.json"
+    scenario = Scenario.load_from_file(path)
+    ai = MockAIService()
+    engine = GaldrEngine(scenario, ai, ai)
+    assert engine.lang.text("engine_lines.resume", name="Traveler") == (
+        "Welcome back, Traveler. Biometrics confirmed."
+    )
+    assert engine.listen_line == "What do you do?"
+    assert scenario.checkpoint_line == CHECKPOINT_LINE
 
 
 def test_scenario_argument_is_required(capsys):

@@ -390,9 +390,14 @@ class Scenario(BaseModel):
     # The engine language package the scenario is played with: every line,
     # prompt text and matcher word the engine itself uses.
     language: str = Field(default="en-GB", pattern=r"^[a-z]{2,3}-[A-Z]{2}$")
+    # Texts of the language package this scenario replaces, by dotted key,
+    # such as {"engine_lines.resume": "..."}; the engine checks them on start.
+    lang_override: dict[str, str] = Field(default_factory=dict)
     # Said for input that matched no action where the policy is "listen".
     # None takes the language package's engine_lines.listen.
     listen_line: str | None = None
+    # Said by the voice loop after it saves at a checkpoint. Empty says nothing.
+    checkpoint_line: str = ""
     # Turn policy (decision 17): input that matched no action gets a generated
     # reply, the listen line or silence; a roll that leads into a node with
     # opening text is narrated briefly before the opening. Nodes can override.

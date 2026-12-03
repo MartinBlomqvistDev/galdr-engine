@@ -7,3 +7,5 @@ override:
   # the narrator speaks en-GB. Without this line the move to the en-GB
   # package would switch speech recognition to en-GB.
   stt.locale: en-US
+  # Said when a saved session is resumed.
+  engine_lines.resume: "Welcome back, {{ slot.name }}. Biometrics confirmed."
