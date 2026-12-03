@@ -70,3 +70,21 @@ def test_the_token_limit_follows_the_language():
     node.max_response_length = 40
     assert _engine(_scenario(language="sv-SE"))._max_tokens(node) == 80
 
+
+
+def test_the_narrator_is_split_with_the_language_abbreviations():
+    for language, said in [
+        ("sv-SE", ["Ni ser t.ex. en robot.", "Den står still."]),
+        ("en-GB", ["Ni ser t.ex.", "en robot.", "Den står still."]),
+    ]:
+        ai = MockAIService(["Ni ser t.ex. en robot. Den står still."])
+        engine = GaldrEngine(_scenario(language=language, unmatched_input="generate"), ai, ai)
+        state = engine.create_session(rng_seed=1)
+        sentences: list[str] = []
+
+        async def sink(segment, stream):
+            if stream is not None:
+                sentences.extend([s async for s in stream])
+
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("hej"), sink=sink))
+        assert sentences == said, language

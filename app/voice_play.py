@@ -116,7 +116,7 @@ async def speak(tts, text: str, voice: VoiceParams) -> None:
 async def narrate_stream(tts, token_stream, voice: VoiceParams) -> str:
     """Sentence-level streaming narration with synthesis pipelining.
 
-    Pipes LLM token stream through the sentence splitter. First sentence
+    Merges the engine's short sentences into chunks. First sentence
     synthesizes immediately on arrival. Each subsequent sentence synthesizes
     concurrently with playback of the previous one — same pipeline as
     narrate_sentences, applied to a live token stream.
@@ -199,16 +199,17 @@ def _clean_text(text: str) -> str:
 
 
 
-async def _chunked_stream(token_stream, min_chars: int = _MIN_TTS_CHARS):
-    """Wrap split_sentences and buffer short chunks before yielding.
+async def _chunked_stream(sentences, min_chars: int = _MIN_TTS_CHARS):
+    """Buffer short sentences from the engine before yielding them.
 
-    Same merging logic as _merge_chunks applied to a live token stream.
+    The engine has already split the narrator's text into sentences with the
+    language package's abbreviations, so they are merged here, never split
+    again. Same merging logic as _merge_chunks applied to a live stream.
     Delays TTFA by at most one sentence boundary rather than playing
     each tiny fragment as a separate TTS call.
     """
-    from galdr.utils.sentence_splitter import split_sentences
     buf = ""
-    async for sentence in split_sentences(token_stream):
+    async for sentence in sentences:
         if not buf:
             buf = sentence
         elif len(buf) < min_chars:

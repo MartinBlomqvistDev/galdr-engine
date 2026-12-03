@@ -682,7 +682,10 @@ class GaldrEngine:
         """
         content_filter = ContentFilter(node.forbidden_topics)
         result.usage.llm_calls += 1
-        sentences = split_sentences(self._text_chunks(messages, self._max_tokens(node), result))
+        sentences = split_sentences(
+            self._text_chunks(messages, self._max_tokens(node), result),
+            self.lang.pack.sentence_split.abbreviations,
+        )
         try:
             async for sentence in sentences:
                 t0 = time.perf_counter()

@@ -164,3 +164,57 @@ def test_a_failing_stream_never_yields_an_unfinished_sentence():
     out, error = run(_collect_until_error(["The pods hum. ", "Frost creeps"]))
     assert out == ["The pods hum."]
     assert error is not None
+
+
+# --- Abbreviations, quotes and ellipsis from the language package ---
+
+SV_ABBREVIATIONS = ["t.ex.", "bl.a.", "d.v.s.", "osv."]
+
+
+async def _collect_lang(text: str, abbreviations: list[str]) -> list[str]:
+    async def _gen():
+        yield text
+    return [s async for s in split_sentences(_gen(), abbreviations)]
+
+
+def test_a_swedish_abbreviation_does_not_split():
+    assert run(_collect_lang("Ni ser t.ex. en robot.", SV_ABBREVIATIONS)) == [
+        "Ni ser t.ex. en robot."
+    ]
+    assert run(_collect_lang("Det gäller bl.a. luckan. Sedan tystnar det.", SV_ABBREVIATIONS)) == [
+        "Det gäller bl.a. luckan.",
+        "Sedan tystnar det.",
+    ]
+
+
+def test_an_abbreviation_is_only_kept_when_the_language_lists_it():
+    assert run(_collect("Ni ser t.ex. en robot.")) == ["Ni ser t.ex.", "en robot."]
+
+
+def test_abbreviations_hold_across_chunks_and_in_any_case():
+    async def collect() -> list[str]:
+        async def _gen():
+            for chunk in ["Hon heter ", "Dr. ", "Ek och ", "bor här. ", "T.ex. nu."]:
+                yield chunk
+        return [s async for s in split_sentences(_gen(), ["Dr.", "t.ex."])]
+
+    assert run(collect()) == ["Hon heter Dr. Ek och bor här.", "T.ex. nu."]
+
+
+def test_a_closing_quote_ends_the_sentence():
+    assert run(_collect('Hon säger "Gå." Sedan går hon.')) == ['Hon säger "Gå."', "Sedan går hon."]
+    assert run(_collect("”Vänta!” Det är tyst.")) == ["”Vänta!”", "Det är tyst."]
+
+
+def test_an_ellipsis_ends_a_sentence_before_a_capital():
+    assert run(_collect("It waits... Then it moves.")) == ["It waits...", "Then it moves."]
+    assert run(_collect("Det väntar… Sedan rör det sig.")) == [
+        "Det väntar…",
+        "Sedan rör det sig.",
+    ]
+    assert run(_collect("The unit... it stops.")) == ["The unit... it stops."]
+
+
+def test_an_ellipsis_waits_for_the_next_word():
+    chunks = ["It waits... ", "then it moves. ", "Done."]
+    assert run(_collect_chunks(chunks)) == ["It waits... then it moves.", "Done."]
