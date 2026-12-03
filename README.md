@@ -118,8 +118,7 @@ python -m venv .venv   # then activate it
 pip install -e ".[azure,elevenlabs,audio,dev]"
 # or, pinned: pip install -r requirements-lock.txt
 
-# CALLOUSED voice PoC
-python app/voice_play.py
+# CALLOUSED voice PoC (--scenario is required and relative to the working directory)
 python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
 
 # FastAPI server: run from app/ with SCENARIO_PATH set in app/.env (see .env.example).

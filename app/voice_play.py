@@ -2,9 +2,8 @@
 
 Designed for visually impaired players. No screen required.
 
-Run:
-    python voice_play.py
-    python voice_play.py --scenario scenarios/the_lighthouse_keeper.json
+Run (the scenario path is resolved against the working directory):
+    python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
 
 TTS priority:
     1. ElevenLabs (if ELEVENLABS_API_KEY is set) — best quality
@@ -447,15 +446,23 @@ async def _run(scenario_path: Path) -> None:
     await voice_loop(scenario_path, llm, stt, tts, intent_llm=llm if settings.use_azure else None)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    """Command-line entry point.
+
+    Args:
+        argv: The arguments, or None to read them from the command line.
+    """
     parser = argparse.ArgumentParser(description="GALDR — voice-only game loop")
     parser.add_argument(
         "--scenario",
-        default="scenarios/the_lighthouse_keeper.json",
-        help="Path to scenario JSON",
+        required=True,
+        type=Path,
+        help="Path to the scenario JSON, relative to the working directory",
     )
-    args = parser.parse_args()
-    scenario_path = Path(__file__).parent / args.scenario
+    args = parser.parse_args(argv)
+    scenario_path = args.scenario.expanduser().resolve()
+    if not scenario_path.is_file():
+        parser.error(f"scenario file not found: {scenario_path}")
 
     try:
         asyncio.run(_run(scenario_path))

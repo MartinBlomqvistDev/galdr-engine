@@ -145,3 +145,29 @@ def test_checkpoint_without_opening_text_is_saved_on_entry(tmp_path, spoken, sav
     assert save["character"]["stats"]["wisdom"] == 15
     assert "Mock AI response" in spoken
     assert spoken.count("Biometrics stabilizing. Neural backup synchronized.") == 1
+
+
+def test_scenario_argument_is_required(capsys):
+    with pytest.raises(SystemExit):
+        voice_play.main([])
+    assert "--scenario" in capsys.readouterr().err
+
+
+def test_scenario_argument_resolves_against_the_working_directory(tmp_path, monkeypatch):
+    scenario = _write_scenario(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    started: list[Path] = []
+
+    async def fake_run(path: Path) -> None:
+        started.append(path)
+
+    monkeypatch.setattr(voice_play, "_run", fake_run)
+    voice_play.main(["--scenario", scenario.name])
+    assert started == [scenario.resolve()]
+
+
+def test_missing_scenario_file_is_an_error(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit):
+        voice_play.main(["--scenario", "nothing.json"])
+    assert "scenario file not found" in capsys.readouterr().err
