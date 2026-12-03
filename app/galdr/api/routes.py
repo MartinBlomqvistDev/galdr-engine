@@ -24,6 +24,16 @@ def get_engine() -> GaldrEngine:
     return _engine
 
 
+def require_session(engine: GaldrEngine, session_id: str) -> None:
+    """Answer 404 for a session id the engine does not know.
+
+    Raises:
+        HTTPException: 404 if the session does not exist.
+    """
+    if engine.get_session(session_id) is None:
+        raise HTTPException(404, "Session not found")
+
+
 # ---------------------------------------------------------------------------
 # Request / response models
 # ---------------------------------------------------------------------------
@@ -90,6 +100,7 @@ async def create_session(req: CreateSessionRequest):
 async def enter_current_node(session_id: str):
     """Trigger the current node's opening text."""
     engine = get_engine()
+    require_session(engine, session_id)
     response = await engine.enter_node(session_id)
     return EngineResponseModel(
         text=response.text,
@@ -106,6 +117,7 @@ async def enter_current_node(session_id: str):
 async def process_input(session_id: str, req: PlayerInputRequest):
     """Submit player text input and receive the engine response."""
     engine = get_engine()
+    require_session(engine, session_id)
     response = await engine.process_input(session_id, req.text, req.lat, req.lon)
     return EngineResponseModel(
         text=response.text,
@@ -122,9 +134,8 @@ async def process_input(session_id: str, req: PlayerInputRequest):
 async def get_session_state(session_id: str):
     """Return a snapshot of the current session state."""
     engine = get_engine()
+    require_session(engine, session_id)
     state = engine.get_session(session_id)
-    if not state:
-        raise HTTPException(404, "Session not found")
     return SessionStateResponse(
         session_id=state.session_id,
         character_name=state.character.name,
