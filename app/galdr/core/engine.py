@@ -77,12 +77,15 @@ class TurnResolution(BaseModel):
         from_node: The node the turn started in.
         node_id: The node the session stands in after the turn.
         effects: Descriptions of the state changes, in the order applied.
+        blocked: The node the action would have led to when its entry
+            conditions refused the player; empty otherwise.
     """
     action: NodeAction | None = None
     dice: SkillCheckResult | None = None
     from_node: str
     node_id: str
     effects: list[str] = Field(default_factory=list)
+    blocked: str = ""
 
     @property
     def moved(self) -> bool:
@@ -522,6 +525,12 @@ class GaldrEngine:
     ) -> TurnResolution:
         """Steps 2 to 4: match the input, apply the mechanics, move between nodes.
 
+        The target node's entry conditions are checked before the action's
+        consequences are applied. When they refuse the player, the turn stays
+        in the node, the branch's consequences are not applied, and the
+        blocked transition is logged and reported. The roll and the stat
+        weights still count: the player made the choice.
+
         Args:
             state: The session state; it is changed in place.
             node: The node the turn starts in.
@@ -543,23 +552,31 @@ class GaldrEngine:
         state_changes: list[str] = []
         next_node_id = state.current_node_id
 
+        blocked = ""
+
         if matched_action:
+            consequences = matched_action.consequences
+            next_node_id = matched_action.target_node or state.current_node_id
             if matched_action.skill_check:
                 dice_result = skill_check(
                     state, matched_action.skill_check, matched_action.dc
                 )
-                if dice_result.success:
-                    next_node_id = matched_action.target_node or state.current_node_id
-                    for c in matched_action.consequences:
-                        state_changes.append(c.apply(state))
-                else:
+                if not dice_result.success:
+                    consequences = matched_action.failure_consequences
                     next_node_id = matched_action.failure_node or state.current_node_id
-                    for c in matched_action.failure_consequences:
-                        state_changes.append(c.apply(state))
-            else:
-                next_node_id = matched_action.target_node or state.current_node_id
-                for c in matched_action.consequences:
-                    state_changes.append(c.apply(state))
+            if next_node_id != state.current_node_id:
+                target = self.scenario.get_node(next_node_id)
+                if target is None or not target.can_enter(state):
+                    blocked = next_node_id
+                    logger.warning(
+                        "Transition blocked: action %s in %s cannot enter %s; "
+                        "its consequences were not applied",
+                        matched_action.id, node.id, next_node_id,
+                    )
+                    next_node_id = state.current_node_id
+                    consequences = []
+            for c in consequences:
+                state_changes.append(c.apply(state))
             if matched_action.stat_weights:
                 for stat, weight in matched_action.stat_weights.items():
                     state.character.stat_accumulator[stat.value] = (
@@ -572,11 +589,11 @@ class GaldrEngine:
         t0 = time.perf_counter()
         if next_node_id != state.current_node_id:
             new_node = self.scenario.get_node(next_node_id)
-            if new_node and new_node.can_enter(state):
-                state.current_node_id = next_node_id
-                for c in new_node.on_enter:
-                    state_changes.append(c.apply(state))
-                state.visit_location(new_node.id, new_node.title)
+            assert new_node is not None  # checked above, before the consequences
+            state.current_node_id = next_node_id
+            for c in new_node.on_enter:
+                state_changes.append(c.apply(state))
+            state.visit_location(new_node.id, new_node.title)
         step_times["transition"] = (time.perf_counter() - t0) * 1000
 
         return TurnResolution(
@@ -585,6 +602,7 @@ class GaldrEngine:
             from_node=node.id,
             node_id=state.current_node_id,
             effects=[s for s in state_changes if s],
+            blocked=blocked,
         )
 
     def _build_messages(

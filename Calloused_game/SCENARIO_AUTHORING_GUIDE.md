@@ -83,7 +83,7 @@ Each value in `nodes` is a node object:
 | `max_response_length` | int | `300` | Max words in AI-generated response. Keep to 60–100 for voice-first play. |
 | `actions` | array of NodeAction | `[]` | What the player can do. Empty = end node or auto-transition. |
 | `on_enter` | array of Consequence | `[]` | State mutations applied automatically when the node is entered, before actions. |
-| `entry_conditions` | array of Condition | `[]` | Node is locked unless all conditions pass. Rarely needed — prefer gating via action conditions. |
+| `entry_conditions` | array of Condition | `[]` | Node is locked unless all conditions pass. Rarely needed — prefer gating via action conditions. They are checked before the action's consequences: when they refuse the player, the player stays, the action's consequences are not applied (the roll and `stat_weights` still count), and the engine logs the blocked transition. |
 | `auto_next` | string or null | `null` | Node ID to transition to automatically without player input. Use sparingly. |
 | `auto_delay_seconds` | float | `0.0` | Seconds to wait before `auto_next` triggers. |
 
