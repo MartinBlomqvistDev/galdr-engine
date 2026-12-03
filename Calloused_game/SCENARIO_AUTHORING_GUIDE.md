@@ -12,7 +12,7 @@ A GALDR scenario is a **directed graph of nodes** stored as a single JSON file i
 **The author controls:** what exists, what the player can do, where choices lead, when state mutates.
 **The AI controls:** how narration sounds — word choice, texture, emotion.
 
-Scenarios are loaded by Python class `Scenario` (Pydantic v2). Every field name below matches the Python model exactly. Unknown fields are ignored; required fields that are missing will cause a load error.
+Scenarios are loaded by Python class `Scenario` (Pydantic v2). Every field name below matches the Python model exactly. An unknown or misspelled field stops the load with an error that names its path, for example `nodes.the_dark.actions.0.targt_node`; required fields that are missing also cause a load error.
 
 ---
 

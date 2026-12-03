@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from galdr.core.state import Ability, GameState
 
@@ -41,6 +41,8 @@ class Condition(BaseModel):
     An unknown type fails validation, so a typo in a scenario file raises
     at load time instead of silently making the action available.
     """
+    model_config = ConfigDict(extra="forbid")
+
     type: ConditionType
     key: str = ""
     value: Any = True
@@ -118,6 +120,8 @@ class Consequence(BaseModel):
     An unknown type fails validation, so a typo in a scenario file raises
     at load time instead of silently doing nothing.
     """
+    model_config = ConfigDict(extra="forbid")
+
     type: ConsequenceType
     key: str = ""
     value: Any = None
@@ -181,6 +185,8 @@ class Consequence(BaseModel):
 
 class NodeAction(BaseModel):
     """One player action available in a node."""
+    model_config = ConfigDict(extra="forbid")
+
     id: str
     label: str        # short display text: "Öppna dörren", "Tala med älvan"
     description: str = ""  # longer description fed to the AI as stage direction
@@ -227,6 +233,8 @@ class BiomeContext(BaseModel):
     - lore_hints:      system truths the Director can reveal through narration
     - loot_hints:      functional item categories available in this zone
     """
+    model_config = ConfigDict(extra="forbid")
+
     name: str
     description: str
     pressure_base: int = 0
@@ -242,6 +250,8 @@ class BiomeContext(BaseModel):
 
 class VoiceParams(BaseModel):
     """Voice character and acoustic settings for a node."""
+    model_config = ConfigDict(extra="forbid")
+
     character_name: str = "Narrator"
     pitch_shift: float = 0.0   # -1.0 (deep) to 1.0 (high)
     tempo: float = 1.0          # 0.5 (slow) to 2.0 (fast)
@@ -261,6 +271,8 @@ class NarrativeNode(BaseModel):
     (prompt layers). The author controls what can happen; the AI controls
     how it sounds.
     """
+    model_config = ConfigDict(extra="forbid")
+
     id: str
     title: str
     description: str  # internal note, never shown to the player
@@ -306,6 +318,8 @@ class NarrativeNode(BaseModel):
 
 class Scenario(BaseModel):
     """A complete scenario: all nodes, start point, end points, global prompt."""
+    model_config = ConfigDict(extra="forbid")
+
     id: str
     title: str
     description: str
