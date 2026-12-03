@@ -251,11 +251,13 @@ def scene_slots(lang: Lang, scene: SceneDirection) -> list[PromptSlot]:
         scene: The scene's direction.
 
     Returns:
-        The present cast, each member's name with its direction and cover
-        line, and the scene with its heading, direction and word cap. The
-        heading and the word cap are there in every scene.
+        The present cast, each member as an item that starts with its name
+        on a line of its own after "- ", followed by its direction and cover
+        line, so the model sees where one member ends and the next begins;
+        and the scene with its heading, direction and word cap. The heading
+        and the word cap are there in every scene.
     """
-    members = [_join(m.name, m.direction, m.cover) for m in scene.present]
+    members = [_join(f"- {m.name}", m.direction, m.cover) for m in scene.present]
     return [
         PromptSlot(
             name="cast", prompt_class=PromptClass.SCENE,

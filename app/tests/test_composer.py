@@ -124,7 +124,7 @@ def test_a_game_that_allows_numbers_drops_only_the_numbers_invariant():
 def test_the_scene_heading_and_word_cap_are_rendered_without_direction():
     bare = SceneDirection(title="Tomt", max_words=300, present=[CastDirection(name="Berättaren")])
     scene = {s.name: s.text for s in scene_slots(load_lang("sv-SE"), bare)}
-    assert scene == {"cast": "## Närvarande\nBerättaren", "scene": "## Scenen: Tomt\nHögst 300 ord."}
+    assert scene == {"cast": "## Närvarande\n- Berättaren", "scene": "## Scenen: Tomt\nHögst 300 ord."}
 
 
 def test_a_node_without_system_prompt_still_gets_its_heading_and_word_cap():
@@ -140,8 +140,8 @@ def test_the_cover_line_is_rendered_and_there_is_no_field_for_a_secret():
     scene = SCENE.model_copy(update={"present": [SCENE.present[0], member]})
     cast = scene_slots(load_lang("sv-SE"), scene)[0].text
     assert cast == (
-        "## Närvarande\nBerättaren\nTorr och nära.\n"
-        "Ines Varg\nDu är fyrvaktare.\nInes undviker frågan."
+        "## Närvarande\n- Berättaren\nTorr och nära.\n"
+        "- Ines Varg\nDu är fyrvaktare.\nInes undviker frågan."
     )
     with pytest.raises(ValidationError):
         CastDirection(name="Ines Varg", never_reveal=["Ines stängde av spärrarna."])
