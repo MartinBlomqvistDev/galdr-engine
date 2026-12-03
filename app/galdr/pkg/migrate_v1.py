@@ -55,7 +55,8 @@ flags, with ``bool`` for true and false and ``enum`` for text (whose first
 value ``unset`` is the default, since a format 1 flag starts without a
 value), ``flag.time_of_day`` for ``set_time``, the counters ``pressure`` and
 ``lo_trust`` with today's bounds, the ability weights and a counter
-``counter.besok_<location>`` per visited location.
+``counter.besok_<location>`` per visited location, whose ``label`` is the
+format 1 ``location_name``. A location given two names stops the migration.
 """
 
 from __future__ import annotations
@@ -306,7 +307,10 @@ class _Migration:
                 return {"set": {f"flag.{TIME_FLAG}": value}}
             case "visit_location":
                 location = self._id(where, consequence.location)
-                self.visits.setdefault(location, consequence.location_name)
+                name = self.visits.setdefault(location, consequence.location_name)
+                if name != consequence.location_name:
+                    self.stop(where, f"the location {location} is named both '{name}' and "
+                              f"'{consequence.location_name}'; a package gives a place one label")
                 return {"add": {f"counter.{VISIT_PREFIX}{location}": 1}}
             case "modify_pressure" | "modify_lo_trust":
                 name = kind.removeprefix("modify_")
@@ -483,9 +487,10 @@ class _Migration:
         for name in self.weights:
             counters.append(f"  {name}: {{start: 0, min: 0, max: {COUNTER_MAX}}}")
         for location, title in self.visits.items():
-            if title:
-                counters.append(f"  # {title}")
-            counters.append(f"  {VISIT_PREFIX}{location}: {{start: 0, min: 0, max: {COUNTER_MAX}}}")
+            label = f", label: {json.dumps(title, ensure_ascii=False)}" if title else ""
+            counters.append(
+                f"  {VISIT_PREFIX}{location}: {{start: 0, min: 0, max: {COUNTER_MAX}{label}}}"
+            )
         if counters:
             lines += ["counters:", *counters]
         flags: list[str] = []

@@ -164,7 +164,7 @@ def test_every_mapped_field_lands_in_the_package(tmp_path):
     assert set(compiled.state.counters) == {
         "pressure", "lo_trust", "vikt_strength", "vikt_wisdom", "besok_hall",
     }
-    assert "# Great Hall" in files["state.yaml"]
+    assert compiled.state.counters["besok_hall"].label == "Great Hall"
     assert files["scenes/night1/hall.yaml"].startswith("# Format 1 description")
 
 
@@ -177,7 +177,7 @@ def test_the_migrated_package_is_the_same_scenario_for_the_engine(tmp_path):
     for node_id, node in v1.nodes.items():
         other = bridged.nodes[node_id]
         assert [a.stat_weights for a in other.actions] == [a.stat_weights for a in node.actions]
-        assert other.voice == node.voice and other.on_enter[:1] == node.on_enter[:1]
+        assert other.voice == node.voice and other.on_enter == node.on_enter
         assert (other.auto_next, other.is_checkpoint) == (node.auto_next, node.is_checkpoint)
     assert bridged.checkpoint_line == "Saved." and bridged.listen_line is None
     ai = MockAIService()
@@ -246,6 +246,18 @@ def test_fields_without_a_place_in_a_package_stop_the_migration(tmp_path):
     assert any(m.startswith("wait_line: is not migrated") for m in messages)
     assert any(m.startswith("fallback_line: is empty, which is silence") for m in messages)
     assert any("geo_lat, geo_lon and geo_radius_meters are not migrated" in m for m in messages)
+
+
+def test_a_location_with_two_names_stops_the_migration(tmp_path):
+    data = copy.deepcopy(V1)
+    data["nodes"]["hall"]["actions"][1]["consequences"].append(
+        {"type": "visit_location", "location": "hall", "location_name": "Small Hall"}
+    )
+    messages = _issues(tmp_path, data)
+    assert messages == [
+        "node 'hall', on_enter: the location hall is named both 'Small Hall' and "
+        "'Great Hall'; a package gives a place one label"
+    ]
 
 
 def test_galdr_migrate_writes_a_package_that_plays(tmp_path, capsys):

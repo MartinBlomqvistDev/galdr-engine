@@ -27,7 +27,8 @@ What the bridge plays:
 - the effects ``set`` (a flag, or ``flag.time_of_day``, which is the world's
   time), ``add`` (``counter.pressure`` and ``counter.lo_trust``; the
   ability weights ``counter.vikt_<ability>``, in tenths, which count whatever
-  the outcome; ``counter.besok_<location>``, a visit), ``grant`` with an
+  the outcome; ``counter.besok_<location>``, a visit to the place its
+  ``label`` names), ``grant`` with an
   item's ``name`` and ``description``, ``damage`` and ``heal`` with an
   ``amount``, ``crystallize`` and ``goto``.
 
@@ -392,9 +393,12 @@ class _Bridge:
                 raise _Refusal(file, f"{where}: {key} names no ability")
             out.weights.append((ability, amount))
         elif name.startswith(VISIT_PREFIX) and amount == 1:
-            out.consequences.append(
-                Consequence(type="visit_location", location=name.removeprefix(VISIT_PREFIX))
-            )
+            # The compiler has checked that every counter an add names is declared.
+            label = self.compiled.state.counters[name].label
+            out.consequences.append(Consequence(
+                type="visit_location", location=name.removeprefix(VISIT_PREFIX),
+                location_name=label or "",
+            ))
         else:
             raise _Refusal(file, f"{where}: add {key}: {amount} cannot be played before "
                            "declared state")

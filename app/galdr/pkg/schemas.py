@@ -459,6 +459,13 @@ class Counter(StrictModel):
     narrator: Literal["hidden"] | CounterNarration = Field(
         default="hidden", description="Hidden from the narrator, or rendered through bands."
     )
+    label: Text | None = Field(
+        default=None,
+        description=(
+            "The counter's name in words, where the engine names it: a visit counter "
+            "`besok_<location>` names its place with it, as `location_name` did in format 1."
+        ),
+    )
 
     @model_validator(mode="after")
     def _bounds(self) -> Counter:

@@ -8,14 +8,10 @@ counters:
   vikt_strength: {start: 0, min: 0, max: 100000}
   vikt_intelligence: {start: 0, min: 0, max: 100000}
   vikt_constitution: {start: 0, min: 0, max: 100000}
-  # Glass Crater Basin
-  besok_crater_investigation: {start: 0, min: 0, max: 100000}
-  # Ancestor Facility
-  besok_facility: {start: 0, min: 0, max: 100000}
-  # Ancestor Facility — Console Chamber
-  besok_console_chamber: {start: 0, min: 0, max: 100000}
-  # Glass Crater — Surface
-  besok_crater_surface: {start: 0, min: 0, max: 100000}
+  besok_crater_investigation: {start: 0, min: 0, max: 100000, label: "Glass Crater Basin"}
+  besok_facility: {start: 0, min: 0, max: 100000, label: "Ancestor Facility"}
+  besok_console_chamber: {start: 0, min: 0, max: 100000, label: "Ancestor Facility — Console Chamber"}
+  besok_crater_surface: {start: 0, min: 0, max: 100000, label: "Glass Crater — Surface"}
 flags:
   felt_the_void: {type: bool, default: false}
   no_warning: {type: bool, default: false}

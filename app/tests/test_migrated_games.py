@@ -3,7 +3,8 @@
 For each seed, the format 1 scenario and the migrated package are played
 side by side with ``choose`` inputs picked by a walker with its own seeded
 RNG, through ``GaldrEngine.process_turn``. Both must offer the same actions,
-roll the same dice, pass the same nodes and end with the same state,
+roll the same dice, pass the same nodes, report the same effects in words and
+end with the same state, the names of the visited places and the
 crystallized ability scores included.
 
 The package writes the ability weights in tenths, as whole numbers. The
@@ -68,16 +69,17 @@ async def _walk(
     """One seeded walk.
 
     Returns:
-        The trace (offered actions, the choice, the dice faces and the nodes
-        entered per turn), the final state, the actions taken up to the turn
-        that crystallized, and whether the scores were crystallized.
+        The trace (offered actions, the choice, the dice faces, the nodes
+        entered and the effects per turn), the final state with the names of
+        the visited places, the actions taken up to the turn that
+        crystallized, and whether the scores were crystallized.
     """
     ai = MockAIService()
     engine = GaldrEngine(game.scenario, ai, ai, package=game.package)
     state = engine.create_session(rng_seed=seed)
     walker = random.Random(f"crystallize:{seed}")
     result = await engine.process_turn(state.session_id, InputEvent.start())
-    trace: list[Any] = [result.path]
+    trace: list[Any] = [(result.path, tuple(result.effects))]
     taken: list[tuple[str, str]] = []
     for _ in range(MAX_TURNS):
         if result.ended or not result.available_actions:
@@ -90,8 +92,13 @@ async def _walk(
         if not crystallized:
             taken.append((node, action))
         dice = result.dice
-        trace.append((available, action, dice.roll.rolls if dice else None, result.path))
-    return trace, _snapshot(state), taken, state.character.stats_crystallized
+        trace.append((
+            available, action, dice.roll.rolls if dice else None, result.path,
+            tuple(result.effects),
+        ))
+    final = _snapshot(state)
+    final["places"] = {key: place.name for key, place in state.world.locations.items()}
+    return trace, final, taken, state.character.stats_crystallized
 
 
 def _compare(v1: Game, package: Game, monkeypatch: pytest.MonkeyPatch) -> tuple[int, list[int]]:

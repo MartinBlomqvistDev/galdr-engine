@@ -192,6 +192,7 @@ A declared whole-number variable, read as `counter.<id>`.
 | `overflow` | `clamp` or `error` | `clamp` | A write outside min and max is clamped or stops the turn. |
 | `secret` | true or false | false | A secret never reaches a model (decision 16). |
 | `narrator` | `hidden` or [CounterNarration] | `hidden` | Hidden from the narrator, or rendered through bands. |
+| `label` | text | none | The counter's name in words, where the engine names it: a visit counter `besok_<location>` names its place with it, as `location_name` did in format 1. |
 
 ### CounterNarration
 
