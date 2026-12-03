@@ -1,7 +1,10 @@
 """Pydantic v2 schemas for the files of a game package and a language package.
 
-Every model forbids unknown fields and is strict: a misspelt field, a number
-written as text or text written as a number stops the load. The file kinds
+Every model is strict, and every model except ``CastFile`` forbids unknown
+fields: a misspelt field, a number written as text or text written as a
+number stops the load. ``CastFile`` takes its members as top-level keys and
+types each as a ``CastMember``; a top-level key that cannot be a member is
+reported as an unknown field. The file kinds
 are ``game.yaml``, ``state.yaml``, ``party.yaml``, ``cast.yaml``,
 ``voices.yaml``, one file per scene under ``scenes/``, a game's language
 overrides under ``lang/`` and the engine's language packages.
@@ -25,6 +28,7 @@ from these models, for the authoring guide.
 
 from __future__ import annotations
 
+import difflib
 import re
 from typing import Annotated, Any, Literal
 
@@ -34,9 +38,12 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    ModelWrapValidatorHandler,
     StringConstraints,
+    ValidationError,
     model_validator,
 )
+from pydantic_core import ErrorDetails, InitErrorDetails, PydanticCustomError
 
 ENGINE_API = 1
 
@@ -529,14 +536,53 @@ class CastFile(StrictModel):
     schema_: Literal["galdr/cast@2"] = Field(alias="schema", description="Always `galdr/cast@2`.")
     __pydantic_extra__: dict[str, CastMember] = Field(init=False)
 
+    @model_validator(mode="wrap")
+    @classmethod
+    def _top_level(cls, data: Any, handler: ModelWrapValidatorHandler[CastFile]) -> CastFile:
+        """Report a top-level key that cannot be a member as an unknown field.
+
+        Members are top-level keys, so the schema cannot forbid unknown keys
+        the way every other file kind does. A key whose value is not a
+        mapping cannot be a member; it is reported as an unknown field at its
+        own line, so a misspelt ``schema`` gets the closest field. A missing
+        narrator names the member id that is closest to ``narrator``.
+        """
+        errors: list[InitErrorDetails] = []
+        result: CastFile | None = None
+        try:
+            result = handler(data)
+        except ValidationError as exc:
+            for error in exc.errors():
+                loc = error["loc"]
+                if len(loc) == 1 and loc[0] != "schema" and not isinstance(error["input"], dict):
+                    errors.append(
+                        InitErrorDetails(type="extra_forbidden", loc=loc, input=error["input"])
+                    )
+                else:
+                    errors.append(_error_details(error))
+        if isinstance(data, dict) and "narrator" not in data:
+            keys = [str(key) for key in data if key != "schema"]
+            close = difflib.get_close_matches("narrator", keys, n=1, cutoff=0.6)
+            context = {"suggestion": "narrator"} if close else None
+            errors.append(
+                InitErrorDetails(
+                    type=PydanticCustomError(
+                        "missing_narrator", "the cast needs a narrator", context
+                    ),
+                    loc=(close[0],) if close else (),
+                    input=data,
+                )
+            )
+        if errors:
+            raise ValidationError.from_exception_data(cls.__name__, errors)
+        assert result is not None
+        return result
+
     @model_validator(mode="after")
     def _members(self) -> CastFile:
-        members = self.members
-        for key in members:
+        for key in self.members:
             if not _is_id(key):
                 raise ValueError(f"'{key}' is not a valid cast id")
-        if "narrator" not in members:
-            raise ValueError("the cast needs a narrator")
         return self
 
     @property
@@ -547,6 +593,13 @@ class CastFile(StrictModel):
 
 def _is_id(value: str) -> bool:
     return re.fullmatch(ID_PATTERN, value) is not None
+
+
+def _error_details(error: ErrorDetails) -> InitErrorDetails:
+    """Return a Pydantic error with its type, place and message, to raise again."""
+    return InitErrorDetails(
+        type=PydanticCustomError(error["type"], error["msg"]), loc=error["loc"], input=error["input"]
+    )
 
 
 # ---------------------------------------------------------------------------

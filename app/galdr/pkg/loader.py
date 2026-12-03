@@ -430,11 +430,13 @@ def _issue(doc: SourceDoc, model: type[BaseModel], error: dict[str, Any]) -> Pac
         )
     message = str(error["msg"]).removeprefix("Value error, ")
     where = ".".join(str(p) for p in path)
+    suggestion = error.get("ctx", {}).get("suggestion")
     return PackageIssue(
         code="err.invalid",
         file=doc.file,
         line=line,
         message=f"{where or 'the file'}: {message}.",
+        suggestion=suggestion if isinstance(suggestion, str) else None,
     )
 
 

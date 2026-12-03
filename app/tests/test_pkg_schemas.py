@@ -131,6 +131,20 @@ def test_cast_members_are_top_level_ids_and_need_a_narrator():
     assert "narrator" in issue.message
 
 
+def test_a_misspelt_cast_top_level_key_names_the_field():
+    issues = _issues("schmea: galdr/cast@2\nnarrator: {name: N, voice: narrator}\n", "cast")
+    [unknown] = [issue for issue in issues if issue.code == "err.unknown_field"]
+    assert (unknown.line, unknown.suggestion) == (1, "schema")
+    assert "schmea" in unknown.message
+    [issue] = _issues(
+        "schema: galdr/cast@2\nines: {name: Ines, voice: ines}\n"
+        "narator: {name: N, voice: narrator}\n",
+        "cast",
+    )
+    assert (issue.line, issue.suggestion) == (3, "narrator")
+    assert "needs a narrator" in issue.message
+
+
 def test_never_reveal_needs_a_cover_line():
     issues = _issues(
         "schema: galdr/cast@2\nnarrator: {name: N, voice: narrator}\n"
