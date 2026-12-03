@@ -5,6 +5,9 @@ against its schema, resolves the references between files and returns a
 ``CompiledPackage``. Every issue in every file is collected before the
 compiler stops, so one run lists all of them, each with its file and line.
 
+Every scene lies in an evening folder, ``scenes/<evening>/<scene>.yaml``;
+a scene directly under ``scenes/`` or deeper down stops the load.
+
 References resolved here:
 
 - ``game.start`` and each evening's ``start`` name a scene, and an evening's
@@ -218,6 +221,10 @@ def _load(package_dir: Path) -> _Loaded:
                 qualified = rel.removeprefix("scenes/").removesuffix(".yaml")
                 if re.fullmatch(SCENE_REF_PATTERN, qualified) is None:
                     message = "scene folders and files are named like ids: a-z, 0-9 and _."
+                    issues.append(_file_issue("err.invalid_name", rel, message))
+                    continue
+                if qualified.count("/") != 1:
+                    message = "a scene lies in an evening folder: scenes/<evening>/<scene>.yaml."
                     issues.append(_file_issue("err.invalid_name", rel, message))
                     continue
                 loaded.scenes[qualified] = (rel, scene)

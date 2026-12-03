@@ -337,3 +337,11 @@ def test_a_scene_file_must_be_named_like_an_id(tmp_path):
     package_dir = _package(tmp_path, {"scenes/kvall1/Slut.yaml": SLUTET})
     [issue] = _issues(package_dir)
     assert (issue.file, issue.code) == ("scenes/kvall1/Slut.yaml", "err.invalid_name")
+
+
+@pytest.mark.parametrize("rel", ["scenes/start.yaml", "scenes/kvall1/extra/start.yaml"])
+def test_a_scene_outside_an_evening_folder_stops(tmp_path, rel):
+    package_dir = _package(tmp_path, {rel: SLUTET.replace("slutet", "start")})
+    [issue] = _issues(package_dir)
+    assert (issue.file, issue.code) == (rel, "err.invalid_name")
+    assert "evening folder" in issue.message
