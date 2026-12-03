@@ -61,10 +61,10 @@ def _slots(*names: str) -> frozenset[str]:
 # template may use. Most are read today. Some are required now so that every
 # package is complete before the code that reads them lands, and nothing reads
 # them yet: stt.locale and tts.language (the voice loop, step 10), and
-# prompt.language_rule, prompt.invariants.*, prompt.headings.*,
-# prompt.output_format, prompt.word_cap and prompt.party_line (the narrator
-# prompt composer, from substep 3.3). A key outside this registry is rejected
-# because nothing will read it.
+# prompt.output_format, prompt.party_line and the headings format, state,
+# party, outcome and player (the composer's speaker tags and turn slots,
+# step 7). A key outside this registry is rejected because nothing will read
+# it.
 REGISTRY: dict[str, frozenset[str]] = {
     "stt.locale": _NONE,
     "tts.language": _NONE,

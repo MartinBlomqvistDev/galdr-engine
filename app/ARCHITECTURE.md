@@ -90,9 +90,13 @@ The two-tier approach means the engine is always playable. Losing API connectivi
 
 ---
 
+## The narrator's prompt
+
+`galdr/regi/composer.py` composes the narrator's messages from data in three classes. Stable slots stay the same for the whole game: the language rule, the engine's invariants, the game's identity and rules, and the tone of each result tier. Scene slots stay the same within a scene: the cast present, with each member's direction and `cover` line, and the scene's heading, direction and word cap. Turn slots form the last user message: the player's line once and the decided outcome in words. Stable and scene slots make the system message, so the prefix a provider can reuse is byte-identical between turns in a scene; `validate_order` rejects a stable slot after a scene or turn slot. Every heading and fixed line comes from the language package, and `never_reveal` never reaches the composer. Game packages and format 1 scenarios with `narrator_input: outcome` use it. `galdr/regi/legacy_calloused.py` keeps the engine's original eight-layer prompt with the dice totals, frozen byte for byte for CALLOUSED until it moves to the composer.
+
 ## Skill checks and narrative quality
 
-`dice.py` implements D&D 5e-style resolution: d20 + ability modifier vs difficulty class. Results map to five narrative tiers: *spectacular*, *solid*, *narrow*, *failure*, *disaster*. These tiers go into the prompt as directorial language, together with the roll's total and the DC.
+`dice.py` implements D&D 5e-style resolution: d20 + ability modifier vs difficulty class. Results map to five narrative tiers: *spectacular*, *solid*, *narrow*, *failure*, *disaster*. These tiers go into the prompt as directorial language. The legacy composer, which only CALLOUSED uses, adds the roll's total and the DC; the composer gives the tier in words only.
 
 Natural 20 and natural 1 are treated as special cases regardless of modifiers. A natural 20 from a character with -3 charisma still produces a spectacular outcome: the dice gods intervened. This is a deliberate theatrical choice, not a simulation fidelity choice.
 
@@ -102,7 +106,7 @@ Natural 20 and natural 1 are treated as special cases regardless of modifiers. A
 
 Two layers:
 
-**Layer 1: prompt-level (pre-generation).** The system prompt includes forbidden topics per node. This shapes generation before it starts and is cheap.
+**Layer 1: prompt-level (pre-generation).** The legacy system prompt includes forbidden topics per node. This shapes generation before it starts and is cheap. The composer leaves them to the filter and to the scene's own direction.
 
 **Layer 2: filter-level (post-generation).** `ContentFilter` runs regex patterns against the generated text. Global hard blocks (self-harm, sexual violence against minors) apply on the non-streaming path; the streaming path does not run the filter yet. Per-node topics apply only in the relevant scene: "religion" might be forbidden in a secular urban narrative but fine in a medieval fantasy.
 
