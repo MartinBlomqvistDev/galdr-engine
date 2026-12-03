@@ -109,6 +109,9 @@ class Condition(BaseModel):
 
 # What the engine does with input that matched no action (decision 17).
 UnmatchedInput = Literal["generate", "listen", "silence"]
+# What the narrator's user message holds: today's dice narrative with totals
+# and the player's line twice ("legacy"), or the resolved outcome in words.
+NarratorInput = Literal["legacy", "outcome"]
 
 ConsequenceType = Literal[
     "set_flag", "add_item", "remove_item", "modify_hp", "modify_pressure",
@@ -357,6 +360,7 @@ class Scenario(BaseModel):
     # opening text is narrated briefly before the opening. Nodes can override.
     unmatched_input: UnmatchedInput = "generate"
     narrate_outcome_on_entry: bool = True
+    narrator_input: NarratorInput = "legacy"
     # Spoken when the narrator model fails. Empty means the engine says nothing.
     fallback_line: str = ""
     default_voice: VoiceParams = Field(default_factory=VoiceParams)

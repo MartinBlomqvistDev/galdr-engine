@@ -9,9 +9,14 @@ earlier ones.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from galdr.core.dice import SkillCheckResult
 from galdr.core.nodes import NarrativeNode, Scenario
 from galdr.core.state import GameState
+
+if TYPE_CHECKING:
+    from galdr.core.turn import TurnResolution
 
 
 def build_system_prompt(
@@ -204,6 +209,45 @@ def build_dice_narrative(result: SkillCheckResult) -> str:
             )
         case _:
             return f"[{ability_name.capitalize()} check: {result.total} against DC {result.dc}]"
+
+
+# Result tiers in words, for narrators that must never hear numbers.
+_OUTCOME_TIERS: dict[str, str] = {
+    "spectacular": "Spectacular success. Describe an outstanding result, beyond what was hoped for.",
+    "solid": "Success. Describe a competent, confident result.",
+    "narrow": "Narrow success. Describe how it almost went wrong but succeeded at the last moment.",
+    "failure": "Failure. Describe a credible failure: not embarrassing, the task was too hard right now.",
+    "disaster": "Serious failure. Describe a failure with consequences that drives the story forward.",
+}
+NO_ACTION_DIRECTION = (
+    "No action has been resolved. Do not describe anything succeeding or failing."
+)
+
+
+def build_outcome_direction(resolution: TurnResolution | None, actor: str) -> str:
+    """State what the engine decided this turn, in words and without numbers.
+
+    Args:
+        resolution: The turn's resolution, or None when there was none.
+        actor: Who acted.
+
+    Returns:
+        An ``[Outcome]`` block: actor, the matched action's label and
+        description, and the result tier, or that no action was resolved.
+    """
+    if resolution is None or resolution.action is None:
+        return f"[Outcome]\n{NO_ACTION_DIRECTION}"
+    action = resolution.action
+    lines = ["[Outcome]", f"Actor: {actor}", f"Action: {action.label}"]
+    if action.description:
+        lines.append(f"What it means: {action.description}")
+    if resolution.dice is None:
+        lines.append("Result: it happens, no roll was needed.")
+    else:
+        lines.append(f"Result ({resolution.dice.ability.value}): {_OUTCOME_TIERS[resolution.dice.narrative_quality]}")
+    if resolution.blocked:
+        lines.append("The way on is closed for now; the actor stays where they are.")
+    return "\n".join(lines)
 
 
 def build_context_messages(state: GameState, max_history: int = 10) -> list[dict[str, str]]:

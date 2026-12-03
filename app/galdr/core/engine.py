@@ -29,6 +29,7 @@ from galdr.core.nodes import NarrativeNode, NodeAction, Scenario
 from galdr.core.prompt_director import (
     build_context_messages,
     build_dice_narrative,
+    build_outcome_direction,
     build_system_prompt,
 )
 from galdr.core.state import GameState
@@ -325,6 +326,7 @@ class GaldrEngine:
             return result
 
         player_line = ""
+        player_index: int | None = None
         context = ""
         if event.kind == InputKind.SIGNAL:
             if event.signal != Signal.START or state.started:
@@ -337,6 +339,7 @@ class GaldrEngine:
             step_times["mechanics"] = (time.perf_counter() - t0) * 1000
         else:
             player_line = self._player_line(event, node)
+            player_index = len(state.dialog_history)
             state.record_dialog("player", player_line, node_id=node.id)
             context = await self._scene_context(state, node, step_times)
             resolution = await self._resolve_turn(state, node, event, result)
@@ -345,9 +348,8 @@ class GaldrEngine:
 
         t0 = time.perf_counter()
         step_times.setdefault("content_filter", 0.0)
-        dice = result.resolution.dice if result.resolution else None
         for beat in beats:
-            await self._narrate_beat(state, beat, player_line, dice, context, result, sink)
+            await self._narrate_beat(state, beat, player_line, player_index, context, result, sink)
         step_times["llm_gen"] = (time.perf_counter() - t0) * 1000
         return self._finish(state, result, start_time)
 
@@ -515,7 +517,7 @@ class GaldrEngine:
         state: GameState,
         beat: _Beat,
         player_line: str,
-        dice: SkillCheckResult | None,
+        player_index: int | None,
         context: str,
         result: TurnResult,
         sink: SegmentSink | None,
@@ -526,7 +528,8 @@ class GaldrEngine:
             state: The session state.
             beat: What to say and in which node's voice.
             player_line: The player's line, for a reply.
-            dice: The turn's skill check, for a reply.
+            player_index: Where the player's line sits in the dialog history,
+                or None on a signal.
             context: The geofence and ambient lines, for a reply.
             result: The turn result; the segment is added when it has text.
             sink: The consumer of speech, or None.
@@ -548,10 +551,7 @@ class GaldrEngine:
             if segment.text:
                 await self._emit(segment, None, sink)
         else:
-            if beat.kind in ("reply", "outcome"):
-                messages = self._build_messages(state, node, player_line, dice, context)
-            else:
-                messages = self._build_messages(state, node, ARRIVAL_DIRECTION, None, "")
+            messages = self._compose(state, beat, player_line, player_index, context, result)
             segment = Segment(
                 source=SegmentSource.GENERATED, node_id=node.id, speaker=voice.character_name,
                 delay_seconds=beat.delay_seconds,
@@ -932,6 +932,98 @@ class GaldrEngine:
             effects=effects,
             blocked=blocked,
         )
+
+    def _compose(
+        self,
+        state: GameState,
+        beat: _Beat,
+        player_line: str,
+        player_index: int | None,
+        context: str,
+        result: TurnResult,
+    ) -> list[dict[str, str]]:
+        """The narrator's messages for a generated beat, by the scenario's composer.
+
+        ``narrator_input: legacy`` (the default for v1 scenarios such as
+        CALLOUSED) gives today's messages byte for byte: the player's line in
+        the history and again in the user message, followed by the dice
+        narrative with totals and DC. ``narrator_input: outcome`` states the
+        resolved outcome instead (see ``_build_outcome_messages``).
+
+        Args:
+            state: The session state.
+            beat: A ``reply``, ``outcome`` or ``arrival`` beat.
+            player_line: The player's line.
+            player_index: Where the player's line sits in the dialog history.
+            context: The geofence and ambient lines.
+            result: The turn result with the resolution.
+
+        Returns:
+            The messages, system first and user last.
+        """
+        node = beat.node
+        if self.scenario.narrator_input == "outcome":
+            return self._build_outcome_messages(
+                state, beat, player_line, player_index, context, result.resolution, result.event.seat
+            )
+        if beat.kind == "arrival":
+            return self._build_messages(state, node, ARRIVAL_DIRECTION, None, "")
+        dice = result.resolution.dice if result.resolution else None
+        return self._build_messages(state, node, player_line, dice, context)
+
+    def _build_outcome_messages(
+        self,
+        state: GameState,
+        beat: _Beat,
+        player_line: str,
+        player_index: int | None,
+        context: str,
+        resolution: TurnResolution | None,
+        seat: str,
+    ) -> list[dict[str, str]]:
+        """Messages that tell the narrator what the engine decided, without numbers.
+
+        The history leaves out this turn's player line, which stands once in
+        the user message with the actor's name. After it comes the outcome:
+        the matched action's label and description and the result tier in
+        words, or that no action was resolved, or the arrival in a new node.
+        No dice totals, modifiers or DC are given.
+
+        Args:
+            state: The session state.
+            beat: A ``reply``, ``outcome`` or ``arrival`` beat.
+            player_line: The player's line.
+            player_index: Where the player's line sits in the dialog history.
+            context: The geofence and ambient lines.
+            resolution: The turn's resolution, None on a signal.
+            seat: Who spoke, or empty for the single player character.
+
+        Returns:
+            The messages, system first and user last.
+        """
+        node = beat.node
+        actor = seat or state.character.name
+        system_prompt = build_system_prompt(self.scenario, node, state)
+        entries = [
+            entry for index, entry in enumerate(state.dialog_history) if index != player_index
+        ]
+        history = [
+            {"role": "user" if e.speaker == "player" else "assistant", "content": e.text}
+            for e in entries[-8:]
+        ]
+        if beat.kind == "arrival":
+            parts = [f"[Arrival]\n{actor} arrives here. Describe the scene and invite interaction."]
+        else:
+            parts = [f"{actor}: {player_line}", build_outcome_direction(resolution, actor)]
+            if beat.kind == "outcome":
+                parts.append(
+                    "Narrate only this outcome, in one or two short sentences. "
+                    "The scene's written opening follows."
+                )
+        if context:
+            parts.append(context)
+        user_content = "\n\n".join(parts)
+        return [{"role": "system", "content": system_prompt}, *history, {"role": "user", "content": user_content}]
 
     def _build_messages(
         self,

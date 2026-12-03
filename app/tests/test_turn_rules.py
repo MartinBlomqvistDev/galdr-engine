@@ -442,3 +442,65 @@ def test_two_inputs_at_once_run_one_after_the_other():
     assert speakers == ["player", "Narrator", "player", "Narrator"]
     assert state.player_turns == 2
     assert [first.resolution.method, second.resolution.method] == ["offline", "offline"]
+
+
+# ---------------------------------------------------------------------------
+# narrator_input: outcome
+# ---------------------------------------------------------------------------
+
+def _outcome_scenario() -> Scenario:
+    scenario = _scripted_scene_scenario()
+    scenario.narrator_input = "outcome"
+    scenario.nodes["dock"].actions[1].description = "Throw your weight against the rusted hatch."
+    return scenario
+
+
+def _last_call(ai: MockAIService) -> list[dict[str, str]]:
+    return ai.requests[-1]
+
+
+def test_outcome_input_states_the_action_and_tier_once_without_numbers():
+    engine, ai = _engine(_outcome_scenario())
+    state = engine.create_session(rng_seed=1)
+    _turn(engine, state.session_id, InputEvent.start())
+    result = _turn(engine, state.session_id, InputEvent.say("force_hatch"))
+    messages = _last_call(ai)
+    user = messages[-1]["content"]
+    every_text = "\n".join(m["content"] for m in messages[1:])
+    assert result.dice is not None
+    assert user.startswith("Traveler: force_hatch\n\n[Outcome]")
+    assert "Action: Force the hatch" in user
+    assert "Throw your weight against the rusted hatch." in user
+    assert "Result (strength):" in user
+    assert every_text.count("force_hatch") == 1
+    assert not any(ch.isdigit() for ch in every_text)
+    assert "DC" not in every_text
+    assert "Narrate only this outcome" in user
+    assert [m["role"] for m in messages] == ["system", "assistant", "user"]
+
+
+def test_outcome_input_says_when_no_action_was_resolved():
+    scenario = _outcome_scenario()
+    scenario.unmatched_input = "generate"
+    engine, ai = _engine(scenario)
+    state = engine.create_session(rng_seed=1)
+    _turn(engine, state.session_id, InputEvent.say("Where am I?"))
+    user = _last_call(ai)[-1]["content"]
+    assert "No action has been resolved. Do not describe anything succeeding or failing." in user
+    assert user.count("Where am I?") == 1
+    assert [m["role"] for m in _last_call(ai)] == ["system", "user"]
+
+
+def test_legacy_input_is_unchanged_for_calloused():
+    scenario = Scenario.load_from_file(
+        Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
+    )
+    assert scenario.narrator_input == "legacy"
+    engine, ai = _engine(scenario)
+    state = engine.create_session(rng_seed=1)
+    state.current_node_id = "cryo_room"
+    _turn(engine, state.session_id, InputEvent.say("take_it_in"))
+    messages = _last_call(ai)
+    assert [m["role"] for m in messages] == ["system", "user", "user"]
+    assert messages[1]["content"] == "take_it_in"
+    assert messages[2]["content"].startswith("take_it_in\n\n")

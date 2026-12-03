@@ -48,6 +48,7 @@ Scenarios are loaded by Python class `Scenario` (Pydantic v2). Every field name 
 | `listen_line` | string | no | Default `"What do you do?"`. Said for input that matched no action where `unmatched_input` is `listen`. Write it in the scenario's language. Empty says nothing. |
 | `unmatched_input` | `"generate"`, `"listen"` or `"silence"` | no | Default `"generate"`. What the engine does when the player's input matches no action: a generated reply within the scene's direction, the `listen_line`, or nothing. A node can override it. |
 | `narrate_outcome_on_entry` | bool | no | Default `true`. When an action with a skill check leads into a node with `opening_text`, a short generated outcome is spoken first and then the opening. `false` reads only the opening. A node can override it. |
+| `narrator_input` | `"legacy"` or `"outcome"` | no | Default `"legacy"`. What the narrator is told about the turn. `legacy` sends the player's line twice and the dice narrative with totals and DC, as CALLOUSED always has. `outcome` sends the player's line once with the actor's name and the engine's decision in words: the matched action's label and description and the result tier, never a number; for input that matched nothing it says that no action was resolved. Use `outcome` for every new scenario. |
 | `nodes` | object | yes | Keys are node IDs; values are NarrativeNode objects |
 
 ---
