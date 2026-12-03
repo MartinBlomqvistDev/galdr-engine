@@ -76,7 +76,7 @@ def test_failing_model_without_fallback_line_says_nothing(caplog):
     assert response.text == ""
     assert tts.spoken == []
     assert _narrator_entries(state) == []
-    assert "no fallback_line" in caplog.text
+    assert "fallback_line is empty" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -139,3 +139,28 @@ def test_fallback_line_loads_from_scenario_data():
     data = Scenario.load_from_file(SCENARIO_PATH).model_dump()
     data["fallback_line"] = FALLBACK
     assert Scenario.model_validate(data).fallback_line == FALLBACK
+
+
+def test_without_fallback_line_the_language_package_line_is_said():
+    engine, state, tts, scenario = _setup(NoStreamFailingLLM())
+    scenario.fallback_line = None
+    line = engine.lang.text("engine_lines.fallback")
+    assert line == "Sorry, I lost the thread."
+    response = asyncio.run(engine.process_input(state.session_id, "go_still"))
+    assert response.text == line
+    assert tts.spoken == [line]
+
+
+def test_a_swedish_scenario_falls_back_on_the_swedish_line():
+    from galdr.services.mock_service import MockAIService
+
+    data = Scenario.load_from_file(SCENARIO_PATH).model_dump()
+    data.update(language="sv-SE", narrator_input="outcome", fallback_line=None)
+    scenario = Scenario.model_validate(data)
+    scenario.nodes["cryo_room"].forbidden_topics = ["religion"]
+    ai = MockAIService(["Kylan biter. Din religion betyder inget här."])
+    engine = GaldrEngine(scenario, ai, ai)
+    state = engine.create_session(rng_seed=4)
+    state.current_node_id = "cryo_room"
+    response = asyncio.run(engine.process_input(state.session_id, "Hmm."))
+    assert response.text == "Kylan biter. Förlåt, jag tappade tråden."

@@ -73,6 +73,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.resume_question": _NONE,
     "engine_lines.broken_save_question": _NONE,
     "engine_lines.resume": _slots("name"),
+    "engine_lines.fallback": _NONE,
     # The intent model's prompt.
     "matcher.intent_prompt": _slots("speaker", "text", "menu"),
     "matcher.intent_menu_line": _slots("id", "label", "description"),

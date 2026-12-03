@@ -408,8 +408,10 @@ class Scenario(BaseModel):
     unmatched_input: UnmatchedInput = "generate"
     narrate_outcome_on_entry: bool = True
     narrator_input: NarratorInput = "legacy"
-    # Spoken when the narrator model fails. Empty means the engine says nothing.
-    fallback_line: str = ""
+    # Spoken in place of a generated sentence a guard stopped, and when the
+    # narrator model fails. None takes the language package's
+    # engine_lines.fallback; an empty line means the engine says nothing.
+    fallback_line: str | None = None
     # Spoken once in a turn when the narrator's first sentence is late, while
     # the player listens live. Empty means the engine waits in silence.
     wait_line: str = ""

@@ -12,6 +12,8 @@ engine_lines:
   resume_question: "Det finns ett sparat spel. Vill du fortsätta där du sparade senast? Svara ja eller nej."
   broken_save_question: "Det sparade spelet gick inte att läsa in. Filen är skadad eller från en äldre version. Vill du börja ett nytt spel i stället? Svara ja eller nej."
   resume: "Välkommen tillbaka, {{ slot.name }}. Vi fortsätter där vi slutade."
+  # Sägs i stället för en genererad mening som en vakt stoppade, och när berättarmodellen fallerar.
+  fallback: "Förlåt, jag tappade tråden."
 meta:
   quit: [sluta, avsluta, avsluta spelet, vi slutar för i kväll]
 yes_words: [ja, japp, jajamän, kör, absolut, precis, okej, ok]

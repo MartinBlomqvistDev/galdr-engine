@@ -263,6 +263,18 @@ class GaldrEngine:
             return self.scenario.listen_line
         return self.lang.text("engine_lines.listen")
 
+    @property
+    def fallback_line(self) -> str:
+        """The line said in place of a stopped sentence or a failed narrator.
+
+        The scenario's ``fallback_line`` when it writes one, else the
+        language package's ``engine_lines.fallback``. An empty line from the
+        scenario means silence.
+        """
+        if self.scenario.fallback_line is not None:
+            return self.scenario.fallback_line
+        return self.lang.text("engine_lines.fallback")
+
     # ----- The turn -----
 
     async def process_turn(
@@ -653,8 +665,9 @@ class GaldrEngine:
 
         Each sentence is checked by the content filter (the language package's
         safety floor and the node's ``forbidden_topics``) before it is yielded. A blocked
-        sentence is replaced by the scenario's ``fallback_line``, or dropped
-        when there is none, and the event is logged and added to the result.
+        sentence is replaced by the fallback line (``fallback_line``), or
+        dropped when that is empty, and the event is logged and added to the
+        result.
         When the model fails before anything was yielded, the fallback line
         is yielded instead; when it fails later, nothing is added.
 
@@ -687,7 +700,7 @@ class GaldrEngine:
                     result.guard_events.append(
                         GuardEvent(kind=checked.reason, node_id=node.id, sentence=sentence)
                     )
-                    sentence = self.scenario.fallback_line
+                    sentence = self.fallback_line
                     if not sentence:
                         continue
                 spoken.append(sentence)
@@ -1346,15 +1359,17 @@ class GaldrEngine:
     def _generate_fallback(self) -> str:
         """The line spoken when the narrator model fails.
 
-        Never the node's direction and never dice numbers: only the scenario's
-        authored ``fallback_line``. Without one the engine says nothing.
+        Never the node's direction and never dice numbers: only a written
+        line, the scenario's ``fallback_line`` or the language package's
+        ``engine_lines.fallback``. An empty ``fallback_line`` says nothing.
 
         Returns:
-            The scenario's ``fallback_line``, or an empty string.
+            The fallback line, or an empty string.
         """
-        if not self.scenario.fallback_line:
-            logger.error("Narrator failed and the scenario has no fallback_line; saying nothing")
-        return self.scenario.fallback_line
+        line = self.fallback_line
+        if not line:
+            logger.error("Narrator failed and the scenario's fallback_line is empty; saying nothing")
+        return line
 
     async def _check_geofence(self, state: GameState, node: NarrativeNode) -> str:
         """The narrator's direction near the node's location, when GPS is available.
