@@ -6,6 +6,12 @@ from typing import Protocol, runtime_checkable
 from pydantic import BaseModel
 
 
+class LLMUsage(BaseModel):
+    """Token counts a model reports for one call."""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
 class VoiceParams(BaseModel):
     character_name: str
     pitch_shift: float = 0.0
@@ -33,7 +39,7 @@ class LLMService(Protocol):
 
     def generate_text_stream(
         self, messages: list[dict[str, str]], **kwargs
-    ) -> AsyncIterator[str]:
+    ) -> AsyncIterator[str | LLMUsage]:
         """Yield the model's answer in chunks as they arrive.
 
         Args:
@@ -41,8 +47,9 @@ class LLMService(Protocol):
             **kwargs: Call options such as ``max_tokens``.
 
         Returns:
-            An async iterator of text chunks. It raises when the call fails,
-            also after some chunks were yielded.
+            An async iterator of text chunks. A service that knows the token
+            counts yields one ``LLMUsage`` after the last chunk. The iterator
+            raises when the call fails, also after some chunks were yielded.
         """
         ...
 

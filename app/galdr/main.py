@@ -72,6 +72,8 @@ async def lifespan(app: FastAPI):
             endpoint=settings.azure_openai_endpoint,
             deployment=settings.azure_openai_deployment,
             api_version=settings.azure_openai_api_version,
+            timeout=settings.llm_timeout_seconds,
+            max_retries=settings.llm_max_retries,
         )
         tts_service = AzureSpeechTTSService(
             key=settings.azure_speech_key,
@@ -82,6 +84,8 @@ async def lifespan(app: FastAPI):
         ai_service = OpenAIService(
             api_key=settings.openai_api_key,
             model=settings.openai_model,
+            timeout=settings.llm_timeout_seconds,
+            max_retries=settings.llm_max_retries,
         )
         llm_service = ai_service
         tts_service = ai_service

@@ -20,7 +20,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from galdr.core.state import GameState
-from galdr.core.turn import GuardEvent, InputEvent, InputKind, TurnResult
+from galdr.core.turn import GuardEvent, InputEvent, InputKind, TurnResult, TurnUsage
 
 
 class JournalDraw(BaseModel):
@@ -76,6 +76,7 @@ class TurnRecord(BaseModel):
         segments: What was said.
         checkpoint: Whether a checkpoint node was entered.
         ended: Whether the session stands on an end node.
+        usage: Model calls, tokens and speech characters of the turn.
     """
     at: datetime = Field(default_factory=datetime.now)
     session_id: str
@@ -99,6 +100,7 @@ class TurnRecord(BaseModel):
     segments: list[JournalSegment] = Field(default_factory=list)
     checkpoint: bool = False
     ended: bool = False
+    usage: TurnUsage = Field(default_factory=TurnUsage)
 
 
 def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRecord:
@@ -151,6 +153,7 @@ def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRec
         ],
         checkpoint=result.checkpoint,
         ended=result.ended,
+        usage=result.usage,
     )
 
 

@@ -2,13 +2,23 @@ import logging
 from collections.abc import AsyncIterator
 
 from openai import AsyncOpenAI
-from galdr.services.interfaces import LLMService, TTSService, STTService, VoiceParams
+from galdr.services.interfaces import LLMService, LLMUsage, TTSService, STTService, VoiceParams
 
 logger = logging.getLogger(__name__)
 
 class OpenAIService(LLMService, TTSService, STTService):
-    def __init__(self, api_key: str, model: str = "gpt-4o"):
-        self._client = AsyncOpenAI(api_key=api_key)
+    def __init__(
+        self, api_key: str, model: str = "gpt-4o", timeout: float = 30.0, max_retries: int = 1
+    ):
+        """Create the client.
+
+        Args:
+            api_key: The OpenAI key.
+            model: The chat model.
+            timeout: Seconds before a call is given up (the SDK default is 600 s).
+            max_retries: Retries after a failed call.
+        """
+        self._client = AsyncOpenAI(api_key=api_key, timeout=timeout, max_retries=max_retries)
         self.model = model
 
     async def generate_text(self, messages: list[dict[str, str]], **kwargs) -> str:
@@ -26,7 +36,7 @@ class OpenAIService(LLMService, TTSService, STTService):
 
     async def generate_text_stream(
         self, messages: list[dict[str, str]], **kwargs
-    ) -> AsyncIterator[str]:
+    ) -> AsyncIterator[str | LLMUsage]:
         """Stream the answer in chunks as they arrive.
 
         Args:
@@ -34,7 +44,7 @@ class OpenAIService(LLMService, TTSService, STTService):
             **kwargs: ``model``, ``max_tokens`` and ``temperature``.
 
         Yields:
-            Text chunks.
+            Text chunks, then one ``LLMUsage`` with the token counts.
 
         Raises:
             Exception: The client's error when the call or the stream fails.
@@ -46,11 +56,17 @@ class OpenAIService(LLMService, TTSService, STTService):
                 max_tokens=kwargs.get("max_tokens", 500),
                 temperature=kwargs.get("temperature", 0.8),
                 stream=True,
+                stream_options={"include_usage": True},
             )
             async for event in stream:
                 content = event.choices[0].delta.content if event.choices else None
                 if content:
                     yield content
+                if getattr(event, "usage", None):
+                    yield LLMUsage(
+                        prompt_tokens=event.usage.prompt_tokens,
+                        completion_tokens=event.usage.completion_tokens,
+                    )
         except Exception as e:
             logger.error("OpenAI stream error: %s", e)
             raise

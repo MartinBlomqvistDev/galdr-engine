@@ -104,6 +104,22 @@ class Segment(BaseModel):
     delay_seconds: float = 0.0
 
 
+class TurnUsage(BaseModel):
+    """What a turn spent on the model and on speech.
+
+    Attributes:
+        llm_calls: Narrator calls made.
+        prompt_tokens: Input tokens the narrator reported.
+        completion_tokens: Output tokens the narrator reported.
+        tts_characters: Characters of all spoken segments, the unit speech
+            synthesis is billed in.
+    """
+    llm_calls: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    tts_characters: int = 0
+
+
 class GuardEvent(BaseModel):
     """A generated sentence the output guard replaced before it was spoken.
 
@@ -164,6 +180,7 @@ class TurnResult(BaseModel):
         checkpoint: True when the turn entered a checkpoint node.
         ended: True when the session stands on an end node.
         error: Why the turn could not run; empty when it ran.
+        usage: Model calls, tokens and speech characters of the turn.
         step_latencies: Time per step in ms.
         latency_ms: Time for the whole turn in ms.
     """
@@ -180,6 +197,7 @@ class TurnResult(BaseModel):
     checkpoint: bool = False
     ended: bool = False
     error: str = ""
+    usage: TurnUsage = Field(default_factory=TurnUsage)
     step_latencies: dict[str, float] = Field(default_factory=dict)
     latency_ms: int = 0
 

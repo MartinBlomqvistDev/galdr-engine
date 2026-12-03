@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     # Azure OpenAI constraints
     azure_openai_max_tokens: int = 100
 
+    # Model calls: seconds before a call is given up, and retries after a
+    # failure. The SDK defaults (600 s, 2 retries) could leave the table
+    # silent for half an hour.
+    llm_timeout_seconds: float = 30.0
+    llm_max_retries: int = 1
+
     # Legacy OpenAI (offline/test fallback)
     openai_api_key: str = ""
     openai_model: str = "gpt-4o"

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from openai import AsyncAzureOpenAI
 from galdr.config import settings
-from galdr.services.interfaces import LLMService, TTSService, STTService, VoiceParams
+from galdr.services.interfaces import LLMService, LLMUsage, TTSService, STTService, VoiceParams
 
 if TYPE_CHECKING:
     pass
@@ -39,11 +39,26 @@ class AzureOpenAIService:
         endpoint: str,
         deployment: str,
         api_version: str = "2025-01-01-preview",
+        timeout: float = 30.0,
+        max_retries: int = 1,
     ) -> None:
+        """Create the client.
+
+        Args:
+            api_key: The Azure OpenAI key.
+            endpoint: The resource endpoint.
+            deployment: The model deployment name.
+            api_version: The API version; usage on streams needs 2024-09-01 or later.
+            timeout: Seconds before a call is given up. The SDK's own default
+                is 600 s, which would leave the table silent for minutes.
+            max_retries: Retries after a failed call.
+        """
         self._client = AsyncAzureOpenAI(
             api_key=api_key,
             azure_endpoint=endpoint,
             api_version=api_version,
+            timeout=timeout,
+            max_retries=max_retries,
         )
         self.deployment = deployment
 
@@ -72,10 +87,12 @@ class AzureOpenAIService:
             raise
 
     async def generate_text_stream(self, messages: list[Any], **kwargs):
-        """Stream LLM tokens as they arrive. Yields str chunks.
+        """Stream LLM tokens as they arrive. Yields str chunks, then the usage.
 
         First token typically arrives in 300-800ms. Callers should pipe through
         galdr.utils.sentence_splitter.split_sentences for TTS-ready output.
+        The stream asks for usage, so the last event carries the token counts,
+        which are yielded as one ``LLMUsage`` after the text.
         """
         max_tokens = kwargs.get("max_tokens", 250)
         temperature = kwargs.get("temperature", 0.8)
@@ -88,7 +105,9 @@ class AzureOpenAIService:
                 max_tokens=max_tokens,
                 temperature=temperature,
                 stream=True,
+                stream_options={"include_usage": True},
             )
+            usage: LLMUsage | None = None
             async for event in stream:
                 content = event.choices[0].delta.content if event.choices else None
                 if content:
@@ -96,7 +115,19 @@ class AzureOpenAIService:
                         logger.info("[LLM STREAM] first_token_ms=%.0f", (time.perf_counter() - t0) * 1000)
                         first_token = False
                     yield content
-            logger.info("[LLM STREAM] total_ms=%.0f", (time.perf_counter() - t0) * 1000)
+                if getattr(event, "usage", None):
+                    usage = LLMUsage(
+                        prompt_tokens=event.usage.prompt_tokens,
+                        completion_tokens=event.usage.completion_tokens,
+                    )
+            logger.info(
+                "[LLM STREAM] total_ms=%.0f tokens_in=%d tokens_out=%d",
+                (time.perf_counter() - t0) * 1000,
+                usage.prompt_tokens if usage else 0,
+                usage.completion_tokens if usage else 0,
+            )
+            if usage is not None:
+                yield usage
         except Exception as e:
             logger.error("Azure OpenAI stream error: %s", e)
             raise

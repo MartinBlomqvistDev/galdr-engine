@@ -49,7 +49,7 @@ from galdr.ambient.context import build_ambient_context
 from galdr.geo.geofence import GeoPoint, check_proximity, calculate_reverb
 from galdr.guardrails.filter import ContentFilter
 from galdr.runtime.journal import TurnJournal, record_turn
-from galdr.services.interfaces import LLMService, TTSService, VoiceParams
+from galdr.services.interfaces import LLMService, LLMUsage, TTSService, VoiceParams
 from galdr.utils.sentence_splitter import split_sentences
 
 logger = logging.getLogger(__name__)
@@ -381,6 +381,7 @@ class GaldrEngine:
                 {"id": a.id, "label": a.label} for a in node.get_available_actions(state)
             ]
         result.effects = [e for e in result.effects if e]
+        result.usage.tts_characters = sum(len(s.text) for s in result.segments)
         result.checkpoint = any(self.scenario.nodes[n].is_checkpoint for n in result.path)
         result.ended = state.current_node_id in self.scenario.end_nodes
         result.latency_ms = int((time.perf_counter() - start_time) * 1000)
@@ -626,8 +627,8 @@ class GaldrEngine:
             Sentences ready for speech.
         """
         content_filter = ContentFilter(node.forbidden_topics)
-        chunks = self.llm.generate_text_stream(messages=messages, max_tokens=self._max_tokens(node))
-        sentences = split_sentences(chunks)
+        result.usage.llm_calls += 1
+        sentences = split_sentences(self._text_chunks(messages, self._max_tokens(node), result))
         try:
             async for sentence in sentences:
                 t0 = time.perf_counter()
@@ -654,6 +655,26 @@ class GaldrEngine:
                     yield fallback
         finally:
             await sentences.aclose()
+
+    async def _text_chunks(
+        self, messages: list[dict[str, str]], max_tokens: int, result: TurnResult
+    ) -> AsyncIterator[str]:
+        """The narrator's text chunks; reported token counts go to the result.
+
+        Args:
+            messages: The narrator's message list.
+            max_tokens: The token limit.
+            result: The turn result; ``usage`` is added to.
+
+        Yields:
+            Text chunks.
+        """
+        async for item in self.llm.generate_text_stream(messages=messages, max_tokens=max_tokens):
+            if isinstance(item, LLMUsage):
+                result.usage.prompt_tokens += item.prompt_tokens
+                result.usage.completion_tokens += item.completion_tokens
+            else:
+                yield item
 
     # ----- Thin wrappers -----
 
