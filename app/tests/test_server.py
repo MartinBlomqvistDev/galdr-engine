@@ -208,3 +208,26 @@ def test_websocket_audio_errors_have_a_code_and_the_scenario_language(monkeypatc
         "code": "transcription_failed",
         "message": "Kunde inte transkribera ljudet.",
     }
+
+
+def test_an_engine_error_is_answered_over_rest_and_websocket(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from galdr import main
+    from tests.test_turn_rules import _chain_scenario
+
+    client, engine = _client(_chain_scenario())
+    sid = client.post("/api/v1/sessions", json={"character_name": "Tester"}).json()["session_id"]
+    engine.get_session(sid).current_node_id = "gone"
+    for route, body in [("enter", None), ("input", {"text": "go"})]:
+        path = f"/api/v1/sessions/{sid}/{route}"
+        response = client.post(path, json=body) if body else client.post(path)
+        assert response.status_code == 500, route
+        assert response.json() == {"detail": "node_not_found"}
+    monkeypatch.setattr(main, "engine", engine)
+    with TestClient(main.app).websocket_connect(f"/ws/{sid}") as ws:
+        ws.send_json({"type": "enter_node"})
+        entered = ws.receive_json()
+        ws.send_json({"type": "text", "text": "go"})
+        said = ws.receive_json()
+    assert entered == said == {"type": "error", "code": "node_not_found"}

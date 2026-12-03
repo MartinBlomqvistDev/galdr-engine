@@ -7,7 +7,7 @@ import uuid
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from galdr.core.engine import GaldrEngine
+from galdr.core.engine import SESSION_NOT_FOUND, EngineResponse, GaldrEngine
 
 router = APIRouter(prefix="/api/v1", tags=["galdr"])
 
@@ -56,6 +56,21 @@ def require_session(engine: GaldrEngine, session_id: str) -> None:
     """
     if not is_session_id(session_id) or engine.get_session(session_id) is None:
         raise HTTPException(404, "Session not found")
+
+
+def raise_engine_error(response: EngineResponse) -> None:
+    """Answer an engine error code as an HTTP error instead of an empty turn.
+
+    Args:
+        response: The engine's answer to the request.
+
+    Raises:
+        HTTPException: 404 for ``session_not_found``, 500 for any other
+            code, with the code as the detail.
+    """
+    if response.error:
+        status = 404 if response.error == SESSION_NOT_FOUND else 500
+        raise HTTPException(status, response.error)
 
 
 # ---------------------------------------------------------------------------
@@ -128,6 +143,7 @@ async def enter_current_node(session_id: str):
     engine = get_engine()
     require_session(engine, session_id)
     response = await engine.enter_node(session_id)
+    raise_engine_error(response)
     return EngineResponseModel(
         text=response.text,
         node_id=response.node_id,
@@ -147,6 +163,7 @@ async def process_input(session_id: str, req: PlayerInputRequest):
     engine = get_engine()
     require_session(engine, session_id)
     response = await engine.process_input(session_id, req.text, req.lat, req.lon)
+    raise_engine_error(response)
     return EngineResponseModel(
         text=response.text,
         node_id=response.node_id,

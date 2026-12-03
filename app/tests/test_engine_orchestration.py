@@ -104,3 +104,19 @@ def test_unknown_session_reads_the_same_on_every_path(mock_scenario):
     assert asyncio.run(drain()) == []
     entered = asyncio.run(engine.enter_node("nope"))
     assert (entered.error, entered.text) == ("session_not_found", "")
+
+
+def test_a_session_on_a_node_the_scenario_lacks_gets_node_not_found(mock_scenario):
+    import asyncio
+
+    from galdr.core.turn import InputEvent
+
+    ai = MockAIService()
+    engine = GaldrEngine(mock_scenario, ai, ai)
+    session = engine.create_session("Tester")
+    session.current_node_id = "gone"
+    result = asyncio.run(engine.process_turn(session.session_id, InputEvent.say("go")))
+    assert result.error == "node_not_found"
+    assert result.segments == []
+    response = asyncio.run(engine.process_input(session.session_id, "go"))
+    assert (response.error, response.text) == ("node_not_found", "")

@@ -16,10 +16,12 @@ Protocol (both sides use JSON):
     {"type": "state",      "character": "...", "hp": N, ...}
     {"type": "error",      "message": "..."}
     {"type": "error",      "code": "transcription_failed", "message": "..."}
+    {"type": "error",      "code": "node_not_found"}
 
 An audio message that cannot be transcribed answers with the code
 ``transcription_failed`` or ``audio_failed`` and a message from the
-scenario's language package.
+scenario's language package. A turn the engine could not play answers with
+the engine's error code alone, such as ``node_not_found``.
 """
 
 from __future__ import annotations
@@ -151,7 +153,14 @@ def _error(engine: GaldrEngine, code: str) -> dict[str, str]:
 
 
 async def _send_response(websocket: WebSocket, response) -> None:
-    """Send engine response over the WebSocket — text first, audio separately."""
+    """Send an engine response over the WebSocket: text first, audio separately.
+
+    A turn the engine could not play is sent as an error with the engine's
+    code, such as ``node_not_found``, instead of an empty response.
+    """
+    if response.error:
+        await websocket.send_json({"type": "error", "code": response.error})
+        return
     payload: dict = {
         "type": "response",
         "text": response.text,
