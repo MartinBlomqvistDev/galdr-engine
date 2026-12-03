@@ -39,7 +39,7 @@ from galdr.core.turn import (
     TurnResolution,
     TurnResult,
 )
-from galdr.ambient.context import build_ambient_context
+from galdr.ambient.context import AmbientSources
 from galdr.geo.geofence import GeoPoint, check_proximity, calculate_reverb
 from galdr.pkg.lang import Lang, load_lang
 from galdr.pkg.schemas import Matcher
@@ -195,6 +195,7 @@ class GaldrEngine:
         journal: TurnJournal | None = None,
         wait_after_seconds: float | None = None,
         lang: Lang | None = None,
+        ambient: AmbientSources | None = None,
     ):
         """Create an engine for one scenario.
 
@@ -210,6 +211,8 @@ class GaldrEngine:
                 once per turn. None never says it.
             lang: The engine language package. None loads the package for
                 the scenario's ``language`` with its ``lang_override``.
+            ambient: The daylight and weather sources. None builds them
+                from the scenario's ``sources``, with the outside services.
 
         Raises:
             PackageError: The scenario's language has no package, or an
@@ -219,6 +222,7 @@ class GaldrEngine:
         if lang is None:
             lang = load_lang(scenario.language, scenario.lang_override)
         self.lang = lang
+        self.ambient = ambient or AmbientSources(scenario.sources, lang)
         self.sessions: dict[str, GameState] = {}
         self.llm = llm
         self.tts = tts
@@ -983,14 +987,8 @@ class GaldrEngine:
             The context lines joined by newlines, or an empty string.
         """
         t0 = time.perf_counter()
-        sources = self.scenario.sources
         geo_context = await self._check_geofence(state, node)
-        ambient_context = ""
-        if sources.daylight or sources.weather:
-            ambient_context = await build_ambient_context(
-                state.player_lat, state.player_lon,
-                daylight=sources.daylight, weather=sources.weather,
-            )
+        ambient_context = self.ambient.line(state.player_lat, state.player_lon)
         step_times["gps_ambient"] = (time.perf_counter() - t0) * 1000
         return "\n".join(filter(None, [geo_context, ambient_context]))
 

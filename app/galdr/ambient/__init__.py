@@ -1,14 +1,13 @@
-from galdr.ambient.context import build_ambient_context
-from galdr.ambient.weather import WeatherData, fetch_weather, describe_weather
-from galdr.ambient.daylight import DaylightData, fetch_daylight, fetch_daylight_local, describe_daylight
+from galdr.ambient.context import AmbientSources
+from galdr.ambient.daylight import SunTimes, fetch_sun_times, phase_from_clock, phase_from_sun
+from galdr.ambient.weather import WeatherData, fetch_weather
 
 __all__ = [
-    "build_ambient_context",
+    "AmbientSources",
+    "SunTimes",
     "WeatherData",
+    "fetch_sun_times",
     "fetch_weather",
-    "describe_weather",
-    "DaylightData",
-    "fetch_daylight",
-    "fetch_daylight_local",
-    "describe_daylight",
+    "phase_from_clock",
+    "phase_from_sun",
 ]

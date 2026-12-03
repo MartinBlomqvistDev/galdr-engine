@@ -298,12 +298,67 @@ class TurnPolicy(StrictModel):
     )
 
 
+class ClockPhases(StrictModel):
+    """The hour of the local clock each daylight phase begins at, without a position."""
+
+    dawn: int = Field(default=5, ge=0, le=23, description="Dawn begins at this hour.")
+    morning: int = Field(default=7, ge=0, le=23, description="Morning begins at this hour.")
+    midday: int = Field(default=12, ge=0, le=23, description="Midday begins at this hour.")
+    afternoon: int = Field(default=15, ge=0, le=23, description="Afternoon begins at this hour.")
+    dusk: int = Field(default=18, ge=0, le=23, description="Dusk begins at this hour.")
+    night: int = Field(default=21, ge=0, le=23, description="Night begins at this hour.")
+
+    @model_validator(mode="after")
+    def _in_order(self) -> ClockPhases:
+        hours = [self.dawn, self.morning, self.midday, self.afternoon, self.dusk, self.night]
+        if hours != sorted(hours):
+            raise ValueError("the phases begin in the order dawn, morning, midday, afternoon, dusk, night")
+        return self
+
+
+class DaylightPhases(StrictModel):
+    """Where each daylight phase begins."""
+
+    twilight_minutes: int = Field(
+        default=45, ge=0,
+        description="Dawn and dusk last this many minutes on each side of sunrise and sunset.",
+    )
+    morning_hours: int = Field(
+        default=4, ge=0, description="Morning lasts until this many hours after sunrise.",
+    )
+    afternoon_hours: int = Field(
+        default=2, ge=0, description="Afternoon begins this many hours before sunset.",
+    )
+    clock: ClockPhases = Field(
+        default_factory=ClockPhases,
+        description="The phases by the local clock, used without a position or sun times.",
+    )
+
+
+class GeofenceThresholds(StrictModel):
+    """When the narrator hears that the players are near a scene's place."""
+
+    range_radii: int = Field(
+        default=2, ge=1, description="The signal falls to nothing at this many radii away.",
+    )
+    approach_signal_permille: int = Field(
+        default=300, ge=0, le=1000,
+        description="Above this signal, in thousandths, the players are approaching.",
+    )
+
+
 class Sources(StrictModel):
     """Outside sources the narrator may hear about; all off by default."""
 
     daylight: bool = Field(default=False, description="Daylight from the clock and position.")
     weather: bool = Field(default=False, description="The weather at the position.")
     geo: bool = Field(default=False, description="The players' position.")
+    phases: DaylightPhases = Field(
+        default_factory=DaylightPhases, description="Where each daylight phase begins.",
+    )
+    geofence: GeofenceThresholds = Field(
+        default_factory=GeofenceThresholds, description="The geofence's thresholds.",
+    )
 
 
 class Limits(StrictModel):
@@ -845,6 +900,20 @@ class PromptText(StrictModel):
     geo: dict[Id, Text] = Field(
         description="The narrator's directions near a node's location, with `slot.distance`.",
     )
+    ambient: dict[Id, Text] = Field(
+        description="The ambient line: its frame, each daylight phase, the weather and the wind.",
+    )
+
+
+class WeatherWords(StrictModel):
+    """How the weather is put into words in this language."""
+
+    light_wind_ms: int = Field(ge=0, description="From this wind, in m/s, the wind is light.")
+    strong_wind_ms: int = Field(ge=0, description="From this wind, in m/s, the wind is strong.")
+    codes: dict[int, Text] = Field(
+        min_length=1,
+        description="The words for each WMO weather code; a code not listed is unknown weather.",
+    )
 
 
 class OddsBand(StrictModel):
@@ -913,6 +982,7 @@ class LangPackFile(StrictModel):
     sentence_split: SentenceSplit = Field(description="The sentence splitter's abbreviations.")
     prompt: PromptText = Field(description="The narrator prompt's fixed text.")
     odds_bands: list[OddsBand] = Field(min_length=1, description="Odds as words, highest first.")
+    weather: WeatherWords = Field(description="The weather in words.")
     guards: Guards = Field(description="The output guards' words.")
     effects: dict[Id, Text] = Field(description="How each state change is reported, by kind.")
     errors: dict[Id, Text] = Field(description="Error messages a client shows, by code.")

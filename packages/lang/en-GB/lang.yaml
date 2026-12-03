@@ -87,6 +87,19 @@ prompt:
   geo:
     arrived: "[The player is {{ slot.distance }}m from the target. They have arrived! Welcome them to the place.]"
     approaching: "[The player is {{ slot.distance }}m away. The signal grows stronger; they are getting close. Build tension.]"
+  # The ambient line, when a game turns on daylight or weather under sources.
+  ambient:
+    line: "[Ambient: {{ slot.parts }}]"
+    night: "it is night"
+    dawn: "dawn is breaking"
+    morning: "morning light, clear"
+    midday: "the sun is high"
+    afternoon: "the afternoon is bright"
+    dusk: "dusk is falling"
+    weather: "{{ slot.condition }}, {{ slot.temperature }}°C{{ slot.wind }}"
+    wind_light: ", light wind"
+    wind_strong: ", strong wind ({{ slot.speed }} m/s)"
+    unknown_weather: "unknown conditions"
 odds_bands:
   - {min_permille: 900, word: "Almost certain"}
   - {min_permille: 700, word: "Good"}
@@ -94,6 +107,11 @@ odds_bands:
   - {min_permille: 250, word: "Hard"}
   - {min_permille: 100, word: "Slim"}
   - {min_permille: 0, word: "Almost none"}
+# The weather in words: WMO weather codes (https://open-meteo.com/en/docs) and wind thresholds in m/s.
+weather:
+  light_wind_ms: 5
+  strong_wind_ms: 10
+  codes: {0: clear sky, 1: mostly clear, 2: partly cloudy, 3: overcast, 45: fog, 48: rime fog, 51: light drizzle, 53: moderate drizzle, 55: heavy drizzle, 61: light rain, 63: moderate rain, 65: heavy rain, 71: light snow, 73: moderate snow, 75: heavy snow, 77: snow grains, 80: light showers, 81: moderate showers, 82: heavy showers, 85: light snow showers, 86: heavy snow showers, 95: thunderstorm, 96: thunderstorm with hail, 99: severe thunderstorm with hail}
 guards:
   # The safety floor: each stem matches a word that starts with it, and the words
   # of a stem in a row. The English stems come first; the Swedish ones after them

@@ -1,101 +1,125 @@
-"""Daylight phase via Sunrise-Sunset API and local system time.
+"""The daylight phase, from sunrise and sunset at a position or from the local clock.
 
-API: https://sunrise-sunset.org/api (free, no key required).
-Without GPS, falls back to system clock (coarse but sufficient for atmosphere).
+Sunrise and sunset come from the Sunrise-Sunset API (https://sunrise-sunset.org/api,
+free, no key). Without a position, or before the times have been fetched,
+the phase is read from the local clock. Where each phase begins is game
+data (``sources.phases``); the phase's words come from the language package
+(``prompt.ambient.<phase>``).
 """
 
 from __future__ import annotations
 
-import logging
-import json
 import asyncio
-import urllib.request
+import json
 import urllib.parse
+import urllib.request
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-logger = logging.getLogger(__name__)
+from galdr.pkg.schemas import DaylightPhases
 
-_API_URL = "https://api.sunrise-sunset.org/json"
-_TIMEOUT = 3.0
-_GOLDEN = timedelta(minutes=45)
+API_URL = "https://api.sunrise-sunset.org/json"
+TIMEOUT_SECONDS = 3.0
 
-
-@dataclass
-class DaylightData:
-    phase: str   # "night" | "dawn" | "morning" | "midday" | "afternoon" | "dusk"
-    hour: int
+PHASES: tuple[str, ...] = ("night", "dawn", "morning", "midday", "afternoon", "dusk")
 
 
-async def fetch_daylight(lat: float, lon: float) -> DaylightData:
-    """Fetch sunrise/sunset and compute phase. Falls back to system clock on error."""
-    now_utc = datetime.now(timezone.utc)
-    sunrise = sunset = None
+@dataclass(frozen=True)
+class SunTimes:
+    """Sunrise and sunset at a position, in UTC."""
 
-    try:
-        params = urllib.parse.urlencode({"lat": round(lat, 4), "lng": round(lon, 4), "formatted": 0})
-        url = f"{_API_URL}?{params}"
+    sunrise: datetime
+    sunset: datetime
 
-        loop = asyncio.get_event_loop()
-        def _fetch():
-            with urllib.request.urlopen(url, timeout=_TIMEOUT) as response:
-                return json.loads(response.read().decode())
 
-        data = await loop.run_in_executor(None, _fetch)
+def utc_now() -> datetime:
+    """The current time in UTC."""
+    return datetime.now(UTC)
 
-        if data.get("status") == "OK":
-            r = data["results"]
-            sunrise = datetime.fromisoformat(r["sunrise"].replace('Z', '+00:00'))
-            sunset = datetime.fromisoformat(r["sunset"].replace('Z', '+00:00'))
-    except Exception as e:
-        logger.debug(f"Sunrise-Sunset API error: {e}")
 
-    return DaylightData(
-        phase=_phase(now_utc, sunrise, sunset),
-        hour=datetime.now().hour,
+def local_hour() -> int:
+    """The hour of the local clock."""
+    return datetime.now().hour
+
+
+async def fetch_sun_times(lat: float, lon: float) -> SunTimes:
+    """Fetch today's sunrise and sunset at a position.
+
+    Args:
+        lat: Latitude, already rounded by the caller.
+        lon: Longitude, already rounded by the caller.
+
+    Returns:
+        The times in UTC.
+
+    Raises:
+        Exception: The request failed or the answer is not usable.
+    """
+    params = urllib.parse.urlencode({"lat": lat, "lng": lon, "formatted": 0})
+    url = f"{API_URL}?{params}"
+
+    def fetch() -> dict:
+        with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response:
+            return json.loads(response.read().decode())
+
+    data = await asyncio.to_thread(fetch)
+    if data.get("status") != "OK":
+        raise ValueError(f"the sunrise API answered {data.get('status')!r}")
+    results = data["results"]
+    return SunTimes(
+        sunrise=datetime.fromisoformat(results["sunrise"]),
+        sunset=datetime.fromisoformat(results["sunset"]),
     )
 
 
-def fetch_daylight_local() -> DaylightData:
-    """Phase from system time: used when GPS is unavailable."""
-    hour = datetime.now().hour
-    return DaylightData(phase=_hour_phase(hour), hour=hour)
+def phase_from_sun(now: datetime, sun: SunTimes, phases: DaylightPhases) -> str:
+    """The phase at a moment, from sunrise and sunset.
 
+    Args:
+        now: The moment, in UTC.
+        sun: Sunrise and sunset.
+        phases: Where each phase begins.
 
-def _phase(now: datetime, sunrise: datetime | None, sunset: datetime | None) -> str:
-    if sunrise is None or sunset is None:
-        return _hour_phase(datetime.now().hour)
-    if now < sunrise - _GOLDEN:
+    Returns:
+        One of ``PHASES``.
+    """
+    twilight = timedelta(minutes=phases.twilight_minutes)
+    if now < sun.sunrise - twilight:
         return "night"
-    if now < sunrise + _GOLDEN:
+    if now < sun.sunrise + twilight:
         return "dawn"
-    if now < sunrise + timedelta(hours=4):
+    if now < sun.sunrise + timedelta(hours=phases.morning_hours):
         return "morning"
-    if now < sunset - timedelta(hours=2):
+    if now < sun.sunset - timedelta(hours=phases.afternoon_hours):
         return "midday"
-    if now < sunset - _GOLDEN:
+    if now < sun.sunset - twilight:
         return "afternoon"
-    if now < sunset + _GOLDEN:
+    if now < sun.sunset + twilight:
         return "dusk"
     return "night"
 
 
-def _hour_phase(h: int) -> str:
-    if h < 5:   return "night"
-    if h < 7:   return "dawn"
-    if h < 12:  return "morning"
-    if h < 15:  return "midday"
-    if h < 18:  return "afternoon"
-    if h < 21:  return "dusk"
+def phase_from_clock(hour: int, phases: DaylightPhases) -> str:
+    """The phase at an hour of the local clock.
+
+    Args:
+        hour: The hour, 0 to 23.
+        phases: The hour each phase begins at, under ``clock``.
+
+    Returns:
+        One of ``PHASES``.
+    """
+    clock = phases.clock
+    if hour < clock.dawn:
+        return "night"
+    if hour < clock.morning:
+        return "dawn"
+    if hour < clock.midday:
+        return "morning"
+    if hour < clock.afternoon:
+        return "midday"
+    if hour < clock.dusk:
+        return "afternoon"
+    if hour < clock.night:
+        return "dusk"
     return "night"
-
-
-def describe_daylight(d: DaylightData) -> str:
-    return {
-        "night":     "it is night",
-        "dawn":      "dawn is breaking",
-        "morning":   "morning light, clear",
-        "midday":    "the sun is high",
-        "afternoon": "the afternoon is bright",
-        "dusk":      "dusk is falling",
-    }.get(d.phase, f"the hour is {d.hour:02d}")

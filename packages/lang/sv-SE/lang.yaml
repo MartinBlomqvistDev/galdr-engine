@@ -89,6 +89,19 @@ prompt:
   geo:
     arrived: "[Spelaren är {{ slot.distance }}m från målpunkten. De har anlänt! Välkomna dem till platsen.]"
     approaching: "[Spelaren är {{ slot.distance }}m bort. Signalen stärks, de närmar sig. Bygg spänning.]"
+  # Omgivningsraden, när ett spel slår på dagsljus eller väder under sources.
+  ambient:
+    line: "[Omgivning: {{ slot.parts }}]"
+    night: "det är natt"
+    dawn: "gryningen bryter fram"
+    morning: "morgonljus, klart"
+    midday: "solen står högt"
+    afternoon: "eftermiddagen är ljus"
+    dusk: "skymningen faller"
+    weather: "{{ slot.condition }}, {{ slot.temperature }} °C{{ slot.wind }}"
+    wind_light: ", svag vind"
+    wind_strong: ", hård vind ({{ slot.speed }} m/s)"
+    unknown_weather: "okänt väder"
 odds_bands:
   - {min_permille: 900, word: "Nästan säkra"}
   - {min_permille: 700, word: "Goda"}
@@ -96,6 +109,11 @@ odds_bands:
   - {min_permille: 250, word: "Svåra"}
   - {min_permille: 100, word: "Små"}
   - {min_permille: 0, word: "Nästan inga"}
+# Vädret i ord: WMO-koder (https://open-meteo.com/en/docs) och vindgränser i m/s.
+weather:
+  light_wind_ms: 5
+  strong_wind_ms: 10
+  codes: {0: klar himmel, 1: mestadels klart, 2: halvklart, 3: mulet, 45: dimma, 48: rimfrostdimma, 51: lätt duggregn, 53: måttligt duggregn, 55: kraftigt duggregn, 61: lätt regn, 63: måttligt regn, 65: kraftigt regn, 71: lätt snöfall, 73: måttligt snöfall, 75: kraftigt snöfall, 77: snökorn, 80: lätta skurar, 81: måttliga skurar, 82: kraftiga skurar, 85: lätta snöbyar, 86: kraftiga snöbyar, 95: åska, 96: åska med hagel, 99: kraftig åska med hagel}
 guards:
   # The safety floor: each stem matches a word that starts with it, and the words
   # of a stem in a row. It keeps every pattern the engine has always blocked and

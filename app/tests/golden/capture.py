@@ -37,9 +37,10 @@ The engine owns the turn rules, so the walk has none of its own: it sends
 inputs and records what ``process_turn`` returns. The narrator calls are
 recorded by ``RecordingLLM``, a mock with a streaming method.
 
-Without GPS the engine appends an ambient daylight line to every narrator
-call, taken from the system clock. The message goldens are rendered with that
-clock frozen at ``FROZEN_NOW``, so they do not depend on the hour of the run.
+CALLOUSED turns on the daylight source, so without GPS the engine appends an
+ambient daylight line to every narrator call, taken from the system clock.
+The message goldens are rendered with that clock frozen at ``FROZEN_NOW``, so
+they do not depend on the hour of the run. Evening 1 turns on no source.
 
 Run from ``app/``::
 

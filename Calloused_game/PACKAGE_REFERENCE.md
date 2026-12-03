@@ -37,6 +37,30 @@ The cost ceiling for one evening.
 | --- | --- | --- | --- |
 | `max_sek_per_evening` | whole number | required | Most SEK, excluding VAT, per evening. |
 
+### ClockPhases
+
+The hour of the local clock each daylight phase begins at, without a position.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `dawn` | whole number | `5` | Dawn begins at this hour. |
+| `morning` | whole number | `7` | Morning begins at this hour. |
+| `midday` | whole number | `12` | Midday begins at this hour. |
+| `afternoon` | whole number | `15` | Afternoon begins at this hour. |
+| `dusk` | whole number | `18` | Dusk begins at this hour. |
+| `night` | whole number | `21` | Night begins at this hour. |
+
+### DaylightPhases
+
+Where each daylight phase begins.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `twilight_minutes` | whole number | `45` | Dawn and dusk last this many minutes on each side of sunrise and sunset. |
+| `morning_hours` | whole number | `4` | Morning lasts until this many hours after sunrise. |
+| `afternoon_hours` | whole number | `2` | Afternoon begins this many hours before sunset. |
+| `clock` | [ClockPhases] | see the model | The phases by the local clock, used without a position or sun times. |
+
 ### Direction
 
 The narrator's identity and the game's rules for it.
@@ -62,6 +86,15 @@ Who may speak outside a mode.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `listen` | `any_seat` or `current_seat` | `any_seat` | Whose input is taken: any seat or only the current one. |
+
+### GeofenceThresholds
+
+When the narrator hears that the players are near a scene's place.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `range_radii` | whole number | `2` | The signal falls to nothing at this many radii away. |
+| `approach_signal_permille` | whole number | `300` | Above this signal, in thousandths, the players are approaching. |
 
 ### Limits
 
@@ -101,6 +134,8 @@ Outside sources the narrator may hear about; all off by default.
 | `daylight` | true or false | false | Daylight from the clock and position. |
 | `weather` | true or false | false | The weather at the position. |
 | `geo` | true or false | false | The players' position. |
+| `phases` | [DaylightPhases] | see the model |  |
+| `geofence` | [GeofenceThresholds] | see the model | The geofence's thresholds. |
 
 ### TurnPolicy
 
@@ -469,6 +504,7 @@ Effects that run when a condition holds after a turn.
 | `sentence_split` | [SentenceSplit] | required | The sentence splitter's abbreviations. |
 | `prompt` | [PromptText] | required | The narrator prompt's fixed text. |
 | `odds_bands` | list of [OddsBand] | required | Odds as words, highest first. |
+| `weather` | [WeatherWords] | required | The weather in words. |
 | `guards` | [Guards] | required | The output guards' words. |
 | `effects` | map from id to text | required | How each state change is reported, by kind. |
 | `errors` | map from id to text | required | Error messages a client shows, by code. |
@@ -558,6 +594,7 @@ The narrator prompt's fixed text in this language.
 | `tiers` | map from id to text | required | What each result tier asks the narrator for. |
 | `abilities` | map from id to text | required | Each ability's name as the outcome line writes it, by ability. |
 | `geo` | map from id to text | required | The narrator's directions near a node's location, with `slot.distance`. |
+| `ambient` | map from id to text | required | The ambient line: its frame, each daylight phase, the weather and the wind. |
 
 ### SentenceSplit
 
@@ -582,3 +619,13 @@ The speech recognition language.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `locale` | text | required | The recognizer's locale. |
+
+### WeatherWords
+
+How the weather is put into words in this language.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `light_wind_ms` | whole number | required | From this wind, in m/s, the wind is light. |
+| `strong_wind_ms` | whole number | required | From this wind, in m/s, the wind is strong. |
+| `codes` | map from key to text | required | The words for each WMO weather code; a code not listed is unknown weather. |

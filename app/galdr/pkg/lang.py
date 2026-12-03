@@ -120,6 +120,18 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.abilities.charisma": _NONE,
     "prompt.geo.arrived": _slots("distance"),
     "prompt.geo.approaching": _slots("distance"),
+    # The ambient line, when a game turns on daylight or weather.
+    "prompt.ambient.line": _slots("parts"),
+    "prompt.ambient.night": _NONE,
+    "prompt.ambient.dawn": _NONE,
+    "prompt.ambient.morning": _NONE,
+    "prompt.ambient.midday": _NONE,
+    "prompt.ambient.afternoon": _NONE,
+    "prompt.ambient.dusk": _NONE,
+    "prompt.ambient.weather": _slots("condition", "temperature", "wind"),
+    "prompt.ambient.wind_light": _NONE,
+    "prompt.ambient.wind_strong": _slots("speed"),
+    "prompt.ambient.unknown_weather": _NONE,
     # State changes, as reported to clients and the journal.
     "effects.flag_set": _slots("key", "value"),
     "effects.item_gained": _slots("item"),
@@ -156,6 +168,7 @@ FREE_SECTIONS: tuple[DataPath, ...] = (
     ("prompt", "tiers"),
     ("prompt", "abilities"),
     ("prompt", "geo"),
+    ("prompt", "ambient"),
 )
 
 # Keys a game may override in its lang/<locale>.yaml.
@@ -368,7 +381,7 @@ def override_issues(
         return doc.line_of(("override", key)) if doc is not None else None
 
     issues: list[PackageIssue] = []
-    data = pack.model_dump(mode="json", by_alias=True)
+    data = pack.model_dump(by_alias=True)  # Python types, so integer keys stay integers
     for key, text in overrides.items():
         if key.startswith("prompt.invariants."):
             issues.append(PackageIssue(
