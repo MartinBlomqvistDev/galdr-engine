@@ -94,7 +94,6 @@
         "the_dark"
       ],
       "speech": [
-        "generated:narration:the_fall",
         "authored:narration:the_fall",
         "authored:narration:facility_scan",
         "authored:narration:the_dark"
@@ -169,7 +168,6 @@
         "cryo_room"
       ],
       "speech": [
-        "generated:narration:dark_wounded",
         "authored:narration:dark_wounded",
         "generated:narration:cryo_room"
       ],
@@ -215,7 +213,6 @@
         "console_chamber"
       ],
       "speech": [
-        "generated:narration:console_chamber",
         "authored:narration:console_chamber"
       ],
       "node": "console_chamber",
@@ -282,7 +279,6 @@
         "proximity_auth"
       ],
       "speech": [
-        "generated:narration:proximity_auth",
         "authored:narration:proximity_auth"
       ],
       "node": "proximity_auth",

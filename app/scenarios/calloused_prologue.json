@@ -9,6 +9,7 @@
   "end_nodes": [
     "prologue_close"
   ],
+  "narrate_outcome_on_entry": false,
   "default_voice": {
     "character_name": "Narrator",
     "pitch_shift": 0.0,

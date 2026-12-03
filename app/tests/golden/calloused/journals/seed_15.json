@@ -67,7 +67,6 @@
         "the_dark"
       ],
       "speech": [
-        "generated:narration:the_fall",
         "authored:narration:the_fall",
         "authored:narration:facility_scan",
         "authored:narration:the_dark"
@@ -118,7 +117,6 @@
         "cryo_room"
       ],
       "speech": [
-        "generated:narration:dark_wounded",
         "authored:narration:dark_wounded",
         "generated:narration:cryo_room"
       ],

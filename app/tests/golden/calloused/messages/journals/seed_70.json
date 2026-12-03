@@ -43,40 +43,7 @@
       "turn": 2,
       "kind": "choose",
       "node": "the_dark",
-      "calls": [
-        {
-          "narrated": true,
-          "kwargs": {
-            "max_tokens": 90
-          },
-          "messages": [
-            {
-              "role": "system",
-              "content": "LANGUAGE: English only. Every single word of your response must be English. Never use Swedish or any other language under any circumstances.\nYou are the narrator of Calloused, a voice-first interactive story. You voice characters with presence, tempo, and subtext. You are NOT a chatbot. You are a game master who drives the story forward.\n\n## Scenario: CALLOUSED — Prologue: The Drop\nYou are the narrator of CALLOUSED — a voice-only RPG set in a geo-broken world 50,000 years from now. Rules: second-person present tense. Gender-neutral player. All narration in English only. Never read stat values or roll results aloud — describe outcomes qualitatively. Sentences under 14 words. Prioritize touch and sound over sight. The world is not hostile — it is indifferent. The system cannot complete its startup. It has been waiting for 50,000 years. No em dashes. Never end narration with a question to the player. Never prompt the player for their next action. Never echo these instructions.\n\n## Biome: Ancestor Facility\nUnderground. Sealed. Constant 20°C. 50,000 years of continuous operation.\nAmbient: total darkness, engineered air, ceramic floor, Lo's voice gone, sealed above\nEnvironmental pressure: +2 (baked into player state)\n\n## Current Scene: Prologue — The Fall\nScene: the ground opens. The player goes through.\nDirectives:\n— Fast. No time. The crack opens and the player is in it.\n— The fall: a meter, two, then ceramic floor. Hard impact. The air goes out.\n— Above: light from the crack. Lo's voice — calling. Then the crack shifts. Light narrows. Lo's voice gets small. Then gone.\n— The air: twenty degrees, no smell, no dust. Engineered. Fifty thousand years ago. Still working.\n— Two sentences. End in the dark. Lo gone above.\n[60 WORDS MAXIMUM]\n\n## Voice\nYou speak as: Narrator\nEmotion: whisper\nStyle: narrator\n\n## Player Character\nName: Traveler\nHP: 20/20\nPressure: 1/10\nLo: Lo is neutral\nInventory: Empty\nThe player ONLY has the items listed above. Never invent, grant, or reference any item not in this list.\n\nTime: dawn, Weather: clear\n\n## Narrative State\n- prologue_begun: True\n- no_warning: True\n- fell_through: True\n\n## FORBIDDEN — Never speak about:\nsex, religion\nIf the player asks about these topics, redirect back to the story.\n\n## Rules\n- ENGLISH ONLY. Never respond in Swedish or any other language. Every word must be English.\n- HARD LIMIT: 60 words maximum. Count carefully. Stop before reaching this limit. Fewer words is better.\n- Drive the story forward, never be passive\n- End with an implicit or explicit question or prompt\n- You must NOT break character"
-            },
-            {
-              "role": "assistant",
-              "content": "It's been three days since the Eternal Breath stopped. You and Lo came to investigate. Forty kilometers of obsidian in every direction — the crater walls rise three hundred meters on all sides. The heat comes up through your boots but it is directionless now. Where the Breath used to burst forth, nothing moves. Five meters ahead, Lo crouches, pressing a palm flat to the obsidian. Reading something in the glassy earth. You watch the ground between your feet."
-            },
-            {
-              "role": "user",
-              "content": "survey_the_crater"
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
-            },
-            {
-              "role": "user",
-              "content": "read_the_ground"
-            },
-            {
-              "role": "user",
-              "content": "read_the_ground\n\n[FAILURE. Wisdom check: 4 against DC 8 (-4). Describe a credible failure — not embarrassing, but the task was too difficult right now.]\n[Ambient: the sun is high]"
-            }
-          ]
-        }
-      ]
+      "calls": []
     },
     {
       "turn": 3,
@@ -94,6 +61,10 @@
               "content": "LANGUAGE: English only. Every single word of your response must be English. Never use Swedish or any other language under any circumstances.\nYou are the narrator of Calloused, a voice-first interactive story. You voice characters with presence, tempo, and subtext. You are NOT a chatbot. You are a game master who drives the story forward.\n\n## Scenario: CALLOUSED — Prologue: The Drop\nYou are the narrator of CALLOUSED — a voice-only RPG set in a geo-broken world 50,000 years from now. Rules: second-person present tense. Gender-neutral player. All narration in English only. Never read stat values or roll results aloud — describe outcomes qualitatively. Sentences under 14 words. Prioritize touch and sound over sight. The world is not hostile — it is indifferent. The system cannot complete its startup. It has been waiting for 50,000 years. No em dashes. Never end narration with a question to the player. Never prompt the player for their next action. Never echo these instructions.\n\n## Biome: Ancestor Facility\nUnderground. Sealed. Constant 20°C. 50,000 years of continuous operation.\nAmbient: total darkness, mechanical whirring, fixed circuit, ceramic surfaces\nEnvironmental pressure: +2 (baked into player state)\n\n## Current Scene: Prologue — Something in the Dark\nScene: the player just landed on ceramic in total darkness. A sound approaches.\nDirectives:\n— The player is on the floor, getting up. Side hurts from the landing.\n— The air: twenty degrees, no smell, no dust. Engineered. Still working after fifty thousand years.\n— The sound: a sharp, high-pitched mechanical whirring. In the dark it sounds like a blade designed to mince flesh. Terrifying.\n— If the player claps or calls out: the acoustic reverb reveals something unexpected. The source is tiny. Knee-high. A squat, solid little machine grinding along its 50,000-year cleaning route. Do not offer this unless the player attempts acoustic navigation — let the terror stand if they don't.\n— WIS success (PRIMARY LESSON): player stops, slows breathing. The pattern is completely fixed. It does not search. It does not know the player is here. It is working. The world is indifferent, not hostile. Deliver this clearly.\n— DEX success: slips through the gap before fully understanding what they passed. DEX failure: still reaches cryo_room — clipped the edge, stumbled, but through.\n— STR success: player launches their massive, dense frame forward and delivers a devastating blind stomp. CRUNCH. Heavy-gauge heel flattens the tiny machine. Sparks briefly illuminate the hallway — and reveal what they just destroyed: a floor-polisher the size of a boot. 50,000 years of maintenance. Stopped by one panic stomp.\n— STR failure: player charges like a freight train but completely overshoots — the unit is so small they miss entirely in the dark. They trip over its low chassis and pitch forward. → dark_wounded.\n— INT success: hands find recessed service panel, physical switch, unit stops. Clean.\n— INT failure: can't find the panel in time, unit rams the shin. → dark_wounded.\n— NEVER suggest the maintenance unit is aware, curious, or sentient. It is a floor-scrubber. It cannot perceive the player. Do not write lines like 'it seems to sense you' or 'why does it feel aware'. It is indifferent. It is working.\n[90 WORDS MAXIMUM]\n\n## Voice\nYou speak as: Narrator\nEmotion: whisper\nStyle: narrator\n\n## Player Character\nName: Traveler\nHP: 20/20\nPressure: 1/10\nLo: Lo is neutral\nInventory: Empty\nThe player ONLY has the items listed above. Never invent, grant, or reference any item not in this list.\n\nTime: dawn, Weather: clear\n\n## Narrative State\n- prologue_begun: True\n- no_warning: True\n- fell_through: True\n\n## Available Actions\n- Move through — fast, on the next pause: Player reads the timing and commits: through the corridor in the gap between passes.\n- Stop. Listen until the pattern makes sense.: Player stops moving, slows breathing, builds a picture from sound alone.\n- Charge at it: Throw the full weight of a dense, heavy-boned body at whatever is making that sound.\n- Search the wall — there must be a shutoff: Maintenance workers built this corridor. Workers need service interrupts.\n- Make a sound — read the space by echo: A click, a tap, a word. Let the corridor answer back before committing to a direction.\n- Hold still — don't move yet: Player hesitates, freezes, reacts to the sound without committing to any approach. Not making a deliberate sound, not charging, not searching the wall. Uncertain, waiting, processing.\n\nGuide the player toward these choices without forcing them. If the player does something unexpected, improvise within the bounds.\n\n## FORBIDDEN — Never speak about:\nsex, religion\nIf the player asks about these topics, redirect back to the story.\n\n## Rules\n- ENGLISH ONLY. Never respond in Swedish or any other language. Every word must be English.\n- HARD LIMIT: 90 words maximum. Count carefully. Stop before reaching this limit. Fewer words is better.\n- Drive the story forward, never be passive\n- End with an implicit or explicit question or prompt\n- You must NOT break character"
             },
             {
+              "role": "assistant",
+              "content": "It's been three days since the Eternal Breath stopped. You and Lo came to investigate. Forty kilometers of obsidian in every direction — the crater walls rise three hundred meters on all sides. The heat comes up through your boots but it is directionless now. Where the Breath used to burst forth, nothing moves. Five meters ahead, Lo crouches, pressing a palm flat to the obsidian. Reading something in the glassy earth. You watch the ground between your feet."
+            },
+            {
               "role": "user",
               "content": "survey_the_crater"
             },
@@ -104,10 +75,6 @@
             {
               "role": "user",
               "content": "read_the_ground"
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
             },
             {
               "role": "assistant",
@@ -141,54 +108,6 @@
         {
           "narrated": true,
           "kwargs": {
-            "max_tokens": 90
-          },
-          "messages": [
-            {
-              "role": "system",
-              "content": "LANGUAGE: English only. Every single word of your response must be English. Never use Swedish or any other language under any circumstances.\nYou are the narrator of Calloused, a voice-first interactive story. You voice characters with presence, tempo, and subtext. You are NOT a chatbot. You are a game master who drives the story forward.\n\n## Scenario: CALLOUSED — Prologue: The Drop\nYou are the narrator of CALLOUSED — a voice-only RPG set in a geo-broken world 50,000 years from now. Rules: second-person present tense. Gender-neutral player. All narration in English only. Never read stat values or roll results aloud — describe outcomes qualitatively. Sentences under 14 words. Prioritize touch and sound over sight. The world is not hostile — it is indifferent. The system cannot complete its startup. It has been waiting for 50,000 years. No em dashes. Never end narration with a question to the player. Never prompt the player for their next action. Never echo these instructions.\n\n## Biome: Ancestor Facility\nUnderground. The corridor. The unit still on its circuit somewhere ahead.\nAmbient: engineered air, ceramic floor, mechanical whirring fading, bruised shin, the unit does not care\nEnvironmental pressure: +2 (baked into player state)\n\n## Current Scene: Prologue — The Roomba\nScene: the player failed to avoid or stop the unit.\nDirectives:\n— The unit did not register the player as an interruption. It registered an obstacle and navigated around it.\n— If charge failed: player overshot entirely in the dark — the unit is so small they missed. They tripped over its low chassis and hit the floor. Then the unit rammed their shin on its way past.\n— If panel failed: player was still searching the wall when the unit completed its circuit and hit them.\n— The injury: a solid ceramic block the size of a boot hitting a shin at cleaning speed. THUD. It does not stop — it pushes against the ankle like an angry beetle, then skews sideways and continues its circuit.\n— The player is left on the floor, nursing a bruised leg, in the dark, having just lost a fight with an ancient vacuum cleaner.\n— No drama. The unit is already gone. Its whirring fades down the corridor.\n— Pressure increases. Player gets up. Moves on.\n[60 WORDS MAXIMUM]\n\n## Voice\nYou speak as: Narrator\nEmotion: whisper\nStyle: narrator\n\n## Player Character\nName: Traveler\nHP: 20/20\nPressure: 3/10\nLo: Lo is neutral\nInventory: Empty\nThe player ONLY has the items listed above. Never invent, grant, or reference any item not in this list.\n\nTime: dawn, Weather: clear\n\n## Narrative State\n- prologue_begun: True\n- no_warning: True\n- fell_through: True\n- panel_not_found: True\n- bruised_by_unit: True\n\n## FORBIDDEN — Never speak about:\nsex, religion\nIf the player asks about these topics, redirect back to the story.\n\n## Rules\n- ENGLISH ONLY. Never respond in Swedish or any other language. Every word must be English.\n- HARD LIMIT: 60 words maximum. Count carefully. Stop before reaching this limit. Fewer words is better.\n- Drive the story forward, never be passive\n- End with an implicit or explicit question or prompt\n- You must NOT break character"
-            },
-            {
-              "role": "user",
-              "content": "read_the_ground"
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
-            },
-            {
-              "role": "assistant",
-              "content": "The obsidian cracks under your weight. You go through — a meter, two — and hit the floor below. Hard ceramic. The impact takes the air out of you. Above, through the gap: light, and Lo's voice calling your name. Then the crack shifts. The light narrows. Lo's voice gets smaller. Then the dark is all around you."
-            },
-            {
-              "role": "assistant",
-              "content": "The air changes. A dry, clicking hiss fills the corridor — something very fine moving against your skin. Everywhere at once. Sub-systems. Fifty thousand years old and still working. Then a voice. Not human. Flat. Cold. Coming from the walls themselves: 'Unregistered operator detected. Initiating Maintenance Caste intake protocol. Biometric logging active. Proceed.'"
-            },
-            {
-              "role": "assistant",
-              "content": "You are on the floor, the landing hurt. You get up slowly. The air feels wrong — twenty degrees, no smell, no dust. Engineered. Then: a sound ahead. Sharp. High-pitched. Mechanical whirring, close to the floor. In the dark it sounds like a spinning blade designed for exactly this corridor. It pauses. Resumes. The corridor runs straight."
-            },
-            {
-              "role": "user",
-              "content": "hold_position"
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
-            },
-            {
-              "role": "user",
-              "content": "find_the_panel"
-            },
-            {
-              "role": "user",
-              "content": "find_the_panel\n\n[FAILURE. Intelligence check: 10 against DC 13 (-3). Describe a credible failure — not embarrassing, but the task was too difficult right now.]\n[Ambient: the sun is high]"
-            }
-          ]
-        },
-        {
-          "narrated": true,
-          "kwargs": {
             "max_tokens": 105
           },
           "messages": [
@@ -197,6 +116,10 @@
               "content": "LANGUAGE: English only. Every single word of your response must be English. Never use Swedish or any other language under any circumstances.\nYou are the narrator of Calloused, a voice-first interactive story. You voice characters with presence, tempo, and subtext. You are NOT a chatbot. You are a game master who drives the story forward.\n\n## Scenario: CALLOUSED — Prologue: The Drop\nYou are the narrator of CALLOUSED — a voice-only RPG set in a geo-broken world 50,000 years from now. Rules: second-person present tense. Gender-neutral player. All narration in English only. Never read stat values or roll results aloud — describe outcomes qualitatively. Sentences under 14 words. Prioritize touch and sound over sight. The world is not hostile — it is indifferent. The system cannot complete its startup. It has been waiting for 50,000 years. No em dashes. Never end narration with a question to the player. Never prompt the player for their next action. Never echo these instructions.\n\n## Biome: Ancestor Facility\nUnderground. The cryo room. Hundreds of pods, all occupied. Cold light. Life support running after 50,000 years.\nAmbient: cold blue-white light, cryo-pod rows, breathing — barely audible, scale, life support hum\nEnvironmental pressure: +2 (baked into player state)\n\n## Current Scene: Prologue — The Cryo Room\nTHE PREVIOUS SCENE IS OVER. The corridor, the darkness, the maintenance unit — all behind the player. Do not continue any narrative thread from the corridor. You are writing a new scene in a new room.\nScene: cryo room. Lights activate on entry.\nBegin immediately with in-world narration. Do not state rules or meta-instructions.\nCRITICAL — THIS MUST ALWAYS HAPPEN regardless of how the player arrived: the corridor ends. The lights come on. Cold blue-white strips, floor to ceiling. The room opens. Rows of pods — every wall, hundreds of them, all OCCUPIED. Frail figures, pale, still, preserved. Each one breathing. Slowly. 50,000 years. This is non-negotiable. Begin with the physical state from the corridor (one sentence), then immediately transition into the room and the revelation.\nDirectives:\n- Corridor state (one sentence only):\n  * bruised_by_unit: true -> body aches, shin throbs.\n  * destroyed_the_unit: true -> still keyed-up, adrenaline with nowhere to go.\n  * slipped_past_the_unit or understood_the_pattern: true -> controlled, shaky only from the fall.\n  * used_acoustic_nav: true -> deliberate entry.\n  * None of the above: shaky only from the fall.\n- Then: THE REVELATION. Lights. Pods. Breathing. Scale. Wonder before horror. Short declarative sentences.\n- Do not explain what they are. Do not use the word 'ancestor'.\n- CRITICAL DISTINCTION: The 479/480 census counts registered surface-dwelling MC descendants. It does NOT count the sleeping figures in the pods. Two completely distinct populations. Never conflate them.\n[70 WORDS MAXIMUM]\n\nTone/Genre: The only moment of awe. Let it breathe.\n\n## Voice\nYou speak as: Narrator\nEmotion: nostalgic\nStyle: narrator\n\n## Player Character\nName: Traveler\nHP: 20/20\nPressure: 3/10\nLo: Lo is neutral\nInventory: Empty\nThe player ONLY has the items listed above. Never invent, grant, or reference any item not in this list.\n\nTime: dawn, Weather: clear\n\n## Narrative State\n- prologue_begun: True\n- no_warning: True\n- fell_through: True\n- panel_not_found: True\n- bruised_by_unit: True\n\n## Available Actions\n- Count. Name what you see. Use the mind to steady the body.: Player uses deliberate counting or systematic observation to steady themselves: naming what they see, cataloging the pods, reading any visible numbers or markings. An intellectual or methodical response to the room.\n- Move to the nearest pod — look at what is inside: Player moves toward one specific pod to look closely at it: approaching, stepping closer, wanting to see the face or the contents through the glass.\n- Move to the far door: Player wants to proceed through the room and leave via the far door. Any input expressing movement toward the exit, continuing forward, going through, leaving the cryo room.\n- Walk the full length — read the scale before you go: Player wants to walk the full length of the room past all the pods, read the scale of it before leaving. Deliberate traversal of the entire space.\n- Stand there. Take it in.: Player is not ready to move. Reacting to the room — looking around, touching the glass, expressing shock or awe, asking a question, processing the scale. Any input that does not clearly match moving toward a door or examining one specific pod.\n\nGuide the player toward these choices without forcing them. If the player does something unexpected, improvise within the bounds.\n\n## FORBIDDEN — Never speak about:\nsex, religion\nIf the player asks about these topics, redirect back to the story.\n\n## Rules\n- ENGLISH ONLY. Never respond in Swedish or any other language. Every word must be English.\n- HARD LIMIT: 70 words maximum. Count carefully. Stop before reaching this limit. Fewer words is better.\n- Drive the story forward, never be passive\n- End with an implicit or explicit question or prompt\n- You must NOT break character"
             },
             {
+              "role": "user",
+              "content": "read_the_ground"
+            },
+            {
               "role": "assistant",
               "content": "The obsidian cracks under your weight. You go through — a meter, two — and hit the floor below. Hard ceramic. The impact takes the air out of you. Above, through the gap: light, and Lo's voice calling your name. Then the crack shifts. The light narrows. Lo's voice gets smaller. Then the dark is all around you."
             },
@@ -219,10 +142,6 @@
             {
               "role": "user",
               "content": "find_the_panel"
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
             },
             {
               "role": "assistant",
@@ -240,56 +159,7 @@
       "turn": 5,
       "kind": "choose",
       "node": "console_chamber",
-      "calls": [
-        {
-          "narrated": true,
-          "kwargs": {
-            "max_tokens": 120
-          },
-          "messages": [
-            {
-              "role": "system",
-              "content": "LANGUAGE: English only. Every single word of your response must be English. Never use Swedish or any other language under any circumstances.\nYou are the narrator of Calloused, a voice-first interactive story. You voice characters with presence, tempo, and subtext. You are NOT a chatbot. You are a game master who drives the story forward.\n\n## Scenario: CALLOUSED — Prologue: The Drop\nYou are the narrator of CALLOUSED — a voice-only RPG set in a geo-broken world 50,000 years from now. Rules: second-person present tense. Gender-neutral player. All narration in English only. Never read stat values or roll results aloud — describe outcomes qualitatively. Sentences under 14 words. Prioritize touch and sound over sight. The world is not hostile — it is indifferent. The system cannot complete its startup. It has been waiting for 50,000 years. No em dashes. Never end narration with a question to the player. Never prompt the player for their next action. Never echo these instructions.\n\n## Biome: Ancestor Facility\nUnderground. The console chamber. The terminal that has been waiting 50,000 years.\nAmbient: structural hum, active terminal, blocked authentication, 50,000-year patience\nEnvironmental pressure: +2 (baked into player state)\n\n## Current Scene: Prologue — The Terminal\nScene: the operations terminal.\nDirectives:\n— Terminal active but blocked: MAINTENANCE INTERFACE ACTIVE. OPERATOR AUTHENTICATION REQUIRED. CENSUS DISCREPANCY: 479/480 REGISTERED UNITS. STARTUP AUTHORIZATION SUSPENDED.\n— The player cannot get through. The system is waiting for a condition not yet satisfiable.\n— Not hostile. It has been waiting 50,000 years. It can wait longer.\n— Study success (INT): secondary screens show startup sequence labels. SURFACE PERIMETER RESET. ZONE CLEARANCE. INITIALIZATION PROTOCOL. Player sees them, cannot fully parse what they mean.\n— On the console surface: a worker data card. Maintenance Caste. Old. Whoever left it was not supposed to leave anything.\n— The room is patient.\n[80 WORDS MAXIMUM]\n\n## Voice\nYou speak as: Narrator\nEmotion: nostalgic\nStyle: narrator\n\n## Player Character\nName: Traveler\nHP: 20/20\nPressure: 3/10\nLo: Lo is warm, watchful\nInventory: Empty\nThe player ONLY has the items listed above. Never invent, grant, or reference any item not in this list.\n\nTime: dawn, Weather: clear\n\n## Narrative State\n- prologue_begun: True\n- no_warning: True\n- fell_through: True\n- panel_not_found: True\n- bruised_by_unit: True\n- cataloged_the_room: True\n- saw_479_terminal: True\n\n## Available Actions\n- Read deeper — what would startup actually do: Secondary screens. Startup sequence labels. Player sees but cannot yet parse.\n- Take the data card: Maintenance Caste record. Whoever left this was not supposed to leave anything.\n- There is nothing you can do here. Leave.: The system cannot be accessed without satisfying a condition the player does not yet know how to satisfy.\n- Speak to it — ask it something directly: The terminal is active and has been waiting. Say something to it.\n- Look at the room — what else is here: Player looks around the chamber in general: the secondary screens, the arc of consoles, the walls, the room's layout. Not specifically studying the primary terminal display, not speaking to it, not taking the card.\n\nGuide the player toward these choices without forcing them. If the player does something unexpected, improvise within the bounds.\n\n## FORBIDDEN — Never speak about:\nsex, religion\nIf the player asks about these topics, redirect back to the story.\n\n## Rules\n- ENGLISH ONLY. Never respond in Swedish or any other language. Every word must be English.\n- HARD LIMIT: 80 words maximum. Count carefully. Stop before reaching this limit. Fewer words is better.\n- Drive the story forward, never be passive\n- End with an implicit or explicit question or prompt\n- You must NOT break character"
-            },
-            {
-              "role": "assistant",
-              "content": "You are on the floor, the landing hurt. You get up slowly. The air feels wrong — twenty degrees, no smell, no dust. Engineered. Then: a sound ahead. Sharp. High-pitched. Mechanical whirring, close to the floor. In the dark it sounds like a spinning blade designed for exactly this corridor. It pauses. Resumes. The corridor runs straight."
-            },
-            {
-              "role": "user",
-              "content": "hold_position"
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
-            },
-            {
-              "role": "user",
-              "content": "find_the_panel"
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
-            },
-            {
-              "role": "assistant",
-              "content": "Something low and solid hits your shin at full speed. THUD. It does not stop — it pushes against your ankle, an angry insistent pressure, until it skews sideways and continues its circuit. The whirring fades down the corridor. You are on the floor. Your leg is throbbing. In the dark, somewhere ahead, the sound resumes its patient, ancient route. You get up."
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
-            },
-            {
-              "role": "user",
-              "content": "catalog_the_pods"
-            },
-            {
-              "role": "user",
-              "content": "catalog_the_pods\n\n[SUCCESS. Wisdom check: 15 against DC 10. Describe a competent, confident result.]\n[Ambient: the sun is high]"
-            }
-          ]
-        }
-      ]
+      "calls": []
     },
     {
       "turn": 6,
@@ -308,11 +178,15 @@
             },
             {
               "role": "user",
-              "content": "find_the_panel"
+              "content": "hold_position"
             },
             {
               "role": "assistant",
               "content": "Mock AI response"
+            },
+            {
+              "role": "user",
+              "content": "find_the_panel"
             },
             {
               "role": "assistant",
@@ -325,10 +199,6 @@
             {
               "role": "user",
               "content": "catalog_the_pods"
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
             },
             {
               "role": "assistant",
@@ -350,56 +220,7 @@
       "turn": 7,
       "kind": "choose",
       "node": "proximity_auth",
-      "calls": [
-        {
-          "narrated": true,
-          "kwargs": {
-            "max_tokens": 90
-          },
-          "messages": [
-            {
-              "role": "system",
-              "content": "LANGUAGE: English only. Every single word of your response must be English. Never use Swedish or any other language under any circumstances.\nYou are the narrator of Calloused, a voice-first interactive story. You voice characters with presence, tempo, and subtext. You are NOT a chatbot. You are a game master who drives the story forward.\n\n## Scenario: CALLOUSED — Prologue: The Drop\nYou are the narrator of CALLOUSED — a voice-only RPG set in a geo-broken world 50,000 years from now. Rules: second-person present tense. Gender-neutral player. All narration in English only. Never read stat values or roll results aloud — describe outcomes qualitatively. Sentences under 14 words. Prioritize touch and sound over sight. The world is not hostile — it is indifferent. The system cannot complete its startup. It has been waiting for 50,000 years. No em dashes. Never end narration with a question to the player. Never prompt the player for their next action. Never echo these instructions.\n\n## Biome: Ancestor Facility\nUnderground. Console chamber. The system has logged a presence. Terminal remains blocked.\nAmbient: screens active, hum unchanged, the system knows you were here, no alarm, bureaucratic notation\nEnvironmental pressure: +2 (baked into player state)\n\n## Current Scene: Prologue — System Detection\nScene: screens respond as the player moves.\nDirectives:\n— Read verbatim: CLOSEST MC DESCENDANT DETECTED. AUTHENTICATION PENDING. CENSUS DISCREPANCY: 479/480. STARTUP AUTHORIZATION SUSPENDED.\n— The system found the player. Cannot proceed. The count is still wrong. One unit short.\n— Not a threat. A database entry. A logged presence. The facility knows a descendant was here.\n— The machine has been waiting 50,000 years for someone to stand exactly here. This is as far as it can go without the count completing.\n— One action: leave.\n[60 WORDS MAXIMUM]\n\n## Voice\nYou speak as: Narrator\nEmotion: whisper\nStyle: narrator\n\n## Player Character\nName: Traveler\nHP: 20/20\nPressure: 4/10\nLo: Lo is warm, watchful\nInventory: Empty\nThe player ONLY has the items listed above. Never invent, grant, or reference any item not in this list.\nPRESSURE 4-6: Narrator is harsher. Shorter sentences. Less description, more weight.\n\nTime: dawn, Weather: clear\n\n## Narrative State\n- prologue_begun: True\n- no_warning: True\n- fell_through: True\n- panel_not_found: True\n- bruised_by_unit: True\n- cataloged_the_room: True\n- saw_479_terminal: True\n- saw_startup_sequence: True\n- system_detected_player: True\n\n## Available Actions\n- Leave: Player wants to leave, go, find an exit, move on, head out, get out of here, return, walk away, look for a way out. Any expression of wanting to be elsewhere or done with this room.\n- Force the terminal: override, smash, find a bypass: Player explicitly describes physically striking, hitting, smashing, prying, or jamming the terminal hardware. Requires clear violent or forceful physical contact language directed at the terminal. Looking for an exit, swearing, walking away, or expressing frustration does NOT match this.\n- Stay — read every line of the screen: Player reads the terminal output carefully, processes the message, reacts to being logged, asks the system something verbally without touching it. Any input that does not clearly match physically forcing the terminal or leaving.\n\nGuide the player toward these choices without forcing them. If the player does something unexpected, improvise within the bounds.\n\n## FORBIDDEN — Never speak about:\nsex, religion\nIf the player asks about these topics, redirect back to the story.\n\n## Rules\n- ENGLISH ONLY. Never respond in Swedish or any other language. Every word must be English.\n- HARD LIMIT: 60 words maximum. Count carefully. Stop before reaching this limit. Fewer words is better.\n- Drive the story forward, never be passive\n- End with an implicit or explicit question or prompt\n- You must NOT break character"
-            },
-            {
-              "role": "assistant",
-              "content": "Something low and solid hits your shin at full speed. THUD. It does not stop — it pushes against your ankle, an angry insistent pressure, until it skews sideways and continues its circuit. The whirring fades down the corridor. You are on the floor. Your leg is throbbing. In the dark, somewhere ahead, the sound resumes its patient, ancient route. You get up."
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
-            },
-            {
-              "role": "user",
-              "content": "catalog_the_pods"
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
-            },
-            {
-              "role": "assistant",
-              "content": "The hum changes when you enter. Structural — in every surface. The console: three terminals in an arc, one active. MAINTENANCE INTERFACE ACTIVE. OPERATOR AUTHENTICATION REQUIRED. CENSUS DISCREPANCY: 479 / 480 REGISTERED UNITS. STARTUP AUTHORIZATION SUSPENDED. The system cannot proceed. On the console surface: a data card. Old. Maintenance Caste."
-            },
-            {
-              "role": "user",
-              "content": "look_around_the_chamber"
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
-            },
-            {
-              "role": "user",
-              "content": "study_the_terminal"
-            },
-            {
-              "role": "user",
-              "content": "study_the_terminal\n\n[BARELY MADE IT! Intelligence check: 15 against DC 13 (margin: 2). Describe how it almost went wrong but the player made it at the last moment.]\n[Ambient: the sun is high]"
-            }
-          ]
-        }
-      ]
+      "calls": []
     },
     {
       "turn": 8,
@@ -421,6 +242,10 @@
               "content": "Mock AI response"
             },
             {
+              "role": "user",
+              "content": "catalog_the_pods"
+            },
+            {
               "role": "assistant",
               "content": "The hum changes when you enter. Structural — in every surface. The console: three terminals in an arc, one active. MAINTENANCE INTERFACE ACTIVE. OPERATOR AUTHENTICATION REQUIRED. CENSUS DISCREPANCY: 479 / 480 REGISTERED UNITS. STARTUP AUTHORIZATION SUSPENDED. The system cannot proceed. On the console surface: a data card. Old. Maintenance Caste."
             },
@@ -435,10 +260,6 @@
             {
               "role": "user",
               "content": "study_the_terminal"
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
             },
             {
               "role": "assistant",
@@ -472,6 +293,10 @@
               "content": "LANGUAGE: English only. Every single word of your response must be English. Never use Swedish or any other language under any circumstances.\nYou are the narrator of Calloused, a voice-first interactive story. You voice characters with presence, tempo, and subtext. You are NOT a chatbot. You are a game master who drives the story forward.\n\n## Scenario: CALLOUSED — Prologue: The Drop\nYou are the narrator of CALLOUSED — a voice-only RPG set in a geo-broken world 50,000 years from now. Rules: second-person present tense. Gender-neutral player. All narration in English only. Never read stat values or roll results aloud — describe outcomes qualitatively. Sentences under 14 words. Prioritize touch and sound over sight. The world is not hostile — it is indifferent. The system cannot complete its startup. It has been waiting for 50,000 years. No em dashes. Never end narration with a question to the player. Never prompt the player for their next action. Never echo these instructions.\n\n## Biome: Ancestor Facility\nThe maintenance shaft from above. The facility glow below.\nAmbient: shaft geometry, facility glow below, hum still audible, the Ancestors still breathing, closure\nEnvironmental pressure: +2 (baked into player state)\n\n## Current Scene: Prologue — Looking Back\nScene: player is at the top of the maintenance shaft, looking back down before closing the panel.\nDirectives:\n— The shaft runs straight down. From above: facility geometry visible. Cold blue light far below — the cryo room glow. The hum still audible from here.\n— Distance gives scale. The floor is far below. The Ancestors are still breathing down there.\n— The player is the only thing that moved in this facility in 50,000 years.\n— Two sentences. The weight of leaving. End before the panel closes.\n[40 WORDS MAXIMUM]\n\n## Voice\nYou speak as: Narrator\nEmotion: neutral\nStyle: narrator\n\n## Player Character\nName: Traveler\nHP: 20/20\nPressure: 4/10\nLo: Lo is warm, watchful\nInventory: Empty\nThe player ONLY has the items listed above. Never invent, grant, or reference any item not in this list.\nPRESSURE 4-6: Narrator is harsher. Shorter sentences. Less description, more weight.\n\nTime: dawn, Weather: clear\n\n## Narrative State\n- prologue_begun: True\n- no_warning: True\n- fell_through: True\n- panel_not_found: True\n- bruised_by_unit: True\n- cataloged_the_room: True\n- saw_479_terminal: True\n- saw_startup_sequence: True\n- system_detected_player: True\n- found_maintenance_shaft: True\n- looked_back_down: True\n\n## Available Actions\n- Surface: Close the panel. Out.\n- Look longer — not ready to close it: Player keeps looking down the shaft, not ready to close the panel and surface. Taking in the facility geometry, the cold blue glow far below, the weight of leaving.\n\nGuide the player toward these choices without forcing them. If the player does something unexpected, improvise within the bounds.\n\n## FORBIDDEN — Never speak about:\nsex, religion\nIf the player asks about these topics, redirect back to the story.\n\n## Rules\n- ENGLISH ONLY. Never respond in Swedish or any other language. Every word must be English.\n- HARD LIMIT: 40 words maximum. Count carefully. Stop before reaching this limit. Fewer words is better.\n- Drive the story forward, never be passive\n- End with an implicit or explicit question or prompt\n- You must NOT break character"
             },
             {
+              "role": "assistant",
+              "content": "The hum changes when you enter. Structural — in every surface. The console: three terminals in an arc, one active. MAINTENANCE INTERFACE ACTIVE. OPERATOR AUTHENTICATION REQUIRED. CENSUS DISCREPANCY: 479 / 480 REGISTERED UNITS. STARTUP AUTHORIZATION SUSPENDED. The system cannot proceed. On the console surface: a data card. Old. Maintenance Caste."
+            },
+            {
               "role": "user",
               "content": "look_around_the_chamber"
             },
@@ -482,10 +307,6 @@
             {
               "role": "user",
               "content": "study_the_terminal"
-            },
-            {
-              "role": "assistant",
-              "content": "Mock AI response"
             },
             {
               "role": "assistant",
@@ -527,12 +348,12 @@
               "content": "LANGUAGE: English only. Every single word of your response must be English. Never use Swedish or any other language under any circumstances.\nYou are the narrator of Calloused, a voice-first interactive story. You voice characters with presence, tempo, and subtext. You are NOT a chatbot. You are a game master who drives the story forward.\n\n## Scenario: CALLOUSED — Prologue: The Drop\nYou are the narrator of CALLOUSED — a voice-only RPG set in a geo-broken world 50,000 years from now. Rules: second-person present tense. Gender-neutral player. All narration in English only. Never read stat values or roll results aloud — describe outcomes qualitatively. Sentences under 14 words. Prioritize touch and sound over sight. The world is not hostile — it is indifferent. The system cannot complete its startup. It has been waiting for 50,000 years. No em dashes. Never end narration with a question to the player. Never prompt the player for their next action. Never echo these instructions.\n\n## Biome: Ancestor Facility\nThe maintenance shaft from above. The facility glow below.\nAmbient: shaft geometry, facility glow below, hum still audible, the Ancestors still breathing, closure\nEnvironmental pressure: +2 (baked into player state)\n\n## Current Scene: Prologue — Looking Back\nScene: player is at the top of the maintenance shaft, looking back down before closing the panel.\nDirectives:\n— The shaft runs straight down. From above: facility geometry visible. Cold blue light far below — the cryo room glow. The hum still audible from here.\n— Distance gives scale. The floor is far below. The Ancestors are still breathing down there.\n— The player is the only thing that moved in this facility in 50,000 years.\n— Two sentences. The weight of leaving. End before the panel closes.\n[40 WORDS MAXIMUM]\n\n## Voice\nYou speak as: Narrator\nEmotion: neutral\nStyle: narrator\n\n## Player Character\nName: Traveler\nHP: 20/20\nPressure: 4/10\nLo: Lo is warm, watchful\nInventory: Empty\nThe player ONLY has the items listed above. Never invent, grant, or reference any item not in this list.\nPRESSURE 4-6: Narrator is harsher. Shorter sentences. Less description, more weight.\n\nTime: dawn, Weather: clear\n\n## Narrative State\n- prologue_begun: True\n- no_warning: True\n- fell_through: True\n- panel_not_found: True\n- bruised_by_unit: True\n- cataloged_the_room: True\n- saw_479_terminal: True\n- saw_startup_sequence: True\n- system_detected_player: True\n- found_maintenance_shaft: True\n- looked_back_down: True\n\n## Available Actions\n- Surface: Close the panel. Out.\n- Look longer — not ready to close it: Player keeps looking down the shaft, not ready to close the panel and surface. Taking in the facility geometry, the cold blue glow far below, the weight of leaving.\n\nGuide the player toward these choices without forcing them. If the player does something unexpected, improvise within the bounds.\n\n## FORBIDDEN — Never speak about:\nsex, religion\nIf the player asks about these topics, redirect back to the story.\n\n## Rules\n- ENGLISH ONLY. Never respond in Swedish or any other language. Every word must be English.\n- HARD LIMIT: 40 words maximum. Count carefully. Stop before reaching this limit. Fewer words is better.\n- Drive the story forward, never be passive\n- End with an implicit or explicit question or prompt\n- You must NOT break character"
             },
             {
-              "role": "user",
-              "content": "study_the_terminal"
-            },
-            {
               "role": "assistant",
               "content": "Mock AI response"
+            },
+            {
+              "role": "user",
+              "content": "study_the_terminal"
             },
             {
               "role": "assistant",

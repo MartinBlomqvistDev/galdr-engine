@@ -70,7 +70,6 @@
         "the_dark"
       ],
       "speech": [
-        "generated:narration:the_fall",
         "authored:narration:the_fall",
         "authored:narration:facility_scan",
         "authored:narration:the_dark"
@@ -282,7 +281,6 @@
         "proximity_auth"
       ],
       "speech": [
-        "generated:narration:proximity_auth",
         "authored:narration:proximity_auth"
       ],
       "node": "proximity_auth",

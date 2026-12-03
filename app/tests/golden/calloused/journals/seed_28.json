@@ -144,7 +144,6 @@
         "console_chamber"
       ],
       "speech": [
-        "generated:narration:console_chamber",
         "authored:narration:console_chamber"
       ],
       "node": "console_chamber",

@@ -340,6 +340,23 @@ def test_calloused_keeps_its_listen_line_and_narrates_its_lingering_actions():
     assert [s.source for s in lingering.segments] == [SegmentSource.GENERATED]
 
 
+def test_calloused_reads_only_the_opening_after_a_roll():
+    """CALLOUSED's legacy narrator input has no short outcome, so the scenario
+    keeps today's behaviour until its composer is replaced (decision 18)."""
+    scenario = Scenario.load_from_file(
+        Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
+    )
+    assert scenario.narrate_outcome_on_entry is False
+    engine, ai = _engine(scenario)
+    state = engine.create_session(rng_seed=8)
+    _turn(engine, state.session_id, InputEvent.start())
+    result = _turn(engine, state.session_id, InputEvent.choose("read_the_ground"))
+    assert result.dice is not None and result.path[0] == "the_fall"
+    first = result.segments[0]
+    assert (first.source, first.node_id) == (SegmentSource.AUTHORED, "the_fall")
+    assert first.text == scenario.nodes["the_fall"].opening_text
+
+
 class _BrokenTTS:
     """Speech synthesis that always fails."""
 
