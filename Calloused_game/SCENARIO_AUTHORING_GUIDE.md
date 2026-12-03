@@ -88,7 +88,7 @@ Each value in `nodes` is a node object:
 | `max_response_length` | int | `300` | Max words in AI-generated response. Keep to 60–100 for voice-first play. |
 | `actions` | array of NodeAction | `[]` | What the player can do. Empty = end node or auto-transition. |
 | `on_enter` | array of Consequence | `[]` | State mutations applied automatically when the node is entered, before actions. |
-| `entry_conditions` | array of Condition | `[]` | Node is locked unless all conditions pass. Rarely needed — prefer gating via action conditions. They are checked before the action's consequences: when they refuse the player, the player stays, the action's consequences are not applied (the roll and `stat_weights` still count), and the engine logs the blocked transition. |
+| `entry_conditions` | array of Condition | `[]` | Node is locked unless all conditions pass. Rarely needed; prefer gating via action conditions. They are checked before the action's consequences: when they refuse the player, the player stays, the action's consequences are not applied (the roll and `stat_weights` still count), and the engine logs the blocked transition. |
 | `auto_next` | string or null | `null` | Node ID to transition to automatically without player input. Use sparingly. The engine follows it in the same turn, for every client, through the same entry as an action: the target's `entry_conditions` are checked, its `on_enter` runs once, and a chain of `auto_next` nodes is followed to its end. |
 | `auto_delay_seconds` | float | `0.0` | Seconds to wait before `auto_next` triggers. |
 | `unmatched_input` | `"generate"`, `"listen"`, `"silence"` or null | `null` | Overrides the scenario's `unmatched_input` in this node. CALLOUSED sets `"listen"` on every node with `opening_text`. |
