@@ -1,0 +1,5 @@
+schema: galdr/voices@2
+voices:
+  narrator:
+    bind:
+      mock: {voice: narrator}

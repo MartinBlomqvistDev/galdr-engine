@@ -1,0 +1,16 @@
+# The smallest game package the engine accepts: one evening, one empty scene.
+schema: galdr/game@2
+engine_api: 1
+id: skeleton
+version: 0.1.0
+title: Skelett
+ruleset:
+  use: galdr-classic@1.0.0
+language: sv-SE
+players: {min: 1, max: 4}
+start: kvall1/start
+evenings:
+  - {id: kvall1, start: kvall1/start}
+direction:
+  identity: |
+    Du är berättaren i ett spel som ännu inte har något innehåll.

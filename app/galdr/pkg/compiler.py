@@ -1,0 +1,549 @@
+"""The package compiler: load every file, resolve references, write compiled JSON.
+
+``compile_package`` reads a game package folder, validates each file
+against its schema, resolves the references between files and returns a
+``CompiledPackage``. Every issue in every file is collected before the
+compiler stops, so one run lists all of them, each with its file and line.
+
+References resolved here:
+
+- ``game.start`` and each evening's ``start`` name a scene, and an evening's
+  start lies in that evening's folder;
+- a scene's ``id`` is its file name;
+- ``present`` and the speakers of ``opening`` name cast members, and so does
+  every ``line`` effect;
+- every ``goto`` names a scene, as ``evening/scene`` or, from a scene, as
+  ``scene`` in the same folder; the compiled package holds only the full
+  form;
+- ``set`` and ``add`` name declared flags and counters, and ``set`` gives a
+  bool flag true or false and an enum flag one of its values;
+- every cast member's ``voice`` is in ``voices.yaml``, and every player
+  character's ``role`` is in ``party.yaml``;
+- a language override is named after its locale, which is the game's
+  language.
+
+References to packages and files that later steps read (the ruleset, the
+engine's language package, ``content/``, ``encounters/``) are not resolved
+yet; a ``start`` effect names an encounter, so it stops the compile until
+encounters are read.
+
+``write_compiled`` writes ``build/compiled.json`` atomically. Its
+``content_hash`` is the SHA-256 of the compiled content in canonical JSON
+(sorted keys, no spaces, UTF-8), so the same source gives the same hash on
+every machine, and a comment or a reordering of keys does not change it.
+``load_compiled`` checks the hash before it returns the package.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import Field, ValidationError
+
+from galdr.pkg.loader import (
+    DataPath,
+    PackageError,
+    PackageIssue,
+    SourceDoc,
+    load_yaml_file,
+    suggest,
+    validate_doc,
+)
+from galdr.pkg.schemas import (
+    ENGINE_API,
+    SCENE_REF_PATTERN,
+    CastFile,
+    GameFile,
+    LangOverrideFile,
+    LangPackFile,
+    Locale,
+    PartyFile,
+    SceneFile,
+    SceneRef,
+    StateFile,
+    StrictModel,
+    VoicesFile,
+)
+
+COMPILED_FORMAT = "galdr/compiled@1"
+BUILD_DIR = "build"
+COMPILED_NAME = "compiled.json"
+
+_ROOT_FILES: dict[str, type[StrictModel]] = {
+    "game.yaml": GameFile,
+    "state.yaml": StateFile,
+    "party.yaml": PartyFile,
+    "cast.yaml": CastFile,
+    "voices.yaml": VoicesFile,
+}
+_REQUIRED = ("game.yaml", "cast.yaml", "voices.yaml")
+# Package parts that later steps read. Until then they stop the load, so that
+# nobody believes a file is in play when the engine does not read it.
+_LATER = ("content/", "encounters/", "rules.yaml", "proofs.yaml", "tests/")
+
+
+class CompiledPackage(StrictModel):
+    """The compiled game: every file validated, references resolved, one hash."""
+
+    format: Literal["galdr/compiled@1"] = Field(description="Always `galdr/compiled@1`.")
+    engine_api: Literal[1] = Field(description="The engine API the package targets.")
+    content_hash: str = Field(
+        pattern=r"^sha256:[0-9a-f]{64}$", description="SHA-256 of the content in canonical JSON."
+    )
+    game: GameFile
+    state: StateFile
+    party: PartyFile | None = None
+    cast: CastFile
+    voices: VoicesFile
+    scenes: dict[SceneRef, SceneFile]
+    lang: dict[Locale, LangOverrideFile] = Field(default_factory=dict)
+
+
+def canonical_json(data: Any) -> bytes:
+    """Return ``data`` as canonical JSON: sorted keys, no spaces, UTF-8.
+
+    Args:
+        data: A JSON value.
+
+    Returns:
+        The bytes the content hash is computed over.
+    """
+    return json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode(
+        "utf-8"
+    )
+
+
+def content_hash(content: dict[str, Any]) -> str:
+    """Return the content hash of compiled content without its ``content_hash`` key.
+
+    Args:
+        content: The compiled content as JSON data.
+
+    Returns:
+        ``sha256:`` followed by the hex digest.
+    """
+    body = {key: value for key, value in content.items() if key != "content_hash"}
+    return "sha256:" + hashlib.sha256(canonical_json(body)).hexdigest()
+
+
+def _dump(model: StrictModel) -> dict[str, Any]:
+    return model.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+def _issue(doc: SourceDoc, path: DataPath, code: str, message: str, **extra: Any) -> PackageIssue:
+    return PackageIssue(code=code, file=doc.file, line=doc.line_of(path), message=message, **extra)
+
+
+def _file_issue(code: str, file: str, message: str) -> PackageIssue:
+    return PackageIssue(code=code, file=file, message=message)
+
+
+def _classify(rel: str) -> str | None:
+    """Return the file kind of a package-relative path, or None if it is not a package file."""
+    if rel in _ROOT_FILES:
+        return rel
+    if rel.startswith("scenes/") and rel.endswith(".yaml"):
+        return "scene"
+    parts = rel.split("/")
+    if len(parts) == 2 and parts[0] == "lang" and rel.endswith(".yaml"):
+        return "lang"
+    return None
+
+
+def _collect(package_dir: Path) -> tuple[dict[str, Path], list[PackageIssue]]:
+    files: dict[str, Path] = {}
+    issues: list[PackageIssue] = []
+    for path in sorted(package_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(package_dir).as_posix()
+        if any(part.startswith(".") for part in rel.split("/")) or rel.startswith(f"{BUILD_DIR}/"):
+            continue
+        if _classify(rel) is not None:
+            files[rel] = path
+        elif rel.startswith(_LATER):
+            issues.append(
+                PackageIssue(
+                    code="err.unsupported_file",
+                    file=rel,
+                    message="this engine version does not read this part of a package yet.",
+                )
+            )
+        else:
+            issues.append(
+                PackageIssue(
+                    code="err.unknown_file",
+                    file=rel,
+                    message="not a package file; a package holds only the YAML files it declares.",
+                )
+            )
+    for name in _REQUIRED:
+        if name not in files:
+            issues.append(_file_issue("err.missing_file", name, "the package needs this file."))
+    return files, issues
+
+
+class _Loaded:
+    """The validated files of a package with their sources, for resolution."""
+
+    def __init__(self) -> None:
+        self.docs: dict[str, SourceDoc] = {}
+        self.game: GameFile | None = None
+        self.state: StateFile | None = None
+        self.party: PartyFile | None = None
+        self.cast: CastFile | None = None
+        self.voices: VoicesFile | None = None
+        self.scenes: dict[str, tuple[str, SceneFile]] = {}
+        self.lang: dict[str, tuple[str, LangOverrideFile]] = {}
+
+
+def _load(package_dir: Path) -> _Loaded:
+    if not package_dir.is_dir():
+        raise PackageError([_file_issue("err.not_a_package", str(package_dir), "no such folder.")])
+    files, issues = _collect(package_dir)
+    loaded = _Loaded()
+    for rel, path in files.items():
+        kind = _classify(rel)
+        try:
+            doc = load_yaml_file(path, rel)
+            loaded.docs[rel] = doc
+            if kind == "scene":
+                scene = validate_doc(doc, SceneFile)
+                qualified = rel.removeprefix("scenes/").removesuffix(".yaml")
+                if re.fullmatch(SCENE_REF_PATTERN, qualified) is None:
+                    message = "scene folders and files are named like ids: a-z, 0-9 and _."
+                    issues.append(_file_issue("err.invalid_name", rel, message))
+                    continue
+                loaded.scenes[qualified] = (rel, scene)
+            elif kind == "lang":
+                loaded.lang[rel] = (rel, validate_doc(doc, LangOverrideFile))
+            else:
+                setattr(loaded, kind.removesuffix(".yaml"), validate_doc(doc, _ROOT_FILES[rel]))
+        except PackageError as exc:
+            issues.extend(exc.issues)
+    if issues:
+        raise PackageError(issues)
+    return loaded
+
+
+def _qualify(ref: str, folder: str) -> str:
+    """Return the full scene id for ``ref`` seen from a scene in ``folder``."""
+    if "/" in ref or not folder:
+        return ref
+    return f"{folder}/{ref}"
+
+
+class _Resolver:
+    """Checks every reference and rewrites scene references to full ids."""
+
+    def __init__(self, loaded: _Loaded) -> None:
+        self.loaded = loaded
+        self.issues: list[PackageIssue] = []
+        assert loaded.game is not None and loaded.cast is not None and loaded.voices is not None
+        self.game = loaded.game
+        self.cast_ids = set(loaded.cast.members)
+        self.state = loaded.state or StateFile.model_validate({"schema": "galdr/state@2"})
+        self.scene_ids = set(loaded.scenes)
+
+    def _unknown(
+        self, doc: SourceDoc, path: DataPath, what: str, ref: str, known: set[str]
+    ) -> None:
+        self.issues.append(
+            _issue(
+                doc,
+                path,
+                "err.unknown_ref",
+                f"{what} '{ref}' does not exist.",
+                suggestion=suggest(ref, known),
+            )
+        )
+
+    def scene_ref(self, doc: SourceDoc, path: DataPath, ref: str, folder: str) -> str:
+        qualified = _qualify(ref, folder)
+        if qualified not in self.scene_ids:
+            self._unknown(doc, path, "the scene", qualified, self.scene_ids)
+        return qualified
+
+    def cast_ref(self, doc: SourceDoc, path: DataPath, ref: str) -> None:
+        if ref not in self.cast_ids:
+            self._unknown(doc, path, "the cast member", ref, self.cast_ids)
+
+    def effects(self, doc: SourceDoc, effects: list[Any], path: DataPath, folder: str) -> None:
+        """Resolve a list of dumped effects in place, including `then` and `else`."""
+        for index, effect in enumerate(effects):
+            here = (*path, index)
+            if "goto" in effect:
+                effect["goto"] = self.scene_ref(doc, (*here, "goto"), effect["goto"], folder)
+            if "line" in effect:
+                self.cast_ref(doc, (*here, "line", "cast"), effect["line"]["cast"])
+            if "set" in effect:
+                for key, value in effect["set"].items():
+                    self.variable(doc, (*here, "set", key), key, value)
+            if "add" in effect:
+                for key in effect["add"]:
+                    self.variable(doc, (*here, "add", key), key, None)
+            if "start" in effect:
+                encounter = effect["start"]["encounter"]
+                self._unknown(doc, (*here, "start", "encounter"), "the encounter", encounter, set())
+            for branch in ("then", "else"):
+                if branch in effect:
+                    self.effects(doc, effect[branch], (*here, branch), folder)
+
+    def variable(self, doc: SourceDoc, path: DataPath, ref: str, value: Any) -> None:
+        namespace, _, name = ref.partition(".")
+        if namespace == "counter":
+            counters = self.state.counters
+            if name not in counters:
+                self._unknown(doc, path, "the counter", ref, {f"counter.{c}" for c in counters})
+            elif value is not None and isinstance(value, bool):
+                message = f"{ref} is a counter, not true or false."
+                self.issues.append(_issue(doc, path, "err.type_mismatch", message))
+            return
+        flags = self.state.flags
+        if name not in flags:
+            self._unknown(doc, path, "the flag", ref, {f"flag.{f}" for f in flags})
+            return
+        flag = flags[name]
+        if flag.type == "bool" and not isinstance(value, bool):
+            self.issues.append(
+                _issue(doc, path, "err.type_mismatch", f"{ref} is true or false, not {value!r}.")
+            )
+        elif flag.type == "enum" and (isinstance(value, bool) or value not in flag.values):
+            self.issues.append(
+                _issue(
+                    doc,
+                    path,
+                    "err.type_mismatch",
+                    f"{ref} takes one of {', '.join(flag.values)}, not {value!r}.",
+                    suggestion=suggest(str(value), flag.values),
+                )
+            )
+
+    def run(self) -> dict[str, Any]:
+        """Resolve everything and return the compiled content without its hash."""
+        loaded = self.loaded
+        docs = loaded.docs
+        game = _dump(self.game)
+        game_doc = docs["game.yaml"]
+        game["start"] = self.scene_ref(game_doc, ("start",), game["start"], "")
+        for index, evening in enumerate(game["evenings"]):
+            path = ("evenings", index, "start")
+            evening["start"] = self.scene_ref(game_doc, path, evening["start"], "")
+            if not evening["start"].startswith(f"{evening['id']}/"):
+                self.issues.append(
+                    _issue(
+                        game_doc,
+                        path,
+                        "err.invalid_ref",
+                        f"the evening '{evening['id']}' starts outside its folder "
+                        f"scenes/{evening['id']}/.",
+                    )
+                )
+
+        scenes: dict[str, Any] = {}
+        for qualified, (rel, scene) in sorted(loaded.scenes.items()):
+            doc = docs[rel]
+            folder, _, stem = qualified.rpartition("/")
+            if scene.id != stem:
+                self.issues.append(
+                    _issue(
+                        doc,
+                        ("id",),
+                        "err.invalid_ref",
+                        f"the scene id '{scene.id}' must be the file name '{stem}'.",
+                    )
+                )
+            data = _dump(scene)
+            for index, member in enumerate(data["present"]):
+                self.cast_ref(doc, ("present", index), member)
+            for index, segment in enumerate(data["opening"]):
+                for speaker in segment:
+                    self.cast_ref(doc, ("opening", index, speaker), speaker)
+            self.effects(doc, data["on_enter"], ("on_enter",), folder)
+            for a_index, action in enumerate(data["actions"]):
+                self.effects(doc, action["do"], ("actions", a_index, "do"), folder)
+                for tier, effects in action["outcomes"].items():
+                    self.effects(doc, effects, ("actions", a_index, "outcomes", tier), folder)
+            for t_index, trigger in enumerate(data["triggers"]):
+                self.effects(doc, trigger["do"], ("triggers", t_index, "do"), folder)
+            scenes[qualified] = data
+
+        state = _dump(self.state)
+        state_doc = docs.get("state.yaml", SourceDoc(file="state.yaml", data=None))
+        for hook, effects in state["hooks"].items():
+            self.effects(state_doc, effects, ("hooks", hook), "")
+
+        cast = _dump(loaded.cast)
+        cast_doc = docs["cast.yaml"]
+        voice_ids = set(loaded.voices.voices) if loaded.voices else set()
+        for member_id, member in loaded.cast.members.items():
+            if member.voice not in voice_ids:
+                self._unknown(cast_doc, (member_id, "voice"), "the voice", member.voice, voice_ids)
+
+        party = _dump(loaded.party) if loaded.party else None
+        if loaded.party is not None:
+            roles = set(loaded.party.roles)
+            for pc_id, pc in loaded.party.pcs.items():
+                if pc.role is not None and pc.role not in roles:
+                    path = ("pcs", pc_id, "role")
+                    self._unknown(docs["party.yaml"], path, "the role", pc.role, roles)
+
+        lang: dict[str, Any] = {}
+        for rel, (_, override) in sorted(loaded.lang.items()):
+            doc = docs[rel]
+            stem = rel.removeprefix("lang/").removesuffix(".yaml")
+            if override.locale != stem:
+                self.issues.append(
+                    _issue(
+                        doc,
+                        ("locale",),
+                        "err.invalid_ref",
+                        f"the file for locale '{override.locale}' must be "
+                        f"lang/{override.locale}.yaml.",
+                    )
+                )
+            elif override.locale != self.game.language:
+                self.issues.append(
+                    _issue(
+                        doc,
+                        ("locale",),
+                        "err.invalid_ref",
+                        f"the game's language is {self.game.language}, not {override.locale}.",
+                    )
+                )
+            lang[override.locale] = _dump(override)
+
+        content: dict[str, Any] = {
+            "format": COMPILED_FORMAT,
+            "engine_api": ENGINE_API,
+            "game": game,
+            "state": state,
+            "cast": cast,
+            "voices": _dump(loaded.voices) if loaded.voices else {},
+            "scenes": scenes,
+            "lang": lang,
+        }
+        if party is not None:
+            content["party"] = party
+        return content
+
+
+def compile_package(package_dir: Path) -> CompiledPackage:
+    """Validate a game package, resolve its references and compile it.
+
+    Args:
+        package_dir: The package folder, which holds ``game.yaml``.
+
+    Returns:
+        The compiled package with its content hash.
+
+    Raises:
+        PackageError: With every issue found, each with its file and line.
+    """
+    loaded = _load(package_dir)
+    resolver = _Resolver(loaded)
+    content = resolver.run()
+    if resolver.issues:
+        raise PackageError(resolver.issues)
+    content["content_hash"] = content_hash(content)
+    return CompiledPackage.model_validate(content)
+
+
+def compiled_json(package: CompiledPackage) -> str:
+    """Return the text of ``compiled.json``: indented, sorted keys, UTF-8 text."""
+    return json.dumps(_dump(package), sort_keys=True, ensure_ascii=False, indent=2) + "\n"
+
+
+def write_compiled(package: CompiledPackage, package_dir: Path) -> Path:
+    """Write ``build/compiled.json`` in the package folder atomically.
+
+    Args:
+        package: The compiled package.
+        package_dir: The package folder.
+
+    Returns:
+        The path written.
+    """
+    target = package_dir / BUILD_DIR / COMPILED_NAME
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(compiled_json(package), encoding="utf-8", newline="\n")
+    os.replace(tmp, target)
+    return target
+
+
+def load_compiled(path: Path) -> CompiledPackage:
+    """Read a ``compiled.json`` and check its content hash.
+
+    Args:
+        path: The compiled file.
+
+    Returns:
+        The compiled package.
+
+    Raises:
+        PackageError: The file is not valid compiled JSON, or its content
+            does not match its hash.
+    """
+    name = path.as_posix()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        package = CompiledPackage.model_validate(data)
+    except (ValueError, ValidationError) as exc:
+        raise PackageError(
+            [PackageIssue(code="err.compiled", file=name, message=f"not a compiled package: {exc}")]
+        ) from None
+    if content_hash(data) != package.content_hash:
+        raise PackageError(
+            [
+                PackageIssue(
+                    code="err.hash_mismatch",
+                    file=name,
+                    message=(
+                        "the content does not match its content_hash; compile the package again."
+                    ),
+                )
+            ]
+        )
+    return package
+
+
+def validate_lang_pack(pack_dir: Path) -> LangPackFile:
+    """Validate an engine language package, ``<locale>/lang.yaml``.
+
+    Args:
+        pack_dir: The language package folder, named after its locale.
+
+    Returns:
+        The validated language package. Which keys it must hold is checked
+        against the engine's key registry, which step 3.2 adds.
+
+    Raises:
+        PackageError: The file is missing or invalid, or the folder is not
+            named after the locale.
+    """
+    path = pack_dir / "lang.yaml"
+    if not path.is_file():
+        message = "the package needs this file."
+        raise PackageError([_file_issue("err.missing_file", "lang.yaml", message)])
+    doc = load_yaml_file(path, "lang.yaml")
+    pack = validate_doc(doc, LangPackFile)
+    if pack.locale != pack_dir.name:
+        raise PackageError(
+            [
+                _issue(
+                    doc,
+                    ("locale",),
+                    "err.invalid_ref",
+                    f"the package for locale '{pack.locale}' must be in a folder "
+                    f"named {pack.locale}.",
+                )
+            ]
+        )
+    return pack
+

@@ -1,0 +1,337 @@
+"""The package compiler: the skeleton compiles, references resolve, the hash is stable."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from galdr.pkg.compiler import (
+    compile_package,
+    load_compiled,
+    validate_lang_pack,
+    write_compiled,
+)
+from galdr.pkg.loader import PackageError, PackageIssue
+
+SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
+
+STATE = """\
+schema: galdr/state@2
+counters:
+  forsok: {start: 0, min: 0, max: 3}
+flags:
+  ines_varnade: {type: bool, default: false}
+  strom: {type: enum, values: [pa, av], default: pa}
+"""
+
+CAST = """\
+schema: galdr/cast@2
+narrator: {name: Berättaren, voice: narrator}
+ines:
+  name: Ines Varg
+  voice: ines
+  never_reveal: ["Ines stängde själv av spärrarna."]
+  cover: Ines undviker frågan om varför maskinerna gick över styr.
+"""
+
+VOICES = """\
+schema: galdr/voices@2
+voices:
+  narrator: {bind: {mock: {voice: narrator}}}
+  ines: {tempo: 1.1, pitch: 0.1, bind: {mock: {voice: ines}}}
+"""
+
+KAJEN = """\
+schema: galdr/scene@2
+id: kajen
+title: Kajen
+present: [narrator, ines]
+opening:
+  - narrator: Fyren står mörk.
+  - ines: Tärna, det här är Ines.
+actions:
+  - id: ga_till_luckan
+    label: Gå till luckan
+    examples: [vi går in]
+    by: party
+    do:
+      - {set: {flag.ines_varnade: true}}
+      - {goto: luckan}
+"""
+
+LUCKAN = """\
+schema: galdr/scene@2
+id: luckan
+title: Luckan
+actions:
+  - id: tvinga_luckan
+    label: Bryt upp luckan
+    check: {use: skill_check, ability: strength, dc: 13}
+    outcomes:
+      success:
+        - {set: {flag.strom: av}}
+        - {goto: kvall1/slutet}
+      failure:
+        - {add: {counter.forsok: 1}}
+        - if: "counter.forsok >= 2"
+          then: [{line: {cast: ines, text: "Vänta, jag hjälper er."}}, {goto: slutet}]
+"""
+
+SLUTET = """\
+schema: galdr/scene@2
+id: slutet
+title: Slutet
+end: true
+"""
+
+
+def _package(tmp_path: Path, files: dict[str, str] | None = None, name: str = "pkg") -> Path:
+    target = tmp_path / name
+    shutil.copytree(SKELETON, target)
+    for rel, text in (files or {}).items():
+        path = target / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return target
+
+
+def _small_game(tmp_path: Path) -> Path:
+    files = {
+        "state.yaml": STATE,
+        "cast.yaml": CAST,
+        "voices.yaml": VOICES,
+        "scenes/kvall1/kajen.yaml": KAJEN,
+        "scenes/kvall1/luckan.yaml": LUCKAN,
+        "scenes/kvall1/slutet.yaml": SLUTET,
+    }
+    return _package(tmp_path, files)
+
+
+def _issues(package_dir: Path) -> list[PackageIssue]:
+    with pytest.raises(PackageError) as excinfo:
+        compile_package(package_dir)
+    return excinfo.value.issues
+
+
+def test_the_empty_skeleton_validates_and_compiles(tmp_path):
+    package_dir = _package(tmp_path)
+    compiled = compile_package(package_dir)
+    path = write_compiled(compiled, package_dir)
+    assert path == package_dir / "build" / "compiled.json"
+    assert compiled.game.id == "skeleton"
+    assert list(compiled.scenes) == ["kvall1/start"]
+    assert load_compiled(path).content_hash == compiled.content_hash
+    assert compiled.content_hash.startswith("sha256:")
+
+
+def test_same_source_gives_the_same_hash_twice(tmp_path):
+    first = compile_package(_small_game(tmp_path)).content_hash
+    second = compile_package(tmp_path / "pkg").content_hash
+    elsewhere = _package(tmp_path, name="copy")
+    shutil.rmtree(elsewhere)
+    shutil.copytree(tmp_path / "pkg", elsewhere)
+    assert first == second == compile_package(elsewhere).content_hash
+
+
+def test_comments_and_key_order_do_not_change_the_hash(tmp_path):
+    package_dir = _small_game(tmp_path)
+    before = compile_package(package_dir).content_hash
+    path = package_dir / "scenes" / "kvall1" / "slutet.yaml"
+    reordered = "# The end.\nschema: galdr/scene@2\nend: true\ntitle: Slutet\nid: slutet\n"
+    path.write_text(reordered, encoding="utf-8")
+    assert compile_package(package_dir).content_hash == before
+    path.write_text(SLUTET.replace("Slutet", "Slut"), encoding="utf-8")
+    assert compile_package(package_dir).content_hash != before
+
+
+def test_a_game_with_every_reference_compiles_and_gotos_are_full_ids(tmp_path):
+    compiled = compile_package(_small_game(tmp_path))
+    kajen = compiled.scenes["kvall1/kajen"]
+    assert kajen.actions[0].do[1].goto == "kvall1/luckan"
+    failure = compiled.scenes["kvall1/luckan"].actions[0].outcomes["failure"]
+    assert failure[1].then[1].goto == "kvall1/slutet"
+    assert compiled.cast.members["ines"].cover is not None
+
+
+def test_a_dangling_goto_stops_with_file_line_and_suggestion(tmp_path):
+    package_dir = _small_game(tmp_path)
+    kajen = KAJEN.replace("{goto: luckan}", "{goto: lucka}")
+    (package_dir / "scenes/kvall1/kajen.yaml").write_text(kajen, encoding="utf-8")
+    [issue] = _issues(package_dir)
+    assert issue.code == "err.unknown_ref"
+    assert (issue.file, issue.line) == ("scenes/kvall1/kajen.yaml", 15)
+    assert "kvall1/lucka" in issue.message
+    assert issue.suggestion == "kvall1/luckan"
+
+
+def test_every_broken_reference_is_listed(tmp_path):
+    package_dir = _small_game(tmp_path)
+    (package_dir / "scenes/kvall1/kajen.yaml").write_text(
+        KAJEN.replace("present: [narrator, ines]", "present: [narrator, inez]")
+        .replace("flag.ines_varnade: true", "flag.ines_varnad: true"),
+        encoding="utf-8",
+    )
+    cast = CAST.replace("voice: ines", "voice: ine")
+    (package_dir / "cast.yaml").write_text(cast, encoding="utf-8")
+    luckan = LUCKAN.replace("strom: av", "strom: avv")
+    (package_dir / "scenes/kvall1/luckan.yaml").write_text(luckan, encoding="utf-8")
+    issues = _issues(package_dir)
+    found = {(issue.file, issue.line, issue.suggestion) for issue in issues}
+    assert ("scenes/kvall1/kajen.yaml", 4, "ines") in found
+    assert ("scenes/kvall1/kajen.yaml", 14, "flag.ines_varnade") in found
+    assert ("cast.yaml", 5, "ines") in found
+    assert ("scenes/kvall1/luckan.yaml", 10, "av") in found
+    assert len(issues) == 4
+
+
+def test_the_start_scene_and_evening_must_exist(tmp_path):
+    package_dir = _package(tmp_path)
+    game = (package_dir / "game.yaml").read_text(encoding="utf-8")
+    (package_dir / "game.yaml").write_text(
+        game.replace("start: kvall1/start\nevenings", "start: kvall1/strat\nevenings")
+        .replace("{id: kvall1, start: kvall1/start}", "{id: kvall2, start: kvall1/start}"),
+        encoding="utf-8",
+    )
+    issues = _issues(package_dir)
+    assert [issue.line for issue in issues] == [11, 13]
+    assert issues[0].suggestion == "kvall1/start"
+    assert "outside its folder" in issues[1].message
+
+
+def test_an_encounter_is_not_read_yet(tmp_path):
+    scene = SLUTET + "on_enter:\n  - {start: {encounter: strid}}\n"
+    package_dir = _small_game(tmp_path)
+    (package_dir / "scenes/kvall1/slutet.yaml").write_text(scene, encoding="utf-8")
+    [issue] = _issues(package_dir)
+    assert issue.line == 6 and "encounter" in issue.message
+
+
+def test_an_unknown_field_stops_the_compile_with_file_line_and_suggestion(tmp_path):
+    package_dir = _small_game(tmp_path)
+    (package_dir / "scenes/kvall1/kajen.yaml").write_text(
+        KAJEN.replace("    by: party", "    by: party\n    avaliable_when: flag.ines_varnade"),
+        encoding="utf-8",
+    )
+    [issue] = _issues(package_dir)
+    assert issue.render() == (
+        "scenes/kvall1/kajen.yaml:13: unknown field 'avaliable_when' at "
+        "actions.0.avaliable_when. Did you mean 'available_when'?"
+    )
+
+
+def test_the_scene_id_is_its_file_name(tmp_path):
+    scene = "schema: galdr/scene@2\nid: borjan\ntitle: B\n"
+    package_dir = _package(tmp_path, {"scenes/kvall1/start.yaml": scene})
+    [issue] = _issues(package_dir)
+    assert (issue.file, issue.line) == ("scenes/kvall1/start.yaml", 2)
+
+
+def test_unknown_and_later_files_and_missing_files_stop_the_load(tmp_path):
+    package_dir = _package(tmp_path, {"README.md": "x", "content/items.yaml": "schema: x\n"})
+    (package_dir / "voices.yaml").unlink()
+    (package_dir / "build").mkdir()
+    (package_dir / "build" / "compiled.json").write_text("{}", encoding="utf-8")
+    codes = {(issue.file, issue.code) for issue in _issues(package_dir)}
+    assert codes == {
+        ("README.md", "err.unknown_file"),
+        ("content/items.yaml", "err.unsupported_file"),
+        ("voices.yaml", "err.missing_file"),
+    }
+
+
+def test_issues_in_several_files_are_listed_together(tmp_path):
+    package_dir = _package(
+        tmp_path,
+        {
+            "cast.yaml": "schema: galdr/cast@2\nnarrator: {name: B, voice: narrator, tone: x}\n",
+            "scenes/kvall1/start.yaml": "schema: galdr/scene@2\nid: start\ntitel: B\n",
+        },
+    )
+    files = sorted(issue.file for issue in _issues(package_dir))
+    assert files == ["cast.yaml", "scenes/kvall1/start.yaml", "scenes/kvall1/start.yaml"]
+
+
+def test_a_language_override_is_the_game_language(tmp_path):
+    override = (
+        "schema: galdr/lang@1\nlocale: sv-SE\n"
+        "override:\n  engine_lines.listen: Radion är öppen.\n"
+    )
+    compiled = compile_package(_package(tmp_path, {"lang/sv-SE.yaml": override}))
+    assert compiled.lang["sv-SE"].override["engine_lines.listen"] == "Radion är öppen."
+    wrong = _package(tmp_path, {"lang/en-GB.yaml": override.replace("sv-SE", "en-GB")}, name="b")
+    [issue] = _issues(wrong)
+    assert "sv-SE" in issue.message
+    misnamed = _package(tmp_path, {"lang/sv.yaml": override}, name="c")
+    [issue] = _issues(misnamed)
+    assert issue.file == "lang/sv.yaml"
+
+
+def test_a_changed_compiled_file_fails_its_hash(tmp_path):
+    package_dir = _package(tmp_path)
+    path = write_compiled(compile_package(package_dir), package_dir)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["game"]["title"] = "Ändrad"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(PackageError) as excinfo:
+        load_compiled(path)
+    assert excinfo.value.issues[0].code == "err.hash_mismatch"
+
+
+LANG_PACK = """\
+schema: galdr/lang@1
+locale: sv-SE
+stt: {locale: sv-SE}
+tts: {language: sv-SE}
+tokens_per_word: 18
+list_join: {and: och, or: eller, sep: ", "}
+numbers: {1: ett, 2: två}
+engine_lines: {listen: Jag lyssnar., fallback: "Förlåt, jag tappade tråden."}
+yes_words: [ja]
+no_words: [nej]
+matcher:
+  stopwords: [och]
+  negations: [inte]
+  suffixes: [arna]
+  min_prefix: 4
+  intent_prompt: "Välj den handling spelaren menar."
+sentence_split: {abbreviations: [t.ex.]}
+prompt:
+  language_rule: Svara alltid på svenska.
+  invariants: {no_outcomes: Du avgör aldrig ett utfall.}
+  headings: {scene: Scenen}
+  output_format: "Börja varje replik med [narrator]."
+  word_cap: "Högst {{ slot.words }} ord."
+  history_line: "{{ slot.name }}: {{ slot.text }}"
+  party_line: "{{ slot.pc }}"
+  outcome_actor: "{{ slot.actor }} handlade."
+  no_action: Ingen handling har avgjorts.
+odds_bands: [{min_permille: 0, word: Nästan inga}]
+guards:
+  safety_floor_stems: [självmord]
+  contradiction: {resolved: [lyckas], hit: [träffar], death: [dör]}
+  language_check: {marker_words: [och], min_share_permille: 80}
+validator: {err.unknown_field: "Okänt fält {{ slot.field }}."}
+"""
+
+
+def test_a_language_package_validates_in_a_folder_named_after_its_locale(tmp_path):
+    pack_dir = tmp_path / "sv-SE"
+    pack_dir.mkdir()
+    (pack_dir / "lang.yaml").write_text(LANG_PACK, encoding="utf-8")
+    pack = validate_lang_pack(pack_dir)
+    assert pack.numbers == {1: "ett", 2: "två"}
+    assert pack.yes_words == ["ja"]
+    other = tmp_path / "en-GB"
+    shutil.copytree(pack_dir, other)
+    with pytest.raises(PackageError) as excinfo:
+        validate_lang_pack(other)
+    assert excinfo.value.issues[0].line == 2
+
+
+def test_a_scene_file_must_be_named_like_an_id(tmp_path):
+    package_dir = _package(tmp_path, {"scenes/kvall1/Slut.yaml": SLUTET})
+    [issue] = _issues(package_dir)
+    assert (issue.file, issue.code) == ("scenes/kvall1/Slut.yaml", "err.invalid_name")

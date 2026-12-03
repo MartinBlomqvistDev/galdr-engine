@@ -40,6 +40,8 @@ Rules for the YAML in every file:
 - Every file starts with its `schema` line, such as `schema: galdr/scene@2`.
 - An unknown field, a wrong type or a missing field stops the load with the file, the line and, for a misspelt field, the closest field name.
 
+The compiler then resolves the references between files and lists every broken one with its file and line: the start scene and each evening's start (which lies in that evening's folder), a scene's `id` against its file name, `present`, opening speakers and `line` effects against `cast.yaml`, every `goto`, `set` and `add` against declared flags and counters (a bool flag takes `true` or `false`, an enum flag one of its values), each cast member's `voice` against `voices.yaml`, each character's `role` against `party.yaml`, and a language override against the game's language. A package holds only these files; any other file, including the parts later engine versions read (`content/`, `encounters/`, `rules.yaml`, `proofs.yaml`, `tests/`), stops the load, so nothing looks as if it were in play when it is not. The result is `build/compiled.json`, the only file the engine reads. Its `content_hash` is the SHA-256 of the compiled content, so the same source gives the same hash on every machine, and comments or the order of keys do not change it.
+
 Expressions such as `available_when` and `when` are text until the expression language is built; ruleset names, abilities, skills and outcome tiers are checked against the ruleset once rulesets are packages.
 
 ---
