@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+from pathlib import Path
+
 import pytest
-from galdr.core.nodes import NarrativeNode
+from galdr.core.engine import GaldrEngine
+from galdr.core.nodes import NarrativeNode, Scenario
+from galdr.core.turn import InputEvent
 from galdr.pkg.lang import load_lang
 from galdr.regi.composer import (
     CastDirection,
@@ -14,10 +19,12 @@ from galdr.regi.composer import (
     SceneDirection,
     compose,
     node_direction,
+    scenario_direction,
     scene_slots,
     stable_slots,
     validate_order,
 )
+from galdr.services.mock_service import MockAIService
 from pydantic import ValidationError
 
 GAME = GameDirection(identity="Du är berättaren på en båt.", rules=["Svara kort."])
@@ -145,3 +152,58 @@ def test_every_fixed_word_comes_from_the_game_language(locale, other):
         assert lang.text(key) in system, key
         assert other_lang.text(key) not in system, key
     assert lang.text("prompt.word_cap", words=40) in system
+
+
+# ---------------------------------------------------------------------------
+# Through the engine: a format 1 scenario with narrator_input outcome
+# ---------------------------------------------------------------------------
+
+CALLOUSED = Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
+
+
+def _outcome_engine() -> tuple[GaldrEngine, MockAIService]:
+    scenario = Scenario.load_from_file(CALLOUSED)
+    scenario.narrator_input = "outcome"
+    scenario.unmatched_input = "generate"
+    for node in scenario.nodes.values():
+        node.unmatched_input = None
+    ai = MockAIService()
+    return GaldrEngine(scenario, ai, ai), ai
+
+
+def test_the_system_message_is_identical_between_turns_in_a_node():
+    engine, ai = _outcome_engine()
+    state = engine.create_session(rng_seed=3)
+    state.current_node_id = "the_dark"
+    for line in ("Where am I?", "What was that?", "Hello?"):
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say(line)))
+    systems = [request[0]["content"] for request in ai.requests]
+    assert len(systems) == 3 and len(set(systems)) == 1
+    assert systems[0] == engine.system_prompt(engine.scenario.nodes["the_dark"], state)
+    assert [len(request) for request in ai.requests] == [2, 4, 6]
+    assert ai.requests[2][1:5] == ai.requests[1][1:3] + ai.requests[2][3:5]
+
+
+def test_the_stable_part_is_identical_between_nodes():
+    engine, _ = _outcome_engine()
+    state = engine.create_session(rng_seed=3)
+    stable = "\n\n".join(
+        s.text for s in stable_slots(engine.lang, scenario_direction(engine.scenario))
+    )
+    prompts = {
+        node.id: engine.system_prompt(node, state) for node in engine.scenario.nodes.values()
+    }
+    assert all(prompt.startswith(stable + "\n\n## Present\n") for prompt in prompts.values())
+    assert len(set(prompts.values())) == len(prompts)
+
+
+def test_the_engine_rule_never_comes_after_the_scene_direction():
+    engine, _ = _outcome_engine()
+    node = engine.scenario.nodes["the_dark"]
+    prompt = engine.system_prompt(node, engine.create_session(rng_seed=3))
+    scene = scene_slots(engine.lang, node_direction(node))[-1].text
+    assert prompt.endswith("\n\n" + scene)
+    assert scene.startswith(f"## The scene: {node.title}\n{node.system_prompt.strip()}\n")
+    assert scene.endswith(f"\nAt most {node.max_response_length} words.")
+    for rule in ("Drive the story forward", "End with an implicit or explicit question", "ENGLISH ONLY"):
+        assert rule not in prompt

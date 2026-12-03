@@ -66,10 +66,12 @@ app/
 │   ├── core/
 │   │   ├── engine.py              # 8-step orchestration loop
 │   │   ├── nodes.py               # NarrativeNode, Condition, Consequence, Scenario
-│   │   ├── prompt_director.py     # 8-layer system prompt builder
 │   │   ├── state.py               # GameState, Character, World: all Pydantic
 │   │   ├── dice.py                # Skill checks, DC, nat 20/1, narrative quality tiers
 │   │   └── saves.py               # Checkpoint persistence
+│   ├── regi/
+│   │   ├── composer.py            # Narrator prompt from data: stable, scene and turn classes
+│   │   └── legacy_calloused.py    # CALLOUSED's original 8-layer prompt, frozen until step 7.5
 │   ├── services/
 │   │   ├── interfaces.py          # VoiceParams, service protocols
 │   │   ├── azure_service.py       # Azure OpenAI LLM + Azure Speech STT/TTS

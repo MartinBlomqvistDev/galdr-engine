@@ -44,7 +44,12 @@ from galdr.geo.geofence import GeoPoint, check_proximity, calculate_reverb
 from galdr.guardrails.filter import ContentFilter
 from galdr.pkg.lang import Lang, load_lang
 from galdr.pkg.schemas import Matcher
-from galdr.regi.composer import build_outcome_direction
+from galdr.regi.composer import (
+    compose,
+    node_direction,
+    outcome_turn_slots,
+    scenario_direction,
+)
 from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
 from galdr.runtime.journal import TurnJournal, record_turn
 from galdr.services.interfaces import LLMService, LLMUsage, TTSService, VoiceParams
@@ -1085,11 +1090,12 @@ class GaldrEngine:
     ) -> list[dict[str, str]]:
         """The narrator's messages for a generated beat, by the scenario's composer.
 
-        ``narrator_input: legacy`` (the default for v1 scenarios such as
-        CALLOUSED) gives today's messages byte for byte: the player's line in
+        ``narrator_input`` chooses the composer. ``legacy`` (the default for
+        format 1 scenarios, kept for CALLOUSED) gives the frozen messages of
+        ``galdr.regi.legacy_calloused`` byte for byte: the player's line in
         the history and again in the user message, followed by the dice
-        narrative with totals and DC. ``narrator_input: outcome`` states the
-        resolved outcome instead (see ``_build_outcome_messages``).
+        narrative with totals and DC. ``outcome`` composes the messages with
+        ``galdr.regi.composer`` (see ``_build_outcome_messages``).
 
         Args:
             state: The session state.
@@ -1122,14 +1128,19 @@ class GaldrEngine:
         resolution: TurnResolution | None,
         seat: str,
     ) -> list[dict[str, str]]:
-        """Messages that tell the narrator what the engine decided, without numbers.
+        """Messages from the composer: the scene's direction and the decided outcome.
 
-        The history leaves out this turn's player line, which stands once in
-        the user message with the actor's name. After it comes the outcome:
-        the matched action's label and description and the result tier in
-        words, or that no action was resolved, or the arrival in a new node.
-        No dice totals, modifiers or DC are given. Every fixed word comes from
-        the scenario's language package.
+        The system message holds the stable and scene slots: the language
+        rule, the engine's invariants, the scenario's ``global_system_prompt``
+        as identity, the tone of each result tier, the node's voice as the
+        member present, and the node's title, direction and word cap. It is
+        byte-identical between turns in a node. The history leaves out this
+        turn's player line, which stands once in the user message with the
+        actor's name. After it comes the outcome: the matched action's label
+        and description and the result tier in words, or that no action was
+        resolved, or the arrival in a new node. No dice totals, modifiers or
+        DC are given. Every fixed word comes from the scenario's language
+        package.
 
         Args:
             state: The session state.
@@ -1143,9 +1154,7 @@ class GaldrEngine:
         Returns:
             The messages, system first and user last.
         """
-        node = beat.node
         actor = seat or state.character.name
-        system_prompt = build_system_prompt(self.scenario, node, state)
         entries = [
             entry for index, entry in enumerate(state.dialog_history) if index != player_index
         ]
@@ -1153,20 +1162,26 @@ class GaldrEngine:
             {"role": "user" if e.speaker == "player" else "assistant", "content": e.text}
             for e in entries[-8:]
         ]
-        lang = self.lang
-        if beat.kind == "arrival":
-            parts = [lang.text("prompt.outcome.arrival", actor=actor)]
-        else:
-            parts = [
-                lang.text("prompt.history_line", name=actor, text=player_line),
-                build_outcome_direction(resolution, actor, lang),
-            ]
-            if beat.kind == "outcome":
-                parts.append(lang.text("prompt.outcome.entry_note"))
-        if context:
-            parts.append(context)
-        user_content = "\n\n".join(parts)
-        return [{"role": "system", "content": system_prompt}, *history, {"role": "user", "content": user_content}]
+        turn = outcome_turn_slots(self.lang, beat.kind, actor, player_line, resolution, context)
+        return compose(
+            self.lang, scenario_direction(self.scenario), node_direction(beat.node), turn, history
+        ).messages
+
+    def system_prompt(self, node: NarrativeNode, state: GameState) -> str:
+        """The narrator's system message in a node, by the scenario's composer.
+
+        Args:
+            node: The node.
+            state: The session state; only the legacy composer reads it.
+
+        Returns:
+            The system message the narrator gets in that node.
+        """
+        if self.scenario.narrator_input == "outcome":
+            return compose(
+                self.lang, scenario_direction(self.scenario), node_direction(node), []
+            ).prefix
+        return build_system_prompt(self.scenario, node, state)
 
     def _max_tokens(self, node: NarrativeNode) -> int:
         """The narrator's token limit for a node, from its word limit.

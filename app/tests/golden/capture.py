@@ -3,8 +3,10 @@
 Two kinds of golden file pin the current behaviour, so that a refactor can be
 shown to change nothing:
 
-* ``prompts/<node_id>.txt``: the output of ``build_system_prompt`` for every
-  node of a scenario, rendered against a fresh session.
+* ``prompts/<node_id>.txt``: the narrator's system message for every node of
+  a scenario, rendered against a fresh session by the scenario's composer:
+  ``build_system_prompt`` of the legacy composer for CALLOUSED, the stable
+  and scene slots of ``galdr.regi.composer`` for ``narrator_input: outcome``.
 * ``prompts_state/<node_id>__<variant>.txt``: the same prompt for a few
   CALLOUSED nodes against hand-built states, so the pressure directives, every
   Lo status, a lowered HP, a carried item and the Narrative State section are
@@ -74,7 +76,6 @@ from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
 from galdr.core.state import GameState, InventoryItem
 from galdr.core.turn import InputEvent, TurnResult
-from galdr.regi.legacy_calloused import build_system_prompt
 from galdr.services.mock_service import MockAIService
 
 APP_DIR = Path(__file__).resolve().parents[2]
@@ -205,21 +206,21 @@ def _dump_json(data: Any) -> str:
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
-def _prompt_sha256(scenario: Scenario, state: GameState) -> str:
+def _prompt_sha256(engine: GaldrEngine, state: GameState) -> str:
     """Hash the system prompt for the session's current node.
 
     Args:
-        scenario: The loaded scenario.
+        engine: The engine playing the session, whose composer renders it.
         state: The session state.
 
     Returns:
         The hex SHA-256 of the UTF-8 prompt, or an empty string when the
         current node does not exist.
     """
-    node = scenario.get_node(state.current_node_id)
+    node = engine.scenario.get_node(state.current_node_id)
     if node is None:
         return ""
-    prompt = build_system_prompt(scenario, node, state)
+    prompt = engine.system_prompt(node, state)
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
 
 
@@ -330,7 +331,7 @@ async def run_walk(
         nonlocal previous
         current = _snapshot(state)
         entry["changes"] = _diff(previous, current)
-        entry["prompt_sha256"] = _prompt_sha256(scenario, state)
+        entry["prompt_sha256"] = _prompt_sha256(engine, state)
         previous = current
         turns.append(entry)
         message_turns.append({
@@ -449,8 +450,14 @@ async def node_messages(scenario: Scenario, node_id: str) -> dict[str, Any]:
 # Golden file sets
 # ---------------------------------------------------------------------------
 
+def _engine(scenario: Scenario) -> GaldrEngine:
+    """An engine for the scenario on the mock, used only to render system messages."""
+    ai = MockAIService()
+    return GaldrEngine(scenario=scenario, llm=ai, tts=ai)
+
+
 def render_prompts(scenario: Scenario) -> dict[str, str]:
-    """Render ``build_system_prompt`` for every node against a fresh session.
+    """Render the narrator's system message for every node against a fresh session.
 
     Args:
         scenario: The loaded scenario.
@@ -458,12 +465,13 @@ def render_prompts(scenario: Scenario) -> dict[str, str]:
     Returns:
         Relative golden path to file content.
     """
+    engine = _engine(scenario)
     files: dict[str, str] = {}
     for node_id, node in scenario.nodes.items():
         state = GameState(rng_seed=0)
         state.character.name = CHARACTER_NAME
         state.current_node_id = node_id
-        files[f"prompts/{node_id}.txt"] = build_system_prompt(scenario, node, state)
+        files[f"prompts/{node_id}.txt"] = engine.system_prompt(node, state)
     return files
 
 
@@ -499,7 +507,7 @@ def render_state_prompts(
     scenario: Scenario,
     variants: tuple[tuple[str, str, dict[str, Any]], ...],
 ) -> dict[str, str]:
-    """Render ``build_system_prompt`` against hand-built states.
+    """Render the narrator's system message against hand-built states.
 
     Args:
         scenario: The loaded scenario.
@@ -509,11 +517,12 @@ def render_state_prompts(
     Returns:
         Relative golden path to file content.
     """
+    engine = _engine(scenario)
     files: dict[str, str] = {}
     for node_id, name, overrides in variants:
         node = scenario.nodes[node_id]
         state = _variant_state(node_id, overrides)
-        files[f"prompts_state/{node_id}__{name}.txt"] = build_system_prompt(scenario, node, state)
+        files[f"prompts_state/{node_id}__{name}.txt"] = engine.system_prompt(node, state)
     return files
 
 

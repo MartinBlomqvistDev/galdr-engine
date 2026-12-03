@@ -236,3 +236,58 @@ def test_kvall1_is_played_with_the_swedish_language_package():
         for turn in calls["turns"] for call in turn["calls"]
     ]
     assert users and all("[Utfall]" in text and "[Outcome]" not in text for text in users)
+
+
+def test_kvall1_prompt_has_no_english_no_calloused_no_lo_and_no_dice_numbers():
+    """Evening 1's narrator prompt comes from the composer, in Swedish only.
+
+    The ambient daylight line is still English until the guards and sources
+    are data (step 3.4), so the context line is left out of the check.
+    """
+    import asyncio
+    import re
+
+    from galdr.core.engine import GaldrEngine
+    from galdr.core.nodes import Scenario
+    from galdr.core.turn import InputEvent
+    from galdr.pkg.lang import load_lang
+    from galdr.services.mock_service import MockAIService
+
+    folder = _extra_package_dir()
+    if folder is None:
+        pytest.skip(f"{EXTRA_ENV} is not set")
+    scenario = Scenario.load_from_file(folder / KVALL1_FILE)
+    english = set(load_lang("en-GB").pack.guards.language_check.marker_words)
+
+    def words(text: str) -> set[str]:
+        return set(re.findall(r"[^\W\d_]+", text.lower()))
+
+    ai = MockAIService()
+    engine = GaldrEngine(scenario, ai, ai)
+    systems = {engine.system_prompt(n, engine.create_session()) for n in scenario.nodes.values()}
+    rolled = 0
+    for node in scenario.nodes.values():
+        state = engine.create_session(rng_seed=4)
+        state.current_node_id = node.id
+        system = engine.system_prompt(node, state)
+        assert not words(system) & english, node.id
+        assert "calloused" not in system.lower() and "lo" not in words(system), node.id
+        for action in node.actions:
+            if action.skill_check is None:
+                continue
+            session = engine.create_session(rng_seed=4)
+            session.current_node_id = node.id
+            ai.requests.clear()
+            result = asyncio.run(
+                engine.process_turn(session.session_id, InputEvent.choose(action.id))
+            )
+            assert result.dice is not None
+            rolled += 1
+            for request in ai.requests:
+                turn = request[-1]["content"].split("\n\n")
+                turn = [part for part in turn if not part.startswith("[Ambient:")]
+                assert request[0]["content"] in systems, (node.id, action.id)
+                assert not any(ch.isdigit() for ch in "".join(turn)), (node.id, action.id)
+                assert "DC" not in request[-1]["content"]
+                assert not words("\n".join(turn)) & english, (node.id, action.id)
+    assert rolled > 0
