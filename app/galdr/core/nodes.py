@@ -353,8 +353,12 @@ class Scenario(BaseModel):
     end_nodes: list[str] = Field(default_factory=list)
 
     global_system_prompt: str = ""  # applied to every node as the base layer
+    # The engine language package the scenario is played with: every line,
+    # prompt text and matcher word the engine itself uses.
+    language: str = Field(default="en-GB", pattern=r"^[a-z]{2,3}-[A-Z]{2}$")
     # Said for input that matched no action where the policy is "listen".
-    listen_line: str = "What do you do?"
+    # None takes the language package's engine_lines.listen.
+    listen_line: str | None = None
     # Turn policy (decision 17): input that matched no action gets a generated
     # reply, the listen line or silence; a roll that leads into a node with
     # opening text is narrated briefly before the opening. Nodes can override.

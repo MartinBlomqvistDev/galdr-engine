@@ -48,6 +48,7 @@ from galdr.core.turn import (
 from galdr.ambient.context import build_ambient_context
 from galdr.geo.geofence import GeoPoint, check_proximity, calculate_reverb
 from galdr.guardrails.filter import ContentFilter
+from galdr.pkg.lang import Lang, load_lang
 from galdr.runtime.journal import TurnJournal, record_turn
 from galdr.services.interfaces import LLMService, LLMUsage, TTSService, VoiceParams
 from galdr.utils.sentence_splitter import split_sentences
@@ -55,6 +56,9 @@ from galdr.utils.sentence_splitter import split_sentences
 logger = logging.getLogger(__name__)
 
 SESSION_NOT_FOUND = "Session not found."
+
+# The fewest tokens a narrator call may write, whatever the word limit.
+MIN_NARRATOR_TOKENS = 80
 
 # The narrator's direction when the player arrives in a node without scripted
 # opening text. Kept word for word: CALLOUSED's narrator messages stay
@@ -215,6 +219,7 @@ class GaldrEngine:
         intent_llm: LLMService | None = None,
         journal: TurnJournal | None = None,
         wait_after_seconds: float | None = None,
+        lang: Lang | None = None,
     ):
         """Create an engine for one scenario.
 
@@ -228,8 +233,11 @@ class GaldrEngine:
             wait_after_seconds: Seconds without a first narrated sentence
                 before the scenario's ``wait_line`` is said to a live sink,
                 once per turn. None never says it.
+            lang: The engine language package. None loads the package for
+                the scenario's ``language``.
         """
         self.scenario = scenario
+        self.lang = lang if lang is not None else load_lang(scenario.language)
         self.sessions: dict[str, GameState] = {}
         self.llm = llm
         self.tts = tts
@@ -266,6 +274,13 @@ class GaldrEngine:
 
     def get_session(self, session_id: str) -> GameState | None:
         return self.sessions.get(session_id)
+
+    @property
+    def listen_line(self) -> str:
+        """The line that asks for the next input: the scenario's, else the language's."""
+        if self.scenario.listen_line is not None:
+            return self.scenario.listen_line
+        return self.lang.text("engine_lines.listen")
 
     # ----- The turn -----
 
@@ -589,7 +604,7 @@ class GaldrEngine:
         elif beat.kind == "listen":
             segment = Segment(
                 source=SegmentSource.AUTHORED, kind=SegmentKind.LISTEN, node_id=node.id,
-                speaker=voice.character_name, text=self.scenario.listen_line,
+                speaker=voice.character_name, text=self.listen_line,
             )
             if segment.text:
                 await self._emit(segment, None, sink)
@@ -1205,10 +1220,14 @@ class GaldrEngine:
         messages.append({"role": "user", "content": user_content})
         return messages
 
-    @staticmethod
-    def _max_tokens(node: NarrativeNode) -> int:
-        """The narrator's token limit for a node, from its word limit."""
-        return max(80, int(node.max_response_length * 1.5))
+    def _max_tokens(self, node: NarrativeNode) -> int:
+        """The narrator's token limit for a node, from its word limit.
+
+        The language package's ``tokens_per_word`` (in tenths) converts words
+        to tokens, never below ``MIN_NARRATOR_TOKENS``.
+        """
+        tokens = node.max_response_length * self.lang.pack.tokens_per_word // 10
+        return max(MIN_NARRATOR_TOKENS, tokens)
 
     async def _match_action(
         self,
