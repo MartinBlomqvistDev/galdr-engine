@@ -113,6 +113,9 @@ UnmatchedInput = Literal["generate", "listen", "silence"]
 # What the narrator's user message holds: today's dice narrative with totals
 # and the player's line twice ("legacy"), or the resolved outcome in words.
 NarratorInput = Literal["legacy", "outcome"]
+# The one language the legacy composer's prompt is written for: it demands
+# English and names Calloused, so no scenario in another language may use it.
+LEGACY_LANGUAGE = "en-GB"
 
 ConsequenceType = Literal[
     "set_flag", "add_item", "remove_item", "modify_hp", "modify_pressure",
@@ -429,6 +432,27 @@ class Scenario(BaseModel):
         if not (LANG_ROOT / language / "lang.yaml").is_file():
             raise ValueError(f"there is no engine language package for {language}")
         return language
+
+    @model_validator(mode="after")
+    def _check_legacy_language(self) -> Scenario:
+        """Stop the load when a scenario outside English would get the legacy prompt.
+
+        The legacy composer is the engine's original prompt, which demands
+        English and names Calloused, so it is only for ``LEGACY_LANGUAGE``.
+
+        Returns:
+            The scenario unchanged.
+
+        Raises:
+            ValueError: ``narrator_input`` is ``legacy`` and ``language`` is
+                another language.
+        """
+        if self.narrator_input == "legacy" and self.language != LEGACY_LANGUAGE:
+            raise ValueError(
+                "narrator_input legacy is the engine's original English prompt; "
+                f"a {self.language} scenario needs narrator_input: outcome"
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_references(self) -> Scenario:
