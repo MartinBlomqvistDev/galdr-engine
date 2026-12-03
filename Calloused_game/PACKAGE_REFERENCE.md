@@ -493,6 +493,7 @@ The output guards' words in this language.
 | `safety_floor_stems` | list of text | required | Stems the safety floor blocks. |
 | `contradiction` | [Contradiction] | required | Stems for the outcome guards. |
 | `language_check` | [LanguageCheck] | required | The language guard. |
+| `overlap_words` | whole number | required | Words in a row that make a sentence an overlap with the narrator's direction or with a `never_reveal` text (the whole text when it is shorter). |
 
 ### LanguageCheck
 
@@ -502,6 +503,7 @@ How the language guard recognizes this language.
 | --- | --- | --- | --- |
 | `marker_words` | list of text | required | Common words of the language. |
 | `min_share_permille` | whole number | required | Lowest share of marker words. |
+| `min_words` | whole number | required | Fewest words in a sentence before its language is judged. |
 
 ### ListJoin
 

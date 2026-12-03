@@ -41,7 +41,6 @@ from galdr.core.turn import (
 )
 from galdr.ambient.context import build_ambient_context
 from galdr.geo.geofence import GeoPoint, check_proximity, calculate_reverb
-from galdr.guardrails.filter import ContentFilter
 from galdr.pkg.lang import Lang, load_lang
 from galdr.pkg.schemas import Matcher
 from galdr.regi.composer import (
@@ -50,6 +49,7 @@ from galdr.regi.composer import (
     outcome_turn_slots,
     scenario_direction,
 )
+from galdr.regi.guards import GuardKind, GuardSpec, ReplyGuard, guard_sentences
 from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
 from galdr.runtime.journal import TurnJournal, record_turn
 from galdr.services.interfaces import LLMService, LLMUsage, TTSService, VoiceParams
@@ -618,7 +618,11 @@ class GaldrEngine:
                 delay_seconds=beat.delay_seconds,
             )
             spoken: list[str] = []
-            stream = self._sentences(node, messages, spoken, result)
+            resolution = result.resolution
+            unresolved = (
+                beat.kind == "reply" and resolution is not None and resolution.action is None
+            )
+            stream = self._sentences(node, messages, spoken, result, unresolved)
             if sink is not None and self._wait_line_due(result):
                 stream = self._wait_line_first(stream, node, result)
             await self._emit(segment, stream, sink)
@@ -660,49 +664,52 @@ class GaldrEngine:
         messages: list[dict[str, str]],
         spoken: list[str],
         result: TurnResult,
+        unresolved: bool = False,
     ) -> AsyncIterator[str]:
-        """Stream the narrator's answer sentence by sentence through the guard.
+        """Stream the narrator's answer sentence by sentence through the guards.
 
-        Each sentence is checked by the content filter (the language package's
-        safety floor and the node's ``forbidden_topics``) before it is yielded. A blocked
-        sentence is replaced by the fallback line (``fallback_line``), or
-        dropped when that is empty, and the event is logged and added to the
-        result.
-        When the model fails before anything was yielded, the fallback line
-        is yielded instead; when it fails later, nothing is added.
+        Each sentence passes the output guards of ``galdr.regi.guards``
+        before it is yielded: the language package's safety floor, the node's
+        ``forbidden_topics``, overlap with the system message, numbers,
+        the language check, an outcome told after input that resolved
+        nothing, and the node's word cap at a sentence boundary. A stopped
+        sentence is replaced by the fallback line (``fallback_line``) once
+        in the answer, or dropped when that is empty, and the event is logged
+        and added to the result. When the model fails before anything was
+        yielded, the fallback line is yielded instead; when it fails later,
+        nothing is added.
 
         Args:
             node: The node being narrated.
-            messages: The narrator's message list.
+            messages: The narrator's message list, system message first.
             spoken: Filled with every sentence yielded, in order.
-            result: The turn result; guard events and filter time are added.
+            result: The turn result; guard events and guard time are added.
+            unresolved: Whether the answer follows player input that
+                resolved no action.
 
         Yields:
             Sentences ready for speech.
         """
-        content_filter = ContentFilter(
-            self.lang.pack.guards.safety_floor_stems, node.forbidden_topics, self.lang.pack.matcher
-        )
+        guard = ReplyGuard(self.lang, GuardSpec(
+            max_words=node.max_response_length,
+            forbidden_topics=node.forbidden_topics,
+            direction=[messages[0]["content"]] if messages else [],
+            action_labels=[action.label for action in node.actions],
+            unresolved=unresolved,
+        ))
+
+        def stopped(kind: GuardKind, sentence: str) -> None:
+            logger.warning("Guard %s stopped a sentence in %s", kind, node.id)
+            result.guard_events.append(GuardEvent(kind=kind, node_id=node.id, sentence=sentence))
+
         result.usage.llm_calls += 1
         sentences = split_sentences(
             self._text_chunks(messages, self._max_tokens(node), result),
             self.lang.pack.sentence_split.abbreviations,
         )
+        guarded = guard_sentences(sentences, guard, self.fallback_line, stopped)
         try:
-            async for sentence in sentences:
-                t0 = time.perf_counter()
-                checked = content_filter.check(sentence)
-                result.step_latencies["content_filter"] += (time.perf_counter() - t0) * 1000
-                if checked.passed:
-                    sentence = checked.text
-                else:
-                    logger.warning("Guard %s replaced a sentence in %s", checked.reason, node.id)
-                    result.guard_events.append(
-                        GuardEvent(kind=checked.reason, node_id=node.id, sentence=sentence)
-                    )
-                    sentence = self.fallback_line
-                    if not sentence:
-                        continue
+            async for sentence in guarded:
                 spoken.append(sentence)
                 yield sentence
         except Exception as exc:
@@ -713,7 +720,8 @@ class GaldrEngine:
                     spoken.append(fallback)
                     yield fallback
         finally:
-            await sentences.aclose()
+            await guarded.aclose()
+            result.step_latencies["content_filter"] += guard.elapsed_ms
 
     def _wait_line_due(self, result: TurnResult) -> bool:
         """Whether a late first sentence to a live sink gets the wait line now.

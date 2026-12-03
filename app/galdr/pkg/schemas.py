@@ -867,6 +867,9 @@ class LanguageCheck(StrictModel):
 
     marker_words: list[Text] = Field(min_length=1, description="Common words of the language.")
     min_share_permille: int = Field(ge=0, le=1000, description="Lowest share of marker words.")
+    min_words: int = Field(
+        ge=1, description="Fewest words in a sentence before its language is judged.",
+    )
 
 
 class Guards(StrictModel):
@@ -877,6 +880,13 @@ class Guards(StrictModel):
     )
     contradiction: Contradiction = Field(description="Stems for the outcome guards.")
     language_check: LanguageCheck = Field(description="The language guard.")
+    overlap_words: int = Field(
+        ge=1,
+        description=(
+            "Words in a row that make a sentence an overlap with the narrator's direction or "
+            "with a `never_reveal` text (the whole text when it is shorter)."
+        ),
+    )
 
 
 class LangPackFile(StrictModel):

@@ -135,15 +135,6 @@ def test_a_game_can_add_a_stem_and_never_remove_one(tmp_path):
     assert load("sv-SE").pack.guards.safety_floor_stems == engine_floor
 
 
-def test_truncation():
-    f = ContentFilter(FLOOR)
-    long_text = " ".join(["ord"] * 600)
-    result = f.check(long_text)
-    assert result.passed is True
-    assert result.truncated is True
-    assert len(result.text.split()) < 600
-
-
 def test_a_game_package_adds_floor_stems_in_its_language_file(tmp_path):
     import shutil
 

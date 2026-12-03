@@ -24,7 +24,8 @@ Both catch word choice, not meaning, and can give false alarms; a rewording
 with other words passes.
 
 A blocked sentence carries no replacement text: the engine decides what is
-said instead.
+said instead. A long sentence is never cut here; the word cap in
+``galdr.regi.guards`` ends an answer at a sentence boundary.
 """
 
 from __future__ import annotations
@@ -141,11 +142,6 @@ class ContentFilter:
             if all(pattern.search(text) for pattern in patterns):
                 logger.info("A forbidden topic matched: %s", topic)
                 return FilterResult(passed=False, reason=FORBIDDEN_TOPIC)
-        word_count = len(text.split())
-        if word_count > 500:
-            logger.info(f"Response too long ({word_count} words), truncating")
-            truncated = " ".join(text.split()[:300]) + "..."
-            return FilterResult(passed=True, text=truncated, truncated=True)
         return FilterResult(passed=True, text=text)
 
 
@@ -156,11 +152,9 @@ class FilterResult:
         passed: Whether the sentence may be spoken.
         text: The sentence when it passed, else empty.
         reason: Why it was blocked: ``safety_floor`` or ``forbidden_topic``.
-        truncated: Whether an overlong sentence was cut.
     """
 
-    def __init__(self, passed: bool, text: str = "", reason: str = "", truncated: bool = False):
+    def __init__(self, passed: bool, text: str = "", reason: str = ""):
         self.passed = passed
         self.text = text if passed else ""
         self.reason = reason
-        self.truncated = truncated
