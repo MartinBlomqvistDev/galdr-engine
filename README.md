@@ -314,3 +314,7 @@ Two earlier errors, kept because the corrections are the useful part:
   above uses the measured first synthesis of every turn.
 
 Full design reasoning in [app/ARCHITECTURE.md](app/ARCHITECTURE.md).
+
+## Copyright
+
+Copyright 2026 Martin Blomqvist. All rights reserved. No licence is granted to use, copy, modify or distribute this code. For licensing, contact Martin Blomqvist on LinkedIn: https://www.linkedin.com/in/martin-blomqvist
