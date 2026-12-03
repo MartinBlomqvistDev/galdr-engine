@@ -173,3 +173,38 @@ def test_websocket_responses_carry_checkpoint_and_end(monkeypatch):
         last = response(ws)
     assert (first["checkpoint"], first["ended"]) == (False, False)
     assert (last["node_id"], last["checkpoint"], last["ended"]) == ("end", True, True)
+
+
+def test_websocket_audio_errors_have_a_code_and_the_scenario_language(monkeypatch):
+    import base64
+
+    from fastapi.testclient import TestClient
+
+    from galdr import main
+    from tests.test_turn_rules import _chain_scenario
+
+    scenario = _chain_scenario()
+    scenario.language = "sv-SE"
+    _, engine = _client(scenario)
+    monkeypatch.setattr(main, "engine", engine)
+    sid = engine.create_session().session_id
+    client = TestClient(main.app)
+    audio = {"type": "audio", "data": base64.b64encode(b"x").decode()}
+
+    async def heard_nothing(audio_bytes: bytes) -> str:
+        return ""
+
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.send_json(audio)  # the mock model cannot transcribe at all
+        failed = ws.receive_json()
+        monkeypatch.setattr(engine.llm, "transcribe", heard_nothing, raising=False)
+        ws.send_json(audio)
+        empty = ws.receive_json()
+    assert failed == {
+        "type": "error", "code": "audio_failed", "message": "Ljudbearbetningen misslyckades.",
+    }
+    assert empty == {
+        "type": "error",
+        "code": "transcription_failed",
+        "message": "Kunde inte transkribera ljudet.",
+    }

@@ -15,6 +15,11 @@ Protocol (both sides use JSON):
     {"type": "dice_roll",  "ability": "...", "roll": N, "dc": N, ...}
     {"type": "state",      "character": "...", "hp": N, ...}
     {"type": "error",      "message": "..."}
+    {"type": "error",      "code": "transcription_failed", "message": "..."}
+
+An audio message that cannot be transcribed answers with the code
+``transcription_failed`` or ``audio_failed`` and a message from the
+scenario's language package.
 """
 
 from __future__ import annotations
@@ -109,16 +114,10 @@ async def handle_websocket(
                         response = await engine.process_input(session_id, text, lat, lon)
                         await _send_response(websocket, response)
                     else:
-                        await websocket.send_json({
-                            "type": "error",
-                            "message": "Kunde inte transkribera ljudet",
-                        })
+                        await websocket.send_json(_error(engine, "transcription_failed"))
                 except Exception as e:
                     logger.error(f"Audio processing error: {e}")
-                    await websocket.send_json({
-                        "type": "error",
-                        "message": "Ljudbearbetning misslyckades",
-                    })
+                    await websocket.send_json(_error(engine, "audio_failed"))
 
             elif msg_type == "state":
                 state = engine.get_session(session_id)
@@ -136,6 +135,19 @@ async def handle_websocket(
     except Exception as e:
         logger.error(f"WebSocket error: {e}")
         manager.disconnect(session_id)
+
+
+def _error(engine: GaldrEngine, code: str) -> dict[str, str]:
+    """An error message with its code and its text in the scenario's language.
+
+    Args:
+        engine: The engine, which holds the language package.
+        code: A key under ``errors`` in the language package.
+
+    Returns:
+        The message to send.
+    """
+    return {"type": "error", "code": code, "message": engine.lang.text(f"errors.{code}")}
 
 
 async def _send_response(websocket: WebSocket, response) -> None:
