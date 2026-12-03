@@ -31,10 +31,15 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-4o"
 
-    # Server
-    host: str = "0.0.0.0"
+    # Server. Loopback only by default: the server has no authentication and
+    # every request can spend money on the model and speech APIs.
+    host: str = "127.0.0.1"
     port: int = 8000
     debug: bool = False
+    # Origins allowed to call the API from a browser on another origin, as a
+    # JSON list in .env, e.g. CORS_ORIGINS=["http://localhost:5173"]. Empty
+    # allows none; the bundled web client is served from the same origin.
+    cors_origins: list[str] = Field(default_factory=list)
 
     # Database
     database_url: str = ""
