@@ -1,0 +1,62 @@
+# Format 1 description, not read by the engine:
+#   The system detects the player as the closest MC descendant. Cannot authenticate — census
+#   479/480. Player is now in the log. One action: leave → the_ascent.
+schema: galdr/scene@2
+id: proximity_auth
+title: Prologue — System Detection
+present: [narrator]
+voices: {narrator: narrator_8}
+max_words: 60
+direction: |-
+  Scene: screens respond as the player moves.
+  Directives:
+  — Read verbatim: CLOSEST MC DESCENDANT DETECTED. AUTHENTICATION PENDING. CENSUS DISCREPANCY: 479/480. STARTUP AUTHORIZATION SUSPENDED.
+  — The system found the player. Cannot proceed. The count is still wrong. One unit short.
+  — Not a threat. A database entry. A logged presence. The facility knows a descendant was here.
+  — The machine has been waiting 50,000 years for someone to stand exactly here. This is as far as it can go without the count completing.
+  — One action: leave.
+legacy:
+  biome:
+    name: Ancestor Facility
+    description: Underground. Console chamber. The system has logged a presence. Terminal remains blocked.
+    ambient_tags:
+    - screens active
+    - hum unchanged
+    - the system knows you were here
+    - no alarm
+    - bureaucratic notation
+    pressure_base: 2
+opening:
+- narrator: 'The screens shift while you are still in the room. CLOSEST MC DESCENDANT DETECTED. AUTHENTICATION
+    PENDING. CENSUS DISCREPANCY: 479/480. STARTUP AUTHORIZATION SUSPENDED. The system found you. It cannot
+    proceed — the count is still wrong. One unit short. It has logged that a descendant was here. It cannot
+    do anything else with that. Not yet.'
+forbidden_topics: [sex, religion]
+unmatched_input: listen
+actions:
+- id: leave
+  label: Leave
+  narration: Player wants to leave, go, find an exit, move on, head out, get out of here, return, walk
+    away, look for a way out. Any expression of wanting to be elsewhere or done with this room.
+  do:
+  - add: {counter.vikt_constitution: 5}
+  - {goto: the_ascent}
+- id: try_to_force_the_terminal
+  label: 'Force the terminal: override, smash, find a bypass'
+  narration: Player explicitly describes physically striking, hitting, smashing, prying, or jamming the
+    terminal hardware. Requires clear violent or forceful physical contact language directed at the terminal.
+    Looking for an exit, swearing, walking away, or expressing frustration does NOT match this.
+  do:
+  - set: {flag.tried_to_force_terminal: true}
+  - add: {counter.vikt_strength: 15}
+  - {goto: terminal_resistance}
+- id: read_the_screen
+  label: Stay — read every line of the screen
+  narration: Player reads the terminal output carefully, processes the message, reacts to being logged,
+    asks the system something verbally without touching it. Any input that does not clearly match physically
+    forcing the terminal or leaving.
+  do:
+  - add: {counter.vikt_intelligence: 3}
+on_enter:
+- set: {flag.system_detected_player: true}
+- add: {counter.pressure: 1}

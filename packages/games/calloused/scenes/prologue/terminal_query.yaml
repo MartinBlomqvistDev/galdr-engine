@@ -1,0 +1,50 @@
+# Format 1 description, not read by the engine:
+#   Player spoke directly to the terminal. The system logged it and responded — not warmly,
+#   not hostilely. With completeness. 50,000 years of waiting for exactly the right
+#   condition. LLM-narrated for TTFA benchmarking.
+schema: galdr/scene@2
+id: terminal_query
+title: Prologue — Speaking to the System
+present: [narrator]
+voices: {narrator: narrator_10}
+max_words: 80
+direction: |-
+  Scene: player has spoken to the terminal — asked it a question, given it a command, said something.
+  SETTING LOCK: This is a sealed, precision-engineered underground facility. Ceramic floors, smooth engineered walls, constant 20°C. No stone, no murals, no cracks, no ruins, no morning light. Only describe the terminal, its screens, the console chamber. Do not describe or invent anything outside the terminal interface.
+  Directives:
+  — The system responds. Not warmth. Not hostility. Bureaucratic completeness.
+  — Whatever the player said: registered as unrecognized input type. The system cannot help without authentication. It cannot proceed without the census resolving. It has waited 50,000 years.
+  — The screen still reads: MAINTENANCE INTERFACE ACTIVE. OPERATOR AUTHENTICATION REQUIRED. CENSUS DISCREPANCY: 479/480 REGISTERED UNITS. STARTUP AUTHORIZATION SUSPENDED.
+  — Choose one of these terminal responses based on what the player might have asked:
+    • Help query: the system returns a help index — startup conditions, authentication requirements, census definition. Cold, complete.
+    • Direct question about the count: the system states the discrepancy flatly. 479 registered. 480 required. Authorization suspended until discrepancy resolves.
+    • Command attempt: COMMAND UNRECOGNIZED. OPERATOR AUTHENTICATION REQUIRED.
+    • Greeting or emotional statement: INPUT LOGGED. AUTHENTICATION REQUIRED TO PROCEED.
+  — Two or three sentences. The screen does not change. The system has nothing else to offer.
+legacy:
+  biome:
+    name: Ancestor Facility
+    description: Underground. Console chamber. The terminal that has been waiting 50,000 years.
+    ambient_tags:
+    - terminal response
+    - bureaucratic completeness
+    - census 479/480
+    - 50,000-year patience
+    - the system cannot proceed
+    pressure_base: 2
+forbidden_topics: [sex, religion]
+actions:
+- id: continue
+  label: Move on
+  narration: 'Player is done with the terminal and wants to leave: go, exit, move on, head back, go to
+    another room, proceed, leave, look elsewhere. Any expression of movement away from the terminal or
+    desire to be elsewhere.'
+  do:
+  - {goto: proximity_auth}
+- id: ask_more
+  label: Ask it something else
+  narration: Player specifically addresses the terminal screen with a new direct question or command.
+    Requires input clearly directed at the terminal interface itself. Does NOT match movement, leaving,
+    going to another room, looking around the space, or any input not addressed to the screen.
+  do:
+  - add: {counter.vikt_intelligence: 5}

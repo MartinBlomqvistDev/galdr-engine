@@ -1,0 +1,57 @@
+# Format 1 description, not read by the engine:
+#   Player tried to force, smash, or bypass the terminal. The system logged a non-conforming
+#   physical input and continued. No alarm. No response. No security. The screen is
+#   unchanged. LLM-narrated (no opening_text) — generates [STREAM TTFA] measurement data.
+schema: galdr/scene@2
+id: terminal_resistance
+title: 'Prologue — Terminal: Unresponsive'
+present: [narrator]
+voices: {narrator: narrator_9}
+max_words: 45
+direction: |-
+  Scene: player just tried something at the terminal — forced it, smashed it, pried a fragment loose, jammed something into it, whatever they did.
+  Directives:
+  — Acknowledge what the player specifically did. The housing is dented. A fragment is gone. Words were shouted. Name what happened.
+  — The terminal did not yield. It logged the interaction and continued. Screen still reads: MAINTENANCE INTERFACE ACTIVE. OPERATOR AUTHENTICATION REQUIRED. CENSUS DISCREPANCY: 479/480 REGISTERED UNITS. STARTUP AUTHORIZATION SUSPENDED.
+  — No alarm. No security response. This system does not have threat protocols for someone hitting a panel or prying off casing. It has been waiting 50,000 years for a census count. A dent, a missing fragment, urination — irrelevant to that calculation.
+  — If player has Console Fragment in inventory: the housing has a gap now. The system logged it as MAINTENANCE_REQUIRED. It has been logging MAINTENANCE_REQUIRED items for 50,000 years.
+  — Life support still runs. The Ancestors still breathe. The count is still 479 of 480.
+  — Cold. Specific. Not punishing — just complete in its indifference.
+  — Two to four sentences. End on the system's patience outlasting whatever the player tried.
+legacy:
+  biome:
+    name: Ancestor Facility
+    description: Underground. Console chamber. The terminal that cannot be forced.
+    ambient_tags:
+    - structural hum unchanged
+    - screen unchanged
+    - the system does not care
+    - logged and irrelevant
+    pressure_base: 2
+forbidden_topics: [sex, religion]
+actions:
+- id: leave
+  label: Leave
+  narration: Nothing more to do here. Not yet.
+  do:
+  - add: {counter.vikt_constitution: 5}
+  - {goto: the_ascent}
+- id: take_fragment
+  label: Pry a fragment loose from the housing
+  narration: Force a piece free from the console casing. 50,000 years old. Still sharp.
+  available_when: not flag.took_console_fragment
+  do:
+  - grant:
+      name: Console Fragment
+      description: A shard of the operations terminal housing. Dense ceramic-composite, 50,000 years old.
+        The edges are sharp enough to cut. The housing has a gap now. The system logged it as MAINTENANCE_REQUIRED
+        and continued.
+  - set: {flag.took_console_fragment: true}
+  - add: {counter.vikt_dexterity: 5}
+- id: keep_trying
+  label: Keep at it — there must be something
+  narration: 'Player keeps working at the terminal: examining the damage they caused, trying another approach,
+    reacting to the system''s indifference. Any input that does not clearly match leaving or prying the
+    fragment free.'
+  do:
+  - add: {counter.vikt_intelligence: 3}

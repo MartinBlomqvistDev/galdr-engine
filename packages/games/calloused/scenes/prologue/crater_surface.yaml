@@ -1,0 +1,54 @@
+# Format 1 description, not read by the engine:
+#   Player surfaces near the original crack. Lo is right where the player left them — at the
+#   crack, looking down. The Cleft on the horizon, INTACT. Lo turns when they hear the
+#   player surface.
+schema: galdr/scene@2
+id: crater_surface
+title: Prologue — The Surface
+present: [narrator]
+voices: {narrator: narrator_2}
+max_words: 80
+direction: |-
+  Scene: player surfaces from the maintenance shaft exit.
+  Directives:
+  — Open air. UV. Obsidian. The scale of the basin.
+  — The exit is near where the player fell through — the maintenance shaft runs close to the entry crack.
+  — Lo is exactly where the player left them. At the crack. Frantically looking down into it. Lo did not move.
+  — The Cleft is on the horizon. INTACT. Still there. The same as when they came.
+  — Lo hears the surface panel open. Lo turns.
+  — The world above is the same world it was when the player fell through. Nothing changed up here.
+  — End on Lo turning to face the player. Whatever the player carries from below is still entirely internal.
+legacy:
+  biome:
+    name: Glass Crater Basin
+    description: 40km of obsidian. Open sky. Lo at the crack. The Cleft intact on the horizon.
+    ambient_tags:
+    - open air
+    - obsidian
+    - The Cleft on the horizon — intact
+    - Lo at the crack
+    - Lo turning
+    pressure_base: 1
+opening:
+- narrator: The panel gives. Open air. UV-bright. The obsidian. The exit is close to where you went through
+    — you can see the fracture in the floor from here. Lo is at the crack. Crouching over it, looking
+    down. They hear the panel. They turn. The Cleft is on the horizon where it has always been. Still
+    there.
+forbidden_topics: [sex, religion]
+unmatched_input: listen
+actions:
+- id: face_lo
+  label: Face Lo
+  narration: Lo is already turning. Reading what came back up.
+  do:
+  - set: {flag.faced_lo: true}
+  - {goto: lo_aftermath}
+- id: take_in_the_surface
+  label: Take a breath — the open air, the horizon
+  narration: 'Player takes in being back on the surface: the UV, the obsidian, the scale, the Cleft on
+    the horizon. Not ready to face Lo yet; needs a beat before turning.'
+  do:
+  - add: {counter.vikt_wisdom: 3}
+on_enter:
+- set: {flag.saw_the_ancestors: true}
+- add: {counter.besok_crater_surface: 1}

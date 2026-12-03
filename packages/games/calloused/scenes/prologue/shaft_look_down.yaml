@@ -1,0 +1,42 @@
+# Format 1 description, not read by the engine:
+#   Player pauses at the top of the maintenance shaft before surfacing. Looking back down.
+#   The facility geometry from above. LLM-narrated for TTFA benchmarking.
+schema: galdr/scene@2
+id: shaft_look_down
+title: Prologue — Looking Back
+present: [narrator]
+voices: {narrator: narrator_13}
+max_words: 40
+direction: |-
+  Scene: player is at the top of the maintenance shaft, looking back down before closing the panel.
+  Directives:
+  — The shaft runs straight down. From above: facility geometry visible. Cold blue light far below — the cryo room glow. The hum still audible from here.
+  — Distance gives scale. The floor is far below. The Ancestors are still breathing down there.
+  — The player is the only thing that moved in this facility in 50,000 years.
+  — Two sentences. The weight of leaving. End before the panel closes.
+legacy:
+  biome:
+    name: Ancestor Facility
+    description: The maintenance shaft from above. The facility glow below.
+    ambient_tags:
+    - shaft geometry
+    - facility glow below
+    - hum still audible
+    - the Ancestors still breathing
+    - closure
+    pressure_base: 2
+forbidden_topics: [sex, religion]
+actions:
+- id: surface_now
+  label: Surface
+  narration: Close the panel. Out.
+  do:
+  - {goto: crater_surface}
+- id: look_longer
+  label: Look longer — not ready to close it
+  narration: Player keeps looking down the shaft, not ready to close the panel and surface. Taking in
+    the facility geometry, the cold blue glow far below, the weight of leaving.
+  do:
+  - add: {counter.vikt_wisdom: 3}
+on_enter:
+- set: {flag.looked_back_down: true}

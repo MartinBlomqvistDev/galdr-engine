@@ -1,0 +1,44 @@
+# Format 1 description, not read by the engine:
+#   The unit isn't a blade drone. It is a tiny, indestructible ceramic brick — knee-high,
+#   aggressively indifferent — that rams the player's shin at full cleaning speed, shoves
+#   against their ankle like an angry beetle, then skews past and resumes its circuit. No HP
+#   damage. +1 Pressure. The injury is a deeply bruised leg. The horror was a
+#   floor-scrubber. Auto-advances to cryo_room.
+schema: galdr/scene@2
+id: dark_wounded
+title: Prologue — The Roomba
+present: [narrator]
+voices: {narrator: narrator_5}
+max_words: 60
+direction: |-
+  Scene: the player failed to avoid or stop the unit.
+  Directives:
+  — The unit did not register the player as an interruption. It registered an obstacle and navigated around it.
+  — If charge failed: player overshot entirely in the dark — the unit is so small they missed. They tripped over its low chassis and hit the floor. Then the unit rammed their shin on its way past.
+  — If panel failed: player was still searching the wall when the unit completed its circuit and hit them.
+  — The injury: a solid ceramic block the size of a boot hitting a shin at cleaning speed. THUD. It does not stop — it pushes against the ankle like an angry beetle, then skews sideways and continues its circuit.
+  — The player is left on the floor, nursing a bruised leg, in the dark, having just lost a fight with an ancient vacuum cleaner.
+  — No drama. The unit is already gone. Its whirring fades down the corridor.
+  — Pressure increases. Player gets up. Moves on.
+legacy:
+  biome:
+    name: Ancestor Facility
+    description: Underground. The corridor. The unit still on its circuit somewhere ahead.
+    ambient_tags:
+    - engineered air
+    - ceramic floor
+    - mechanical whirring fading
+    - bruised shin
+    - the unit does not care
+    pressure_base: 2
+opening:
+- narrator: Something low and solid hits your shin at full speed. THUD. It does not stop — it pushes against
+    your ankle, an angry insistent pressure, until it skews sideways and continues its circuit. The whirring
+    fades down the corridor. You are on the floor. Your leg is throbbing. In the dark, somewhere ahead,
+    the sound resumes its patient, ancient route. You get up.
+forbidden_topics: [sex, religion]
+unmatched_input: listen
+route: {goto: cryo_room, pause: 3.0}
+on_enter:
+- set: {flag.bruised_by_unit: true}
+- add: {counter.pressure: 1}

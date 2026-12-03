@@ -1,0 +1,58 @@
+# Format 1 description, not read by the engine:
+#   Player at a single cryo-pod, face to glass. A human being behind glass, breathing,
+#   sleeping for 50,000 years. The ceramic registration disc. LLM-narrated for TTFA
+#   benchmarking.
+schema: galdr/scene@2
+id: pod_close_look
+title: Prologue — One Face
+present: [narrator]
+voices: {narrator: narrator_6}
+max_words: 80
+direction: |-
+  Scene: player is at one pod, face close to the glass.
+  Directives:
+  — A human face behind the glass. Fine features, pale, perfectly preserved. Slightly different from anyone the player has ever seen — 50,000 years of lineage separates this figure from the surface world.
+  — The glass is cold. Very slightly fogged with the exhale cycle — the figure is breathing. Slowly. Once every fifteen seconds, approximately.
+  — In the headrest housing: a ceramic disc. Registration number. Engraved, not stamped.
+  — The figure does not know the player is here. Does not know 50,000 years have passed. Does not know anything.
+  — Do not use the word 'ancestor'. Do not explain what they are. The player is looking at a sleeping human being.
+  — Two sentences. The face first, the disc second.
+  — Two actions: take the disc, or leave.
+legacy:
+  biome:
+    name: Ancestor Facility
+    description: Underground. The cryo room. One pod. One face through cold glass.
+    ambient_tags:
+    - cold glass
+    - preserved figure
+    - slow breathing
+    - ceramic registration disc
+    - 50,000 years of sleep
+    pressure_base: 2
+forbidden_topics: [sex, religion]
+actions:
+- id: take_the_disc
+  label: Take the ceramic disc
+  narration: Pry the registration disc from the headrest housing.
+  do:
+  - grant:
+      name: Cryo-Pod Seal
+      description: Ceramic registration disc from a cryo-pod headrest housing. 50,000 years old. Pristine.
+        The pod it came from still holds a sleeping figure.
+  - set: {flag.took_registration_disc: true}
+  - set: {flag.saw_an_ancestor: true}
+  - {goto: console_chamber}
+- id: stay_and_look
+  label: Stay. Keep looking.
+  narration: Player is not ready to leave. Still at the glass — reacting, asking questions, examining
+    the face or the housing more carefully, processing what they are seeing. Any input that does not clearly
+    match taking the disc or leaving.
+  do:
+  - add: {counter.vikt_wisdom: 5}
+- id: leave_it
+  label: Leave it. Just look.
+  narration: Look. Don't take. Move on.
+  do:
+  - set: {flag.saw_an_ancestor: true}
+  - add: {counter.vikt_wisdom: 5}
+  - {goto: console_chamber}

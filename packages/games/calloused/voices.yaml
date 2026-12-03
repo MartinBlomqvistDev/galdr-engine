@@ -1,0 +1,89 @@
+schema: galdr/voices@2
+voices:
+  narrator:
+    tempo: 0.95
+    reverb: 0.2
+    bind:
+      mock: {voice: narrator}
+  narrator_2:
+    tempo: 0.9
+    reverb: 0.05
+    bind:
+      mock: {voice: narrator_2}
+  narrator_3:
+    tempo: 0.82
+    reverb: 0.45
+    emotion: whisper
+    bind:
+      mock: {voice: narrator_3}
+  narrator_4:
+    tempo: 0.85
+    pitch: -0.1
+    reverb: 0.5
+    bind:
+      mock: {voice: narrator_4}
+  narrator_5:
+    tempo: 0.85
+    pitch: -0.05
+    reverb: 0.35
+    emotion: whisper
+    bind:
+      mock: {voice: narrator_5}
+  narrator_6:
+    tempo: 0.95
+    reverb: 0.2
+    emotion: nostalgic
+    bind:
+      mock: {voice: narrator_6}
+  narrator_7:
+    tempo: 0.9
+    reverb: 0.3
+    emotion: nostalgic
+    bind:
+      mock: {voice: narrator_7}
+  narrator_8:
+    tempo: 0.82
+    pitch: -0.05
+    reverb: 0.3
+    emotion: whisper
+    bind:
+      mock: {voice: narrator_8}
+  narrator_9:
+    tempo: 0.85
+    pitch: -0.05
+    reverb: 0.3
+    emotion: whisper
+    bind:
+      mock: {voice: narrator_9}
+  narrator_10:
+    tempo: 0.9
+    reverb: 0.25
+    bind:
+      mock: {voice: narrator_10}
+  narrator_11:
+    tempo: 0.95
+    reverb: 0.1
+    bind:
+      mock: {voice: narrator_11}
+  narrator_12:
+    tempo: 0.9
+    reverb: 0.06
+    bind:
+      mock: {voice: narrator_12}
+  narrator_13:
+    tempo: 0.88
+    reverb: 0.4
+    bind:
+      mock: {voice: narrator_13}
+  narrator_14:
+    tempo: 0.88
+    reverb: 0.05
+    emotion: warm
+    bind:
+      mock: {voice: narrator_14}
+  narrator_15:
+    tempo: 0.88
+    reverb: 0.08
+    emotion: warm
+    bind:
+      mock: {voice: narrator_15}

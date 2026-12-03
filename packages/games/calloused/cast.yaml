@@ -1,0 +1,2 @@
+schema: galdr/cast@2
+narrator: {name: Narrator, voice: narrator}

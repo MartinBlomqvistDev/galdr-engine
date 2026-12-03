@@ -1,0 +1,56 @@
+schema: galdr/state@2
+counters:
+  pressure: {start: 0, min: 0, max: 10}
+  lo_trust: {start: 3, min: 0, max: 5}
+  vikt_wisdom: {start: 0, min: 0, max: 100000}
+  vikt_charisma: {start: 0, min: 0, max: 100000}
+  vikt_dexterity: {start: 0, min: 0, max: 100000}
+  vikt_strength: {start: 0, min: 0, max: 100000}
+  vikt_intelligence: {start: 0, min: 0, max: 100000}
+  vikt_constitution: {start: 0, min: 0, max: 100000}
+  # Glass Crater Basin
+  besok_crater_investigation: {start: 0, min: 0, max: 100000}
+  # Ancestor Facility
+  besok_facility: {start: 0, min: 0, max: 100000}
+  # Ancestor Facility — Console Chamber
+  besok_console_chamber: {start: 0, min: 0, max: 100000}
+  # Glass Crater — Surface
+  besok_crater_surface: {start: 0, min: 0, max: 100000}
+flags:
+  felt_the_void: {type: bool, default: false}
+  no_warning: {type: bool, default: false}
+  lo_heard_you_go: {type: bool, default: false}
+  prologue_begun: {type: bool, default: false}
+  fell_through: {type: bool, default: false}
+  slipped_past_the_unit: {type: bool, default: false}
+  clipped_the_edge: {type: bool, default: false}
+  understood_the_pattern: {type: bool, default: false}
+  pattern_unclear: {type: bool, default: false}
+  destroyed_the_unit: {type: bool, default: false}
+  overshot_the_unit: {type: bool, default: false}
+  shut_down_the_unit: {type: bool, default: false}
+  panel_not_found: {type: bool, default: false}
+  bruised_by_unit: {type: bool, default: false}
+  cataloged_the_room: {type: bool, default: false}
+  saw_479_terminal: {type: bool, default: false}
+  spiraled_in_crash: {type: bool, default: false}
+  saw_startup_sequence: {type: bool, default: false}
+  could_not_parse_terminal: {type: bool, default: false}
+  found_worker_log: {type: bool, default: false}
+  tried_to_force_terminal: {type: bool, default: false}
+  system_detected_player: {type: bool, default: false}
+  took_console_fragment: {type: bool, default: false}
+  used_acoustic_nav: {type: bool, default: false}
+  took_registration_disc: {type: bool, default: false}
+  saw_an_ancestor: {type: bool, default: false}
+  found_maintenance_shaft: {type: bool, default: false}
+  faced_lo: {type: bool, default: false}
+  saw_the_ancestors: {type: bool, default: false}
+  told_lo_the_truth: {type: bool, default: false}
+  lo_read_silence: {type: bool, default: false}
+  stood_alone_after: {type: bool, default: false}
+  walked_the_cryo_row: {type: bool, default: false}
+  looked_back_down: {type: bool, default: false}
+  read_lo_face: {type: bool, default: false}
+  prologue_complete: {type: bool, default: false}
+  time_of_day: {type: enum, values: [morning, dawn], default: morning}

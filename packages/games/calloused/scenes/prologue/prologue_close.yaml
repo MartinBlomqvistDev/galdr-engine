@@ -1,0 +1,43 @@
+# Format 1 description, not read by the engine:
+#   Terminal checkpoint. Phase 1 begins. Ancestors sleeping. System waiting. Census 479/480.
+#   Player in the database. Cleft intact. The question forms but is not named.
+schema: galdr/scene@2
+id: prologue_close
+title: Prologue — End
+end: true
+present: [narrator]
+voices: {narrator: narrator_15}
+max_words: 60
+direction: |-
+  Scene: the crater. After whatever was said.
+  Directives:
+  — The Cleft is still on the horizon.
+  — If told_lo_the_truth: Lo is beside the player. Two people who know something the surface world does not. Lo processing — silently.
+  — If lo_read_silence: Lo turned back to the horizon. Still here. The silence was an answer Lo filed.
+  — If stood_alone: obsidian, empty. The scale of carrying this alone.
+  — End open. The question forming but not named: the Ancestors are alive. The system is waiting. The count is 479 of 480. What is the 480th? What would completing it do?
+  — Do not answer. Two sentences. Stop.
+legacy:
+  biome:
+    name: Glass Crater Basin
+    description: 40km of obsidian. The end of the prologue. Phase 1 beginning.
+    ambient_tags:
+    - obsidian
+    - open sky
+    - The Cleft on the horizon
+    - the weight of what you know
+    - Phase 1 beginning
+    pressure_base: 1
+opening:
+- narrator: The crater is the same. The obsidian is the same. The Cleft is on the horizon where it has
+    always been. The Eternal Breath is still silent. The Ancestors are sleeping in the dark below your
+    boots. The system has been waiting for 50,000 years. The count reads 479 of 480. Whatever comes next
+    starts from this.
+forbidden_topics: [sex, religion]
+unmatched_input: listen
+on_enter:
+- set: {flag.prologue_complete: true}
+- crystallize: {}
+- save:
+    slot: checkpoint
+    line: Biometrics stabilizing. Neural backup synchronized.

@@ -1,0 +1,56 @@
+# Format 1 description, not read by the engine:
+#   Player navigates back through the dark — knows the cleaning unit's timing now — finds
+#   the maintenance shaft behind a recessed panel. Rungs. Cold metal. Up. Emerges near the
+#   original crack.
+schema: galdr/scene@2
+id: the_ascent
+title: Prologue — The Ascent
+present: [narrator]
+voices: {narrator: narrator_11}
+max_words: 50
+direction: |-
+  Scene: player is leaving the facility.
+  Never end narration with a question to the player. Never prompt the player for their next action.
+  Directives:
+  - Check Narrative State flags for the corridor:
+    * destroyed_the_unit: true -> the corridor is quiet. The unit is not on its circuit. Something cracked underfoot back there and did not resume. The player navigates without listening.
+    * shut_down_the_unit: true -> quiet. The service panel is still tripped. The player moves freely.
+    * Neither flag: the unit is somewhere on its circuit in the dark. The player knows the timing now. Navigate in the gap.
+  - The entry crack above is sealed or too far. Along the wall: a recessed panel. Behind it: a vertical shaft. Rungs. Cold metal.
+  - The Ancestors still breathing below.
+  - Brief. Purposeful. End at the moment of climbing.
+legacy:
+  biome:
+    name: Ancestor Facility
+    description: Underground. Moving out. The facility continues its work behind you.
+    ambient_tags:
+    - mechanical rhythm in the dark
+    - ceramic floor
+    - shaft rungs
+    - climbing out
+    pressure_base: 2
+forbidden_topics: [sex, religion]
+actions:
+- id: surface
+  label: Surface
+  narration: 'Player commits to surfacing: climbing, going up, heading out, leaving, going home, pushing
+    through, any expression of upward movement or departure from the facility. Matches even indirect phrasing
+    like ''I run for home'' or ''I climb none the wiser''.'
+  do:
+  - add: {counter.vikt_constitution: 10}
+  - {goto: crater_surface}
+- id: look_back_down
+  label: Pause — look back down before you close the panel
+  narration: The facility is still down there. The Ancestors are still breathing.
+  do:
+  - add: {counter.vikt_wisdom: 10}
+  - {goto: shaft_look_down}
+- id: pause_at_the_shaft
+  label: Pause — not ready to surface yet
+  narration: Player explicitly pauses, lingers, hesitates, or processes before climbing. Must express
+    stillness, waiting, or emotional processing — NOT movement. Does NOT match any input expressing climbing,
+    going up, going home, leaving, or departing.
+  do:
+  - add: {counter.vikt_wisdom: 3}
+on_enter:
+- set: {flag.found_maintenance_shaft: true}

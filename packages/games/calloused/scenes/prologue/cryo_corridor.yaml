@@ -1,0 +1,44 @@
+# Format 1 description, not read by the engine:
+#   Player walks the full length of the cryo room. Scale. Hundreds of breathing figures in
+#   cold blue light. One specific anomaly noticed mid-walk. LLM-narrated for TTFA
+#   benchmarking.
+schema: galdr/scene@2
+id: cryo_corridor
+title: Prologue — Walking the Row
+present: [narrator]
+voices: {narrator: narrator_6}
+max_words: 80
+direction: |-
+  Scene: player is walking the full length of the cryo room — past row after row of occupied pods.
+  Directives:
+  — Scale first. Not dozens — hundreds. Every pod occupied. Every one breathing. Cold blue-white light, floor to ceiling.
+  — Sound: barely audible — life support hum and, if you stop, the slow exhale of dozens of lungs at once.
+  — One specific anomaly mid-walk: a pod whose glass is slightly frosted at one corner. A face turned slightly toward the glass instead of straight up. A registration number with a hairline crack through it. Pick one.
+  — The far door at the end of the row.
+  — Three sentences maximum. Specific. End moving toward the door.
+legacy:
+  biome:
+    name: Ancestor Facility
+    description: Underground. The cryo room. Walking its full length.
+    ambient_tags:
+    - hundreds of pods
+    - cold blue light
+    - life support hum
+    - breathing at once
+    - scale
+    - one anomaly
+    pressure_base: 2
+forbidden_topics: [sex, religion]
+actions:
+- id: continue_to_console
+  label: Continue to the far door
+  narration: The console chamber is through the far door.
+  do:
+  - set: {flag.walked_the_cryo_row: true}
+  - {goto: console_chamber}
+- id: stop_and_look
+  label: Stop — look at one more closely
+  narration: 'Player stops walking the row: wants to examine a specific pod or face, reacts to the anomaly
+    noticed mid-walk, or is not ready to continue to the door yet.'
+  do:
+  - add: {counter.vikt_wisdom: 5}

@@ -25,6 +25,7 @@ import pytest
 
 from tests.golden.capture import (
     CALLOUSED_GOLDEN,
+    CALLOUSED_PACKAGE,
     CALLOUSED_SCENARIO,
     CALLOUSED_SEEDS,
     CALLOUSED_STATE_VARIANTS,
@@ -113,6 +114,29 @@ def test_calloused_goldens_match():
     _assert_matches(_render_calloused(), CALLOUSED_GOLDEN)
 
 
+def test_calloused_goldens_match_when_played_from_its_package():
+    """CALLOUSED played from packages/games/calloused gives goldens (a) and (b) byte for byte."""
+    rendered = render_goldens(CALLOUSED_PACKAGE, CALLOUSED_SEEDS, CALLOUSED_STATE_VARIANTS)
+    _assert_matches(rendered, CALLOUSED_GOLDEN)
+
+
+def test_the_calloused_package_is_the_migrated_scenario(tmp_path):
+    """The package in the repository is what galdr migrate writes, comments aside."""
+    from galdr.pkg.compiler import compile_package
+    from galdr.pkg.migrate_v1 import migrate, write_package
+
+    files = migrate(CALLOUSED_SCENARIO, evening="prologue", keep_hints_as_comments=True)
+    write_package(files, tmp_path / "calloused")
+    stored = {
+        p.relative_to(CALLOUSED_PACKAGE).as_posix()
+        for p in CALLOUSED_PACKAGE.rglob("*.yaml")
+        if "build" not in p.relative_to(CALLOUSED_PACKAGE).parts
+    }
+    assert stored == set(files)
+    migrated = compile_package(tmp_path / "calloused")
+    assert compile_package(CALLOUSED_PACKAGE).content_hash == migrated.content_hash
+
+
 def test_calloused_goldens_render_identically_twice():
     assert _render_calloused() == _render_calloused()
 
@@ -167,6 +191,19 @@ def test_kvall1_goldens_match():
     golden_dir = folder / KVALL1_GOLDEN_DIRNAME
     _assert_matches_manifest(_load_manifest(), golden_dir)
     _assert_matches(render_goldens(folder / KVALL1_FILE, KVALL1_SEEDS), golden_dir)
+
+
+def test_kvall1_goldens_match_when_played_from_its_migrated_package(tmp_path):
+    """Evening 1 migrated with galdr migrate plays its goldens byte for byte."""
+    from galdr.pkg.migrate_v1 import migrate, write_package
+
+    folder = _extra_package_dir()
+    if folder is None:
+        pytest.skip(f"{EXTRA_ENV} is not set")
+    write_package(migrate(folder / KVALL1_FILE, evening="kvall1"), tmp_path / "kvall1")
+    golden_dir = folder / KVALL1_GOLDEN_DIRNAME
+    _assert_matches_manifest(_load_manifest(), golden_dir)
+    _assert_matches(render_goldens(tmp_path / "kvall1", KVALL1_SEEDS), golden_dir)
 
 
 def test_kvall1_manifest_lists_every_seed():

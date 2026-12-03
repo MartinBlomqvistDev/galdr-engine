@@ -1,0 +1,35 @@
+# Format 1 description, not read by the engine:
+#   Diegetic stat scan. The facility smart-dust detects the player and initiates passive
+#   biometric logging. No questions. The system watches. Player actions through the facility
+#   accumulate stat weights -- the scan is happening whether the player knows it or not.
+#   Auto-advances to the_dark.
+schema: galdr/scene@2
+id: facility_scan
+title: Prologue — Registry Scan
+present: [narrator]
+voices: {narrator: narrator_4}
+max_words: 60
+direction: |-
+  Scene: the player just landed in the dark. The facility sub-systems activate.
+  Directives:
+  — Do not narrate. The opening_text handles this scene entirely.
+  — This node frames the passive biometric scan. The system is watching. No questions.
+legacy:
+  biome:
+    name: Ancestor Facility
+    description: Underground. Sealed. Constant 20°C. Sub-systems active.
+    ambient_tags:
+    - smart-dust
+    - clicking hiss
+    - system voice
+    - biometric scan
+    - fifty thousand years still working
+    pressure_base: 2
+opening:
+- narrator: 'The air changes. A dry, clicking hiss fills the corridor — something very fine moving against
+    your skin. Everywhere at once. Sub-systems. Fifty thousand years old and still working. Then a voice.
+    Not human. Flat. Cold. Coming from the walls themselves: ''Unregistered operator detected. Initiating
+    Maintenance Caste intake protocol. Biometric logging active. Proceed.'''
+forbidden_topics: [sex, religion]
+unmatched_input: listen
+route: {goto: the_dark, pause: 2.0}

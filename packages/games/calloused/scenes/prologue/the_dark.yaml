@@ -1,0 +1,120 @@
+# Format 1 description, not read by the engine:
+#   Player on the ceramic floor after the fall. A sound in the dark — terrifying mechanical
+#   whirring that could be a blade. It isn't. It is a tiny, knee-high ceramic maintenance
+#   unit running its 50,000-year circuit. The world is indifferent, not hostile. Four paths:
+#   DEX (slip through, no failure → dark_wounded), WIS (go still — PRIMARY LESSON — no
+#   failure → dark_wounded), STR (charge — success: stomp it flat, sparks, floor polisher;
+#   failure → dark_wounded: overshoot, shin), INT (find panel — success: unit stops; failure
+#   → dark_wounded). The comedy of STR is the point: a hyper-dense heavy-boned body vs. an
+#   ancient ceramic Roomba.
+# lore_hints, kept as a comment and never read:
+#   The maintenance units have been running their circuits for 50,000 years. The circuits
+#   have never changed.
+# lore_hints, kept as a comment and never read:
+#   It does not know you are here. It is not hunting. It is working.
+schema: galdr/scene@2
+id: the_dark
+title: Prologue — Something in the Dark
+present: [narrator]
+voices: {narrator: narrator_5}
+max_words: 90
+direction: |-
+  Scene: the player just landed on ceramic in total darkness. A sound approaches.
+  Directives:
+  — The player is on the floor, getting up. Side hurts from the landing.
+  — The air: twenty degrees, no smell, no dust. Engineered. Still working after fifty thousand years.
+  — The sound: a sharp, high-pitched mechanical whirring. In the dark it sounds like a blade designed to mince flesh. Terrifying.
+  — If the player claps or calls out: the acoustic reverb reveals something unexpected. The source is tiny. Knee-high. A squat, solid little machine grinding along its 50,000-year cleaning route. Do not offer this unless the player attempts acoustic navigation — let the terror stand if they don't.
+  — WIS success (PRIMARY LESSON): player stops, slows breathing. The pattern is completely fixed. It does not search. It does not know the player is here. It is working. The world is indifferent, not hostile. Deliver this clearly.
+  — DEX success: slips through the gap before fully understanding what they passed. DEX failure: still reaches cryo_room — clipped the edge, stumbled, but through.
+  — STR success: player launches their massive, dense frame forward and delivers a devastating blind stomp. CRUNCH. Heavy-gauge heel flattens the tiny machine. Sparks briefly illuminate the hallway — and reveal what they just destroyed: a floor-polisher the size of a boot. 50,000 years of maintenance. Stopped by one panic stomp.
+  — STR failure: player charges like a freight train but completely overshoots — the unit is so small they miss entirely in the dark. They trip over its low chassis and pitch forward. → dark_wounded.
+  — INT success: hands find recessed service panel, physical switch, unit stops. Clean.
+  — INT failure: can't find the panel in time, unit rams the shin. → dark_wounded.
+  — NEVER suggest the maintenance unit is aware, curious, or sentient. It is a floor-scrubber. It cannot perceive the player. Do not write lines like 'it seems to sense you' or 'why does it feel aware'. It is indifferent. It is working.
+legacy:
+  biome:
+    name: Ancestor Facility
+    description: Underground. Sealed. Constant 20°C. 50,000 years of continuous operation.
+    ambient_tags:
+    - total darkness
+    - mechanical whirring
+    - fixed circuit
+    - ceramic surfaces
+    pressure_base: 2
+opening:
+- narrator: 'You are on the floor, the landing hurt. You get up slowly. The air feels wrong — twenty degrees,
+    no smell, no dust. Engineered. Then: a sound ahead. Sharp. High-pitched. Mechanical whirring, close
+    to the floor. In the dark it sounds like a spinning blade designed for exactly this corridor. It pauses.
+    Resumes. The corridor runs straight.'
+forbidden_topics: [sex, religion]
+unmatched_input: listen
+actions:
+- id: slip_through
+  label: Move through — fast, on the next pause
+  narration: 'Player reads the timing and commits: through the corridor in the gap between passes.'
+  check: {use: skill_check, ability: dexterity, dc: 14}
+  outcomes:
+    success:
+    - set: {flag.slipped_past_the_unit: true}
+    - add: {counter.vikt_dexterity: 20}
+    - {goto: cryo_room}
+    failure:
+    - add: {counter.pressure: 1}
+    - set: {flag.clipped_the_edge: true}
+    - add: {counter.vikt_dexterity: 20}
+    - {goto: cryo_room}
+- id: go_still
+  label: Stop. Listen until the pattern makes sense.
+  narration: Player stops moving, slows breathing, builds a picture from sound alone.
+  check: {use: skill_check, ability: wisdom, dc: 12}
+  outcomes:
+    success:
+    - set: {flag.understood_the_pattern: true}
+    - add: {counter.vikt_wisdom: 25}
+    - {goto: cryo_room}
+    failure:
+    - add: {counter.pressure: 1}
+    - set: {flag.pattern_unclear: true}
+    - add: {counter.vikt_wisdom: 25}
+    - {goto: cryo_room}
+- id: charge_at_it
+  label: Charge at it
+  narration: Throw the full weight of a dense, heavy-boned body at whatever is making that sound.
+  check: {use: skill_check, ability: strength, dc: 12}
+  outcomes:
+    success:
+    - set: {flag.destroyed_the_unit: true}
+    - add: {counter.vikt_strength: 25}
+    - {goto: cryo_room}
+    failure:
+    - add: {counter.pressure: 1}
+    - set: {flag.overshot_the_unit: true}
+    - add: {counter.vikt_strength: 25}
+    - {goto: dark_wounded}
+- id: find_the_panel
+  label: Search the wall — there must be a shutoff
+  narration: Maintenance workers built this corridor. Workers need service interrupts.
+  check: {use: skill_check, ability: intelligence, dc: 13}
+  outcomes:
+    success:
+    - set: {flag.shut_down_the_unit: true}
+    - add: {counter.vikt_intelligence: 25}
+    - {goto: cryo_room}
+    failure:
+    - add: {counter.pressure: 1}
+    - set: {flag.panel_not_found: true}
+    - add: {counter.vikt_intelligence: 25}
+    - {goto: dark_wounded}
+- id: probe_with_sound
+  label: Make a sound — read the space by echo
+  narration: A click, a tap, a word. Let the corridor answer back before committing to a direction.
+  do:
+  - add: {counter.vikt_wisdom: 15}
+  - {goto: dark_probe}
+- id: hold_position
+  label: Hold still — don't move yet
+  narration: Player hesitates, freezes, reacts to the sound without committing to any approach. Not making
+    a deliberate sound, not charging, not searching the wall. Uncertain, waiting, processing.
+  do:
+  - add: {counter.vikt_wisdom: 3}

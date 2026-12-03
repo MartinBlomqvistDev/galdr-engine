@@ -1,0 +1,44 @@
+# Format 1 description, not read by the engine:
+#   The obsidian cracks. Player falls through. Hard landing on ceramic. Lo's voice from
+#   above, then the crack shifts and the light is gone. CALIBRATION NOTE (pending
+#   implementation): per v3.0 design, smart-dust diegetic calibration fires here — 'Intruder
+#   vitals logged. Input tribal registry designation.' Currently disabled
+#   (calibration_enabled: false at scenario level) pending voice_play.py modification to
+#   trigger mid-node. Auto-transitions to the_dark.
+schema: galdr/scene@2
+id: the_fall
+title: Prologue — The Fall
+present: [narrator]
+voices: {narrator: narrator_3}
+max_words: 60
+direction: |-
+  Scene: the ground opens. The player goes through.
+  Directives:
+  — Fast. No time. The crack opens and the player is in it.
+  — The fall: a meter, two, then ceramic floor. Hard impact. The air goes out.
+  — Above: light from the crack. Lo's voice — calling. Then the crack shifts. Light narrows. Lo's voice gets small. Then gone.
+  — The air: twenty degrees, no smell, no dust. Engineered. Fifty thousand years ago. Still working.
+  — Two sentences. End in the dark. Lo gone above.
+legacy:
+  biome:
+    name: Ancestor Facility
+    description: Underground. Sealed. Constant 20°C. 50,000 years of continuous operation.
+    ambient_tags:
+    - total darkness
+    - engineered air
+    - ceramic floor
+    - Lo's voice gone
+    - sealed above
+    pressure_base: 2
+opening:
+- narrator: 'The obsidian cracks under your weight. You go through — a meter, two — and hit the floor
+    below. Hard ceramic. The impact takes the air out of you. Above, through the gap: light, and Lo''s
+    voice calling your name. Then the crack shifts. The light narrows. Lo''s voice gets smaller. Then
+    the dark is all around you.'
+forbidden_topics: [sex, religion]
+unmatched_input: listen
+route: {goto: facility_scan, pause: 4.0}
+on_enter:
+- set: {flag.fell_through: true}
+- add: {counter.pressure: 1}
+- add: {counter.besok_facility: 1}

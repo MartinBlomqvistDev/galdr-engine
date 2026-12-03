@@ -1,0 +1,92 @@
+# Format 1 description, not read by the engine:
+#   The operations terminal. Blocked. AUTHENTICATION REQUIRED. CENSUS DISCREPANCY: 479/480.
+#   STARTUP AUTHORIZATION SUSPENDED. Worker data card on the console surface. Three paths:
+#   study terminal (INT DC 13), take data card (free, item), turn to leave (free). All →
+#   proximity_auth.
+# lore_hints, kept as a comment and never read:
+#   CONCURRENT OPERATORS DETECTED: 0 ACTIVE — others have been here. None could satisfy the
+#   authentication requirement.
+# lore_hints, kept as a comment and never read:
+#   The startup sequence requires all 480 registered surface inhabitants (MC descendants)
+#   accounted for. The count has read 479 for 50,000 years. The sleeping figures in the cryo
+#   room are Ancestors — not 'registered units'. These are two distinct populations.
+schema: galdr/scene@2
+id: console_chamber
+title: Prologue — The Terminal
+present: [narrator]
+voices: {narrator: narrator_7}
+max_words: 80
+direction: |-
+  Scene: the operations terminal.
+  Directives:
+  — Terminal active but blocked: MAINTENANCE INTERFACE ACTIVE. OPERATOR AUTHENTICATION REQUIRED. CENSUS DISCREPANCY: 479/480 REGISTERED UNITS. STARTUP AUTHORIZATION SUSPENDED.
+  — The player cannot get through. The system is waiting for a condition not yet satisfiable.
+  — Not hostile. It has been waiting 50,000 years. It can wait longer.
+  — Study success (INT): secondary screens show startup sequence labels. SURFACE PERIMETER RESET. ZONE CLEARANCE. INITIALIZATION PROTOCOL. Player sees them, cannot fully parse what they mean.
+  — On the console surface: a worker data card. Maintenance Caste. Old. Whoever left it was not supposed to leave anything.
+  — The room is patient.
+legacy:
+  biome:
+    name: Ancestor Facility
+    description: Underground. The console chamber. The terminal that has been waiting 50,000 years.
+    ambient_tags:
+    - structural hum
+    - active terminal
+    - blocked authentication
+    - 50,000-year patience
+    pressure_base: 2
+opening:
+- narrator: 'The hum changes when you enter. Structural — in every surface. The console: three terminals
+    in an arc, one active. MAINTENANCE INTERFACE ACTIVE. OPERATOR AUTHENTICATION REQUIRED. CENSUS DISCREPANCY:
+    479 / 480 REGISTERED UNITS. STARTUP AUTHORIZATION SUSPENDED. The system cannot proceed. On the console
+    surface: a data card. Old. Maintenance Caste.'
+forbidden_topics: [sex, religion]
+unmatched_input: listen
+actions:
+- id: study_the_terminal
+  label: Read deeper — what would startup actually do
+  narration: Secondary screens. Startup sequence labels. Player sees but cannot yet parse.
+  check: {use: skill_check, ability: intelligence, dc: 13}
+  outcomes:
+    success:
+    - set: {flag.saw_startup_sequence: true}
+    - add: {counter.vikt_intelligence: 20}
+    - {goto: proximity_auth}
+    failure:
+    - set: {flag.could_not_parse_terminal: true}
+    - add: {counter.vikt_intelligence: 20}
+    - {goto: proximity_auth}
+- id: take_the_data_card
+  label: Take the data card
+  narration: Maintenance Caste record. Whoever left this was not supposed to leave anything.
+  do:
+  - set: {flag.found_worker_log: true}
+  - grant:
+      name: Worker Log Fragment
+      description: A Maintenance Caste data card, 50,000 years old. Still readable. Someone left this
+        near the operations terminal. They were not supposed to.
+  - add: {counter.vikt_wisdom: 5}
+  - add: {counter.vikt_constitution: 5}
+  - {goto: proximity_auth}
+- id: turn_to_leave
+  label: There is nothing you can do here. Leave.
+  narration: The system cannot be accessed without satisfying a condition the player does not yet know
+    how to satisfy.
+  do:
+  - add: {counter.vikt_constitution: 15}
+  - {goto: proximity_auth}
+- id: speak_to_the_system
+  label: Speak to it — ask it something directly
+  narration: The terminal is active and has been waiting. Say something to it.
+  do:
+  - add: {counter.vikt_charisma: 15}
+  - {goto: terminal_query}
+- id: look_around_the_chamber
+  label: Look at the room — what else is here
+  narration: 'Player looks around the chamber in general: the secondary screens, the arc of consoles,
+    the walls, the room''s layout. Not specifically studying the primary terminal display, not speaking
+    to it, not taking the card.'
+  do:
+  - add: {counter.vikt_intelligence: 3}
+on_enter:
+- add: {counter.besok_console_chamber: 1}

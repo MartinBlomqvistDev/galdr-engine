@@ -47,7 +47,10 @@ Run from ``app/``::
     python -m tests.golden.capture
     python -m tests.golden.capture --extra C:/GALDR/docs/spel
 
-The first form writes the CALLOUSED goldens into ``tests/golden/calloused``.
+The first form writes the CALLOUSED goldens into ``tests/golden/calloused``,
+rendered from ``scenarios/calloused_prologue.json``. The same game as a
+package, ``packages/games/calloused``, written from that file by
+``galdr migrate``, renders the same bytes, which ``test_golden.py`` checks.
 The second also writes the goldens for Fröväktarna evening 1 into
 ``golden_kvall1`` next to ``frovaktarna_kvall1.json``, outside the repository.
 
@@ -74,15 +77,18 @@ from typing import Any
 
 from galdr.core.dice import SkillCheckResult
 from galdr.core.engine import GaldrEngine
-from galdr.core.nodes import Scenario
 from galdr.core.state import GameState, InventoryItem
 from galdr.core.turn import InputEvent, TurnResult
+from galdr.pkg.bridge import Game, load_game
 from galdr.services.mock_service import MockAIService
 
 APP_DIR = Path(__file__).resolve().parents[2]
 GOLDEN_DIR = Path(__file__).resolve().parent
 
 CALLOUSED_SCENARIO = APP_DIR / "scenarios" / "calloused_prologue.json"
+# The same game as a package, written from the scenario by galdr migrate; its
+# goldens are the scenario's, byte for byte.
+CALLOUSED_PACKAGE = APP_DIR.parent / "packages" / "games" / "calloused"
 CALLOUSED_GOLDEN = GOLDEN_DIR / "calloused"
 # Chosen so that together the walks take every reachable action and see both
 # outcomes of every skill check. Two actions are unreachable today and stay
@@ -306,20 +312,21 @@ def _speech(result: TurnResult) -> list[str]:
 
 
 async def run_walk(
-    scenario: Scenario, seed: int, max_turns: int = MAX_TURNS
+    game: Game, seed: int, max_turns: int = MAX_TURNS
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Play one seeded session with the mock services and journal it.
 
     Args:
-        scenario: The scenario to play.
+        game: The game to play: a scenario, and its package when it has one.
         seed: Seed for both the session's dice RNG and the walker's RNG.
         max_turns: Upper bound on loop iterations before the walk stops.
 
     Returns:
         The journal and the narrator message log, both JSON-serialisable.
     """
+    scenario = game.scenario
     ai = RecordingLLM()
-    engine = GaldrEngine(scenario=scenario, llm=ai, tts=ai)
+    engine = GaldrEngine(scenario=scenario, llm=ai, tts=ai, package=game.package)
     state = engine.create_session(CHARACTER_NAME, rng_seed=seed)
     sid = state.session_id
     walker = random.Random(f"walk:{seed}")
@@ -400,47 +407,48 @@ async def run_walk(
     return journal, messages
 
 
-def _without_openings(scenario: Scenario) -> Scenario:
-    """A copy of the scenario that answers every unmatched line with a reply.
+def _without_openings(game: Game) -> Game:
+    """A copy of the game whose scenario answers every unmatched line with a reply.
 
     Every scripted opening text is removed, ``unmatched_input`` is set to
     ``generate`` on the scenario and on every node, and the list of end nodes
     is emptied, since the engine takes no input on an end node.
 
     Args:
-        scenario: The loaded scenario.
+        game: The loaded game.
 
     Returns:
         The copy. Neither the opening texts, the policy nor the end nodes are
         part of the narrator's messages in a fresh session, so its composed
-        messages equal the original's.
+        messages equal the original's. A package is left as it is.
     """
-    copy_ = scenario.model_copy(deep=True)
+    copy_ = game.scenario.model_copy(deep=True)
     copy_.unmatched_input = "generate"
     copy_.end_nodes = []
     for node in copy_.nodes.values():
         node.opening_text = ""
         node.unmatched_input = None
-    return copy_
+    return Game(scenario=copy_, package=game.package)
 
 
-async def node_messages(scenario: Scenario, node_id: str) -> dict[str, Any]:
+async def node_messages(game: Game, node_id: str) -> dict[str, Any]:
     """Record what the narrator receives for an unmatched line on one node.
 
     Args:
-        scenario: The loaded scenario.
+        game: The loaded game.
         node_id: The node a fresh session is placed on.
 
     Returns:
         The input line and the recorded narrator calls.
     """
     ai = RecordingLLM()
-    engine = GaldrEngine(scenario=_without_openings(scenario), llm=ai, tts=ai)
+    copy_ = _without_openings(game)
+    engine = GaldrEngine(scenario=copy_.scenario, llm=ai, tts=ai, package=copy_.package)
     state = engine.create_session(CHARACTER_NAME, rng_seed=0)
     state.current_node_id = node_id
     await engine.process_turn(state.session_id, InputEvent.say(UNMATCHED_LINE))
     return {
-        "scenario": scenario.id,
+        "scenario": game.scenario.id,
         "node": node_id,
         "input": UNMATCHED_LINE,
         "calls": ai.take_calls(),
@@ -451,24 +459,24 @@ async def node_messages(scenario: Scenario, node_id: str) -> dict[str, Any]:
 # Golden file sets
 # ---------------------------------------------------------------------------
 
-def _engine(scenario: Scenario) -> GaldrEngine:
-    """An engine for the scenario on the mock, used only to render system messages."""
+def _engine(game: Game) -> GaldrEngine:
+    """An engine for the game on the mock, used only to render system messages."""
     ai = MockAIService()
-    return GaldrEngine(scenario=scenario, llm=ai, tts=ai)
+    return GaldrEngine(scenario=game.scenario, llm=ai, tts=ai, package=game.package)
 
 
-def render_prompts(scenario: Scenario) -> dict[str, str]:
+def render_prompts(game: Game) -> dict[str, str]:
     """Render the narrator's system message for every node against a fresh session.
 
     Args:
-        scenario: The loaded scenario.
+        game: The loaded game.
 
     Returns:
         Relative golden path to file content.
     """
-    engine = _engine(scenario)
+    engine = _engine(game)
     files: dict[str, str] = {}
-    for node_id, node in scenario.nodes.items():
+    for node_id, node in game.scenario.nodes.items():
         state = GameState(rng_seed=0)
         state.character.name = CHARACTER_NAME
         state.current_node_id = node_id
@@ -505,49 +513,49 @@ def _variant_state(node_id: str, overrides: dict[str, Any]) -> GameState:
 
 
 def render_state_prompts(
-    scenario: Scenario,
+    game: Game,
     variants: tuple[tuple[str, str, dict[str, Any]], ...],
 ) -> dict[str, str]:
     """Render the narrator's system message against hand-built states.
 
     Args:
-        scenario: The loaded scenario.
+        game: The loaded game.
         variants: ``(node_id, variant_name, overrides)`` triples, see
             ``_variant_state``.
 
     Returns:
         Relative golden path to file content.
     """
-    engine = _engine(scenario)
+    engine = _engine(game)
     files: dict[str, str] = {}
     for node_id, name, overrides in variants:
-        node = scenario.nodes[node_id]
+        node = game.scenario.nodes[node_id]
         state = _variant_state(node_id, overrides)
         files[f"prompts_state/{node_id}__{name}.txt"] = engine.system_prompt(node, state)
     return files
 
 
-def render_node_messages(scenario: Scenario) -> dict[str, str]:
+def render_node_messages(game: Game) -> dict[str, str]:
     """Record the narrator's message list for an unmatched line on every node.
 
     Args:
-        scenario: The loaded scenario.
+        game: The loaded game.
 
     Returns:
         Relative golden path to file content.
     """
     with frozen_clock():
         return {
-            f"messages/nodes/{node_id}.json": _dump_json(asyncio.run(node_messages(scenario, node_id)))
-            for node_id in scenario.nodes
+            f"messages/nodes/{node_id}.json": _dump_json(asyncio.run(node_messages(game, node_id)))
+            for node_id in game.scenario.nodes
         }
 
 
-def render_journals(scenario: Scenario, seeds: tuple[int, ...]) -> dict[str, str]:
+def render_journals(game: Game, seeds: tuple[int, ...]) -> dict[str, str]:
     """Play one seeded walk per seed and serialise its journal and message log.
 
     Args:
-        scenario: The loaded scenario.
+        game: The loaded game.
         seeds: The seeds to play.
 
     Returns:
@@ -556,7 +564,7 @@ def render_journals(scenario: Scenario, seeds: tuple[int, ...]) -> dict[str, str
     files: dict[str, str] = {}
     for seed in seeds:
         with frozen_clock():
-            journal, messages = asyncio.run(run_walk(scenario, seed))
+            journal, messages = asyncio.run(run_walk(game, seed))
         files[f"journals/seed_{seed:02d}.json"] = _dump_json(journal)
         files[f"messages/journals/seed_{seed:02d}.json"] = _dump_json(messages)
     return files
@@ -567,10 +575,11 @@ def render_goldens(
     seeds: tuple[int, ...],
     variants: tuple[tuple[str, str, dict[str, Any]], ...] = (),
 ) -> dict[str, str]:
-    """Render the full golden set for one scenario file.
+    """Render the full golden set for one scenario file or game package.
 
     Args:
-        scenario_path: Path to the scenario JSON.
+        scenario_path: Path to the scenario JSON, or to a game package folder,
+            which is played from its compiled form through the bridge.
         seeds: The seeds to play.
         variants: Hand-built states to render prompts against, see
             ``render_state_prompts``.
@@ -578,11 +587,11 @@ def render_goldens(
     Returns:
         Relative golden path to file content, prompts first.
     """
-    scenario = Scenario.load_from_file(scenario_path)
-    files = render_prompts(scenario)
-    files.update(render_state_prompts(scenario, variants))
-    files.update(render_node_messages(scenario))
-    files.update(render_journals(scenario, seeds))
+    game = load_game(scenario_path)
+    files = render_prompts(game)
+    files.update(render_state_prompts(game, variants))
+    files.update(render_node_messages(game))
+    files.update(render_journals(game, seeds))
     return files
 
 

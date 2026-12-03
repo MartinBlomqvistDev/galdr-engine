@@ -1,0 +1,76 @@
+# Format 1 description, not read by the engine:
+#   Phase 1 conversation. Lo checks the player's carapace for injuries — eyes linger on the
+#   bruised shin. Lo asks what happened. Three paths (lo_trust ≥ 1): tell what you found
+#   (+1), say nothing (−1). One path (lo_trust = 0): stand alone. All → prologue_close.
+schema: galdr/scene@2
+id: lo_aftermath
+title: Prologue — Lo
+present: [narrator]
+voices: {narrator: narrator_12}
+max_words: 80
+direction: |-
+  Scene: Lo and the player on the obsidian. Reunion after the fall.
+  Directives:
+  - Lo runs over and scans the player's carapace immediately. It is survival knowledge, automatic.
+  - Check Narrative State flags for injury:
+    * bruised_by_unit: true -> Lo notices the leg immediately. The bruise is darkening through the leathery carapace. Lo says 'You're dragging your leg.' before asking what happened.
+    * No injury flag -> Lo's scan finds nothing beyond the landing. Lo does not invent a bruise or mention the leg.
+  - Lo speaks: 'You went under. The Breath stopped and the ground just took you. What happened down there? What did you find?'
+  - Lo does not know what is below. Ancestors. Terminal. Census count. None of it.
+  - Tell the truth: Lo receives it as data. When the player mentions hundreds of breathing figures, Lo's knuckles go white on the spear shaft. If bruised_by_unit is true and the player mentions the unit, a brief faint twitch of amusement then gone. Lo: 'Sleeping. Fifty thousand years. They've been waiting for a count.' Lo extends a steady hand.
+  - Say nothing: player brushes past. Lo does not press. Does not offer a hand. Turns back to the horizon.
+  - Stand alone (lo_trust = 0): player pulls away before Lo closes the distance. Lo steps back. Scout position, five paces behind.
+  - Do not resolve. Phase 1 begins here.
+legacy:
+  biome:
+    name: Glass Crater Basin
+    description: Obsidian. Lo. The horizon. The Cleft intact. The start of everything.
+    ambient_tags:
+    - Lo's attention
+    - obsidian
+    - open horizon
+    - The Cleft visible and intact
+    - the bruised shin
+    - what you know now
+    pressure_base: 1
+forbidden_topics: [sex, religion]
+actions:
+- id: tell_lo_what_you_found
+  label: Tell Lo what you found
+  narration: Ancestors alive. System waiting. Census stuck at 479 of 480. The data card. The tiny ceramic
+    block that ruined your shin.
+  available_when: counter.lo_trust >= 1
+  do:
+  - set: {flag.told_lo_the_truth: true}
+  - add: {counter.lo_trust: 1}
+  - add: {counter.vikt_charisma: 20}
+  - {goto: prologue_close}
+- id: say_nothing
+  label: Say nothing
+  narration: Brush past. Keep your hands loose. Don't meet their gaze.
+  available_when: counter.lo_trust >= 1
+  do:
+  - set: {flag.lo_read_silence: true}
+  - add: {counter.lo_trust: -1}
+  - add: {counter.vikt_wisdom: 5}
+  - {goto: prologue_close}
+- id: stand_alone
+  label: Pull away
+  narration: Before Lo closes the distance. No exchange.
+  available_when: counter.lo_trust <= 0
+  do:
+  - set: {flag.stood_alone_after: true}
+  - add: {counter.vikt_constitution: 5}
+  - {goto: prologue_close}
+- id: watch_lo
+  label: Look at Lo's face before you answer
+  narration: Read what they already know before you decide what to say.
+  do:
+  - add: {counter.vikt_wisdom: 10}
+  - {goto: lo_face}
+- id: take_a_beat
+  label: Not yet — give yourself a moment
+  narration: Player is still processing. Needs a beat before deciding what to say. Not committing to telling
+    or withholding. Reacting, taking stock, looking at the horizon or their own hands.
+  do:
+  - add: {counter.vikt_wisdom: 3}

@@ -1,0 +1,52 @@
+# Format 1 description, not read by the engine:
+#   Player pauses to read Lo's face before answering. LLM narrates Lo's expression and body
+#   language. Player then chooses what to tell Lo. LLM-narrated for TTFA benchmarking.
+schema: galdr/scene@2
+id: lo_face
+title: Prologue — Reading Lo
+present: [narrator]
+voices: {narrator: narrator_14}
+max_words: 60
+direction: |-
+  Scene: Lo asked what happened down there. The player is not answering yet — they are reading Lo's face.
+  Directives:
+  — Lo's face: tight around the eyes. Scan of the player's carapace already done — shin bruise clocked and filed. Hands on the spear shaft. Not fear. Something more controlled than fear.
+  — Lo is doing what the player is doing: reading fast, reading for survival.
+  — Brief. The moment before the answer. Two sentences maximum.
+  — End before the player speaks.
+legacy:
+  biome:
+    name: Glass Crater Basin
+    description: Obsidian. Lo's face. The question hanging.
+    ambient_tags:
+    - Lo's eyes
+    - spear shaft
+    - the bruised shin
+    - the question not yet answered
+    pressure_base: 1
+forbidden_topics: [sex, religion]
+actions:
+- id: tell_what_you_found
+  label: Tell Lo what you found
+  narration: Ancestors alive. System waiting. Census 479. The tiny machine that bruised your shin.
+  do:
+  - set: {flag.told_lo_the_truth: true}
+  - add: {counter.lo_trust: 1}
+  - add: {counter.vikt_charisma: 20}
+  - {goto: prologue_close}
+- id: say_nothing
+  label: Say nothing
+  narration: Hold what you know. Not yet.
+  do:
+  - set: {flag.lo_read_silence: true}
+  - add: {counter.lo_trust: -1}
+  - add: {counter.vikt_wisdom: 5}
+  - {goto: prologue_close}
+- id: keep_reading
+  label: Keep reading Lo — not ready yet
+  narration: Player is still reading Lo's expression and body language, asks Lo something, reacts to what
+    they see in Lo's face. Not ready to commit to an answer.
+  do:
+  - add: {counter.vikt_wisdom: 3}
+on_enter:
+- set: {flag.read_lo_face: true}

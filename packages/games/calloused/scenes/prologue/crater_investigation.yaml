@@ -1,0 +1,85 @@
+# Format 1 description, not read by the engine:
+#   Opening. Player and Lo are on the Glass Crater floor together, investigating the stopped
+#   Eternal Breath. Three days of wrong silence. Lo crouches five meters ahead, pressing a
+#   palm to the obsidian. Both actions lead inevitably to the_fall — the fall is the
+#   inciting incident, not a failure state.
+# lore_hints, kept as a comment and never read:
+#   The Eternal Breath was a geothermal thermal vent system. Its stopping means something
+#   changed below.
+# lore_hints, kept as a comment and never read:
+#   The Cleft sent two people to investigate. Lo is one. The player is the other.
+schema: galdr/scene@2
+id: crater_investigation
+title: Prologue — The Crater
+present: [narrator]
+voices: {narrator: narrator_2}
+max_words: 80
+direction: |-
+  Scene: Glass Crater floor. Three days since the Eternal Breath stopped. Player and Lo came together to investigate.
+  Directives:
+  — Player and Lo are here as a pair. Equal standing. Joint decision to come.
+  — The obsidian is hot from below but the thermal movement is wrong. Where the Breath moved, nothing moves. Directionless heat.
+  — Lo is five meters ahead, crouching, pressing a palm flat to the obsidian. Reading it. Lo does not look up.
+  — Scale: forty kilometers of obsidian in every direction. Crater walls 300m on all sides.
+  — Build the wrongness: the silence where the Breath was, the heat without direction, the ground that does not behave like it should.
+  — Both actions lead to the fall. Do not signal this. End on the player's attention on the ground between their feet.
+legacy:
+  tone: Opening. Weight without melodrama. The wrongness of the stopped Breath. Both actions lead to the
+    fall.
+  biome:
+    name: Glass Crater Basin
+    description: 40km of obsidian floor. Crater walls 300m. The Eternal Breath has been silent for three
+      days. Heat still present but directionless.
+    ambient_tags:
+    - obsidian
+    - residual heat from below
+    - wrong silence
+    - scale
+    - the Breath is gone
+    - Lo reading the ground
+    pressure_base: 1
+opening:
+- narrator: It's been three days since the Eternal Breath stopped. You and Lo came to investigate. Forty
+    kilometers of obsidian in every direction — the crater walls rise three hundred meters on all sides.
+    The heat comes up through your boots but it is directionless now. Where the Breath used to burst forth,
+    nothing moves. Five meters ahead, Lo crouches, pressing a palm flat to the obsidian. Reading something
+    in the glassy earth. You watch the ground between your feet.
+forbidden_topics: [sex, religion]
+unmatched_input: listen
+actions:
+- id: read_the_ground
+  label: Crouch. Press your hand to the obsidian.
+  narration: Player physically crouches or presses a hand to the obsidian to read what is below — mirroring
+    what Lo is already doing. Requires physical contact with the ground surface. Verbal or observational
+    input does not match this.
+  check: {use: skill_check, ability: wisdom, dc: 8}
+  outcomes:
+    success:
+    - set: {flag.felt_the_void: true}
+    - add: {counter.pressure: -1}
+    - add: {counter.vikt_wisdom: 20}
+    - {goto: the_fall}
+    failure:
+    - set: {flag.no_warning: true}
+    - add: {counter.vikt_wisdom: 20}
+    - {goto: the_fall}
+- id: call_to_lo
+  label: Call to Lo. The ground feels wrong.
+  narration: Player speaks to Lo, addresses Lo by name, or directs any communication toward Lo — asking
+    Lo a question, calling Lo over, saying something to Lo, trying to get Lo's attention. Any speech or
+    gesture directed at Lo matches this, regardless of content.
+  do:
+  - set: {flag.lo_heard_you_go: true}
+  - add: {counter.vikt_charisma: 15}
+  - {goto: the_fall}
+- id: survey_the_crater
+  label: Look around — read what the crater tells you
+  narration: Player looks around, observes, takes in the scale, examines the obsidian or the crater walls,
+    or reacts silently to the atmosphere. Internal thought or environmental observation only. Does NOT
+    match if the player speaks to or addresses Lo in any way, or physically touches the ground.
+  do:
+  - add: {counter.vikt_wisdom: 3}
+on_enter:
+- set: {flag.prologue_begun: true}
+- set: {flag.time_of_day: dawn}
+- add: {counter.besok_crater_investigation: 1}

@@ -1,0 +1,99 @@
+# Format 1 description, not read by the engine:
+#   Adrenaline crash. Lights activate. Cryo-pods — hundreds — all OCCUPIED. The Ancestors.
+#   Frail, pale, perfectly preserved. Breathing. 50,000 years. Still alive. Phase 1 hook.
+#   Three paths: catalog (WIS DC 10 — success: +1 lo_trust; failure: +1 pressure), examine a
+#   pod (free, item), move to far door (free). All → console_chamber.
+# lore_hints, kept as a comment and never read:
+#   All occupied. All breathing. The life support has not stopped in 50,000 years.
+# lore_hints, kept as a comment and never read:
+#   SURFACE POPULATION CENSUS: 479 / 480 REGISTERED SURFACE INHABITANTS (MC descendants).
+#   This counts living surface-dwellers, NOT the sleeping figures in the pods. The pods hold
+#   hundreds of Ancestors — an entirely separate population. Do not conflate the two.
+# lore_hints, kept as a comment and never read:
+#   CONCURRENT OPERATORS DETECTED: 0 ACTIVE — others found access windows. None could
+#   satisfy what the system required.
+# loot_hints, kept as a comment and never read:
+#   Cryo-Pod Seal — ceramic registration disc from each pod's headrest housing
+schema: galdr/scene@2
+id: cryo_room
+title: Prologue — The Cryo Room
+present: [narrator]
+voices: {narrator: narrator_6}
+max_words: 70
+direction: |-
+  THE PREVIOUS SCENE IS OVER. The corridor, the darkness, the maintenance unit — all behind the player. Do not continue any narrative thread from the corridor. You are writing a new scene in a new room.
+  Scene: cryo room. Lights activate on entry.
+  Begin immediately with in-world narration. Do not state rules or meta-instructions.
+  CRITICAL — THIS MUST ALWAYS HAPPEN regardless of how the player arrived: the corridor ends. The lights come on. Cold blue-white strips, floor to ceiling. The room opens. Rows of pods — every wall, hundreds of them, all OCCUPIED. Frail figures, pale, still, preserved. Each one breathing. Slowly. 50,000 years. This is non-negotiable. Begin with the physical state from the corridor (one sentence), then immediately transition into the room and the revelation.
+  Directives:
+  - Corridor state (one sentence only):
+    * bruised_by_unit: true -> body aches, shin throbs.
+    * destroyed_the_unit: true -> still keyed-up, adrenaline with nowhere to go.
+    * slipped_past_the_unit or understood_the_pattern: true -> controlled, shaky only from the fall.
+    * used_acoustic_nav: true -> deliberate entry.
+    * None of the above: shaky only from the fall.
+  - Then: THE REVELATION. Lights. Pods. Breathing. Scale. Wonder before horror. Short declarative sentences.
+  - Do not explain what they are. Do not use the word 'ancestor'.
+  - CRITICAL DISTINCTION: The 479/480 census counts registered surface-dwelling MC descendants. It does NOT count the sleeping figures in the pods. Two completely distinct populations. Never conflate them.
+legacy:
+  tone: The only moment of awe. Let it breathe.
+  biome:
+    name: Ancestor Facility
+    description: Underground. The cryo room. Hundreds of pods, all occupied. Cold light. Life support
+      running after 50,000 years.
+    ambient_tags:
+    - cold blue-white light
+    - cryo-pod rows
+    - breathing — barely audible
+    - scale
+    - life support hum
+    pressure_base: 2
+forbidden_topics: [sex, religion]
+actions:
+- id: catalog_the_pods
+  label: Count. Name what you see. Use the mind to steady the body.
+  narration: 'Player uses deliberate counting or systematic observation to steady themselves: naming what
+    they see, cataloging the pods, reading any visible numbers or markings. An intellectual or methodical
+    response to the room.'
+  check: {use: skill_check, ability: wisdom, dc: 10}
+  outcomes:
+    success:
+    - set: {flag.cataloged_the_room: true}
+    - set: {flag.saw_479_terminal: true}
+    - add: {counter.lo_trust: 1}
+    - add: {counter.vikt_wisdom: 15}
+    - {goto: console_chamber}
+    failure:
+    - set: {flag.spiraled_in_crash: true}
+    - add: {counter.pressure: 1}
+    - add: {counter.vikt_wisdom: 15}
+    - {goto: console_chamber}
+- id: examine_one_pod
+  label: Move to the nearest pod — look at what is inside
+  narration: 'Player moves toward one specific pod to look closely at it: approaching, stepping closer,
+    wanting to see the face or the contents through the glass.'
+  do:
+  - add: {counter.vikt_intelligence: 10}
+  - {goto: pod_close_look}
+- id: move_to_the_far_door
+  label: Move to the far door
+  narration: Player wants to proceed through the room and leave via the far door. Any input expressing
+    movement toward the exit, continuing forward, going through, leaving the cryo room.
+  do:
+  - add: {counter.vikt_constitution: 15}
+  - {goto: console_chamber}
+- id: walk_the_row
+  label: Walk the full length — read the scale before you go
+  narration: Player wants to walk the full length of the room past all the pods, read the scale of it
+    before leaving. Deliberate traversal of the entire space.
+  do:
+  - add: {counter.vikt_intelligence: 5}
+  - add: {counter.vikt_wisdom: 5}
+  - {goto: cryo_corridor}
+- id: take_it_in
+  label: Stand there. Take it in.
+  narration: Player is not ready to move. Reacting to the room — looking around, touching the glass, expressing
+    shock or awe, asking a question, processing the scale. Any input that does not clearly match moving
+    toward a door or examining one specific pod.
+  do:
+  - add: {counter.vikt_wisdom: 5}

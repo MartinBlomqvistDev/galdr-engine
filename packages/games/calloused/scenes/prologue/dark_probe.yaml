@@ -1,0 +1,45 @@
+# Format 1 description, not read by the engine:
+#   Player made a deliberate sound to map the space by echo. The acoustic return reveals
+#   corridor geometry and the source's actual scale — small, low, knee-height at most.
+#   LLM-narrated for TTFA benchmarking.
+schema: galdr/scene@2
+id: dark_probe
+title: Prologue — Reading the Dark
+present: [narrator]
+voices: {narrator: narrator_5}
+max_words: 80
+direction: |-
+  Scene: player just made a deliberate sound — a click, a tap, a word — to read the space by echo.
+  Directives:
+  — The return is immediate. Sealed ceramic walls, low ceiling. Sound bounces hard and clean.
+  — The echo maps the corridor: long, straight, maybe four meters wide. The source of the whirring is close to the floor. Knee-height at most. Not large.
+  — This is significant. The darkness made it feel large. The echo gives the actual scale. The fear was real. The source does not match it.
+  — The player now knows it is small and low and on a fixed route. They do not know what it is yet.
+  — One or two sentences. End on the altered understanding of the space.
+  — One action forward.
+legacy:
+  biome:
+    name: Ancestor Facility
+    description: Underground. The corridor. Echo maps what the eyes cannot.
+    ambient_tags:
+    - echo
+    - sealed ceramic walls
+    - acoustic geometry
+    - the source is small
+    - the dark is still dark
+    pressure_base: 2
+forbidden_topics: [sex, religion]
+actions:
+- id: move_through
+  label: Move — you know what is out there now
+  narration: The echo gave enough. Move through the corridor toward the far end.
+  do:
+  - set: {flag.used_acoustic_nav: true}
+  - add: {counter.vikt_dexterity: 5}
+  - {goto: cryo_room}
+- id: probe_again
+  label: Make another sound — read it deeper
+  narration: Player makes another deliberate sound to refine their acoustic picture of the space. Not
+    ready to commit to moving through yet.
+  do:
+  - add: {counter.vikt_wisdom: 5}
