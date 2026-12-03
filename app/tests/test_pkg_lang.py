@@ -130,13 +130,14 @@ def test_a_game_language_needs_an_engine_language_package(tmp_path):
         load_lang("de-DE")
     assert excinfo.value.issues[0].code == "err.missing_lang_pack"
     game = (SKELETON / "game.yaml").read_text(encoding="utf-8")
+    german = game.replace("language: sv-SE", "language: de-DE")
+    line = german.splitlines().index("language: de-DE") + 1
+    [issue] = _issues(_package(tmp_path, {"game.yaml": german}, name="plain"))
+    assert (issue.file, issue.line, issue.code) == ("game.yaml", line, "err.missing_lang_pack")
     override = "schema: galdr/lang@1\nlocale: de-DE\noverride:\n  engine_lines.listen: Ja?\n"
-    package_dir = _package(tmp_path, {
-        "game.yaml": game.replace("language: sv-SE", "language: de-DE"),
-        "lang/de-DE.yaml": override,
-    })
+    package_dir = _package(tmp_path, {"game.yaml": german, "lang/de-DE.yaml": override})
     [issue] = _issues(package_dir)
-    assert (issue.file, issue.line, issue.code) == ("lang/de-DE.yaml", 2, "err.missing_lang_pack")
+    assert (issue.file, issue.line, issue.code) == ("game.yaml", line, "err.missing_lang_pack")
 
 
 def test_yes_and_quit_ignore_case_and_punctuation():

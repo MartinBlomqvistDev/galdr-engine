@@ -66,6 +66,7 @@ from galdr.pkg.schemas import (
     CastFile,
     GameFile,
     LangOverrideFile,
+    LangPackFile,
     Locale,
     PartyFile,
     SceneFile,
@@ -349,13 +350,37 @@ class _Resolver:
                 )
             )
 
-    def _check_overrides(self, doc: SourceDoc, override: LangOverrideFile) -> None:
-        """Check a language override against the engine's package for its locale."""
+    def _game_pack(self, game_doc: SourceDoc) -> LangPackFile | None:
+        """Load the engine's language package for the game's language.
+
+        Every game needs one, whether or not it overrides any of its texts.
+
+        Args:
+            game_doc: The loaded game.yaml, for the line of ``language``.
+
+        Returns:
+            The package, or None when the engine has none for the language;
+            the issue is then recorded against ``language`` in game.yaml.
+        """
         try:
-            pack = load_lang(override.locale).pack
+            return load_lang(self.game.language).pack
         except PackageError as exc:
             message = exc.issues[0].message if exc.issues else "it cannot be loaded."
-            self.issues.append(_issue(doc, ("locale",), "err.missing_lang_pack", message))
+            self.issues.append(_issue(game_doc, ("language",), "err.missing_lang_pack", message))
+            return None
+
+    def _check_overrides(
+        self, doc: SourceDoc, override: LangOverrideFile, pack: LangPackFile | None
+    ) -> None:
+        """Check a language override against the engine's package for its locale.
+
+        Args:
+            doc: The loaded ``lang/<locale>.yaml``.
+            override: The validated overrides.
+            pack: The engine's package for the game's language; None when it
+                is missing, which the issue on game.yaml already reports.
+        """
+        if pack is None:
             return
         _, issues = override_issues(pack, override.override, doc, doc.file)
         self.issues.extend(issues)
@@ -366,6 +391,7 @@ class _Resolver:
         docs = loaded.docs
         game = _dump(self.game)
         game_doc = docs["game.yaml"]
+        game_pack = self._game_pack(game_doc)
         game["start"] = self.scene_ref(game_doc, ("start",), game["start"], "")
         for index, evening in enumerate(game["evenings"]):
             path = ("evenings", index, "start")
@@ -453,7 +479,7 @@ class _Resolver:
                     )
                 )
             else:
-                self._check_overrides(doc, override)
+                self._check_overrides(doc, override, game_pack)
             lang[override.locale] = _dump(override)
 
         content: dict[str, Any] = {
