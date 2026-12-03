@@ -768,3 +768,17 @@ def test_arrival_without_opening_text_is_streamed():
         assert kinds == [True]
         assert result.segments[0].source == SegmentSource.GENERATED
         assert marker in ai.requests[-1][-1]["content"]
+
+
+def test_an_end_node_takes_no_more_input():
+    engine, ai = _engine(_chain_scenario())
+    state = engine.create_session(rng_seed=1)
+    _turn(engine, state.session_id, InputEvent.start())
+    _turn(engine, state.session_id, InputEvent.say("go"))
+    calls, turns, hp = len(ai.requests), state.player_turns, state.character.hp
+    history = len(state.dialog_history)
+    after = _turn(engine, state.session_id, InputEvent.say("Is anyone there?"))
+    assert after.ended and after.node_id == "end"
+    assert after.resolution is None and after.segments == [] and after.path == []
+    assert (len(ai.requests), state.player_turns, state.character.hp) == (calls, turns, hp)
+    assert len(state.dialog_history) == history

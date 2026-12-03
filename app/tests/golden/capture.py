@@ -27,9 +27,9 @@ shown to change nothing:
   when the player says a line that matches no action, in a fresh session
   standing on each node. These pin the composer, so they are rendered on a
   copy of the scenario without scripted opening texts, which never reach the
-  narrator's messages, and with ``unmatched_input`` set to ``generate``: every
-  node then answers the line with a generated reply instead of the listen
-  line.
+  narrator's messages, with ``unmatched_input`` set to ``generate`` and
+  without end nodes: every node, the end node included, then answers the
+  line with a generated reply instead of the listen line or the end.
 
 The engine owns the turn rules, so the walk has none of its own: it sends
 inputs and records what ``process_turn`` returns. The narrator calls are
@@ -401,19 +401,21 @@ async def run_walk(
 def _without_openings(scenario: Scenario) -> Scenario:
     """A copy of the scenario that answers every unmatched line with a reply.
 
-    Every scripted opening text is removed and ``unmatched_input`` is set to
-    ``generate`` on the scenario and on every node.
+    Every scripted opening text is removed, ``unmatched_input`` is set to
+    ``generate`` on the scenario and on every node, and the list of end nodes
+    is emptied, since the engine takes no input on an end node.
 
     Args:
         scenario: The loaded scenario.
 
     Returns:
-        The copy. Neither the opening texts nor the policy are part of the
-        narrator's messages in a fresh session, so its composed messages equal
-        the original's.
+        The copy. Neither the opening texts, the policy nor the end nodes are
+        part of the narrator's messages in a fresh session, so its composed
+        messages equal the original's.
     """
     copy_ = scenario.model_copy(deep=True)
     copy_.unmatched_input = "generate"
+    copy_.end_nodes = []
     for node in copy_.nodes.values():
         node.opening_text = ""
         node.unmatched_input = None

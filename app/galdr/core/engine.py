@@ -279,7 +279,9 @@ class GaldrEngine:
 
         A ``say`` or ``choose`` input is a player turn. The ``start`` signal
         enters the session's current node once; on a session that has started
-        it only reads the current scene, like ``read_turn``. Turns of one
+        it only reads the current scene, like ``read_turn``. Once the session
+        stands on an end node it takes no more player input: a ``say`` or
+        ``choose`` is answered like a read, with ``ended`` set. Turns of one
         session never overlap: a second input waits until the first turn,
         narration included, has finished. With a journal, every turn that ran
         is written to it as one line; a read is not.
@@ -365,6 +367,9 @@ class GaldrEngine:
         player_line = ""
         player_index: int | None = None
         context = ""
+        if event.kind != InputKind.SIGNAL and node.id in self.scenario.end_nodes:
+            logger.info("Input after the end in %s ignored (session %s)", node.id, state.session_id)
+            return self._finish(state, result, start_time)
         if event.kind == InputKind.SIGNAL:
             if event.signal != Signal.START or state.started:
                 return self._finish(state, result, start_time)
