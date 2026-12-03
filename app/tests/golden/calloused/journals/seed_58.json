@@ -233,7 +233,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:proximity_auth"
+        "generated:narration:proximity_auth"
       ],
       "node": "proximity_auth",
       "changes": {

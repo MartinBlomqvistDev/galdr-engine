@@ -70,6 +70,7 @@
         "the_dark"
       ],
       "speech": [
+        "generated:narration:the_fall",
         "authored:narration:the_fall",
         "authored:narration:facility_scan",
         "authored:narration:the_dark"
@@ -243,7 +244,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:console_chamber"
+        "generated:narration:console_chamber"
       ],
       "node": "console_chamber",
       "changes": {
@@ -281,6 +282,7 @@
         "proximity_auth"
       ],
       "speech": [
+        "generated:narration:proximity_auth",
         "authored:narration:proximity_auth"
       ],
       "node": "proximity_auth",
@@ -383,7 +385,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:crater_surface"
+        "generated:narration:crater_surface"
       ],
       "node": "crater_surface",
       "changes": {

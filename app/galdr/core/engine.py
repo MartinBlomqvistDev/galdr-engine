@@ -107,7 +107,9 @@ class _Beat(BaseModel):
         node: The node whose voice speaks.
         kind: ``opening`` (the node's scripted text), ``listen`` (the
             scenario's listen line), ``reply`` (generated from the player's
-            line) or ``arrival`` (generated on entering a node without text).
+            line), ``outcome`` (generated from the player's line before the
+            opening of the node a roll led to) or ``arrival`` (generated on
+            entering a node without text).
         delay_seconds: Pause before the beat.
     """
     node: NarrativeNode
@@ -339,12 +341,7 @@ class GaldrEngine:
             context = await self._scene_context(state, node, step_times)
             resolution = await self._resolve_turn(state, node, event, result)
             result.resolution = resolution
-            if resolution.moved:
-                target = self.scenario.nodes[resolution.node_id]
-                beats = [_Beat(node=target, kind="opening" if target.opening_text else "reply")]
-                beats += self._follow_auto(state, target, result)
-            else:
-                beats = [_Beat(node=node, kind="listen" if node.opening_text else "reply")]
+            beats = self._turn_beats(state, node, resolution, result)
 
         t0 = time.perf_counter()
         step_times.setdefault("content_filter", 0.0)
@@ -376,6 +373,64 @@ class GaldrEngine:
         result.ended = state.current_node_id in self.scenario.end_nodes
         result.latency_ms = int((time.perf_counter() - start_time) * 1000)
         return result
+
+    def _turn_beats(
+        self,
+        state: GameState,
+        node: NarrativeNode,
+        resolution: TurnResolution,
+        result: TurnResult,
+    ) -> list[_Beat]:
+        """Plan the narration of a player turn (decision 17).
+
+        - A move into a node with opening text reads the opening. When the
+          action rolled dice and the node's ``narrate_outcome_on_entry`` holds,
+          a generated outcome comes first. A move into a node without opening
+          text gets a generated reply in that node.
+        - A matched action that stays gets a generated reply, also in a node
+          with opening text.
+        - Input that matched nothing follows the node's ``unmatched_input``:
+          a generated reply, the scenario's listen line, or silence.
+
+        ``auto_next`` is followed after a move, each hop with its own beat.
+
+        Args:
+            state: The session state after the resolution.
+            node: The node the turn started in.
+            resolution: What the turn decided.
+            result: The turn result; hops and blocks are added.
+
+        Returns:
+            The beats in spoken order.
+        """
+        if resolution.moved:
+            target = self.scenario.nodes[resolution.node_id]
+            if not target.opening_text:
+                beats = [_Beat(node=target, kind="reply")]
+            elif resolution.dice is not None and self._narrate_outcome_on_entry(target):
+                beats = [_Beat(node=target, kind="outcome"), _Beat(node=target, kind="opening")]
+            else:
+                beats = [_Beat(node=target, kind="opening")]
+            return beats + self._follow_auto(state, target, result)
+        if resolution.action is not None:
+            return [_Beat(node=node, kind="reply")]
+        match self._unmatched_input(node):
+            case "listen":
+                return [_Beat(node=node, kind="listen")]
+            case "silence":
+                return []
+            case _:
+                return [_Beat(node=node, kind="reply")]
+
+    def _unmatched_input(self, node: NarrativeNode) -> str:
+        """The node's policy for input that matched no action, or the scenario's."""
+        return node.unmatched_input or self.scenario.unmatched_input
+
+    def _narrate_outcome_on_entry(self, node: NarrativeNode) -> bool:
+        """Whether a roll is narrated before the node's opening, from node or scenario."""
+        if node.narrate_outcome_on_entry is not None:
+            return node.narrate_outcome_on_entry
+        return self.scenario.narrate_outcome_on_entry
 
     def _player_line(self, event: InputEvent, node: NarrativeNode) -> str:
         """The words recorded and narrated for a player input.
@@ -493,7 +548,7 @@ class GaldrEngine:
             if segment.text:
                 await self._emit(segment, None, sink)
         else:
-            if beat.kind == "reply":
+            if beat.kind in ("reply", "outcome"):
                 messages = self._build_messages(state, node, player_line, dice, context)
             else:
                 messages = self._build_messages(state, node, ARRIVAL_DIRECTION, None, "")

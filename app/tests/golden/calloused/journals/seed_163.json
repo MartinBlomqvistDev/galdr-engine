@@ -62,7 +62,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:crater_investigation"
+        "generated:narration:crater_investigation"
       ],
       "node": "crater_investigation",
       "changes": {
@@ -100,6 +100,7 @@
         "the_dark"
       ],
       "speech": [
+        "generated:narration:the_fall",
         "authored:narration:the_fall",
         "authored:narration:facility_scan",
         "authored:narration:the_dark"
@@ -405,7 +406,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:proximity_auth"
+        "generated:narration:proximity_auth"
       ],
       "node": "proximity_auth",
       "changes": {
@@ -522,7 +523,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:crater_surface"
+        "generated:narration:crater_surface"
       ],
       "node": "crater_surface",
       "changes": {
@@ -542,7 +543,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:crater_surface"
+        "generated:narration:crater_surface"
       ],
       "node": "crater_surface",
       "changes": {

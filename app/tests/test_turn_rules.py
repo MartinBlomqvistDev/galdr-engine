@@ -245,12 +245,99 @@ def test_choose_takes_the_action_without_matching():
     assert state.dialog_history[0].text == "Go"
 
 
-def test_unmatched_input_in_a_scripted_scene_gets_the_listen_line():
-    engine, ai = _engine(_chain_scenario())
+def test_unmatched_input_follows_the_policy_of_the_node_or_the_scenario():
+    said: dict[str, list] = {}
+    for policy in ("generate", "listen", "silence"):
+        scenario = _chain_scenario()
+        scenario.nodes["start"].unmatched_input = policy
+        engine, ai = _engine(scenario)
+        state = engine.create_session(rng_seed=1)
+        result = _turn(engine, state.session_id, InputEvent.say("Hmm."))
+        said[policy] = [(s.source, s.kind, s.text) for s in result.segments]
+        assert len(ai.requests) == (1 if policy == "generate" else 0)
+    assert said["generate"] == [(SegmentSource.GENERATED, SegmentKind.NARRATION, "Mock AI response")]
+    assert said["listen"] == [(SegmentSource.AUTHORED, SegmentKind.LISTEN, "What do you do?")]
+    assert said["silence"] == []
+    scenario = _chain_scenario()
+    assert scenario.unmatched_input == "generate" and scenario.nodes["start"].unmatched_input is None
+
+
+def _scripted_scene_scenario() -> Scenario:
+    """A scene with opening text, an action that stays, a roll into a second scene."""
+    return Scenario.model_validate({
+        "id": "scripted", "title": "Scripted", "description": "Decision 17.",
+        "start_node": "dock",
+        "nodes": {
+            "dock": {
+                "id": "dock", "title": "Dock", "description": "d",
+                "opening_text": "The dock creaks.",
+                "actions": [
+                    {"id": "look_around", "label": "Look around"},
+                    {"id": "force_hatch", "label": "Force the hatch", "skill_check": "strength",
+                     "dc": 10, "target_node": "hold", "failure_node": "hold"},
+                    {"id": "walk_in", "label": "Walk in", "target_node": "hold"},
+                ],
+            },
+            "hold": {
+                "id": "hold", "title": "Hold", "description": "d",
+                "opening_text": "The hold is dark.",
+                "actions": [{"id": "wait", "label": "Wait"}],
+            },
+        },
+    })
+
+
+def test_a_matched_action_that_stays_in_a_scripted_scene_gets_a_reply():
+    engine, ai = _engine(_scripted_scene_scenario())
+    ai.responses.append("Gulls circle the masts.")
     state = engine.create_session(rng_seed=1)
-    result = _turn(engine, state.session_id, InputEvent.say("Hmm."))
-    assert [(s.kind, s.text) for s in result.segments] == [(SegmentKind.LISTEN, "What do you do?")]
+    result = _turn(engine, state.session_id, InputEvent.say("look_around"))
+    assert [(s.source, s.text) for s in result.segments] == [
+        (SegmentSource.GENERATED, "Gulls circle the masts.")
+    ]
+
+
+def test_a_roll_into_a_scripted_scene_is_told_briefly_before_the_opening():
+    engine, ai = _engine(_scripted_scene_scenario())
+    ai.responses.append("The hatch gives.")
+    state = engine.create_session(rng_seed=1)
+    result = _turn(engine, state.session_id, InputEvent.say("force_hatch"))
+    assert result.dice is not None
+    assert [(s.source, s.node_id, s.text) for s in result.segments] == [
+        (SegmentSource.GENERATED, "hold", "The hatch gives."),
+        (SegmentSource.AUTHORED, "hold", "The hold is dark."),
+    ]
+
+
+def test_entering_a_scripted_scene_without_a_roll_reads_it_without_a_model_call():
+    engine, ai = _engine(_scripted_scene_scenario())
+    state = engine.create_session(rng_seed=1)
+    result = _turn(engine, state.session_id, InputEvent.say("walk_in"))
+    assert [s.text for s in result.segments] == ["The hold is dark."]
     assert ai.requests == []
+
+
+def test_the_outcome_before_the_opening_can_be_switched_off():
+    scenario = _scripted_scene_scenario()
+    scenario.nodes["hold"].narrate_outcome_on_entry = False
+    engine, ai = _engine(scenario)
+    state = engine.create_session(rng_seed=1)
+    result = _turn(engine, state.session_id, InputEvent.say("force_hatch"))
+    assert [s.text for s in result.segments] == ["The hold is dark."]
+    assert ai.requests == []
+
+
+def test_calloused_keeps_its_listen_line_and_narrates_its_lingering_actions():
+    scenario = Scenario.load_from_file(
+        Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
+    )
+    engine, ai = _engine(scenario)
+    state = engine.create_session(rng_seed=1)
+    state.current_node_id = "the_dark"
+    unmatched = _turn(engine, state.session_id, InputEvent.say("Hmm."))
+    assert [(s.kind, s.text) for s in unmatched.segments] == [(SegmentKind.LISTEN, "What do you do?")]
+    lingering = _turn(engine, state.session_id, InputEvent.say("hold_position"))
+    assert [s.source for s in lingering.segments] == [SegmentSource.GENERATED]
 
 
 class _BrokenTTS:

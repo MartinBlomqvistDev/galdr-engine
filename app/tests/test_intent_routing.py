@@ -58,7 +58,7 @@ def test_result_is_the_same_with_and_without_env_keys(monkeypatch, with_keys):
     response = asyncio.run(engine.process_input(state.session_id, "charge_at_it"))
     assert response.dice_result is not None
     assert response.dice_result.ability.value == "strength"
-    assert len(narrator.requests) == 1
+    assert narrator.requests
     assert narrator.requests[0][0]["role"] == "system"
 
 

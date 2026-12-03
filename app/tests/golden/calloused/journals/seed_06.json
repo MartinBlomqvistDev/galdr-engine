@@ -52,7 +52,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:crater_investigation"
+        "generated:narration:crater_investigation"
       ],
       "node": "crater_investigation",
       "changes": {
@@ -73,7 +73,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:crater_investigation"
+        "generated:narration:crater_investigation"
       ],
       "node": "crater_investigation",
       "changes": {
@@ -226,7 +226,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:console_chamber"
+        "generated:narration:console_chamber"
       ],
       "node": "console_chamber",
       "changes": {

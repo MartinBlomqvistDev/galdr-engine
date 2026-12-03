@@ -144,6 +144,7 @@
         "console_chamber"
       ],
       "speech": [
+        "generated:narration:console_chamber",
         "authored:narration:console_chamber"
       ],
       "node": "console_chamber",
@@ -171,7 +172,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:console_chamber"
+        "generated:narration:console_chamber"
       ],
       "node": "console_chamber",
       "changes": {
@@ -295,7 +296,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:crater_surface"
+        "generated:narration:crater_surface"
       ],
       "node": "crater_surface",
       "changes": {

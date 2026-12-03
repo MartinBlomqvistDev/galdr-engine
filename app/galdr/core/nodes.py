@@ -107,6 +107,9 @@ class Condition(BaseModel):
 # Consequences — atomic state mutations triggered by actions
 # ---------------------------------------------------------------------------
 
+# What the engine does with input that matched no action (decision 17).
+UnmatchedInput = Literal["generate", "listen", "silence"]
+
 ConsequenceType = Literal[
     "set_flag", "add_item", "remove_item", "modify_hp", "modify_pressure",
     "modify_lo_trust", "set_weather", "set_time", "visit_location",
@@ -313,6 +316,10 @@ class NarrativeNode(BaseModel):
     # Checkpoint — saves GameState to disk on entry (Neural Sync)
     is_checkpoint: bool = False
 
+    # Turn policy overrides; None takes the scenario's setting.
+    unmatched_input: UnmatchedInput | None = None
+    narrate_outcome_on_entry: bool | None = None
+
     # Guardrails
     forbidden_topics: list[str] = Field(default_factory=list)
     max_response_length: int = 300  # max words in AI response
@@ -343,8 +350,13 @@ class Scenario(BaseModel):
     end_nodes: list[str] = Field(default_factory=list)
 
     global_system_prompt: str = ""  # applied to every node as the base layer
-    # Said when input leaves the player in a node with scripted opening text.
+    # Said for input that matched no action where the policy is "listen".
     listen_line: str = "What do you do?"
+    # Turn policy (decision 17): input that matched no action gets a generated
+    # reply, the listen line or silence; a roll that leads into a node with
+    # opening text is narrated briefly before the opening. Nodes can override.
+    unmatched_input: UnmatchedInput = "generate"
+    narrate_outcome_on_entry: bool = True
     # Spoken when the narrator model fails. Empty means the engine says nothing.
     fallback_line: str = ""
     default_voice: VoiceParams = Field(default_factory=VoiceParams)

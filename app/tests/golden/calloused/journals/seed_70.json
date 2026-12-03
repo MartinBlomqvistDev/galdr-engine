@@ -56,7 +56,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:crater_investigation"
+        "generated:narration:crater_investigation"
       ],
       "node": "crater_investigation",
       "changes": {
@@ -94,6 +94,7 @@
         "the_dark"
       ],
       "speech": [
+        "generated:narration:the_fall",
         "authored:narration:the_fall",
         "authored:narration:facility_scan",
         "authored:narration:the_dark"
@@ -128,7 +129,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:the_dark"
+        "generated:narration:the_dark"
       ],
       "node": "the_dark",
       "changes": {
@@ -168,6 +169,7 @@
         "cryo_room"
       ],
       "speech": [
+        "generated:narration:dark_wounded",
         "authored:narration:dark_wounded",
         "generated:narration:cryo_room"
       ],
@@ -213,6 +215,7 @@
         "console_chamber"
       ],
       "speech": [
+        "generated:narration:console_chamber",
         "authored:narration:console_chamber"
       ],
       "node": "console_chamber",
@@ -241,7 +244,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:console_chamber"
+        "generated:narration:console_chamber"
       ],
       "node": "console_chamber",
       "changes": {
@@ -279,6 +282,7 @@
         "proximity_auth"
       ],
       "speech": [
+        "generated:narration:proximity_auth",
         "authored:narration:proximity_auth"
       ],
       "node": "proximity_auth",

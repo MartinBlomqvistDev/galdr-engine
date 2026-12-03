@@ -89,7 +89,7 @@
       "dice": null,
       "path": [],
       "speech": [
-        "authored:listen:the_dark"
+        "generated:narration:the_dark"
       ],
       "node": "the_dark",
       "changes": {
@@ -222,6 +222,7 @@
         "proximity_auth"
       ],
       "speech": [
+        "generated:narration:proximity_auth",
         "authored:narration:proximity_auth"
       ],
       "node": "proximity_auth",

@@ -45,7 +45,9 @@ Scenarios are loaded by Python class `Scenario` (Pydantic v2). Every field name 
 | `end_nodes` | array of strings | yes | At least one. These nodes end the session. |
 | `default_voice` | VoiceParams | no | Used when a node has no `voice` field |
 | `fallback_line` | string | no | Default `""`. Spoken when the narrator model fails before it has said anything, and in place of a generated sentence the output guard blocks. Write it in the scenario's language and voice, without numbers. Empty means the engine says nothing and logs the error. If the model fails after it has started speaking, nothing is added. |
-| `listen_line` | string | no | Default `"What do you do?"`. Said when the player's input leaves them in a node with `opening_text`, instead of a generated reply. Write it in the scenario's language. Empty says nothing. |
+| `listen_line` | string | no | Default `"What do you do?"`. Said for input that matched no action where `unmatched_input` is `listen`. Write it in the scenario's language. Empty says nothing. |
+| `unmatched_input` | `"generate"`, `"listen"` or `"silence"` | no | Default `"generate"`. What the engine does when the player's input matches no action: a generated reply within the scene's direction, the `listen_line`, or nothing. A node can override it. |
+| `narrate_outcome_on_entry` | bool | no | Default `true`. When an action with a skill check leads into a node with `opening_text`, a short generated outcome is spoken first and then the opening. `false` reads only the opening. A node can override it. |
 | `nodes` | object | yes | Keys are node IDs; values are NarrativeNode objects |
 
 ---
@@ -76,7 +78,7 @@ Each value in `nodes` is a node object:
 | `title` | string | required | |
 | `description` | string | required | Internal note only |
 | `system_prompt` | string | `""` | AI direction for this scene. Good practice: tell the AI what tone, what to focus on, what not to reveal yet. |
-| `opening_text` | string | `""` | Fixed text narrated verbatim on node entry. **Use for key beats, discoveries, and endings.** If empty, the AI generates the opening. |
+| `opening_text` | string | `""` | Fixed text narrated verbatim on node entry. **Use for key beats, discoveries, and endings.** If empty, the AI generates the opening. A roll that leads here is narrated briefly before it (see `narrate_outcome_on_entry`), and an action that stays in this node gets a generated reply. |
 | `context_hint` | string | `""` | Extra mood/genre hint injected after `system_prompt` |
 | `voice` | VoiceParams | default_voice | Per-node voice/acoustic settings (see §VoiceParams) |
 | `is_checkpoint` | bool | `false` | If `true`, engine saves game state when this node is entered. Narrator says: *"Biometrics stabilizing. Neural backup synchronized."* |
@@ -87,6 +89,8 @@ Each value in `nodes` is a node object:
 | `entry_conditions` | array of Condition | `[]` | Node is locked unless all conditions pass. Rarely needed — prefer gating via action conditions. They are checked before the action's consequences: when they refuse the player, the player stays, the action's consequences are not applied (the roll and `stat_weights` still count), and the engine logs the blocked transition. |
 | `auto_next` | string or null | `null` | Node ID to transition to automatically without player input. Use sparingly. The engine follows it in the same turn, for every client, through the same entry as an action: the target's `entry_conditions` are checked, its `on_enter` runs once, and a chain of `auto_next` nodes is followed to its end. |
 | `auto_delay_seconds` | float | `0.0` | Seconds to wait before `auto_next` triggers. |
+| `unmatched_input` | `"generate"`, `"listen"`, `"silence"` or null | `null` | Overrides the scenario's `unmatched_input` in this node. CALLOUSED sets `"listen"` on every node with `opening_text`. |
+| `narrate_outcome_on_entry` | bool or null | `null` | Overrides the scenario's `narrate_outcome_on_entry` for rolls that lead into this node. |
 
 ### End nodes
 
@@ -370,7 +374,7 @@ The engine uses a sentence-level streaming pipeline. TTFA (time to first audio a
 Authors can reduce TTFA by:
 
 - **Writing short opening sentences in `system_prompt`.** The first sentence the LLM generates is what determines TTFA. Prompts that front-load a short punchy sentence ("The blade finds you.") reduce TTFA vs. prompts that encourage long preambles.
-- **Using `opening_text` for key beats.** Scripted `opening_text` bypasses the LLM entirely — no LLM call is made when a node has `opening_text`. TTFA for scripted text is ~300ms (ElevenLabs only).
+- **Using `opening_text` for key beats.** Scripted `opening_text` needs no LLM call: entering a node with `opening_text` without a roll reads the text at once. TTFA for scripted text is ~300ms (ElevenLabs only). After a roll the outcome is generated first unless `narrate_outcome_on_entry` is `false`.
 - **Keeping `max_response_length` to 60-100.** Shorter responses finish streaming faster.
 
 If a node has BOTH `opening_text` AND a player action that might generate a long LLM response, consider splitting it into two nodes.
