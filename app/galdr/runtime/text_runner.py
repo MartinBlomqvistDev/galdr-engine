@@ -3,8 +3,8 @@
 ``galdr play`` takes a game package folder, its ``build/compiled.json`` or a
 format 1 scenario file::
 
-    galdr play packages/games/fixture_ship --seed 7
-    galdr play app/scenarios/calloused_prologue.json --show-direction
+    galdr play path/to/game --seed 7
+    galdr play path/to/scenario.json --show-direction
 
 Each line typed is one turn. Several players share the keyboard by starting
 a line with a name and a colon, ``Ines: I force the hatch``; the name is the

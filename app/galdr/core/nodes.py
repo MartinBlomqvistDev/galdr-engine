@@ -36,7 +36,7 @@ class Condition(BaseModel):
     - item:      check inventory           {"type": "item", "item_name": "nyckel"}
     - visited:   check location history   {"type": "visited", "location": "torget"}
     - turn:      player turns in this node {"type": "turn", "min": 5, "max": 8}
-    - lo_trust:  check Lo companion trust  {"type": "lo_trust", "min": 2}
+    - lo_trust:  check companion trust     {"type": "lo_trust", "min": 2}
     - pressure:  check current pressure    {"type": "pressure", "max": 6}
     - always:    unconditionally true
 
@@ -115,7 +115,7 @@ UnmatchedInput = Literal["generate", "listen", "silence"]
 # and the player's line twice ("legacy"), or the resolved outcome in words.
 NarratorInput = Literal["legacy", "outcome"]
 # The one language the legacy composer's prompt is written for: it demands
-# English and names Calloused, so no scenario in another language may use it.
+# English and names its game, so no scenario in another language may use it.
 LEGACY_LANGUAGE = "en-GB"
 
 ConsequenceType = Literal[
@@ -153,7 +153,7 @@ class Consequence(BaseModel):
     - remove_item:       remove from inventory
     - modify_hp:         change HP by amount (positive or negative)
     - modify_pressure:   change physiological pressure 0-10
-    - modify_lo_trust:   change Lo companion trust 0-5
+    - modify_lo_trust:   change companion trust 0-5
     - set_weather:       update world weather string
     - set_time:          update time_of_day string
     - visit_location:    mark a location as visited
@@ -445,7 +445,7 @@ class Scenario(BaseModel):
         """Stop the load when a scenario outside English would get the legacy prompt.
 
         The legacy composer is the engine's original prompt, which demands
-        English and names Calloused, so it is only for ``LEGACY_LANGUAGE``.
+        English and names its game, so it is only for ``LEGACY_LANGUAGE``.
 
         Returns:
             The scenario unchanged.

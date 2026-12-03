@@ -67,8 +67,8 @@ class Character(BaseModel):
     # 0-3: normal. 4-6: narrator harsher, shorter. 7-9: disorientation.
     # 10: forced node (blackout / collapse) — engine enforces this.
     pressure: int = Field(default=0, ge=0, le=10)
-    # Lo companion trust — 0 = Lo has left or is hostile, 5 = full bond.
-    # Default 3 (neutral). Falls to 0 triggers Lo's silent departure.
+    # Companion trust: 0 = the companion has left or is hostile, 5 = full bond.
+    # Default 3 (neutral). Falls to 0 triggers the companion's silent departure.
     lo_trust: int = Field(default=3, ge=0, le=5)
     # Diegetic stat accumulator: weighted by player actions during the prologue.
     # Crystallized into CharacterStats at the designated crystallization node.

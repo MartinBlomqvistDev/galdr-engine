@@ -51,7 +51,7 @@ def load_scenario() -> Scenario:
     if settings.scenario_path is None:
         raise RuntimeError(
             "SCENARIO_PATH is not set. Point it at a scenario JSON in app/.env or the "
-            "environment, e.g. SCENARIO_PATH=scenarios/calloused_prologue.json"
+            "environment, e.g. SCENARIO_PATH=scenarios/<scenario>.json"
         )
     scenario_path = settings.scenario_path.expanduser().resolve()
     logger.info(f"Loading scenario: {scenario_path}")

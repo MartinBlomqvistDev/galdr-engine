@@ -1198,7 +1198,8 @@ class GaldrEngine:
         """The narrator's messages for a generated beat, by the scenario's composer.
 
         ``narrator_input`` chooses the composer. ``legacy`` (the default for
-        format 1 scenarios, kept for CALLOUSED) gives the frozen messages of
+        format 1 scenarios, kept for the one migrated game that still uses it)
+        gives the frozen messages of
         ``galdr.regi.legacy_calloused`` byte for byte: the player's line in
         the history and again in the user message, followed by the dice
         narrative with totals and DC. ``outcome`` composes the messages with
