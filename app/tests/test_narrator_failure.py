@@ -34,11 +34,8 @@ class FailingLLM:
         raise RuntimeError("stream cut")
 
 
-class NoStreamFailingLLM:
-    """Narrator without a streaming method that always raises."""
-
-    async def generate_text(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
-        raise RuntimeError("model down")
+class NoStreamFailingLLM(FailingLLM):
+    """Narrator whose every call raises before any text."""
 
 
 class RecordingTTS:
@@ -122,13 +119,6 @@ def test_stream_error_after_two_chunks_adds_nothing():
     _, stream = asyncio.run(engine.process_input_stream(state.session_id, "Hmm."))
     assert _drain(stream) == chunks
     assert _narrator_entries(state) == ["".join(chunks)]
-
-
-def test_stream_without_streaming_support_says_nothing_on_error():
-    engine, state, _, _ = _setup(NoStreamFailingLLM(), node_id="cryo_room")
-    _, stream = asyncio.run(engine.process_input_stream(state.session_id, "Hmm."))
-    assert _drain(stream) == []
-    assert _narrator_entries(state) == []
 
 
 def test_fallback_line_loads_from_scenario_data():

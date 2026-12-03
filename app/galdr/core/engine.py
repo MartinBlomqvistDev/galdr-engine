@@ -393,8 +393,7 @@ class GaldrEngine:
         """Async generator — yields LLM tokens as they arrive.
 
         Records dialog to state once the stream is complete or abandoned, and
-        only what was yielded. Falls back to full generation if the LLM service
-        has no streaming support. When the model fails before anything was
+        only what was yielded. When the model fails before anything was
         yielded, the scenario's fallback line is yielded instead; when it fails
         after text was already yielded, nothing is added.
         """
@@ -403,14 +402,6 @@ class GaldrEngine:
         collected: list[str] = []
 
         try:
-            if not hasattr(self.llm, "generate_text_stream"):
-                # LLM service has no streaming support — full generation, single yield
-                text = await self._generate_response(state, node, player_input, dice_result, context)
-                if text:
-                    collected.append(text)
-                    yield text
-                return
-
             async for chunk in self.llm.generate_text_stream(messages=messages, max_tokens=max_tokens):
                 collected.append(chunk)
                 yield chunk

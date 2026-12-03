@@ -1,8 +1,8 @@
 import logging
-from typing import Any
+from collections.abc import AsyncIterator
+
 from openai import AsyncOpenAI
 from galdr.services.interfaces import LLMService, TTSService, STTService, VoiceParams
-from galdr.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,37 @@ class OpenAIService(LLMService, TTSService, STTService):
             return response.choices[0].message.content or ""
         except Exception as e:
             logger.error(f"OpenAI LLM error: {e}")
+            raise
+
+    async def generate_text_stream(
+        self, messages: list[dict[str, str]], **kwargs
+    ) -> AsyncIterator[str]:
+        """Stream the answer in chunks as they arrive.
+
+        Args:
+            messages: The chat messages, system first.
+            **kwargs: ``model``, ``max_tokens`` and ``temperature``.
+
+        Yields:
+            Text chunks.
+
+        Raises:
+            Exception: The client's error when the call or the stream fails.
+        """
+        try:
+            stream = await self._client.chat.completions.create(
+                model=kwargs.get("model", self.model),
+                messages=messages,
+                max_tokens=kwargs.get("max_tokens", 500),
+                temperature=kwargs.get("temperature", 0.8),
+                stream=True,
+            )
+            async for event in stream:
+                content = event.choices[0].delta.content if event.choices else None
+                if content:
+                    yield content
+        except Exception as e:
+            logger.error("OpenAI stream error: %s", e)
             raise
 
     async def synthesize(self, text: str, params: VoiceParams) -> bytes:

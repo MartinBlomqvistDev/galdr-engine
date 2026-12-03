@@ -1,13 +1,92 @@
+"""Mock text and speech service for tests and offline play, no network."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import deque
+from collections.abc import AsyncIterator
+from typing import TextIO
+
 from galdr.services.interfaces import LLMService, TTSService, VoiceParams
 
+DEFAULT_RESPONSE = "Mock AI response"
+
+
+class MockStreamError(RuntimeError):
+    """Raised by the mock stream when it was told to fail."""
+
+
+def _chunks(text: str) -> list[str]:
+    """Split a text into word chunks, each with its trailing whitespace.
+
+    Args:
+        text: The answer to stream.
+
+    Returns:
+        Chunks that join back to ``text`` (leading whitespace aside).
+    """
+    return re.findall(r"\S+\s*", text)
+
+
 class MockAIService(LLMService, TTSService):
-    def __init__(self):
-        self.last_messages = []
-        self.next_response = "Mock AI response"
+    """A scripted model and a silent speech synthesizer.
+
+    Answers come from a queue, one per call to either text method; when the
+    queue is empty ``next_response`` is the answer. The stream yields the
+    answer word by word and can be told to fail after a number of chunks.
+    With ``show_prompt`` set, every call writes the full message list it
+    received to that text stream, so a run without a model still shows what
+    a model would have been sent.
+
+    Args:
+        responses: Answers to give, in order.
+        fail_after_chunks: Make every stream raise ``MockStreamError`` after
+            this many chunks; 0 fails before the first chunk. None never fails.
+        show_prompt: A text stream to write each call's messages to.
+    """
+
+    def __init__(
+        self,
+        responses: list[str] | None = None,
+        fail_after_chunks: int | None = None,
+        show_prompt: TextIO | None = None,
+    ) -> None:
+        self.responses: deque[str] = deque(responses or [])
+        self.next_response = DEFAULT_RESPONSE
+        self.fail_after_chunks = fail_after_chunks
+        self.show_prompt = show_prompt
+        self.last_messages: list[dict[str, str]] = []
+        self.requests: list[list[dict[str, str]]] = []
+
+    def _answer(self, messages: list[dict[str, str]], kwargs: dict) -> str:
+        """Record a call and take its answer from the queue."""
+        self.last_messages = messages
+        self.requests.append(messages)
+        if self.show_prompt is not None:
+            self.show_prompt.write(
+                "--- request "
+                + json.dumps(dict(sorted(kwargs.items())), ensure_ascii=False)
+                + " ---\n"
+            )
+            for message in messages:
+                self.show_prompt.write(f"[{message['role']}]\n{message['content']}\n")
+            self.show_prompt.write("--- end of request ---\n")
+        return self.responses.popleft() if self.responses else self.next_response
 
     async def generate_text(self, messages: list[dict[str, str]], **kwargs) -> str:
-        self.last_messages = messages
-        return self.next_response
+        return self._answer(messages, kwargs)
+
+    async def generate_text_stream(
+        self, messages: list[dict[str, str]], **kwargs
+    ) -> AsyncIterator[str]:
+        chunks = _chunks(self._answer(messages, kwargs))
+        for index, chunk in enumerate(chunks):
+            if self.fail_after_chunks is not None and index >= self.fail_after_chunks:
+                raise MockStreamError(f"mock stream failed after {index} chunks")
+            yield chunk
+        if self.fail_after_chunks is not None and self.fail_after_chunks >= len(chunks):
+            raise MockStreamError(f"mock stream failed after {len(chunks)} chunks")
 
     async def synthesize(self, text: str, params: VoiceParams) -> bytes:
         return b"fake_audio_data"
