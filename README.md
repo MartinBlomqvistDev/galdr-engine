@@ -47,20 +47,20 @@ Player speech (microphone)
          |
          v
     Intent matching          <- the intent model picks one of the node's actions, or none;
-         |                       offline matching when there is no model or the call fails
+         |                      offline matching when there is no model or the call fails
          v
     Skill check              <- d20 + modifier against the action's DC, five result tiers
          |
          v
     Entry conditions,        <- the target's entry conditions, then the consequences
-    consequences                 (Pydantic-validated)
+    consequences                (Pydantic-validated)
          |
          v
     Node transition          <- on_enter once, every auto_next hop
          |
          v
     Ambient and geofence     <- daylight, weather and proximity lines from the cache,
-         |                       for the scene being narrated, when the game turns them on
+         |                      for the scene being narrated, when the game turns them on
          v
     Prompt                   <- legacy composer (CALLOUSED) or the slot composer
          |
@@ -75,7 +75,7 @@ Player speech (microphone)
          |
          v
     TTS synthesis            <- chunks of at least 200 characters; the next chunk
-         |                       synthesizes while the current one plays
+         |                      synthesizes while the current one plays
          v
     Playback (sounddevice, 16kHz, reverb post-processing)
 ```
