@@ -217,6 +217,19 @@ def test_the_engine_rule_never_comes_after_the_scene_direction():
         assert rule not in prompt
 
 
+def test_the_outcome_system_prompt_has_no_action_list():
+    engine, _ = _outcome_engine()
+    state = engine.create_session(rng_seed=3)
+    with_actions = [node for node in engine.scenario.nodes.values() if node.actions]
+    assert with_actions
+    for node in with_actions:
+        prompt = engine.system_prompt(node, state)
+        for action in node.actions:
+            assert f"- {action.label}: {action.description}" not in prompt, (node.id, action.id)
+            if action.description.strip():
+                assert action.description.strip() not in prompt, (node.id, action.id)
+
+
 # ---------------------------------------------------------------------------
 # Game packages: fixture_ship in Swedish, lighthouse_en in English
 # ---------------------------------------------------------------------------
