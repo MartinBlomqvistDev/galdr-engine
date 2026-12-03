@@ -1,7 +1,8 @@
 """Speech-to-text via Whisper.
 
-Optimised for outdoor use (background noise, wind). Raw audio is never
-stored — only the transcript hits the database.
+No client uses this module at present: the WebSocket handler transcribes
+audio with the narrator service (``OpenAIService.transcribe``). Raw audio
+is never stored.
 """
 
 from __future__ import annotations

@@ -8,7 +8,7 @@ RPG Proof-of-Concept for GALDR Engine
 
 - v2.7: Contained prologue structure §10 (5 nodes), human adaptations, settlement specs. Outdated: "The Ribs" (now Vestal), Ven system present, Scav-Silos present, Swedish terminology.
 - v2.8: Severely outdated. Missing The Kern. Choke outdated. Ven system present. Settlement named "The Ribs" (now Vestal). Only 5 endings documented. Swedish terminology present.
-- v2.9: Major overhaul. Integrates all GPT discussion sessions (White Sea, Singing Ruins ×3, World Discussion ×2, Choke). Writing chronology used for contradiction resolution. Missing prologue structure, human physiology.
+- v2.9: Major overhaul. Integrates all design discussion sessions (White Sea, Singing Ruins ×3, World Discussion ×2, Choke). Writing chronology used for contradiction resolution. Missing prologue structure, human physiology.
 - v3.0: Adds §PROLOGUE STRUCTURE (11 nodes, v3.0.0 canonical). Adds §HUMAN PHYSIOLOGY. Expands The Cleft settlement spec. Smart-dust calibration status documented. Prologue rewrite: pods occupied, Cleft intact at prologue end, decontamination moved to midpoint.
 
 **Writing Chronology (contradiction resolution — lowest to highest authority):**
@@ -80,7 +80,7 @@ The player authenticates at the terminal not because of biology or lineage — b
 ## PROLOGUE STRUCTURE
 
 **File:** `app/scenarios/calloused_prologue.json`
-**Version:** 3.0.0
+**Version:** 3.0.0 (this section records the v3.0.0 design; the scenario file is now v3.2.0 with 19 nodes)
 **Title:** "The Drop"
 **Nodes:** 11
 **Phase position:** Phase 1 (Ignorance / Hope). Ends with Ancestors alive, Cleft intact, census 479/480.
@@ -924,12 +924,7 @@ No global narrator. No system voice. No radio transmission layer.
 
 **Smart-dust calibration:**
 Status: not implemented. The engine's calibration module and the `calibration_enabled` and `calibration_node` fields were removed; a diegetic version would come back as a data-driven interview scene.
-Correct design (v2.1): calibration fires inside the facility after descent, framed as ancient systems scanning the intruder. Voice: "The air changes. Something in the walls is reading you." Player answers the Registry's questions in-world. Not before game start. Implementation requires voice_play.py modification to trigger calibration after `facility_descent` opening_text.
-
-**calloused.json — pending cleanup:**
-
-- crater_morning node: remove Ven references
-- ancestor_corridor node: remove Ven references
+Correct design (v2.1): calibration fires inside the facility after descent, framed as ancient systems scanning the intruder. Voice: "The air changes. Something in the walls is reading you." Player answers the Registry's questions in-world. Not before game start.
 
 ---
 
@@ -939,5 +934,5 @@ Correct design (v2.1): calibration fires inside the facility after descent, fram
 *Settlements locked: Vestal*
 *Settlements under development: The Cleft*
 *Settlements TBD: The Vent*
-*Prologue: v3.0.0 canonical (app/scenarios/calloused_prologue.json)*
+*Prologue: v3.2.0 canonical (app/scenarios/calloused_prologue.json)*
 *Endings under development: Choke-specific path, all hidden endings*

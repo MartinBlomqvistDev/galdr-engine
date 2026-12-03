@@ -20,12 +20,12 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 
 _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("TTFA (input -> first audio)",     re.compile(r"\[STREAM TTFA\] (\d+(?:\.\d+)?)ms to first sentence")),
+    ("[STREAM TTFA] (LLM call -> first sentence)", re.compile(r"\[STREAM TTFA\] (\d+(?:\.\d+)?)ms to first sentence")),
     ("Pre-LLM overhead (steps 1-4)",   re.compile(r"\[STREAM\] steps 1-4 done in (\d+(?:\.\d+)?)ms")),
     ("LLM first token",                re.compile(r"\[LLM STREAM\] first_token_ms=(\d+(?:\.\d+)?)")),
     ("LLM total stream",               re.compile(r"\[LLM STREAM\] total_ms=(\d+(?:\.\d+)?)")),
     ("ElevenLabs TTS synthesis",       re.compile(r"\[EL TTS\] chars=\d+ bytes=\d+ latency_ms=(\d+(?:\.\d+)?)")),
-    ("Azure TTS synthesis",            re.compile(r"\[TTS\] voice=\S+ chars=\d+ latency_ms=(\d+(?:\.\d+)?)")),
+    ("Azure TTS synthesis",            re.compile(r"\[TTS\] voice=\S+(?: emotion=\S+ tempo=\S+)? chars=\d+ latency_ms=(\d+(?:\.\d+)?)")),
     ("LLM call (non-streaming)",       re.compile(r"\[LLM CALL\] tokens_in=\d+ tokens_out=\d+ latency_ms=(\d+(?:\.\d+)?)")),
 ]
 
@@ -88,20 +88,20 @@ def build_transcript(lines: list[str]) -> list[tuple[str, str]]:
 
 
 def report(results: dict[str, list[float]]) -> None:
-    print(f"\n{'Metric':<35} {'n':>4}  {'min':>7}  {'mean':>7}  {'p50':>7}  {'p95':>7}  {'max':>7}")
-    print("-" * 80)
+    print(f"\n{'Metric':<45} {'n':>4}  {'min':>7}  {'mean':>7}  {'p50':>7}  {'p95':>7}  {'max':>7}")
+    print("-" * 90)
     for label, values in results.items():
         if not values:
             continue
         s = _stats(values)
         print(
-            f"{label:<35} {s['n']:>4.0f}  "
+            f"{label:<45} {s['n']:>4.0f}  "
             f"{s['min']:>6.0f}ms  {s['mean']:>6.0f}ms  "
             f"{s['p50']:>6.0f}ms  {s['p95']:>6.0f}ms  {s['max']:>6.0f}ms"
         )
     print()
 
-    ttfa = results.get("TTFA (input -> first audio)", [])
+    ttfa = results.get("[STREAM TTFA] (LLM call -> first sentence)", [])
     if ttfa:
         s = _stats(ttfa)
         target = 500
@@ -115,7 +115,7 @@ def report_words(word_counts: list[int]) -> None:
     if not word_counts:
         return
     s = _stats([float(w) for w in word_counts])
-    print(f"{'Narrator word counts':<35} {s['n']:>4.0f}  "
+    print(f"{'Narrator word counts':<45} {s['n']:>4.0f}  "
           f"{s['min']:>6.0f}w   {s['mean']:>6.0f}w   "
           f"{s['p50']:>6.0f}w   {s['p95']:>6.0f}w   {s['max']:>6.0f}w")
     print()
