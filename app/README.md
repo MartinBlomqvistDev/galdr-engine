@@ -118,6 +118,10 @@ pip install -e ".[azure,elevenlabs,audio,dev]"
 # CALLOUSED voice PoC (--scenario is required and relative to the working directory)
 python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
 
+# Text runner: no audio, no keys with the default mock model. "Name: line" sets the
+# speaker; --show-direction prints every request the narrator model would get.
+python app/play_text.py --scenario app/scenarios/calloused_prologue.json --seed 7 --show-direction
+
 # FastAPI server: run from app/ with SCENARIO_PATH set in app/.env (see .env.example).
 # Listens on 127.0.0.1:8000 unless HOST says otherwise.
 uvicorn galdr.main:app --reload
