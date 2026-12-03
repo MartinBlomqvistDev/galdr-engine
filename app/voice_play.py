@@ -369,7 +369,7 @@ async def voice_loop(
             await speak(tts, lang.text("engine_lines.broken_save_question"), _NARRATOR_VOICE)
             print("\n[Listening for new-game choice...]")
             answer = await stt.listen_from_mic()
-            if not answer.lower().strip().startswith("y"):
+            if not lang.is_yes(answer):
                 logger.info("Session ended; the save file was kept.")
                 return
             delete_checkpoint(scenario.id)
@@ -379,7 +379,7 @@ async def voice_loop(
         await speak(tts, lang.text("engine_lines.resume_question"), _NARRATOR_VOICE)
         print("\n[Listening for resume choice...]")
         resume_answer = await stt.listen_from_mic()
-        if resume_answer.lower().strip().startswith("y"):
+        if lang.is_yes(resume_answer):
             engine.sessions[saved_state.session_id] = saved_state
             state = saved_state
             logger.info(
@@ -432,7 +432,7 @@ async def voice_loop(
                 result = engine.read_turn(state.session_id)
                 continue
 
-        if user_input.lower().strip() in ["quit", "exit", "stop"]:
+        if lang.is_phrase(user_input, "meta.quit"):
             break
 
         logger.info("[USER INPUT]: %s", user_input)

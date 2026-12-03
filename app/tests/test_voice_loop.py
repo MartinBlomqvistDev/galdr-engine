@@ -21,13 +21,14 @@ CHECKPOINT_LINE = "Biometrics stabilizing. Neural backup synchronized."
 
 
 class ScriptedSTT:
-    """Speech recognizer that returns scripted lines, then 'quit'."""
+    """Speech recognizer that returns scripted lines, then a quit word."""
 
-    def __init__(self, lines: list[str]) -> None:
+    def __init__(self, lines: list[str], end: str = "quit") -> None:
         self.lines = list(lines)
+        self.end = end
 
     async def listen_from_mic(self) -> str:
-        return self.lines.pop(0) if self.lines else "quit"
+        return self.lines.pop(0) if self.lines else self.end
 
 
 @pytest.fixture
@@ -98,9 +99,9 @@ def _write_scenario(tmp_path: Path, end_opening_text: str = "The end.") -> Path:
     return path
 
 
-def _play(path: Path, lines: list[str]) -> None:
+def _play(path: Path, lines: list[str], end: str = "quit") -> None:
     ai = MockAIService()
-    asyncio.run(voice_play.voice_loop(path, ai, ScriptedSTT(lines), ai))
+    asyncio.run(voice_play.voice_loop(path, ai, ScriptedSTT(lines, end), ai))
 
 
 def test_voice_loop_plays_to_the_end_node_on_mocks(tmp_path, spoken, saves_dir):
@@ -196,7 +197,7 @@ def test_the_voice_loop_speaks_the_scenario_language(tmp_path, spoken, saves_dir
     assert spoken == [load_lang("sv-SE").text("engine_lines.broken_save_question")]
     (saves_dir / "loop_test.json").unlink()
     spoken.clear()
-    _play(path, ["vad är det här", "quit"])
+    _play(path, ["vad är det här", "Sluta."], end="sluta")
     assert spoken[:2] == ["You stand at the start.", "Jag lyssnar."]
 
 
@@ -213,6 +214,27 @@ def test_calloused_keeps_its_own_resume_and_checkpoint_lines():
     )
     assert engine.listen_line == "What do you do?"
     assert scenario.checkpoint_line == CHECKPOINT_LINE
+
+
+def test_a_swedish_yes_resumes_and_a_swedish_quit_ends(tmp_path, spoken, saves_dir):
+    path = _write_scenario(tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["language"] = "sv-SE"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    _play(path, ["go"], end="sluta")
+    assert (saves_dir / "loop_test.json").exists()
+    spoken.clear()
+    _play(path, ["Ja!"], end="Avsluta spelet.")
+    sv = load_lang("sv-SE")
+    assert spoken[0] == sv.text("engine_lines.resume_question")
+    assert spoken[1] == sv.text("engine_lines.resume", name="Traveler")
+    assert (saves_dir / "loop_test.json").exists()
+
+
+def test_a_quit_word_with_punctuation_ends_the_session(tmp_path, spoken, saves_dir):
+    _play(_write_scenario(tmp_path), ["Stop."], end="go")
+    assert spoken == ["You stand at the start.", "What do you do?"]
+    assert not (saves_dir / "loop_test.json").exists()
 
 
 def test_scenario_argument_is_required(capsys):
