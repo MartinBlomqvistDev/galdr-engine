@@ -11,6 +11,7 @@ from galdr.pkg.lang import (
     LANG_ROOT,
     REGISTRY,
     load_lang,
+    load_override_file,
     normalize_phrase,
     render,
     validate_lang_pack,
@@ -141,3 +142,13 @@ def test_yes_and_quit_ignore_case_and_punctuation():
     assert not en.is_yes("you know what, no") and not en.is_yes("no")
     assert sv.is_yes("Ja!") and sv.is_yes("ja tack") and not sv.is_yes("nej")
     assert not sv.is_yes("japansk")
+
+
+def test_calloused_hears_en_us_and_speaks_en_gb():
+    package = LANG_ROOT.parent / "games" / "calloused"
+    doc, override = load_override_file(package / "lang" / "en-GB.yaml", "lang/en-GB.yaml")
+    lang = load_lang(override.locale, override.override, override_doc=doc)
+    assert lang.pack.stt.locale == "en-US"
+    assert lang.pack.tts.language == "en-GB"
+    plain = load_lang("en-GB")
+    assert (plain.pack.stt.locale, plain.pack.tts.language) == ("en-GB", "en-GB")

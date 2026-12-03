@@ -1,0 +1,9 @@
+# CALLOUSED's overrides of the engine's British English language package.
+# Overrides of existing keys only; the engine's invariants cannot be overridden.
+schema: galdr/lang@1
+locale: en-GB
+override:
+  # The voice loop has always recognized CALLOUSED's players as en-US while
+  # the narrator speaks en-GB. Without this line the move to the en-GB
+  # package would switch speech recognition to en-GB.
+  stt.locale: en-US
