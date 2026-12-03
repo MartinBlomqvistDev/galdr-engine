@@ -18,10 +18,29 @@ shown to change nothing:
   (flags, pressure, lo_trust, HP, inventory, stat accumulator, crystallized
   stats, locations), a hash of the system prompt the narrator would see next,
   and the final state.
+* ``messages/journals/seed_<n>.json``: for every turn of the same walk, the
+  full message list the narrator call receives (system prompt, history and the
+  user content with the dice narrative) together with its keyword arguments.
+  A turn into or inside a node with scripted opening text is not narrated; its
+  entry still holds the message list the engine builds for it, marked
+  ``"narrated": false``.
+* ``messages/nodes/<node_id>.json``: the message list the narrator receives
+  when the player says a line that matches no action, in a fresh session
+  standing on each node.
 
 The turn loop mirrors ``voice_play.py``: the start node is entered with
 ``enter_node``, auto-transition nodes advance without input, and a turn into
 a node with scripted opening text records that text instead of narrating.
+
+The narrator calls are recorded by ``RecordingLLM``, a mock with a streaming
+method. On a turn that is not narrated the walk still drains the engine's lazy
+token stream, with the recorder set to yield nothing, so the engine builds and
+hands over the message list while the session state stays exactly as if the
+stream had been discarded.
+
+Without GPS the engine appends an ambient daylight line to every narrator
+call, taken from the system clock. The message goldens are rendered with that
+clock frozen at ``FROZEN_NOW``, so they do not depend on the hour of the run.
 
 Run from ``app/``::
 
@@ -43,9 +62,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
+import copy
 import hashlib
 import json
 import random
+from collections.abc import AsyncIterator, Iterator
+from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +124,79 @@ KVALL1_SEEDS: tuple[int, ...] = tuple(range(1, 13))
 
 MAX_TURNS = 60
 CHARACTER_NAME = "Traveler"
+# A free line that matches no action in either scenario, for the per-node
+# message lists.
+UNMATCHED_LINE = "Hmm."
+# The local time the ambient daylight line is computed from (phase "midday").
+FROZEN_NOW = datetime(2026, 11, 27, 13, 0, 0)
+
+
+# ---------------------------------------------------------------------------
+# Frozen clock
+# ---------------------------------------------------------------------------
+
+class _FrozenDatetime(datetime):
+    """``datetime`` whose ``now`` always returns ``FROZEN_NOW``."""
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> datetime:  # type: ignore[override]
+        if tz is None:
+            return FROZEN_NOW
+        return FROZEN_NOW.replace(tzinfo=tz)
+
+
+@contextlib.contextmanager
+def frozen_clock() -> Iterator[None]:
+    """Freeze the clock the ambient daylight line reads, for the duration."""
+    from galdr.ambient import daylight
+
+    original = daylight.datetime
+    daylight.datetime = _FrozenDatetime
+    try:
+        yield
+    finally:
+        daylight.datetime = original
+
+
+# ---------------------------------------------------------------------------
+# Recording narrator
+# ---------------------------------------------------------------------------
+
+class RecordingLLM(MockAIService):
+    """Mock LLM that records every call it receives.
+
+    ``generate_text`` answers like ``MockAIService``. ``generate_text_stream``
+    yields the same answer as one chunk, or nothing while ``silent`` is set,
+    so a drained stream leaves no dialog entry behind.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[dict[str, Any]] = []
+        self.silent = False
+
+    def _record(self, messages: list[dict[str, str]], kwargs: dict[str, Any]) -> None:
+        self.calls.append({
+            "narrated": not self.silent,
+            "kwargs": dict(sorted(kwargs.items())),
+            "messages": copy.deepcopy(messages),
+        })
+
+    async def generate_text(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
+        self._record(messages, kwargs)
+        return await super().generate_text(messages, **kwargs)
+
+    async def generate_text_stream(
+        self, messages: list[dict[str, str]], **kwargs: Any
+    ) -> AsyncIterator[str]:
+        self._record(messages, kwargs)
+        if not self.silent:
+            yield self.next_response
+
+    def take_calls(self) -> list[dict[str, Any]]:
+        """Return the calls recorded since the last take and forget them."""
+        calls, self.calls = self.calls, []
+        return calls
 
 
 # ---------------------------------------------------------------------------
@@ -205,7 +301,26 @@ def _diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
 # Seeded walk
 # ---------------------------------------------------------------------------
 
-async def run_walk(scenario: Scenario, seed: int, max_turns: int = MAX_TURNS) -> dict[str, Any]:
+async def _drain(token_stream: AsyncIterator[str], ai: RecordingLLM, narrated: bool) -> None:
+    """Run the engine's lazy narrator stream to its end.
+
+    Args:
+        token_stream: The stream ``process_input_stream`` returned.
+        ai: The recorder the engine calls.
+        narrated: False for a turn the voice loop does not narrate; the
+            recorder then yields nothing, so no dialog entry is written.
+    """
+    ai.silent = not narrated
+    try:
+        async for _ in token_stream:
+            pass
+    finally:
+        ai.silent = False
+
+
+async def run_walk(
+    scenario: Scenario, seed: int, max_turns: int = MAX_TURNS
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """Play one seeded session with the mock services and journal it.
 
     Args:
@@ -214,15 +329,16 @@ async def run_walk(scenario: Scenario, seed: int, max_turns: int = MAX_TURNS) ->
         max_turns: Upper bound on loop iterations before the walk stops.
 
     Returns:
-        The journal as a JSON-serialisable dict.
+        The journal and the narrator message log, both JSON-serialisable.
     """
-    ai = MockAIService()
+    ai = RecordingLLM()
     engine = GaldrEngine(scenario=scenario, llm=ai, tts=ai)
     state = engine.create_session(CHARACTER_NAME, rng_seed=seed)
     sid = state.session_id
     walker = random.Random(f"walk:{seed}")
 
     turns: list[dict[str, Any]] = []
+    message_turns: list[dict[str, Any]] = []
     previous = _snapshot(state)
 
     def record(entry: dict[str, Any]) -> None:
@@ -232,6 +348,12 @@ async def run_walk(scenario: Scenario, seed: int, max_turns: int = MAX_TURNS) ->
         entry["prompt_sha256"] = _prompt_sha256(scenario, state)
         previous = current
         turns.append(entry)
+        message_turns.append({
+            "turn": entry["turn"],
+            "kind": entry["kind"],
+            "node": entry["node"],
+            "calls": ai.take_calls(),
+        })
 
     await engine.enter_node(sid)
     record({"turn": 0, "kind": "enter", "node": state.current_node_id})
@@ -263,7 +385,7 @@ async def run_walk(scenario: Scenario, seed: int, max_turns: int = MAX_TURNS) ->
         new_node = scenario.get_node(state.current_node_id)
 
         if new_node is not None and new_node.opening_text and state.current_node_id != prev_node_id:
-            await token_stream.aclose()
+            await _drain(token_stream, ai, narrated=False)
             state.record_dialog(
                 new_node.voice.character_name,
                 new_node.opening_text,
@@ -271,10 +393,9 @@ async def run_walk(scenario: Scenario, seed: int, max_turns: int = MAX_TURNS) ->
                 emotion=new_node.voice.emotion,
             )
         elif new_node is not None and new_node.opening_text:
-            await token_stream.aclose()
+            await _drain(token_stream, ai, narrated=False)
         else:
-            async for _ in token_stream:
-                pass
+            await _drain(token_stream, ai, narrated=True)
 
         record({
             "turn": turn,
@@ -289,7 +410,7 @@ async def run_walk(scenario: Scenario, seed: int, max_turns: int = MAX_TURNS) ->
         if state.current_node_id in scenario.end_nodes:
             end = "end_node"
 
-    return {
+    journal = {
         "scenario": scenario.id,
         "scenario_version": scenario.version,
         "seed": seed,
@@ -298,6 +419,36 @@ async def run_walk(scenario: Scenario, seed: int, max_turns: int = MAX_TURNS) ->
         "node_sequence": [t["node"] for t in turns],
         "turns": turns,
         "final": _snapshot(state),
+    }
+    messages = {
+        "scenario": scenario.id,
+        "seed": seed,
+        "turns": message_turns,
+    }
+    return journal, messages
+
+
+async def node_messages(scenario: Scenario, node_id: str) -> dict[str, Any]:
+    """Record what the narrator receives for an unmatched line on one node.
+
+    Args:
+        scenario: The loaded scenario.
+        node_id: The node a fresh session is placed on.
+
+    Returns:
+        The input line and the recorded narrator calls.
+    """
+    ai = RecordingLLM()
+    engine = GaldrEngine(scenario=scenario, llm=ai, tts=ai)
+    state = engine.create_session(CHARACTER_NAME, rng_seed=0)
+    state.current_node_id = node_id
+    _, token_stream = await engine.process_input_stream(state.session_id, UNMATCHED_LINE)
+    await _drain(token_stream, ai, narrated=True)
+    return {
+        "scenario": scenario.id,
+        "node": node_id,
+        "input": UNMATCHED_LINE,
+        "calls": ai.take_calls(),
     }
 
 
@@ -373,8 +524,24 @@ def render_state_prompts(
     return files
 
 
+def render_node_messages(scenario: Scenario) -> dict[str, str]:
+    """Record the narrator's message list for an unmatched line on every node.
+
+    Args:
+        scenario: The loaded scenario.
+
+    Returns:
+        Relative golden path to file content.
+    """
+    with frozen_clock():
+        return {
+            f"messages/nodes/{node_id}.json": _dump_json(asyncio.run(node_messages(scenario, node_id)))
+            for node_id in scenario.nodes
+        }
+
+
 def render_journals(scenario: Scenario, seeds: tuple[int, ...]) -> dict[str, str]:
-    """Play one seeded walk per seed and serialise each journal.
+    """Play one seeded walk per seed and serialise its journal and message log.
 
     Args:
         scenario: The loaded scenario.
@@ -383,10 +550,13 @@ def render_journals(scenario: Scenario, seeds: tuple[int, ...]) -> dict[str, str
     Returns:
         Relative golden path to file content.
     """
-    return {
-        f"journals/seed_{seed:02d}.json": _dump_json(asyncio.run(run_walk(scenario, seed)))
-        for seed in seeds
-    }
+    files: dict[str, str] = {}
+    for seed in seeds:
+        with frozen_clock():
+            journal, messages = asyncio.run(run_walk(scenario, seed))
+        files[f"journals/seed_{seed:02d}.json"] = _dump_json(journal)
+        files[f"messages/journals/seed_{seed:02d}.json"] = _dump_json(messages)
+    return files
 
 
 def render_goldens(
@@ -408,6 +578,7 @@ def render_goldens(
     scenario = Scenario.load_from_file(scenario_path)
     files = render_prompts(scenario)
     files.update(render_state_prompts(scenario, variants))
+    files.update(render_node_messages(scenario))
     files.update(render_journals(scenario, seeds))
     return files
 
