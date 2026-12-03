@@ -142,6 +142,15 @@ _Resolver.add_implicit_resolver(
 )
 
 
+class _LoadFailed(Exception):
+    """Raised while composing or converting; carries the line and message."""
+
+    def __init__(self, line: int, message: str) -> None:
+        self.line = line
+        self.message = message
+        super().__init__(message)
+
+
 class _Composer(
     yaml.reader.Reader,
     yaml.scanner.Scanner,
@@ -158,14 +167,15 @@ class _Composer(
         yaml.composer.Composer.__init__(self)
         _Resolver.__init__(self)
 
-
-class _LoadFailed(Exception):
-    """Raised inside the converter; carries the line and message."""
-
-    def __init__(self, line: int, message: str) -> None:
-        self.line = line
-        self.message = message
-        super().__init__(message)
+    def compose_node(self, parent: yaml.Node | None, index: Any) -> yaml.Node:
+        """Compose one node, refusing an anchor or an alias where it is written."""
+        event = self.peek_event()
+        if isinstance(event, yaml.AliasEvent) or getattr(event, "anchor", None) is not None:
+            raise _LoadFailed(
+                event.start_mark.line + 1,
+                "anchors and aliases (&name, *name) are not supported; write the value out",
+            )
+        return super().compose_node(parent, index)
 
 
 def _line(node: yaml.Node) -> int:
@@ -207,15 +217,8 @@ class _Converter:
 
     def __init__(self) -> None:
         self.lines: dict[DataPath, int] = {}
-        self._seen: set[int] = set()
 
     def convert(self, node: yaml.Node, path: DataPath) -> JsonData:
-        if id(node) in self._seen:
-            raise _LoadFailed(
-                self.lines.get(path, _line(node)),
-                "anchors and aliases (&name, *name) are not supported; write the value out",
-            )
-        self._seen.add(id(node))
         if isinstance(node, yaml.ScalarNode):
             return _scalar(node)
         if isinstance(node, yaml.SequenceNode):
@@ -244,9 +247,6 @@ class _Converter:
 
     def _key(self, node: yaml.Node) -> str | int:
         if isinstance(node, yaml.ScalarNode) and node.tag in (_STR, _INT):
-            if id(node) in self._seen:
-                raise _LoadFailed(_line(node), "anchors and aliases are not supported")
-            self._seen.add(id(node))
             value = _scalar(node)
             assert isinstance(value, str | int)
             return value
@@ -269,9 +269,9 @@ def load_yaml_text(text: str, file: str) -> SourceDoc:
         The loaded document. An empty document loads as ``None``.
 
     Raises:
-        PackageError: The text is not valid YAML, holds a tag, alias or
-            duplicate key this loader refuses, or holds more than one
-            document.
+        PackageError: The text is not valid YAML, holds a tag, anchor,
+            alias or duplicate key this loader refuses, or holds more than
+            one document.
     """
     composer = _Composer(text)
     try:
@@ -282,6 +282,10 @@ def load_yaml_text(text: str, file: str) -> SourceDoc:
         problem = ", ".join(part for part in (exc.context, exc.problem) if part) or "invalid YAML"
         raise PackageError(
             [PackageIssue(code="err.yaml_syntax", file=file, line=line, message=problem)]
+        ) from None
+    except _LoadFailed as exc:
+        raise PackageError(
+            [PackageIssue(code="err.yaml_value", file=file, line=exc.line, message=exc.message)]
         ) from None
     finally:
         composer.dispose()

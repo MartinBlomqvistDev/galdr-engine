@@ -69,9 +69,19 @@ def test_a_duplicate_key_stops_with_both_lines():
 
 
 def test_an_alias_stops_the_load():
-    [issue] = _issues("a: &x [1, 2]\nb: *x\n")
-    assert issue.line == 2
+    [issue] = _issues("a: [1, 2]\nb: *x\n")
+    assert (issue.code, issue.line) == ("err.yaml_value", 2)
     assert "aliases" in issue.message
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [("a: 1\nb: &x 2\n", 2), ("a: &x [1, 2]\nb: *x\n", 1), ("&k a: 1\n", 1), ("- &x {a: 1}\n", 1)],
+)
+def test_an_anchor_alone_stops_the_load(text, line):
+    [issue] = _issues(text)
+    assert (issue.code, issue.line) == ("err.yaml_value", line)
+    assert "anchors" in issue.message
 
 
 @pytest.mark.parametrize(
