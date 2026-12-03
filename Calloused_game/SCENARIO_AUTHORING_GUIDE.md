@@ -46,6 +46,7 @@ Scenarios are loaded by Python class `Scenario` (Pydantic v2). Every field name 
 | `end_nodes` | array of strings | yes | At least one. These nodes end the session. |
 | `calibration_enabled` | bool | no | Default `false`. If `true`, runs the 4-question Tribal Service stat calibration before the opening node. CALLOUSED has this disabled since v3.2.0 (diegetic stat emergence replaced it). |
 | `default_voice` | VoiceParams | no | Used when a node has no `voice` field |
+| `fallback_line` | string | no | Default `""`. Spoken when the narrator model fails before it has said anything. Write it in the scenario's language and voice, without numbers. Empty means the engine says nothing and logs the error. If the model fails after it has started speaking, nothing is added. |
 | `nodes` | object | yes | Keys are node IDs; values are NarrativeNode objects |
 
 ---

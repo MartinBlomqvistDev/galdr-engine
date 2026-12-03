@@ -256,10 +256,11 @@ class GaldrEngine:
         final_text = filter_result.text
         step_times["content_filter"] = (time.perf_counter() - t0) * 1000
 
-        state.record_dialog(
-            node.voice.character_name, final_text,
-            node_id=node.id, emotion=node.voice.emotion,
-        )
+        if final_text:
+            state.record_dialog(
+                node.voice.character_name, final_text,
+                node_id=node.id, emotion=node.voice.emotion,
+            )
 
         # Step 7: TTS
         t0 = time.perf_counter()
@@ -278,7 +279,7 @@ class GaldrEngine:
                     prox.distance_meters, node.geo_radius_meters
                 )
         
-        audio = await self.tts.synthesize(final_text, voice_params)
+        audio = await self.tts.synthesize(final_text, voice_params) if final_text else b""
         step_times["tts"] = (time.perf_counter() - t0) * 1000
 
         available = node.get_available_actions(state)
@@ -417,8 +418,11 @@ class GaldrEngine:
     ):
         """Async generator — yields LLM tokens as they arrive.
 
-        Records dialog to state once the stream is complete or abandoned.
-        Falls back to full generation if the LLM service has no streaming support.
+        Records dialog to state once the stream is complete or abandoned, and
+        only what was yielded. Falls back to full generation if the LLM service
+        has no streaming support. When the model fails before anything was
+        yielded, the scenario's fallback line is yielded instead; when it fails
+        after text was already yielded, nothing is added.
         """
         system_prompt = build_system_prompt(self.scenario, node, state)
         messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
@@ -442,8 +446,9 @@ class GaldrEngine:
             if not hasattr(self.llm, "generate_text_stream"):
                 # LLM service has no streaming support — full generation, single yield
                 text = await self._generate_response(state, node, player_input, dice_result, context)
-                collected.append(text)
-                yield text
+                if text:
+                    collected.append(text)
+                    yield text
                 return
 
             async for chunk in self.llm.generate_text_stream(messages=messages, max_tokens=max_tokens):
@@ -452,9 +457,11 @@ class GaldrEngine:
 
         except Exception as e:
             logger.error("LLM stream error: %s", e)
-            fallback = self._generate_fallback(node, player_input, dice_result)
-            collected.append(fallback)
-            yield fallback
+            if not collected:
+                fallback = self._generate_fallback()
+                if fallback:
+                    collected.append(fallback)
+                    yield fallback
         finally:
             if collected:
                 full_text = "".join(collected)
@@ -503,10 +510,11 @@ class GaldrEngine:
         final_text = filter_result.text
         step_times["content_filter"] = (time.perf_counter() - t0) * 1000
 
-        state.record_dialog(
-            node.voice.character_name, final_text,
-            node_id=node.id, emotion=node.voice.emotion,
-        )
+        if final_text:
+            state.record_dialog(
+                node.voice.character_name, final_text,
+                node_id=node.id, emotion=node.voice.emotion,
+            )
 
         t0 = time.perf_counter()
         audio = b""
@@ -515,7 +523,7 @@ class GaldrEngine:
             emotion=node.voice.emotion,
             style=node.voice.style,
         )
-        audio = await self.tts.synthesize(final_text, voice_params)
+        audio = await self.tts.synthesize(final_text, voice_params) if final_text else b""
         step_times["tts"] = (time.perf_counter() - t0) * 1000
 
         available = node.get_available_actions(state)
@@ -704,49 +712,20 @@ class GaldrEngine:
             return await self.llm.generate_text(messages=messages, max_tokens=max_tokens)
         except Exception as e:
             logger.error(f"LLM error: {e}")
-            return self._generate_fallback(node, player_input, dice_result)
+            return self._generate_fallback()
 
-    def _generate_fallback(
-        self,
-        node: NarrativeNode,
-        player_input: str,
-        dice_result: SkillCheckResult | None,
-    ) -> str:
-        """Offline fallback — uses the node's scripted text directly."""
-        parts: list[str] = []
+    def _generate_fallback(self) -> str:
+        """The line spoken when the narrator model fails.
 
-        if dice_result:
-            ability_sv = {
-                "strength": "styrka", "dexterity": "smidighet",
-                "constitution": "uthållighet", "intelligence": "intelligens",
-                "wisdom": "visdom", "charisma": "karisma",
-            }
-            ability = ability_sv.get(dice_result.ability.value, dice_result.ability.value)
+        Never the node's direction and never dice numbers: only the scenario's
+        authored ``fallback_line``. Without one the engine says nothing.
 
-            if dice_result.critical_success:
-                parts.append(
-                    f"[Tärningsslag: {dice_result.roll.rolls[0]} + {dice_result.ability_modifier} "
-                    f"= {dice_result.total} mot DC {dice_result.dc}]"
-                    f"\nNaturlig 20! Ett enastående resultat!"
-                )
-            elif dice_result.critical_failure:
-                parts.append(
-                    f"[Tärningsslag: 1 + {dice_result.ability_modifier} "
-                    f"= {dice_result.total} mot DC {dice_result.dc}]"
-                    f"\nNaturlig 1... Det går fruktansvärt fel."
-                )
-            elif dice_result.success:
-                parts.append(
-                    f"[{ability.capitalize()}-check: {dice_result.total} mot DC {dice_result.dc} – Lyckat!]"
-                )
-            else:
-                parts.append(
-                    f"[{ability.capitalize()}-check: {dice_result.total} mot DC {dice_result.dc} – Misslyckat]"
-                )
-        elif node.opening_text:
-            parts.append(node.opening_text)
-
-        return "\n".join(parts) if parts else node.system_prompt[:200]
+        Returns:
+            The scenario's ``fallback_line``, or an empty string.
+        """
+        if not self.scenario.fallback_line:
+            logger.error("Narrator failed and the scenario has no fallback_line; saying nothing")
+        return self.scenario.fallback_line
 
     async def _check_geofence(self, state: GameState, node: NarrativeNode) -> str:
         """Build a geofence context string to inject into the prompt, if GPS is available."""

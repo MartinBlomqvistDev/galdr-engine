@@ -341,6 +341,8 @@ class Scenario(BaseModel):
     calibration_node: str | None = None  # node that triggers diegetic mid-game calibration
 
     global_system_prompt: str = ""  # applied to every node as the base layer
+    # Spoken when the narrator model fails. Empty means the engine says nothing.
+    fallback_line: str = ""
     default_voice: VoiceParams = Field(default_factory=VoiceParams)
 
     @model_validator(mode="after")
