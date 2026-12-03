@@ -12,9 +12,10 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from galdr.core.state import Ability, GameState
+from galdr.pkg.lang import LANG_ROOT
 
 
 # ---------------------------------------------------------------------------
@@ -410,6 +411,24 @@ class Scenario(BaseModel):
     # the player listens live. Empty means the engine waits in silence.
     wait_line: str = ""
     default_voice: VoiceParams = Field(default_factory=VoiceParams)
+
+    @field_validator("language")
+    @classmethod
+    def _check_language(cls, language: str) -> str:
+        """Stop the load when the engine has no language package for the language.
+
+        Args:
+            language: The locale, such as ``sv-SE``.
+
+        Returns:
+            The locale unchanged.
+
+        Raises:
+            ValueError: ``packages/lang/<language>/lang.yaml`` does not exist.
+        """
+        if not (LANG_ROOT / language / "lang.yaml").is_file():
+            raise ValueError(f"there is no engine language package for {language}")
+        return language
 
     @model_validator(mode="after")
     def _check_references(self) -> Scenario:

@@ -61,6 +61,8 @@ def test_the_listen_line_comes_from_the_language_unless_the_scenario_writes_one(
 def test_an_unknown_language_stops_the_scenario():
     with pytest.raises(ValueError):
         _scenario(language="svenska")
+    with pytest.raises(ValueError, match="no engine language package for de-DE"):
+        _scenario(language="de-DE")
 
 
 def test_the_token_limit_follows_the_language():
