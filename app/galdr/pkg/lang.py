@@ -273,7 +273,9 @@ def _registry_issues(data: dict[str, Any], doc: SourceDoc | None, file: str) -> 
         values = _get(data, prefix)
         if not isinstance(values, dict):
             continue
-        registered = {key.removeprefix(prefix + ".") for key in known_keys if key.startswith(prefix + ".")}
+        registered = {
+            key.removeprefix(prefix + ".") for key in known_keys if key.startswith(prefix + ".")
+        }
         for name in values:
             if f"{prefix}.{name}" not in known_keys:
                 issues.append(PackageIssue(

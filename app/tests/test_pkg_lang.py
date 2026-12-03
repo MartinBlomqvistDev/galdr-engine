@@ -59,7 +59,8 @@ def test_a_missing_language_key_stops_the_load(tmp_path):
 
 def test_nothing_falls_back_to_another_language(tmp_path):
     text = _pack_text("sv-SE")
-    pack_dir = _write_pack(tmp_path, text.replace("  quit: [sluta, avsluta", "  quot: [sluta, avsluta"))
+    text = text.replace("  quit: [sluta, avsluta", "  quot: [sluta, avsluta")
+    pack_dir = _write_pack(tmp_path, text)
     with pytest.raises(PackageError) as excinfo:
         validate_lang_pack(pack_dir)
     codes = {(issue.code, issue.suggestion) for issue in excinfo.value.issues}

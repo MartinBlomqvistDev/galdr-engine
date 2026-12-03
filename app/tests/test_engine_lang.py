@@ -99,7 +99,9 @@ def test_the_outcome_message_is_written_in_the_scenario_language():
          ["[Utfall]", "handlade", "[Ankomst]"]),
     ]:
         ai = MockAIService()
-        scenario = _scenario(language=language, narrator_input="outcome", unmatched_input="generate")
+        scenario = _scenario(
+            language=language, narrator_input="outcome", unmatched_input="generate"
+        )
         scenario.nodes["second"].opening_text = ""
         engine = GaldrEngine(scenario, ai, ai)
         state = engine.create_session(rng_seed=1)
