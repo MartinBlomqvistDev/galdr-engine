@@ -339,7 +339,10 @@ class GeofenceThresholds(StrictModel):
     """When the narrator hears that the players are near a scene's place."""
 
     range_radii: int = Field(
-        default=2, ge=1, description="The signal falls to nothing at this many radii away.",
+        default=2, ge=1,
+        description=(
+            "The signal falls to nothing, and the reverb is at its most, this many radii away."
+        ),
     )
     approach_signal_permille: int = Field(
         default=300, ge=0, le=1000,

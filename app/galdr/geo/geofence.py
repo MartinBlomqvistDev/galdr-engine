@@ -93,7 +93,7 @@ def find_nearest_nodes(
     return results
 
 
-def calculate_reverb(distance: float, radius: float) -> float:
+def calculate_reverb(distance: float, radius: float, range_radii: int = 2) -> float:
     """Reverb level based on player distance from the node.
 
     Linear falloff chosen over exponential: outdoor conditions during field
@@ -101,16 +101,24 @@ def calculate_reverb(distance: float, radius: float) -> float:
     acoustic measurements on site.
 
     Bounds:
-    - 0.05 at the node (minimal reverb — voice sounds close and stable)
-    - 0.80 at double the radius (heavy reverb — voice sounds distant, diffuse)
+    - 0.05 at the node (minimal reverb: the voice sounds close and stable)
+    - 0.80 at ``range_radii`` times the radius, where the signal of
+      ``check_proximity`` ends (heavy reverb: the voice sounds distant)
     - 0.75 is the slope that spans that range: 0.05 + 0.75 * ratio
 
-    Reverb is capped at 0.80 beyond double the radius rather than continuing
-    to climb — otherwise a player who wanders far off course gets total noise.
+    Reverb is capped at 0.80 beyond that range rather than continuing to
+    climb, otherwise a player who wanders far off course gets total noise.
+
+    Args:
+        distance: The player's distance from the anchor, in metres.
+        radius: The node's geofence radius, in metres.
+        range_radii: Radii to the end of the range; the game's
+            ``sources.geofence.range_radii``.
     """
     if distance <= 0:
         return 0.05
-    if distance >= radius * 2:
+    max_range = radius * range_radii
+    if distance >= max_range:
         return 0.80
-    ratio = distance / (radius * 2)
+    ratio = distance / max_range
     return 0.05 + (0.75 * ratio)

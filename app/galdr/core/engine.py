@@ -967,10 +967,11 @@ class GaldrEngine:
         if self.scenario.sources.geo and located:
             assert state.player_lat is not None and state.player_lon is not None
             player_point = GeoPoint(state.player_lat, state.player_lon)
-            prox = check_proximity(player_point, node)
+            range_radii = self.scenario.sources.geofence.range_radii
+            prox = check_proximity(player_point, node, range_radii)
             if prox:
                 voice_params.reverb = calculate_reverb(
-                    prox.distance_meters, node.geo_radius_meters
+                    prox.distance_meters, node.geo_radius_meters, range_radii
                 )
         try:
             return await self.tts.synthesize(text, voice_params)

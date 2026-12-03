@@ -93,7 +93,7 @@ When the narrator hears that the players are near a scene's place.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `range_radii` | whole number | `2` | The signal falls to nothing at this many radii away. |
+| `range_radii` | whole number | `2` | The signal falls to nothing, and the reverb is at its most, this many radii away. |
 | `approach_signal_permille` | whole number | `300` | Above this signal, in thousandths, the players are approaching. |
 
 ### Limits
