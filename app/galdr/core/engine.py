@@ -15,6 +15,7 @@ wrappers that keep the older REST and test entry points working.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import secrets
 import time
@@ -218,6 +219,8 @@ class GaldrEngine:
         self.llm = llm
         self.tts = tts
         self.intent_llm = intent_llm
+        # One lock per session: turns of a session run one after the other.
+        self._locks: dict[str, asyncio.Lock] = {}
 
     # ----- Session management -----
 
@@ -259,7 +262,9 @@ class GaldrEngine:
 
         A ``say`` or ``choose`` input is a player turn. The ``start`` signal
         enters the session's current node once; on a session that has started
-        it only reads the current scene, like ``read_turn``.
+        it only reads the current scene, like ``read_turn``. Turns of one
+        session never overlap: a second input waits until the first turn,
+        narration included, has finished.
 
         With a sink, each segment is handed to it as it comes: an authored
         segment with its text, a generated one with an iterator of guarded
@@ -280,7 +285,8 @@ class GaldrEngine:
         state = self.get_session(session_id)
         if state is None:
             return TurnResult(session_id=session_id, event=event, error=SESSION_NOT_FOUND)
-        return await self._run_turn(state, event, sink)
+        async with self._locks.setdefault(session_id, asyncio.Lock()):
+            return await self._run_turn(state, event, sink)
 
     def read_turn(self, session_id: str) -> TurnResult:
         """Describe the session's current scene without changing anything.

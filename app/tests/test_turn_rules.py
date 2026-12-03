@@ -328,3 +328,30 @@ def test_clients_hold_no_turn_rules():
     html = (app_dir / "static" / "index.html").read_text(encoding="utf-8")
     assert "/enter`" in html  # the first scene is entered once, at session start
     assert html.count("/enter`") == 1
+
+
+class _SlowLLM(MockAIService):
+    """A narrator that takes a moment per sentence, so turns could interleave."""
+
+    async def generate_text_stream(self, messages, **kwargs):
+        for chunk in ("Time passes. ", "Nothing moves."):
+            await asyncio.sleep(0.02)
+            yield chunk
+
+
+def test_two_inputs_at_once_run_one_after_the_other():
+    llm = _SlowLLM()
+    engine = GaldrEngine(_loop_scenario(), llm, llm)
+    state = engine.create_session(rng_seed=1)
+
+    async def both():
+        return await asyncio.gather(
+            engine.process_turn(state.session_id, InputEvent.say("wait")),
+            engine.process_turn(state.session_id, InputEvent.say("wait")),
+        )
+
+    first, second = asyncio.run(both())
+    speakers = [e.speaker for e in state.dialog_history]
+    assert speakers == ["player", "Narrator", "player", "Narrator"]
+    assert state.player_turns == 2
+    assert [first.resolution.method, second.resolution.method] == ["offline", "offline"]
