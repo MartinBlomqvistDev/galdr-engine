@@ -146,7 +146,7 @@ Each value in `nodes` is a node object:
 
 ### End nodes
 
-End nodes are listed in `end_nodes` and should have **no actions**: the engine takes no more input once the session stands on an end node, so an action there is never offered. They should have both `opening_text` (the closing line) and `system_prompt` (in case the AI generates a farewell). The engine stops accepting input once an end node is reached.
+End nodes are listed in `end_nodes` and should have **no actions**: the engine takes no input once the session reaches an end node, so an action there is never offered. They should have both `opening_text` (the closing line) and `system_prompt` (in case the AI generates a farewell).
 
 ---
 
@@ -345,7 +345,7 @@ The six scores emerge from play: actions carry `stat_weights`, and a `crystalliz
 - Breaking fourth wall (no "as an AI...", no out-of-character commentary)
 
 ### Numbers stay hidden
-The narrator **never reads a stat value or roll result aloud**. Outcomes are always qualitative:
+The narrator **never reads a stat value or roll result aloud**. Outcomes are always qualitative.
 The engine resolves a check into one of five tiers (`app/galdr/core/dice.py`), with the margin as the total minus the DC:
 - Spectacular (natural 20, or 10 or more over the DC): dramatic, evocative language
 - Solid (5 to 9 over the DC): clean, efficient narration
@@ -423,13 +423,13 @@ The engine resolves a check into one of five tiers (`app/galdr/core/dice.py`), w
 
 ## Latency: What Authors Control
 
-The engine streams the narrator's reply sentence by sentence. In the May 2026 profile (44 generated turns, Azure gpt-4o and Azure AI Speech), time to first audio after the player's line was 2.9s at p50. The medians of its parts were 669ms for the intent-matching model call and the mechanics, 1848ms to the narrator's first sentence and 326ms to synthesize that sentence. The profile was measured before the voice loop started merging sentences into chunks of at least 200 characters before synthesis. It has not been measured again. The root README holds the full profile.
+The engine streams the narrator's reply sentence by sentence. In the May 2026 profile (44 generated turns, Azure gpt-4o and Azure AI Speech), time to first audio after the player's line was 2.9s at p50. The medians of its parts were 669ms for the intent-matching model call and the mechanics, 1848ms to the narrator's first sentence and 326ms to synthesise that sentence. The profile predates the voice loop's merging of sentences into chunks of at least 200 characters. It has not been measured again. The root README holds the full profile.
 
-Authors can reduce the time to first audio by:
+What authors control:
 
-- **Knowing what the voice loop waits for.** The voice loop starts the first synthesis when the reply has reached 200 characters or has ended. The length of the first sentence alone no longer decides when the audio starts.
-- **Using `opening_text` for key beats.** Scripted `opening_text` needs no LLM call: entering a node with `opening_text` without a roll reads the text at once, synthesized in one block. After a roll the outcome is generated first unless `narrate_outcome_on_entry` is `false`.
-- **Keeping `max_response_length` to 60-100.** Shorter responses finish streaming faster.
+- **When the voice loop starts speaking.** It hands text to synthesis in chunks. A chunk goes when it holds at least 200 characters and the next sentence has arrived, or when the reply ends. A short first sentence no longer brings the audio forward.
+- **Using `opening_text` for key beats.** Scripted `opening_text` needs no LLM call: entering a node with `opening_text` without a roll reads the text at once, synthesised in one block. After a roll the outcome is generated first unless `narrate_outcome_on_entry` is `false`.
+- **Keeping `max_response_length` to 60-100.** Shorter replies finish sooner. At 60 words a reply already passes 200 characters, so the cap does not change when the audio starts.
 
 If a node has BOTH `opening_text` AND a player action that might generate a long LLM response, consider splitting it into two nodes.
 

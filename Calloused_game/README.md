@@ -51,7 +51,7 @@ See the root `README.md` for installation.
 - Lo trust (0-5): companion relationship; Lo leaves at 0
 - Inventory: the narrator gets the list of items the player holds and is told never to invent another; no output guard checks it
 - Diegetic stat emergence: every action carries `stat_weights`; weights accumulate across the prologue; D&D 5e standard array (15/14/13/12/10/8) assigned at prologue close by rank
-- Checkpoint saves on designated nodes, followed by the line "Biometrics stabilizing. Neural backup synchronized."
+- Checkpoint: `prologue_close`, the prologue's end, is its one checkpoint. The voice loop saves the session there and says "Biometrics stabilizing. Neural backup synchronized."
 
 ---
 
