@@ -18,7 +18,8 @@ the game. Matching ignores case and punctuation:
   that are not stopwords, with the longest of the matcher's ``suffixes``
   removed when what is left still has ``min_prefix`` letters. So the topic
   "att sovarna lever" catches "Sovarna lever fortfarande." A topic without
-  content words is matched as a stem of its own words in a row.
+  content words, such as "sex", is matched as its own words in a row, each a
+  whole word, so it does not catch "sextant".
 
 Both catch word choice, not meaning, and can give false alarms; a rewording
 with other words passes.
@@ -71,6 +72,22 @@ def stem_pattern(stem: str) -> re.Pattern[str] | None:
     return re.compile(rf"(?<!\w){body}", re.IGNORECASE)
 
 
+def whole_words_pattern(phrase: str) -> re.Pattern[str] | None:
+    """A pattern that finds a phrase's words in a row, each as a whole word.
+
+    Args:
+        phrase: One word or several, such as ``"sex"``.
+
+    Returns:
+        The case-insensitive pattern, or None when the phrase has no words.
+    """
+    parts = words_of(phrase)
+    if not parts:
+        return None
+    body = r"[\W_]+".join(re.escape(part) for part in parts)
+    return re.compile(rf"(?<!\w){body}(?!\w)", re.IGNORECASE)
+
+
 def topic_stems(topic: str, matcher: Matcher) -> list[str]:
     """The stems a forbidden topic is matched by: its content words, shortened.
 
@@ -103,7 +120,8 @@ class ContentFilter:
         floor_stems: The safety floor, blocked in every game.
         forbidden_topics: The scene's forbidden topics.
         matcher: The language's matcher words, for the topics' content
-            words. None matches each topic as a stem of its words in a row.
+            words. None matches each topic as its words in a row, each a
+            whole word.
     """
 
     def __init__(
@@ -119,7 +137,7 @@ class ContentFilter:
             stems = topic_stems(topic, matcher) if matcher is not None else []
             patterns = [p for p in map(stem_pattern, stems) if p is not None]
             if not patterns:
-                whole = stem_pattern(topic)
+                whole = whole_words_pattern(topic)
                 patterns = [whole] if whole is not None else []
             if patterns:
                 self._topics.append((topic, patterns))

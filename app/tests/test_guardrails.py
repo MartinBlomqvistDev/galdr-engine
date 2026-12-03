@@ -117,6 +117,17 @@ def test_a_topic_without_content_words_is_matched_as_its_words_in_a_row():
     assert f.check("Hon sa aj.").passed is True
 
 
+def test_a_short_topic_is_still_matched_as_a_whole_word():
+    english = load_lang("en-GB").pack
+    f = ContentFilter(
+        english.guards.safety_floor_stems, ["sex", "religion"], english.matcher
+    )
+    assert f.check("The old sextant hangs on the wall.").passed is True
+    blocked = f.check("They talk about sex.")
+    assert blocked.passed is False
+    assert blocked.reason == "forbidden_topic"
+
+
 def test_topic_stems_drop_short_words_and_stopwords_and_strip_one_suffix():
     assert topic_stems("att sovarna lever", MATCHER) == ["sovar", "lever"]
     assert topic_stems("de gamla fyrarna", MATCHER) == ["gamla", "fyrar"]
