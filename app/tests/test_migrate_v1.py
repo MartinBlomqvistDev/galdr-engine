@@ -254,10 +254,10 @@ def test_a_location_with_two_names_stops_the_migration(tmp_path):
         {"type": "visit_location", "location": "hall", "location_name": "Small Hall"}
     )
     messages = _issues(tmp_path, data)
-    assert messages == [
+    assert messages == [(
         "node 'hall', on_enter: the location hall is named both 'Small Hall' and "
         "'Great Hall'; a package gives a place one label"
-    ]
+    )]
 
 
 def test_galdr_migrate_writes_a_package_that_plays(tmp_path, capsys):
