@@ -17,6 +17,7 @@ from galdr.core.state import GameState
 
 if TYPE_CHECKING:
     from galdr.core.turn import TurnResolution
+    from galdr.pkg.lang import Lang
 
 
 def build_system_prompt(
@@ -211,42 +212,42 @@ def build_dice_narrative(result: SkillCheckResult) -> str:
             return f"[{ability_name.capitalize()} check: {result.total} against DC {result.dc}]"
 
 
-# Result tiers in words, for narrators that must never hear numbers.
-_OUTCOME_TIERS: dict[str, str] = {
-    "spectacular": "Spectacular success. Describe an outstanding result, beyond what was hoped for.",
-    "solid": "Success. Describe a competent, confident result.",
-    "narrow": "Narrow success. Describe how it almost went wrong but succeeded at the last moment.",
-    "failure": "Failure. Describe a credible failure: not embarrassing, the task was too hard right now.",
-    "disaster": "Serious failure. Describe a failure with consequences that drives the story forward.",
-}
-NO_ACTION_DIRECTION = (
-    "No action has been resolved. Do not describe anything succeeding or failing."
-)
-
-
-def build_outcome_direction(resolution: TurnResolution | None, actor: str) -> str:
+def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang: Lang) -> str:
     """State what the engine decided this turn, in words and without numbers.
+
+    Every word comes from the language package: the heading and lines under
+    ``prompt.outcome``, the actor line ``prompt.outcome_actor``, the result
+    tiers under ``prompt.tiers`` and ``prompt.no_action``.
 
     Args:
         resolution: The turn's resolution, or None when there was none.
         actor: Who acted.
+        lang: The scenario's language package.
 
     Returns:
-        An ``[Outcome]`` block: actor, the matched action's label and
+        An outcome block: actor, the matched action's label and
         description, and the result tier, or that no action was resolved.
     """
+    heading = lang.text("prompt.outcome.heading")
     if resolution is None or resolution.action is None:
-        return f"[Outcome]\n{NO_ACTION_DIRECTION}"
+        return f"{heading}\n{lang.text('prompt.no_action')}"
     action = resolution.action
-    lines = ["[Outcome]", f"Actor: {actor}", f"Action: {action.label}"]
+    lines = [
+        heading,
+        lang.text("prompt.outcome_actor", actor=actor),
+        lang.text("prompt.outcome.action", label=action.label),
+    ]
     if action.description:
-        lines.append(f"What it means: {action.description}")
+        lines.append(lang.text("prompt.outcome.meaning", description=action.description))
     if resolution.dice is None:
-        lines.append("Result: it happens, no roll was needed.")
+        lines.append(lang.text("prompt.outcome.no_roll"))
     else:
-        lines.append(f"Result ({resolution.dice.ability.value}): {_OUTCOME_TIERS[resolution.dice.narrative_quality]}")
+        tier = lang.text(f"prompt.tiers.{resolution.dice.narrative_quality}")
+        lines.append(
+            lang.text("prompt.outcome.rolled", ability=resolution.dice.ability.value, tier=tier)
+        )
     if resolution.blocked:
-        lines.append("The way on is closed for now; the actor stays where they are.")
+        lines.append(lang.text("prompt.outcome.blocked"))
     return "\n".join(lines)
 
 

@@ -1144,7 +1144,8 @@ class GaldrEngine:
         the user message with the actor's name. After it comes the outcome:
         the matched action's label and description and the result tier in
         words, or that no action was resolved, or the arrival in a new node.
-        No dice totals, modifiers or DC are given.
+        No dice totals, modifiers or DC are given. Every fixed word comes from
+        the scenario's language package.
 
         Args:
             state: The session state.
@@ -1168,15 +1169,16 @@ class GaldrEngine:
             {"role": "user" if e.speaker == "player" else "assistant", "content": e.text}
             for e in entries[-8:]
         ]
+        lang = self.lang
         if beat.kind == "arrival":
-            parts = [f"[Arrival]\n{actor} arrives here. Describe the scene and invite interaction."]
+            parts = [lang.text("prompt.outcome.arrival", actor=actor)]
         else:
-            parts = [f"{actor}: {player_line}", build_outcome_direction(resolution, actor)]
+            parts = [
+                lang.text("prompt.history_line", name=actor, text=player_line),
+                build_outcome_direction(resolution, actor, lang),
+            ]
             if beat.kind == "outcome":
-                parts.append(
-                    "Narrate only this outcome, in one or two short sentences. "
-                    "The scene's written opening follows."
-                )
+                parts.append(lang.text("prompt.outcome.entry_note"))
         if context:
             parts.append(context)
         user_content = "\n\n".join(parts)

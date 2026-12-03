@@ -88,3 +88,23 @@ def test_the_narrator_is_split_with_the_language_abbreviations():
 
         asyncio.run(engine.process_turn(state.session_id, InputEvent.say("hej"), sink=sink))
         assert sentences == said, language
+
+
+def test_the_outcome_message_is_written_in_the_scenario_language():
+    for language, words, foreign in [
+        ("sv-SE", ["[Utfall]", "Traveler handlade.", "Handling: Go on", "inget slag behövdes"],
+         ["[Outcome]", "Actor:", "Result:", "[Arrival]"]),
+        ("en-GB", ["[Outcome]", "Actor: Traveler", "Action: Go on", "no roll was needed"],
+         ["[Utfall]", "handlade", "[Ankomst]"]),
+    ]:
+        ai = MockAIService()
+        scenario = _scenario(language=language, narrator_input="outcome", unmatched_input="generate")
+        scenario.nodes["second"].opening_text = ""
+        engine = GaldrEngine(scenario, ai, ai)
+        state = engine.create_session(rng_seed=1)
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.choose("go_on")))
+        user = ai.last_messages[-1]["content"]
+        for word in words:
+            assert word in user, (language, word)
+        for word in foreign:
+            assert word not in user, (language, word)
