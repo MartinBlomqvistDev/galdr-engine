@@ -782,3 +782,20 @@ def test_an_end_node_takes_no_more_input():
     assert after.resolution is None and after.segments == [] and after.path == []
     assert (len(ai.requests), state.player_turns, state.character.hp) == (calls, turns, hp)
     assert len(state.dialog_history) == history
+
+
+def test_written_opening_is_read_verbatim_even_with_a_forbidden_word():
+    """The output guard checks generated text only; an author's opening is
+    read as written, on the start signal and on a move."""
+    scenario = _scripted_scene_scenario()
+    scenario.fallback_line = "The signal breaks up."
+    scenario.nodes["dock"].forbidden_topics = ["creaks"]
+    scenario.nodes["hold"].forbidden_topics = ["dark"]
+    engine, ai = _engine(scenario)
+    state = engine.create_session(rng_seed=1)
+    start = _turn(engine, state.session_id, InputEvent.start())
+    moved = _turn(engine, state.session_id, InputEvent.say("walk_in"))
+    assert [s.text for s in start.segments] == ["The dock creaks."]
+    assert [s.text for s in moved.segments] == ["The hold is dark."]
+    assert start.guard_events == [] and moved.guard_events == []
+    assert ai.requests == []
