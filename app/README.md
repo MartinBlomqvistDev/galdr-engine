@@ -119,7 +119,8 @@ pip install -e ".[azure,elevenlabs,audio,dev]"
 python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
 
 # Text runner: no audio, no keys with the default mock model. "Name: line" sets the
-# speaker; --show-direction prints every request the narrator model would get.
+# speaker; --show-direction prints every request the narrator model would get, and
+# each --mock-reply "text" gives the mock narrator's next reply word for word.
 python app/play_text.py --scenario app/scenarios/calloused_prologue.json --seed 7 --show-direction
 
 # FastAPI server: run from app/ with SCENARIO_PATH set in app/.env (see .env.example).

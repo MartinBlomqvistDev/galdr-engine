@@ -12,7 +12,8 @@ names as the actor. ``quit`` or an empty input stream ends the session.
 
 ``--llm mock`` (the default) needs no keys and costs nothing; with
 ``--show-direction`` every request the narrator model would get is printed in
-full. ``--llm azure`` and ``--llm openai`` use the keys in ``app/.env``.
+full, and each ``--mock-reply`` gives the mock narrator's next reply in
+words, in order. ``--llm azure`` and ``--llm openai`` use the keys in ``app/.env``.
 """
 
 from __future__ import annotations
@@ -77,20 +78,23 @@ class _ShowingLLM:
             yield item
 
 
-def build_models(kind: str, show_direction: bool, out: TextIO) -> tuple[LLMService, LLMService | None]:
+def build_models(
+    kind: str, show_direction: bool, out: TextIO, mock_replies: list[str] | None = None
+) -> tuple[LLMService, LLMService | None]:
     """The narrator and intent models for a ``--llm`` choice.
 
     Args:
         kind: ``mock``, ``azure`` or ``openai``.
         show_direction: Print every narrator request in full.
         out: Where requests are printed.
+        mock_replies: The mock narrator's written replies, in order.
 
     Returns:
         The narrator model and the intent model; the intent model is None for
         the mock, so the offline word matcher resolves input.
     """
     if kind == "mock":
-        mock = MockAIService(show_prompt=out if show_direction else None)
+        mock = MockAIService(show_prompt=out if show_direction else None, replies=mock_replies)
         return mock, None
     from galdr.config import settings
 
@@ -147,6 +151,7 @@ async def play(
     show_direction: bool = False,
     journal_path: Path | None = None,
     wait_after_seconds: float | None = None,
+    mock_replies: list[str] | None = None,
 ) -> TurnResult:
     """Play a scenario as text until an end node, a quit word or the end of input.
 
@@ -160,11 +165,12 @@ async def play(
         journal_path: A JSONL file for the turn journal, or None.
         wait_after_seconds: Seconds without a first narrated sentence before
             the scenario's ``wait_line`` is said, or None to never say it.
+        mock_replies: The mock narrator's written replies, in order.
 
     Returns:
         The last turn's result.
     """
-    narrator, intent = build_models(llm, show_direction, out)
+    narrator, intent = build_models(llm, show_direction, out, mock_replies)
     engine = GaldrEngine(
         Scenario.load_from_file(scenario_path), narrator, narrator, intent_llm=intent,
         journal=TurnJournal(journal_path) if journal_path else None,
@@ -224,12 +230,16 @@ def main(argv: list[str] | None = None) -> None:
                         help="Narrator model (default: mock, no keys needed)")
     parser.add_argument("--show-direction", action="store_true",
                         help="Print every request the narrator model gets")
+    parser.add_argument("--mock-reply", action="append", default=None, metavar="TEXT",
+                        help="The mock narrator's next reply, word for word; repeat for later replies")
     parser.add_argument("--journal", type=Path, default=None,
                         help="Write every turn to this JSONL file (holds the players' lines in full)")
     args = parser.parse_args(argv)
     scenario_path = args.scenario.expanduser().resolve()
     if not scenario_path.is_file():
         parser.error(f"scenario file not found: {scenario_path}")
+    if args.mock_reply and args.llm != "mock":
+        parser.error("--mock-reply needs --llm mock")
     if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     journal_path = args.journal.expanduser().resolve() if args.journal else None
@@ -240,6 +250,7 @@ def main(argv: list[str] | None = None) -> None:
             scenario_path, _read_stdin, sys.stdout, seed=args.seed, llm=args.llm,
             show_direction=args.show_direction, journal_path=journal_path,
             wait_after_seconds=settings.wait_line_after_seconds,
+            mock_replies=args.mock_reply,
         ))
     except KeyboardInterrupt:
         print("\n[interrupted]")

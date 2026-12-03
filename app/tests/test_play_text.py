@@ -64,3 +64,15 @@ def test_the_scenario_argument_is_required(capsys):
     with pytest.raises(SystemExit):
         play_text.main([])
     assert "--scenario" in capsys.readouterr().err
+
+
+def test_a_mock_reply_is_what_the_narrator_says():
+    text, _ = _play(["survey_the_crater"], mock_replies=["The crater is glass.", "Unused."])
+    assert "\nNarrator: The crater is glass. \n[action survey_the_crater (offline)]" in text
+    assert "Mock AI response" not in text and "Unused." not in text
+
+
+def test_mock_reply_needs_the_mock(capsys):
+    with pytest.raises(SystemExit):
+        play_text.main(["--scenario", str(CALLOUSED), "--llm", "azure", "--mock-reply", "Hej."])
+    assert "--mock-reply needs --llm mock" in capsys.readouterr().err

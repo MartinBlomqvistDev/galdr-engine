@@ -59,3 +59,13 @@ def test_show_prompt_writes_the_full_request():
     assert '"max_tokens": 10' in text
     assert "[system]\nDirection." in text
     assert "[user]\nHello." in text
+
+
+def test_a_written_reply_goes_to_the_narrator_stream_and_not_to_the_intent_call():
+    mock = MockAIService(["go_still"], replies=["Ni ser en robot."])
+    mock.mock_reply("Den står still.")
+    assert asyncio.run(mock.generate_text(MESSAGES)) == "go_still"
+    assert "".join(_stream(mock)[0]) == "Ni ser en robot."
+    assert "".join(_stream(mock)[0]) == "Den står still."
+    assert "".join(_stream(mock)[0]) == DEFAULT_RESPONSE
+    assert len(mock.requests) == 4

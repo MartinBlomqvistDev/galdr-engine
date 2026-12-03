@@ -33,14 +33,20 @@ class MockAIService(LLMService, TTSService):
     """A scripted model and a silent speech synthesizer.
 
     Answers come from a queue, one per call to either text method; when the
-    queue is empty ``next_response`` is the answer. The stream yields the
-    answer word by word and can be told to fail after a number of chunks.
+    queue is empty ``next_response`` is the answer. A written narrator reply
+    (``mock_reply``) goes only to the stream, which is how the engine calls
+    its narrator, so a test can give the narrator exact words, such as a
+    sentence a guard must catch, while the same mock answers the intent
+    calls from the queue. The stream yields the answer word by word and can
+    be told to fail after a number of chunks.
     With ``show_prompt`` set, every call writes the full message list it
     received to that text stream, so a run without a model still shows what
     a model would have been sent.
 
     Args:
-        responses: Answers to give, in order.
+        responses: Answers to give, in order, to either text method.
+        replies: Written narrator replies, in order; each streamed call
+            takes the next one before it reads ``responses``.
         fail_after_chunks: Make every stream raise ``MockStreamError`` after
             this many chunks; 0 fails before the first chunk. None never fails.
         show_prompt: A text stream to write each call's messages to.
@@ -51,16 +57,26 @@ class MockAIService(LLMService, TTSService):
         responses: list[str] | None = None,
         fail_after_chunks: int | None = None,
         show_prompt: TextIO | None = None,
+        replies: list[str] | None = None,
     ) -> None:
         self.responses: deque[str] = deque(responses or [])
+        self.replies: deque[str] = deque(replies or [])
         self.next_response = DEFAULT_RESPONSE
         self.fail_after_chunks = fail_after_chunks
         self.show_prompt = show_prompt
         self.last_messages: list[dict[str, str]] = []
         self.requests: list[list[dict[str, str]]] = []
 
-    def _answer(self, messages: list[dict[str, str]], kwargs: dict) -> str:
-        """Record a call and take its answer from the queue."""
+    def mock_reply(self, text: str) -> None:
+        """Write the narrator's next reply: the next streamed call answers ``text``.
+
+        Args:
+            text: The reply, word for word.
+        """
+        self.replies.append(text)
+
+    def _answer(self, messages: list[dict[str, str]], kwargs: dict, stream: bool = False) -> str:
+        """Record a call and take its answer: a written reply on a stream, else the queue."""
         self.last_messages = messages
         self.requests.append(messages)
         if self.show_prompt is not None:
@@ -72,6 +88,8 @@ class MockAIService(LLMService, TTSService):
             for message in messages:
                 self.show_prompt.write(f"[{message['role']}]\n{message['content']}\n")
             self.show_prompt.write("--- end of request ---\n")
+        if stream and self.replies:
+            return self.replies.popleft()
         return self.responses.popleft() if self.responses else self.next_response
 
     async def generate_text(self, messages: list[dict[str, str]], **kwargs) -> str:
@@ -80,7 +98,7 @@ class MockAIService(LLMService, TTSService):
     async def generate_text_stream(
         self, messages: list[dict[str, str]], **kwargs
     ) -> AsyncIterator[str]:
-        chunks = _chunks(self._answer(messages, kwargs))
+        chunks = _chunks(self._answer(messages, kwargs, stream=True))
         for index, chunk in enumerate(chunks):
             if self.fail_after_chunks is not None and index >= self.fail_after_chunks:
                 raise MockStreamError(f"mock stream failed after {index} chunks")
