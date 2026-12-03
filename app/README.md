@@ -113,11 +113,11 @@ app/
 │   ├── config.py                  # Pydantic Settings, all credentials from .env
 │   └── main.py                    # FastAPI app entry point
 ├── scenarios/
-│   └── calloused_prologue.json    # 22-node prologue (CALLOUSED exam PoC)
+│   └── calloused_prologue.json    # 19-node prologue (CALLOUSED exam PoC)
 │                                  # (also packages/games/calloused, written by galdr migrate)
 ├── voice_play.py                  # Voice-only loop (CALLOUSED PoC entry point)
 ├── parse_benchmark.py             # Latency + word count analysis from log files
-└── tests/                         # 142 tests across 13 modules
+└── tests/                         # the pytest suite
 ```
 
 ---

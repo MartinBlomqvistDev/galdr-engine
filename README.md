@@ -117,7 +117,7 @@ app/
 │                                  # (also packages/games/calloused, written by galdr migrate)
 ├── voice_play.py                  # Voice-only loop (CALLOUSED PoC entry point)
 ├── parse_benchmark.py             # Latency + word count analysis from log files
-└── tests/                         # 189 tests across 12 modules
+└── tests/                         # the pytest suite
 ```
 
 ---
