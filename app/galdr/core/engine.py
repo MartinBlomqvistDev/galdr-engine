@@ -298,8 +298,25 @@ class GaldrEngine:
             result = await self._run_turn(state, event, sink)
             ran = result.resolution is not None or bool(result.path)
             if self.journal is not None and not result.error and ran:
-                await self.journal.append(record_turn(result, state, from_node))
+                await self._write_journal(result, state, from_node)
             return result
+
+    async def _write_journal(self, result: TurnResult, state: GameState, from_node: str) -> None:
+        """Append the turn to the journal; a failed write is logged, never raised.
+
+        The turn is already applied to the session, so an exception here would
+        make a client send the same input again and apply it twice.
+
+        Args:
+            result: The finished turn.
+            state: The session state after the turn.
+            from_node: The node the turn started in.
+        """
+        assert self.journal is not None
+        try:
+            await self.journal.append(record_turn(result, state, from_node))
+        except Exception as exc:
+            logger.error("Journal write failed for %s: %s", result.session_id, exc)
 
     def read_turn(self, session_id: str) -> TurnResult:
         """Describe the session's current scene without changing anything.
@@ -562,7 +579,11 @@ class GaldrEngine:
             if segment.text:
                 await self._emit(segment, None, sink)
         else:
-            messages = self._compose(state, beat, player_line, player_index, context, result)
+            try:
+                messages = self._compose(state, beat, player_line, player_index, context, result)
+            except Exception as exc:
+                logger.error("Narrator request for %s could not be built: %s", node.id, exc)
+                return
             segment = Segment(
                 source=SegmentSource.GENERATED, node_id=node.id, speaker=voice.character_name,
                 delay_seconds=beat.delay_seconds,

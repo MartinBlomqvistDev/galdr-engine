@@ -83,3 +83,24 @@ def test_a_replay_that_rolls_differently_stops_with_the_turn(tmp_path):
     roll.draws[0].face = 21
     with pytest.raises(ReplayMismatch, match="draws"):
         asyncio.run(replay_journal(_fresh_engine(), records))
+
+
+class _FullDiskJournal(TurnJournal):
+    """A journal whose every write fails, like a full disk or a locked file."""
+
+    async def append(self, record) -> None:
+        raise OSError("No space left on device")
+
+
+def test_a_failed_journal_write_still_returns_the_turn(tmp_path, caplog):
+    ai = MockAIService()
+    engine = GaldrEngine(
+        Scenario.load_from_file(CALLOUSED), ai, ai, journal=_FullDiskJournal(tmp_path / "x.jsonl")
+    )
+    state = engine.create_session(rng_seed=8)
+    with caplog.at_level("ERROR", logger="galdr.core.engine"):
+        result = asyncio.run(engine.process_turn(state.session_id, InputEvent.say("survey_the_crater")))
+    assert not result.error
+    assert result.resolution is not None and result.resolution.action is not None
+    assert state.player_turns == 1
+    assert "Journal write failed" in caplog.text

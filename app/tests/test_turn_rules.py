@@ -385,6 +385,22 @@ def test_a_failing_sink_still_returns_the_turn_and_records_only_what_was_spoken(
     assert "Speech failed in hall" in caplog.text
 
 
+def test_a_narrator_request_that_cannot_be_built_still_returns_the_turn(caplog, monkeypatch):
+    engine, ai = _engine(_gate_scenario())
+    state = engine.create_session(rng_seed=1)
+
+    def broken(*args, **kwargs):
+        raise KeyError("missing prompt part")
+
+    monkeypatch.setattr(engine, "_compose", broken)
+    with caplog.at_level("ERROR", logger="galdr.core.engine"):
+        result = _turn(engine, state.session_id, InputEvent.say("open_the_door"))
+    assert not result.error and result.segments == []
+    assert state.player_turns == 1 and state.character.hp == 20
+    assert ai.requests == []
+    assert "Narrator request for hall could not be built" in caplog.text
+
+
 def test_a_forbidden_word_in_the_stream_never_reaches_the_consumer():
     scenario = _gate_scenario()
     scenario.nodes["hall"].forbidden_topics = ["religion"]
