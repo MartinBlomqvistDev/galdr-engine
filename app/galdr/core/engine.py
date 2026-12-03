@@ -624,8 +624,9 @@ class GaldrEngine:
         1. A number: the 1-based index into the available actions.
         2. An action id, ignoring case and surrounding punctuation.
         3. Content words: an input word of at least
-           ``MIN_CONTENT_WORD_LENGTH`` letters hits an action when it and a
-           word of the action share a prefix of that length. Each action
+           ``MIN_CONTENT_WORD_LENGTH`` letters hits a word of an action when
+           either of the two starts with the other, so "wait" hits
+           "waiting" but "searched" does not hit "searching". Each action
            scores its hits on the label and id first and its hits on all of
            label, description and id second. The action with the highest score
            wins, but only when no other action has the same score. Label hits
