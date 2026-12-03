@@ -26,6 +26,12 @@ Run from ``app/``::
 The first form writes the CALLOUSED goldens into ``tests/golden/calloused``.
 The second also writes the goldens for Fröväktarna evening 1 into
 ``golden_kvall1`` next to ``frovaktarna_kvall1.json``, outside the repository.
+
+The evening 1 goldens have no version control of their own, so the repository
+pins them with ``tests/golden/kvall1_sha256.json``, a SHA-256 per file. The
+capture refuses to write into an existing ``golden_kvall1`` unless ``--force``
+is given, and a forced write to the default location rewrites the manifest, so
+a new evening 1 baseline always shows up as a change in git.
 """
 
 from __future__ import annotations
@@ -58,6 +64,7 @@ CALLOUSED_SEEDS: tuple[int, ...] = (5, 6, 8, 15, 28, 44, 58, 70, 80, 163)
 
 KVALL1_FILE = "frovaktarna_kvall1.json"
 KVALL1_GOLDEN_DIRNAME = "golden_kvall1"
+KVALL1_MANIFEST = GOLDEN_DIR / "kvall1_sha256.json"
 # Seeds 1 to 12 already take every action and both outcomes of every check.
 KVALL1_SEEDS: tuple[int, ...] = tuple(range(1, 13))
 
@@ -317,6 +324,39 @@ def render_goldens(scenario_path: Path, seeds: tuple[int, ...]) -> dict[str, str
     return files
 
 
+def golden_manifest(files: dict[str, str]) -> dict[str, str]:
+    """Hash a golden set file by file.
+
+    Args:
+        files: Relative path to content.
+
+    Returns:
+        Relative path to the hex SHA-256 of the UTF-8 content, sorted by path.
+    """
+    return {
+        rel: hashlib.sha256(files[rel].encode("utf-8")).hexdigest()
+        for rel in sorted(files)
+    }
+
+
+def ensure_writable(out_dir: Path, force: bool) -> None:
+    """Refuse to overwrite an existing golden set unless forced.
+
+    Args:
+        out_dir: Directory the golden set would be written to.
+        force: Whether overwriting an existing set is intended.
+
+    Raises:
+        FileExistsError: If ``out_dir`` already holds files and ``force`` is False.
+    """
+    if force or not out_dir.is_dir():
+        return
+    if any(p.is_file() for p in out_dir.rglob("*")):
+        raise FileExistsError(
+            f"{out_dir} already holds goldens; pass --force to replace the baseline"
+        )
+
+
 def write_goldens(files: dict[str, str], out_dir: Path) -> None:
     """Write a golden set as UTF-8 with LF line endings.
 
@@ -352,15 +392,32 @@ def main() -> None:
         default=None,
         help="Override the output directory for the evening 1 goldens.",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Replace an existing evening 1 baseline and rewrite its manifest.",
+    )
     args = parser.parse_args()
+
+    kvall1_out: Path | None = None
+    if args.extra is not None:
+        kvall1_out = args.extra_out or args.extra / KVALL1_GOLDEN_DIRNAME
+        try:
+            ensure_writable(kvall1_out, args.force)
+        except FileExistsError as exc:
+            parser.error(str(exc))
 
     write_goldens(render_goldens(CALLOUSED_SCENARIO, CALLOUSED_SEEDS), args.out)
     print(f"CALLOUSED goldens written to {args.out}")
 
-    if args.extra is not None:
-        out = args.extra_out or args.extra / KVALL1_GOLDEN_DIRNAME
-        write_goldens(render_goldens(args.extra / KVALL1_FILE, KVALL1_SEEDS), out)
-        print(f"Evening 1 goldens written to {out}")
+    if kvall1_out is not None:
+        files = render_goldens(args.extra / KVALL1_FILE, KVALL1_SEEDS)
+        write_goldens(files, kvall1_out)
+        print(f"Evening 1 goldens written to {kvall1_out}")
+        if args.extra_out is None:
+            with KVALL1_MANIFEST.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(_dump_json(golden_manifest(files)))
+            print(f"Evening 1 manifest written to {KVALL1_MANIFEST}")
 
 
 if __name__ == "__main__":

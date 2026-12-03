@@ -8,11 +8,16 @@ The CALLOUSED goldens live in ``tests/golden/calloused``. Fröväktarna evening 
 lives outside the repository: ``GALDR_EXTRA_PACKAGES`` names the folder (or an
 ``os.pathsep``-separated list of folders) holding ``frovaktarna_kvall1.json``,
 and its goldens are read from ``golden_kvall1`` in the same folder. The
-evening 1 test is skipped when the variable is unset.
+evening 1 test is skipped when the variable is unset. Since that folder has no
+version control, the stored evening 1 files are first checked against the
+committed manifest ``tests/golden/kvall1_sha256.json``, so a silently replaced
+baseline fails instead of passing against new behaviour.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from pathlib import Path
 
@@ -24,7 +29,9 @@ from tests.golden.capture import (
     CALLOUSED_SEEDS,
     KVALL1_FILE,
     KVALL1_GOLDEN_DIRNAME,
+    KVALL1_MANIFEST,
     KVALL1_SEEDS,
+    ensure_writable,
     render_goldens,
 )
 
@@ -60,6 +67,31 @@ def _assert_matches(expected: dict[str, str], golden_dir: Path) -> None:
     assert not mismatched, f"golden files differ from today's output: {mismatched}"
 
 
+def _load_manifest() -> dict[str, str]:
+    """The committed evening 1 manifest: relative path to hex SHA-256."""
+    return json.loads(KVALL1_MANIFEST.read_text(encoding="utf-8"))
+
+
+def _assert_matches_manifest(manifest: dict[str, str], golden_dir: Path) -> None:
+    """Check stored goldens against a committed manifest of SHA-256 hashes.
+
+    Args:
+        manifest: Relative path to the expected hex SHA-256.
+        golden_dir: Directory holding the stored goldens.
+    """
+    assert golden_dir.is_dir(), f"golden directory missing: {golden_dir}"
+    stored = _stored_files(golden_dir)
+    assert stored == set(manifest), (
+        f"stored goldens differ from the manifest; missing: {sorted(set(manifest) - stored)}, "
+        f"unlisted: {sorted(stored - set(manifest))}"
+    )
+    changed = [
+        rel for rel, digest in manifest.items()
+        if hashlib.sha256((golden_dir / rel).read_bytes()).hexdigest() != digest
+    ]
+    assert not changed, f"stored goldens no longer match the committed manifest: {changed}"
+
+
 def _extra_package_dir() -> Path | None:
     """The folder holding the evening 1 scenario, or None when the variable is unset."""
     raw = os.environ.get(EXTRA_ENV, "").strip()
@@ -91,7 +123,26 @@ def test_kvall1_goldens_match():
     folder = _extra_package_dir()
     if folder is None:
         pytest.skip(f"{EXTRA_ENV} is not set")
-    _assert_matches(
-        render_goldens(folder / KVALL1_FILE, KVALL1_SEEDS),
-        folder / KVALL1_GOLDEN_DIRNAME,
-    )
+    golden_dir = folder / KVALL1_GOLDEN_DIRNAME
+    _assert_matches_manifest(_load_manifest(), golden_dir)
+    _assert_matches(render_goldens(folder / KVALL1_FILE, KVALL1_SEEDS), golden_dir)
+
+
+def test_kvall1_manifest_lists_every_seed():
+    manifest = _load_manifest()
+    journals = {rel for rel in manifest if rel.startswith("journals/")}
+    assert journals == {f"journals/seed_{seed:02d}.json" for seed in KVALL1_SEEDS}
+    assert any(rel.startswith("prompts/") for rel in manifest)
+    assert all(len(digest) == 64 and int(digest, 16) >= 0 for digest in manifest.values())
+
+
+def test_capture_refuses_to_overwrite_goldens(tmp_path):
+    out = tmp_path / KVALL1_GOLDEN_DIRNAME
+    ensure_writable(out, force=False)
+    out.mkdir()
+    ensure_writable(out, force=False)
+    (out / "prompts").mkdir()
+    (out / "prompts" / "node.txt").write_text("baseline\n", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        ensure_writable(out, force=False)
+    ensure_writable(out, force=True)

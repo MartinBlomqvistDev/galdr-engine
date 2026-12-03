@@ -1,0 +1,22 @@
+{
+  "journals/seed_01.json": "1a78517ae3e887384bfb4d72b1cb6de3cbb3b6a58078c099a895b812993cac38",
+  "journals/seed_02.json": "2204ef6b2556325eeeefda9214bed2db7c972edde9957e2d444d29064dbd8cee",
+  "journals/seed_03.json": "859c1ee6bd7352c6f46bf2eb4a3c4133d551082fb73f337e6762d1eca7578f8b",
+  "journals/seed_04.json": "ad4b91ece3b47822059caee77eba1ae181da0b3374cc686ef213abcd6d82f28d",
+  "journals/seed_05.json": "1ee376920b365cb3ad8e394db5e0fc5e03262a57da0b75a1192090a673e0398b",
+  "journals/seed_06.json": "0221fc578402e08ddf349b8993b5b052b4ba56b44e2f6ac18c9fef0f49e78756",
+  "journals/seed_07.json": "9015ef843a3b5b10fa8accc8361f0c04e7fbc0e34ae62e833d94803dac7ba19a",
+  "journals/seed_08.json": "954d6ab1381e8e992efc9d02e8fcf0d6e241d29819781da740dbb26569e27db7",
+  "journals/seed_09.json": "37dae4e0a22784a65112552ad625b7be3ef9b2363b21cf141e794cca95d8cab1",
+  "journals/seed_10.json": "1a115cce6c1dd4ca6ec9978fec8d9a6297e09a1543149fde0c6350d78f204323",
+  "journals/seed_11.json": "5482285d51ac3924662cc144f95ce22318018d676c725f17bf4ea991647d1cc2",
+  "journals/seed_12.json": "6753a6bac62f6a3042e917e4e88714f57a4cc3aaaa501d8e342af832f2fbc082",
+  "prompts/ankomst.txt": "3f82069e8791e5b6e083bbdc1710938cd3e4f49c20cd7aef81dbcf04e3282483",
+  "prompts/kvall1_slut.txt": "3f82069e8791e5b6e083bbdc1710938cd3e4f49c20cd7aef81dbcf04e3282483",
+  "prompts/maskindacket.txt": "3f82069e8791e5b6e083bbdc1710938cd3e4f49c20cd7aef81dbcf04e3282483",
+  "prompts/pia.txt": "fe1dc4ac3c936036837eaefaa148a3c2aa2b4ff9792ab094c0c9a7d3bbcd7f84",
+  "prompts/roboten.txt": "3435e60a520d9767e8ec86f692e601ad5b8f891afd43611b6a07dd5ff3571357",
+  "prompts/ruth_radio.txt": "29bc741d536d23a36158965a19512972f3dc1a76f721443daa413a92c6e0db95",
+  "prompts/skrivaren.txt": "1ab4a95c2342dfb9a5f2808a8fc323641136999aef5c2ff1304ff30a15f92a26",
+  "prompts/skrovet.txt": "49ad7c1519fd952189c0455c8994ff50779a5646e65f23dbb9b2ef0e8a11d195"
+}
