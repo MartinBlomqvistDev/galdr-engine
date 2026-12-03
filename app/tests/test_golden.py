@@ -191,3 +191,22 @@ def test_capture_refuses_to_overwrite_goldens(tmp_path):
     with pytest.raises(FileExistsError):
         ensure_writable(out, force=False)
     ensure_writable(out, force=True)
+
+
+def test_kvall1_free_questions_match_no_action():
+    """Questions to Pia and Ruth that used to resolve to an action with a roll."""
+    from galdr.core.engine import GaldrEngine
+    from galdr.core.nodes import Scenario
+
+    folder = _extra_package_dir()
+    if folder is None:
+        pytest.skip(f"{EXTRA_ENV} is not set")
+    scenario = Scenario.load_from_file(folder / KVALL1_FILE)
+    for node_id, line in [
+        ("pia", "vad mäter du på?"),
+        ("ruth_radio", "vem är du egentligen"),
+        ("pia", "ja"),
+        ("pia", "nej"),
+    ]:
+        actions = scenario.nodes[node_id].actions
+        assert GaldrEngine._match_action_offline(line, actions) is None, (node_id, line)
