@@ -55,7 +55,10 @@ from galdr.utils.sentence_splitter import split_sentences
 
 logger = logging.getLogger(__name__)
 
-SESSION_NOT_FOUND = "Session not found."
+# Error codes in ``TurnResult.error``. A code is never spoken; a client maps it
+# to its own answer, such as HTTP 404 for an unknown session.
+SESSION_NOT_FOUND = "session_not_found"
+NODE_NOT_FOUND = "node_not_found"
 
 # The fewest tokens a narrator call may write, whatever the word limit.
 MIN_NARRATOR_TOKENS = 80
@@ -78,9 +81,11 @@ class EngineResponse(BaseModel):
     Built from a ``TurnResult`` by the wrappers around ``process_turn``.
     ``checkpoint`` is True when the turn entered a checkpoint node, the
     client's cue to save; ``ended`` is True when the session stands on an end
-    node and takes no more input.
+    node and takes no more input. ``error`` is the turn's error code, such as
+    ``session_not_found``; it is never put in ``text``.
     """
     text: str = ""
+    error: str = ""
     audio: bytes = b""
     node_id: str = ""
     available_actions: list[dict[str, str]] = Field(default_factory=list)
@@ -376,7 +381,9 @@ class GaldrEngine:
 
         node = self.scenario.get_node(state.current_node_id)
         if node is None:
-            result.error = f"Node '{state.current_node_id}' not found in scenario."
+            logger.error("Session %s stands on node %r, which the scenario does not have",
+                         state.session_id, state.current_node_id)
+            result.error = NODE_NOT_FOUND
             return result
 
         player_line = ""
@@ -862,7 +869,7 @@ class GaldrEngine:
             session_id, InputEvent.say(player_input, player_lat, player_lon), sink=collect
         )
         if result.error:
-            pieces = [result.error]
+            pieces = []
 
         async def replay() -> AsyncIterator[str]:
             for piece in pieces:
@@ -889,7 +896,7 @@ class GaldrEngine:
     def _response_without_speech(self, result: TurnResult) -> EngineResponse:
         """Convert a turn result to the older response shape, without audio."""
         if result.error:
-            return EngineResponse(text=result.error)
+            return EngineResponse(error=result.error)
         return EngineResponse(
             text="",
             node_id=result.node_id,

@@ -185,7 +185,8 @@ class TurnResult(BaseModel):
         available_actions: The actions the player can take next, as id and label.
         checkpoint: True when the turn entered a checkpoint node.
         ended: True when the session stands on an end node.
-        error: Why the turn could not run; empty when it ran.
+        error: The code of why the turn could not run, such as
+            ``session_not_found``; empty when it ran. Never spoken.
         usage: Model calls, tokens and speech characters of the turn.
         step_latencies: Time per step in ms.
         latency_ms: Time for the whole turn in ms.

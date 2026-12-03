@@ -89,7 +89,8 @@ def test_unknown_session_reads_the_same_on_every_path(mock_scenario):
     ai = MockAIService()
     engine = GaldrEngine(mock_scenario, ai, ai)
     response = asyncio.run(engine.process_input("nope", "go"))
-    assert response.text == "Session not found."
+    assert response.error == "session_not_found"
+    assert response.text == ""
     assert response.node_id == ""
     assert response.available_actions == []
     assert response.dice_result is None
@@ -99,6 +100,7 @@ def test_unknown_session_reads_the_same_on_every_path(mock_scenario):
     async def drain():
         return [chunk async for chunk in stream]
 
-    assert partial.text == "Session not found."
-    assert asyncio.run(drain()) == ["Session not found."]
-    assert asyncio.run(engine.enter_node("nope")).text == "Session not found."
+    assert (partial.error, partial.text) == ("session_not_found", "")
+    assert asyncio.run(drain()) == []
+    entered = asyncio.run(engine.enter_node("nope"))
+    assert (entered.error, entered.text) == ("session_not_found", "")
