@@ -84,6 +84,8 @@ class EngineResponseModel(BaseModel):
     available_actions: list[dict[str, str]]
     dice_result: dict | None = None
     state_changes: list[str]
+    checkpoint: bool = False
+    ended: bool = False
     latency_ms: int
     has_audio: bool = False
 
@@ -132,6 +134,8 @@ async def enter_current_node(session_id: str):
         available_actions=response.available_actions,
         dice_result=response.dice_result.model_dump() if response.dice_result else None,
         state_changes=response.state_changes,
+        checkpoint=response.checkpoint,
+        ended=response.ended,
         latency_ms=response.latency_ms,
         has_audio=len(response.audio) > 0,
     )
@@ -149,6 +153,8 @@ async def process_input(session_id: str, req: PlayerInputRequest):
         available_actions=response.available_actions,
         dice_result=response.dice_result.model_dump() if response.dice_result else None,
         state_changes=response.state_changes,
+        checkpoint=response.checkpoint,
+        ended=response.ended,
         latency_ms=response.latency_ms,
         has_audio=len(response.audio) > 0,
     )

@@ -72,6 +72,9 @@ class EngineResponse(BaseModel):
     """The older response shape, kept for REST, WebSocket and the tests.
 
     Built from a ``TurnResult`` by the wrappers around ``process_turn``.
+    ``checkpoint`` is True when the turn entered a checkpoint node, the
+    client's cue to save; ``ended`` is True when the session stands on an end
+    node and takes no more input.
     """
     text: str = ""
     audio: bytes = b""
@@ -79,6 +82,8 @@ class EngineResponse(BaseModel):
     available_actions: list[dict[str, str]] = Field(default_factory=list)
     dice_result: SkillCheckResult | None = None
     state_changes: list[str] = Field(default_factory=list)
+    checkpoint: bool = False
+    ended: bool = False
     latency_ms: int = 0
     step_latencies: dict[str, float] = Field(default_factory=dict)
 
@@ -864,6 +869,8 @@ class GaldrEngine:
             available_actions=result.available_actions,
             dice_result=result.dice,
             state_changes=result.effects,
+            checkpoint=result.checkpoint,
+            ended=result.ended,
             latency_ms=result.latency_ms,
             step_latencies=result.step_latencies,
         )

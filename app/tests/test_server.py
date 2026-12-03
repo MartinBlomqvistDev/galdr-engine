@@ -59,7 +59,7 @@ def test_the_demo_scenario_is_gone():
     assert not hasattr(main, "_create_minimal_scenario")
 
 
-def _client():
+def _client(scenario=None):
     from pathlib import Path
 
     from fastapi import FastAPI
@@ -70,7 +70,7 @@ def _client():
     from galdr.core.nodes import Scenario
     from galdr.services.mock_service import MockAIService
 
-    scenario = Scenario.load_from_file(
+    scenario = scenario or Scenario.load_from_file(
         Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
     )
     ai = MockAIService()
@@ -128,3 +128,48 @@ def test_known_session_still_plays():
     response = client.post(f"/api/v1/sessions/{session['session_id']}/enter")
     assert response.status_code == 200
     assert response.json()["node_id"] == "crater_investigation"
+
+
+def test_rest_follows_auto_next_and_enters_the_first_scene_once_over_http():
+    from tests.test_turn_rules import _chain_scenario
+
+    client, engine = _client(_chain_scenario())
+    sid = client.post("/api/v1/sessions", json={"character_name": "Tester"}).json()["session_id"]
+    entered = client.post(f"/api/v1/sessions/{sid}/enter").json()
+    assert entered["text"] == "You stand at the start."
+    assert client.get(f"/api/v1/sessions/{sid}/state").json()["hp"] == 19
+    again = client.post(f"/api/v1/sessions/{sid}/enter").json()
+    assert again["text"] == "" and again["state_changes"] == []
+    assert client.get(f"/api/v1/sessions/{sid}/state").json()["hp"] == 19
+    moved = client.post(f"/api/v1/sessions/{sid}/input", json={"text": "go"}).json()
+    assert moved["node_id"] == "end"
+    assert moved["text"] == "The bridge sways.\n\nA long hall.\n\nThe end."
+    assert moved["checkpoint"] is True and moved["ended"] is True
+    assert client.get(f"/api/v1/sessions/{sid}/state").json()["hp"] == 17
+    assert engine.get_session(sid).player_turns == 1
+
+
+def test_websocket_responses_carry_checkpoint_and_end(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from galdr import main
+    from tests.test_turn_rules import _chain_scenario
+
+    _, engine = _client(_chain_scenario())
+    monkeypatch.setattr(main, "engine", engine)
+    sid = engine.create_session().session_id
+    client = TestClient(main.app)
+
+    def response(ws) -> dict:
+        message = ws.receive_json()
+        while message["type"] != "response":  # audio follows as its own message
+            message = ws.receive_json()
+        return message
+
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.send_json({"type": "enter_node"})
+        first = response(ws)
+        ws.send_json({"type": "text", "text": "go"})
+        last = response(ws)
+    assert (first["checkpoint"], first["ended"]) == (False, False)
+    assert (last["node_id"], last["checkpoint"], last["ended"]) == ("end", True, True)

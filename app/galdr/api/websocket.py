@@ -9,7 +9,8 @@ Protocol (both sides use JSON):
     {"type": "state"}
 
   Server → Client:
-    {"type": "response",   "text": "...", "node_id": "...", "actions": [...]}
+    {"type": "response",   "text": "...", "node_id": "...", "actions": [...],
+                           "checkpoint": false, "ended": false}
     {"type": "audio",      "data": "<base64 opus>", "format": "opus"}
     {"type": "dice_roll",  "ability": "...", "roll": N, "dc": N, ...}
     {"type": "state",      "character": "...", "hp": N, ...}
@@ -145,6 +146,8 @@ async def _send_response(websocket: WebSocket, response) -> None:
         "node_id": response.node_id,
         "actions": response.available_actions,
         "state_changes": response.state_changes,
+        "checkpoint": response.checkpoint,
+        "ended": response.ended,
         "latency_ms": response.latency_ms,
     }
 
