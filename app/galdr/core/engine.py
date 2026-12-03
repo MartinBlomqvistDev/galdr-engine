@@ -21,6 +21,7 @@ import secrets
 import time
 from collections.abc import AsyncIterator
 from enum import Enum
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
@@ -44,16 +45,31 @@ from galdr.geo.geofence import GeoPoint, check_proximity, calculate_reverb
 from galdr.pkg.lang import Lang, load_lang
 from galdr.pkg.schemas import Matcher
 from galdr.regi.composer import (
+    GameDirection,
+    SceneDirection,
     compose,
     node_direction,
     outcome_turn_slots,
+    package_direction,
+    package_lang,
+    package_scene,
     scenario_direction,
 )
-from galdr.regi.guards import GuardKind, GuardSpec, ReplyGuard, guard_sentences, number_tokens
+from galdr.regi.guards import (
+    GuardKind,
+    GuardSpec,
+    ReplyGuard,
+    guard_sentences,
+    number_tokens,
+    package_guard_spec,
+)
 from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
 from galdr.runtime.journal import TurnJournal, record_turn
 from galdr.services.interfaces import LLMService, LLMUsage, TTSService, VoiceParams
 from galdr.utils.sentence_splitter import split_sentences
+
+if TYPE_CHECKING:
+    from galdr.pkg.bridge import PackageGame
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +80,10 @@ NODE_NOT_FOUND = "node_not_found"
 
 # The fewest tokens a narrator call may write, whatever the word limit.
 MIN_NARRATOR_TOKENS = 80
+
+# Turns of dialog history the narrator gets in a format 1 scenario; a game
+# package sets its own in turn_policy.history_turns.
+HISTORY_TURNS = 8
 
 # ---------------------------------------------------------------------------
 # Engine Response
@@ -196,6 +216,7 @@ class GaldrEngine:
         wait_after_seconds: float | None = None,
         lang: Lang | None = None,
         ambient: AmbientSources | None = None,
+        package: PackageGame | None = None,
     ):
         """Create an engine for one scenario.
 
@@ -210,16 +231,26 @@ class GaldrEngine:
                 before the scenario's ``wait_line`` is said to a live sink,
                 once per turn. None never says it.
             lang: The engine language package. None loads the package for
-                the scenario's ``language`` with its ``lang_override``.
+                the scenario's ``language`` with its ``lang_override``, or
+                for a game package with the game's overrides and floor stems.
             ambient: The daylight and weather sources. None builds them
                 from the scenario's ``sources``, with the outside services.
+            package: The game package the scenario was bridged from
+                (``galdr.pkg.bridge``), or None for a format 1 scenario. With
+                ``narrator_input: outcome`` the narrator's prompt is composed
+                from the package, with each cast member's direction and
+                ``cover`` line, and the guards read the package, with every
+                member's ``never_reveal``.
 
         Raises:
             PackageError: The scenario's language has no package, or an
                 override names a key the engine does not read.
         """
         self.scenario = scenario
-        if lang is None:
+        self.package = package
+        if lang is None and package is not None:
+            lang = package_lang(package.compiled)
+        elif lang is None:
             lang = load_lang(scenario.language, scenario.lang_override)
         self.lang = lang
         self.ambient = ambient or AmbientSources(scenario.sources, lang)
@@ -699,17 +730,7 @@ class GaldrEngine:
         Yields:
             Sentences ready for speech.
         """
-        guard = ReplyGuard(self.lang, GuardSpec(
-            max_words=node.max_response_length,
-            forbidden_topics=node.forbidden_topics,
-            direction=[messages[0]["content"]] if messages else [],
-            allowed_numbers=number_tokens([
-                self.scenario.global_system_prompt, node.title, node.system_prompt,
-                node.context_hint, node.opening_text,
-            ]),
-            action_labels=[action.label for action in node.actions],
-            unresolved=unresolved,
-        ))
+        guard = ReplyGuard(self.lang, self._guard_spec(node, messages, unresolved))
 
         def stopped(kind: GuardKind, sentence: str) -> None:
             logger.warning("Guard %s stopped a sentence in %s", kind, node.id)
@@ -735,6 +756,50 @@ class GaldrEngine:
         finally:
             await guarded.aclose()
             result.step_latencies["content_filter"] += guard.elapsed_ms
+
+    def _guard_spec(
+        self, node: NarrativeNode, messages: list[dict[str, str]], unresolved: bool
+    ) -> GuardSpec:
+        """What the guards check in an answer in a node.
+
+        A game package with ``narrator_input: outcome`` is checked against the
+        package (``package_guard_spec``). Otherwise the node gives the word
+        cap, the forbidden topics, the action labels and the numbers the
+        author wrote; a package played with the legacy composer adds its
+        cast's ``never_reveal`` texts and its ``numbers_aloud``.
+
+        Args:
+            node: The node being narrated.
+            messages: The narrator's message list, system message first.
+            unresolved: Whether the answer follows input that resolved no action.
+
+        Returns:
+            The guard spec.
+        """
+        direction = [messages[0]["content"]] if messages else []
+        package = self.package
+        if package is not None and self.scenario.narrator_input == "outcome":
+            return package_guard_spec(
+                package.compiled, package.scene_refs[node.id], direction, unresolved
+            )
+        spec = GuardSpec(
+            max_words=node.max_response_length,
+            forbidden_topics=node.forbidden_topics,
+            direction=direction,
+            allowed_numbers=number_tokens([
+                self.scenario.global_system_prompt, node.title, node.system_prompt,
+                node.context_hint, node.opening_text,
+            ]),
+            action_labels=[action.label for action in node.actions],
+            unresolved=unresolved,
+        )
+        if package is not None:
+            compiled = package.compiled
+            spec.never_reveal = [
+                text for member in compiled.cast.members.values() for text in member.never_reveal
+            ]
+            spec.numbers_aloud = compiled.game.turn_policy.numbers_aloud
+        return spec
 
     def _wait_line_due(self, result: TurnResult) -> bool:
         """Whether a late first sentence to a live sink gets the wait line now.
@@ -1173,9 +1238,12 @@ class GaldrEngine:
         """Messages from the composer: the scene's direction and the decided outcome.
 
         The system message holds the stable and scene slots: the language
-        rule, the engine's invariants, the scenario's ``global_system_prompt``
-        as identity, the tone of each result tier, the node's voice as the
-        member present, and the node's title, direction and word cap. It is
+        rule, the engine's invariants, the identity (a package's
+        ``direction.identity`` and ``rules``, or the scenario's
+        ``global_system_prompt``), the tone of each result tier, the members
+        present (a package's ``present`` cast with their direction and
+        ``cover`` lines, or the node's voice), and the scene's title,
+        direction and word cap. It is
         byte-identical between turns in a node. The history leaves out this
         turn's player line, which stands once in the user message with the
         actor's name. After it comes the outcome: the matched action's label
@@ -1200,14 +1268,33 @@ class GaldrEngine:
         entries = [
             entry for index, entry in enumerate(state.dialog_history) if index != player_index
         ]
+        turns = self._history_turns()
         history = [
             {"role": "user" if e.speaker == "player" else "assistant", "content": e.text}
-            for e in entries[-8:]
+            for e in (entries[-turns:] if turns else [])
         ]
         turn = outcome_turn_slots(self.lang, beat.kind, actor, player_line, resolution, context)
         return compose(
-            self.lang, scenario_direction(self.scenario), node_direction(beat.node), turn, history
+            self.lang, self._game_direction(), self._scene_direction(beat.node), turn, history
         ).messages
+
+    def _history_turns(self) -> int:
+        """Dialog lines the outcome narrator gets: the package's ``history_turns``, else 8."""
+        if self.package is not None:
+            return self.package.compiled.game.turn_policy.history_turns
+        return HISTORY_TURNS
+
+    def _game_direction(self) -> GameDirection:
+        """The stable direction: the package's ``game.yaml``, or the scenario's global prompt."""
+        if self.package is not None:
+            return package_direction(self.package.compiled)
+        return scenario_direction(self.scenario)
+
+    def _scene_direction(self, node: NarrativeNode) -> SceneDirection:
+        """The scene direction: the package's scene with its cast, or the format 1 node."""
+        if self.package is not None:
+            return package_scene(self.package.compiled, self.package.scene_refs[node.id])
+        return node_direction(node)
 
     def system_prompt(self, node: NarrativeNode, state: GameState) -> str:
         """The narrator's system message in a node, by the scenario's composer.
@@ -1221,7 +1308,7 @@ class GaldrEngine:
         """
         if self.scenario.narrator_input == "outcome":
             return compose(
-                self.lang, scenario_direction(self.scenario), node_direction(node), []
+                self.lang, self._game_direction(), self._scene_direction(node), []
             ).prefix
         return build_system_prompt(self.scenario, node, state)
 

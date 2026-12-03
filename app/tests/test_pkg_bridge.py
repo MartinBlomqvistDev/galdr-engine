@@ -1,0 +1,282 @@
+"""The bridge: a compiled game package played through today's state code."""
+
+from __future__ import annotations
+
+import asyncio
+import shutil
+from pathlib import Path
+
+import pytest
+from galdr.core.engine import GaldrEngine
+from galdr.core.state import Ability
+from galdr.core.turn import InputEvent
+from galdr.pkg.bridge import Game, load_game
+from galdr.pkg.compiler import compile_package, write_compiled
+from galdr.pkg.loader import PackageError
+from galdr.runtime.journal import TurnJournal, read_journal
+from galdr.services.mock_service import MockAIService
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE_SHIP = ROOT / "packages" / "games" / "fixture_ship"
+SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
+SECRET_LINE = "Hon sa att Märta sålde själv tre lårar av lasten."
+CHECK = "actions: [{id: a, label: A, check: {use: skill_check, ability: strength, dc: 9},"
+
+STATE = """\
+schema: galdr/state@2
+counters:
+  pressure: {start: 0, min: 0, max: 10}
+  lo_trust: {start: 3, min: 0, max: 5}
+  vikt_wisdom: {start: 0, min: 0, max: 1000}
+  vikt_strength: {start: 0, min: 0, max: 1000}
+  besok_hallen: {start: 0, min: 0, max: 1000}
+flags:
+  sett: {type: bool, default: false}
+  dorr: {type: enum, values: [unset, oppen, stangd], default: unset}
+  time_of_day: {type: enum, values: [morning, dawn], default: morning}
+"""
+
+START = """\
+schema: galdr/scene@2
+id: start
+title: Hallen
+direction: Ett kallt rum.
+legacy:
+  tone: Kallt och tyst.
+  biome: {name: Hallen, description: Stenväggar., ambient_tags: [damm], pressure_base: 2}
+opening:
+  - narrator: Det är mörkt.
+on_enter:
+  - {set: {flag.time_of_day: dawn}}
+  - {add: {counter.besok_hallen: 1}}
+  - {add: {counter.pressure: 1}}
+actions:
+  - id: titta
+    label: Titta runt
+    narration: Någon tittar runt.
+    available_when: "not flag.sett and counter.lo_trust >= 1"
+    do:
+      - {set: {flag.sett: true}}
+      - {grant: {name: Nyckel, description: En rostig nyckel.}}
+      - {add: {counter.vikt_wisdom: 3}}
+      - {add: {counter.vikt_strength: 15}}
+  - id: bryt
+    label: Bryt upp dörren
+    narration: Någon bryter upp dörren.
+    available_when: "flag.dorr == 'stangd'"
+    check: {use: skill_check, ability: strength, dc: 12}
+    outcomes:
+      success:
+        - {set: {flag.dorr: oppen}}
+        - {add: {counter.lo_trust: -1}}
+        - {add: {counter.vikt_strength: 20}}
+        - {goto: gangen}
+      failure:
+        - {damage: {amount: 3}}
+        - {add: {counter.vikt_strength: 20}}
+"""
+
+GANGEN = """\
+schema: galdr/scene@2
+id: gangen
+title: Gången
+present: [narrator]
+voices: {narrator: viskning}
+enter_when: "counter.pressure <= 9"
+unmatched_input: listen
+outcome_on_scripted_entry: opening_only
+route: {goto: slutet, pause: 2.0}
+on_enter:
+  - {heal: {amount: 2}}
+"""
+
+SLUTET = """\
+schema: galdr/scene@2
+id: slutet
+title: Slutet
+end: true
+on_enter:
+  - {save: {slot: kvall1_slut, line: Sparat.}}
+  - crystallize: {}
+"""
+
+VOICES = """\
+schema: galdr/voices@2
+voices:
+  narrator: {tempo: 0.95, reverb: 0.2, bind: {mock: {voice: narrator}}}
+  viskning: {tempo: 0.85, pitch: -0.05, reverb: 0.35, emotion: whisper}
+"""
+
+
+def _package(tmp_path: Path, files: dict[str, str]) -> Path:
+    target = tmp_path / "pkg"
+    shutil.copytree(SKELETON, target)
+    (target / "scenes" / "kvall1" / "start.yaml").unlink()
+    for rel, text in files.items():
+        path = target / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return target
+
+
+def _legacy_game(tmp_path: Path) -> Path:
+    package = _package(tmp_path, {
+        "state.yaml": STATE,
+        "voices.yaml": VOICES,
+        "scenes/kvall1/start.yaml": START,
+        "scenes/kvall1/gangen.yaml": GANGEN,
+        "scenes/kvall1/slutet.yaml": SLUTET,
+    })
+    game = package / "game.yaml"
+    text = game.read_text(encoding="utf-8").replace("language: sv-SE", "language: en-GB")
+    game.write_text(text + "narrator_input: legacy\n", encoding="utf-8")
+    return package
+
+
+def _engine(
+    game: Game, replies: list[str] | None = None, **kwargs
+) -> tuple[GaldrEngine, MockAIService]:
+    ai = MockAIService(replies=replies)
+    return GaldrEngine(game.scenario, ai, ai, package=game.package, **kwargs), ai
+
+
+def test_every_part_of_a_package_bridges_to_the_format_1_model(tmp_path):
+    game = load_game(_legacy_game(tmp_path))
+    scenario = game.scenario
+    assert (scenario.start_node, scenario.end_nodes) == ("start", ["slutet"])
+    assert scenario.narrator_input == "legacy" and scenario.checkpoint_line == "Sparat."
+    start, gangen, slutet = (scenario.nodes[n] for n in ("start", "gangen", "slutet"))
+    assert (start.system_prompt, start.context_hint, start.opening_text) == (
+        "Ett kallt rum.", "Kallt och tyst.", "Det är mörkt.",
+    )
+    assert start.biome is not None
+    assert (start.biome.name, start.biome.pressure_base) == ("Hallen", 2)
+    assert [(c.type, c.value, c.location) for c in start.on_enter] == [
+        ("set_time", "dawn", ""), ("visit_location", None, "hallen"), ("modify_pressure", None, ""),
+    ]
+    titta, bryt = start.actions
+    assert [(c.type, c.key, c.value, c.min) for c in titta.conditions] == [
+        ("flag", "sett", False, None), ("lo_trust", "", True, 1),
+    ]
+    assert titta.stat_weights == {Ability.WISDOM: 0.3, Ability.STRENGTH: 1.5}
+    assert [c.type for c in titta.consequences] == ["set_flag", "add_item"]
+    assert (bryt.skill_check, bryt.dc, bryt.target_node, bryt.failure_node) == (
+        Ability.STRENGTH, 12, "gangen", "",
+    )
+    assert bryt.conditions[0].value == "stangd" and bryt.stat_weights == {Ability.STRENGTH: 2.0}
+    assert [(c.type, c.amount) for c in bryt.failure_consequences] == [("modify_hp", -3)]
+    assert (gangen.auto_next, gangen.auto_delay_seconds) == ("slutet", 2.0)
+    assert (gangen.voice.emotion, gangen.voice.tempo, gangen.voice.character_name) == (
+        "whisper", 0.85, "Berättaren",
+    )
+    assert (gangen.unmatched_input, gangen.narrate_outcome_on_entry) == ("listen", False)
+    assert [(c.type, c.max) for c in gangen.entry_conditions] == [("pressure", 9)]
+    assert [(c.type, c.amount) for c in gangen.on_enter] == [("modify_hp", 2)]
+    assert slutet.is_checkpoint and [c.type for c in slutet.on_enter] == ["crystallize_stats"]
+    assert game.package is not None and game.package.scene_refs["gangen"] == "kvall1/gangen"
+
+
+def test_the_engine_plays_a_package_from_start_to_checkpoint(tmp_path):
+    engine, _ = _engine(load_game(_legacy_game(tmp_path)))
+    state = engine.create_session(rng_seed=1)
+    state.narrative_flags.set_flag("dorr", "stangd")
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
+    assert state.world.time_of_day == "dawn" and state.character.pressure == 1
+    assert state.world.locations["hallen"].visit_count == 1
+    for seed in range(40):
+        state.rng_seed, state._rng = seed, None
+        result = asyncio.run(engine.process_turn(state.session_id, InputEvent.choose("bryt")))
+        if result.path:
+            break
+    assert result.path == ["gangen", "slutet"] and result.checkpoint and result.ended
+    assert state.character.stats_crystallized
+
+
+def test_a_secret_said_in_a_package_scene_is_replaced_and_journalled(tmp_path):
+    """The never_reveal guard runs in the engine when it plays a package."""
+    journal = tmp_path / "turns.jsonl"
+    engine, _ = _engine(load_game(FIXTURE_SHIP), [SECRET_LINE], journal=TurnJournal(journal))
+    state = engine.create_session(rng_seed=3)
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
+    result = asyncio.run(
+        engine.process_turn(state.session_id, InputEvent.say("vad har hänt med lasten?"))
+    )
+    assert [s.text for s in result.segments] == ["Förlåt, jag tappade tråden."]
+    records = read_journal(journal)
+    assert [(e.kind, e.sentence) for e in records[-1].guard_events] == [
+        ("never_reveal", SECRET_LINE)
+    ]
+
+
+def test_an_outcome_package_is_composed_from_the_package_with_its_cast():
+    game = load_game(FIXTURE_SHIP)
+    engine, _ = _engine(game)
+    state = engine.create_session(rng_seed=3)
+    system = engine.system_prompt(game.scenario.nodes["kajen"], state)
+    marta = game.package.compiled.cast.members["styrman"]
+    assert marta.cover in system and marta.direction.strip().splitlines()[0] in system
+    assert "Svara kort, högst två meningar åt gången." in system
+    assert marta.never_reveal[0] not in system
+
+
+def test_load_game_reads_a_folder_a_compiled_file_and_a_scenario_file(tmp_path):
+    copy = tmp_path / "ship"
+    shutil.copytree(FIXTURE_SHIP, copy, ignore=shutil.ignore_patterns("build"))
+    path = write_compiled(compile_package(copy), copy)
+    from_folder, from_file = load_game(copy), load_game(path)
+    assert from_folder.scenario == from_file.scenario
+    assert from_folder.package == from_file.package
+    scenario = load_game(ROOT / "app" / "scenarios" / "calloused_prologue.json")
+    assert scenario.package is None and scenario.scenario.id == "calloused_prologue"
+
+
+@pytest.mark.parametrize(
+    ("scene", "message"),
+    [
+        ("triggers: [{id: t, when: 'flag.sett', do: [{goto: start}]}]\n", "triggers cannot"),
+        ("actions: [{id: a, label: A, do: [{direct: {text: Hej.}}]}]\n", "the effect direct"),
+        ("actions: [{id: a, label: A, confirm: true}]\n", "confirm cannot"),
+        ("actions: [{id: a, label: A, available_when: 'counter.x > 1'}]\n", "'counter.x > 1'"),
+        (
+            CHECK + " outcomes: {spectacular: [], failure: []}}]\n",
+            "not spectacular",
+        ),
+        (
+            CHECK + " outcomes: {success: [{add: {counter.vikt_wisdom: 5}}], failure: []}}]\n",
+            "success and failure add the same",
+        ),
+    ],
+)
+def test_the_bridge_refuses_what_todays_state_cannot_play(tmp_path, scene, message):
+    head = "schema: galdr/scene@2\nid: start\ntitle: Hallen\n"
+    package = _package(tmp_path, {
+        "state.yaml": STATE,
+        "scenes/kvall1/start.yaml": head + scene,
+    })
+    with pytest.raises(PackageError) as excinfo:
+        load_game(package)
+    issues = excinfo.value.issues
+    assert [i.code for i in issues] == ["err.not_playable"]
+    assert issues[0].file == "scenes/kvall1/start.yaml" and message in issues[0].message
+
+
+def test_the_bridge_refuses_counters_today_does_not_keep_as_declared(tmp_path):
+    state = STATE.replace("lo_trust: {start: 3,", "lo_trust: {start: 2,").replace(
+        "counters:\n", "counters:\n  forsok: {start: 0, min: 0, max: 3}\n"
+    )
+    package = _package(tmp_path, {
+        "state.yaml": state,
+        "scenes/kvall1/start.yaml": "schema: galdr/scene@2\nid: start\ntitle: Hallen\n",
+    })
+    with pytest.raises(PackageError) as excinfo:
+        load_game(package)
+    messages = sorted(i.message for i in excinfo.value.issues)
+    assert len(messages) == 2
+    assert messages[0].startswith("counter.forsok cannot be played before declared state")
+    assert messages[1] == "counter.lo_trust is kept by today's state with start 3, min 0 and max 5"
+
+
+def test_a_package_compiled_twice_bridges_the_same(tmp_path):
+    first = load_game(_legacy_game(tmp_path))
+    second = load_game(tmp_path / "pkg")
+    assert first.model_dump(mode="json") == second.model_dump(mode="json")
