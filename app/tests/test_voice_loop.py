@@ -122,3 +122,26 @@ def test_broken_save_starts_a_new_game_only_on_yes(tmp_path, spoken, saves_dir):
     assert spoken[0] == voice_play._BROKEN_SAVE_QUESTION
     assert spoken[1] == "You stand at the start."
     assert not save.exists()
+
+
+def test_end_node_checkpoint_saves_the_crystallized_stats(tmp_path, spoken, saves_dir):
+    _play(_write_scenario(tmp_path), ["go"])
+    save = json.loads((saves_dir / "loop_test.json").read_text(encoding="utf-8"))
+    assert save["current_node_id"] == "end"
+    assert save["character"]["stats"]["wisdom"] == 15
+    assert save["character"]["stat_accumulator"] == {}
+    assert spoken[-1] == "Biometrics stabilizing. Neural backup synchronized."
+
+
+def test_checkpoint_without_opening_text_is_saved_on_entry(tmp_path, spoken, saves_dir):
+    path = _write_scenario(tmp_path, end_opening_text="")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["end_nodes"] = []
+    data["nodes"]["end"]["actions"] = [{"id": "wait", "label": "Wait", "target_node": ""}]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    _play(path, ["go", "quit"])
+    save = json.loads((saves_dir / "loop_test.json").read_text(encoding="utf-8"))
+    assert save["current_node_id"] == "end"
+    assert save["character"]["stats"]["wisdom"] == 15
+    assert "Mock AI response" in spoken
+    assert spoken.count("Biometrics stabilizing. Neural backup synchronized.") == 1

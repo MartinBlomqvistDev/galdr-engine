@@ -252,6 +252,12 @@ def _build_tts():
     )
 
 
+async def _checkpoint(tts, state, scenario_id: str) -> None:
+    """Save the session and tell the player it was saved."""
+    save_checkpoint(state, scenario_id)
+    await speak(tts, "Biometrics stabilizing. Neural backup synchronized.", _NARRATOR_VOICE)
+
+
 async def build_services():
     """Build the cloud services the voice loop runs on, from the settings.
 
@@ -374,8 +380,7 @@ async def voice_loop(scenario_path: Path, llm, stt, tts, intent_llm=None) -> Non
                 voice = _node_voice(next_node)
                 pending_input = await narrate_sentences(tts, response.text, voice)
                 if next_node.is_checkpoint:
-                    save_checkpoint(state, scenario.id)
-                    await speak(tts, "Biometrics stabilizing. Neural backup synchronized.", _NARRATOR_VOICE)
+                    await _checkpoint(tts, state, scenario.id)
             continue
         elif current_node.actions:
             print(f"\n[Listening — node: {current_node.id}]")
@@ -417,13 +422,12 @@ async def voice_loop(scenario_path: Path, llm, stt, tts, intent_llm=None) -> Non
                 emotion=current_node.voice.emotion,
             )
             pending_input = await narrate_sentences(tts, current_node.opening_text, voice)
+            # Neural Sync — save on checkpoint nodes, end nodes included
+            if current_node.is_checkpoint:
+                await _checkpoint(tts, state, scenario.id)
             # End node reached — break before loop restarts and speaks again
             if state.current_node_id in scenario.end_nodes:
                 break
-            # Neural Sync — save on checkpoint nodes
-            if current_node.is_checkpoint:
-                save_checkpoint(state, scenario.id)
-                await speak(tts, "Biometrics stabilizing. Neural backup synchronized.", _NARRATOR_VOICE)
         elif state.current_node_id == prev_node_id and current_node.opening_text:
             # Node didn't change and has scripted text — player gave unrecognized input.
             # Re-prompt rather than letting the LLM generate off-piste narration.
@@ -431,6 +435,9 @@ async def voice_loop(scenario_path: Path, llm, stt, tts, intent_llm=None) -> Non
         else:
             # No scripted text — stream LLM response sentence by sentence
             pending_input = await narrate_stream(tts, token_stream, voice)
+            # Neural Sync — save on entering a checkpoint node without scripted text
+            if state.current_node_id != prev_node_id and current_node.is_checkpoint:
+                await _checkpoint(tts, state, scenario.id)
 
     logger.info("Session ended.")
 
