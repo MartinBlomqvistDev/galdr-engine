@@ -48,6 +48,7 @@ from galdr.core.turn import (
 from galdr.ambient.context import build_ambient_context
 from galdr.geo.geofence import GeoPoint, check_proximity, calculate_reverb
 from galdr.guardrails.filter import ContentFilter
+from galdr.runtime.journal import TurnJournal, record_turn
 from galdr.services.interfaces import LLMService, TTSService, VoiceParams
 from galdr.utils.sentence_splitter import split_sentences
 
@@ -207,6 +208,7 @@ class GaldrEngine:
         llm: LLMService,
         tts: TTSService,
         intent_llm: LLMService | None = None,
+        journal: TurnJournal | None = None,
     ):
         """Create an engine for one scenario.
 
@@ -216,12 +218,14 @@ class GaldrEngine:
             tts: The speech synthesis service, used by the one-block wrappers.
             intent_llm: The model that matches free speech to an action. None
                 means the offline word matcher alone resolves player input.
+            journal: Where every turn is written as a JSON line, or None.
         """
         self.scenario = scenario
         self.sessions: dict[str, GameState] = {}
         self.llm = llm
         self.tts = tts
         self.intent_llm = intent_llm
+        self.journal = journal
         # One lock per session: turns of a session run one after the other.
         self._locks: dict[str, asyncio.Lock] = {}
 
@@ -267,7 +271,8 @@ class GaldrEngine:
         enters the session's current node once; on a session that has started
         it only reads the current scene, like ``read_turn``. Turns of one
         session never overlap: a second input waits until the first turn,
-        narration included, has finished.
+        narration included, has finished. With a journal, every turn that ran
+        is written to it as one line; a read is not.
 
         With a sink, each segment is handed to it as it comes: an authored
         segment with its text, a generated one with an iterator of guarded
@@ -289,7 +294,12 @@ class GaldrEngine:
         if state is None:
             return TurnResult(session_id=session_id, event=event, error=SESSION_NOT_FOUND)
         async with self._locks.setdefault(session_id, asyncio.Lock()):
-            return await self._run_turn(state, event, sink)
+            from_node = state.current_node_id
+            result = await self._run_turn(state, event, sink)
+            ran = result.resolution is not None or bool(result.path)
+            if self.journal is not None and not result.error and ran:
+                await self.journal.append(record_turn(result, state, from_node))
+            return result
 
     def read_turn(self, session_id: str) -> TurnResult:
         """Describe the session's current scene without changing anything.

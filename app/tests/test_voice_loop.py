@@ -11,6 +11,7 @@ import pytest
 
 import voice_play
 from galdr.core import saves
+from galdr.runtime.journal import read_journal
 from galdr.services.mock_service import MockAIService
 
 
@@ -111,6 +112,19 @@ def test_the_listen_line_is_said_once_after_unmatched_input(tmp_path, spoken, sa
     assert spoken == ["You stand at the start.", "What do you do?", "What do you do?"]
 
 
+def test_voice_loop_writes_a_journal_when_asked(tmp_path, spoken, saves_dir):
+    journal = tmp_path / "evening.jsonl"
+    ai = MockAIService()
+    asyncio.run(voice_play.voice_loop(
+        _write_scenario(tmp_path), ai, ScriptedSTT(["go"]), ai, journal_path=journal
+    ))
+    records = read_journal(journal)
+    assert [(r.kind, r.text, r.matched, r.to_node) for r in records] == [
+        ("signal", "", "", "start"),
+        ("say", "go", "go", "end"),
+    ]
+
+
 def _write_broken_save(saves_dir: Path) -> Path:
     saves_dir.mkdir(parents=True, exist_ok=True)
     path = saves_dir / "loop_test.json"
@@ -167,7 +181,7 @@ def test_scenario_argument_resolves_against_the_working_directory(tmp_path, monk
     monkeypatch.chdir(tmp_path)
     started: list[Path] = []
 
-    async def fake_run(path: Path) -> None:
+    async def fake_run(path: Path, journal_path: Path | None = None) -> None:
         started.append(path)
 
     monkeypatch.setattr(voice_play, "_run", fake_run)

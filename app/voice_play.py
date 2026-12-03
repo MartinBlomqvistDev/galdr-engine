@@ -47,6 +47,7 @@ from galdr.services.azure_service import (
 from galdr.services.elevenlabs_service import ElevenLabsTTSService
 from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, Segment, SegmentKind, TurnResult
+from galdr.runtime.journal import TurnJournal
 from galdr.services.interfaces import LLMService, TTSService, VoiceParams
 
 logging.basicConfig(
@@ -308,6 +309,7 @@ async def voice_loop(
     stt: MicrophoneSTT,
     tts: TTSService,
     intent_llm: LLMService | None = None,
+    journal_path: Path | None = None,
 ) -> None:
     """Play a scenario by voice until an end node, a quit word or Ctrl+C.
 
@@ -321,6 +323,8 @@ async def voice_loop(
         stt: The speech recognizer; ``listen_from_mic()`` returns the player's line.
         tts: The speech synthesizer used for playback.
         intent_llm: The intent model, or None for the offline word matcher.
+        journal_path: A JSONL file to write every turn to, or None. It holds
+            the players' lines in full; keep it outside the repository.
     """
     # Initialize Engine: NullTTS prevents double-billing on synthesize()
     scenario = Scenario.load_from_file(scenario_path)
@@ -329,6 +333,7 @@ async def voice_loop(
         llm=llm,
         tts=_NullTTS(),
         intent_llm=intent_llm,
+        journal=TurnJournal(journal_path) if journal_path else None,
     )
 
     async def sink(segment: Segment, stream: AsyncIterator[str] | None) -> None:
@@ -430,7 +435,7 @@ async def voice_loop(
     logger.info("Session ended.")
 
 
-async def _run(scenario_path: Path) -> None:
+async def _run(scenario_path: Path, journal_path: Path | None = None) -> None:
     """Build the cloud services from the settings and play the scenario.
 
     The narrator model doubles as the intent model when Azure is configured;
@@ -438,9 +443,14 @@ async def _run(scenario_path: Path) -> None:
 
     Args:
         scenario_path: The scenario JSON.
+        journal_path: A JSONL file for the turn journal, or None.
     """
     llm, stt, tts = await build_services()
-    await voice_loop(scenario_path, llm, stt, tts, intent_llm=llm if settings.use_azure else None)
+    await voice_loop(
+        scenario_path, llm, stt, tts,
+        intent_llm=llm if settings.use_azure else None,
+        journal_path=journal_path,
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -456,13 +466,20 @@ def main(argv: list[str] | None = None) -> None:
         type=Path,
         help="Path to the scenario JSON, relative to the working directory",
     )
+    parser.add_argument(
+        "--journal",
+        type=Path,
+        default=None,
+        help="Write every turn to this JSONL file (holds the players' lines in full)",
+    )
     args = parser.parse_args(argv)
     scenario_path = args.scenario.expanduser().resolve()
     if not scenario_path.is_file():
         parser.error(f"scenario file not found: {scenario_path}")
 
     try:
-        asyncio.run(_run(scenario_path))
+        journal_path = args.journal.expanduser().resolve() if args.journal else None
+        asyncio.run(_run(scenario_path, journal_path))
     except KeyboardInterrupt:
         print("\n[interrupted]")
 

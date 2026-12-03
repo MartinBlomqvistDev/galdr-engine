@@ -1,0 +1,85 @@
+"""The turn journal: one JSON line per turn, and a replay that checks it."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+from galdr.core.engine import GaldrEngine
+from galdr.core.nodes import Scenario
+from galdr.core.turn import InputEvent
+from galdr.runtime.journal import ReplayMismatch, TurnJournal, read_journal, replay_journal
+from galdr.services.mock_service import MockAIService
+
+CALLOUSED = Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
+LINES = ["survey_the_crater", "read_the_ground", "Hmm.", "go_still", "take_it_in", "walk_the_row"]
+
+
+def _play(journal_path: Path, seed: int = 8):
+    ai = MockAIService()
+    engine = GaldrEngine(Scenario.load_from_file(CALLOUSED), ai, ai, journal=TurnJournal(journal_path))
+    state = engine.create_session(rng_seed=seed)
+
+    async def run() -> None:
+        await engine.process_turn(state.session_id, InputEvent.start())
+        await engine.process_turn(state.session_id, InputEvent.start())  # a read, not journaled
+        for line in LINES:
+            await engine.process_turn(state.session_id, InputEvent.say(line))
+
+    asyncio.run(run())
+    return state
+
+
+def _fresh_engine() -> GaldrEngine:
+    ai = MockAIService()
+    return GaldrEngine(Scenario.load_from_file(CALLOUSED), ai, ai)
+
+
+def _mechanics(state) -> dict:
+    data = state.model_dump(
+        exclude={"session_id", "created_at", "updated_at", "dialog_history"}
+    )
+    del data["character"]["id"]
+    for item in data["character"]["inventory"]:
+        del item["id"]
+    return data
+
+
+def test_one_line_per_turn_with_seed_input_dice_and_nodes(tmp_path):
+    path = tmp_path / "journals" / "evening.jsonl"
+    state = _play(path)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1 + len(LINES)
+    records = read_journal(path)
+    assert {r.seed for r in records} == {8}
+    assert [r.text for r in records[1:]] == LINES
+    roll = next(r for r in records if r.matched == "read_the_ground")
+    assert roll.method == "offline"
+    assert roll.draws and roll.draws[0].sides == 20 and 1 <= roll.draws[0].face <= 20
+    assert roll.tier is not None
+    assert roll.from_node == "crater_investigation" and roll.path[0] == "the_fall"
+    unmatched = next(r for r in records if r.text == "Hmm.")
+    assert unmatched.matched == "" and unmatched.method == "none"
+    assert records[-1].to_node == state.current_node_id
+    assert json.loads(lines[0])["kind"] == "signal"
+
+
+def test_a_journal_replays_to_the_same_state(tmp_path):
+    path = tmp_path / "evening.jsonl"
+    played = _play(path)
+    replayed = asyncio.run(replay_journal(_fresh_engine(), read_journal(path)))
+    assert _mechanics(replayed) == _mechanics(played)
+    assert [e.text for e in replayed.dialog_history] == [e.text for e in played.dialog_history]
+
+
+def test_a_replay_that_rolls_differently_stops_with_the_turn(tmp_path):
+    path = tmp_path / "evening.jsonl"
+    _play(path)
+    records = read_journal(path)
+    roll = next(r for r in records if r.draws)
+    roll.draws[0].face = 21
+    with pytest.raises(ReplayMismatch, match="draws"):
+        asyncio.run(replay_journal(_fresh_engine(), records))
