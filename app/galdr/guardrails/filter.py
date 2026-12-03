@@ -44,7 +44,7 @@ class ContentFilter:
             except re.error:
                 logger.warning(f"Invalid pattern for topic: {topic}")
 
-    def check(self, text: str) -> "FilterResult":
+    def check(self, text: str) -> FilterResult:
         """Run all filter layers in order. Returns a FilterResult with the final text."""
         # Global hard blocks
         for pattern in self._floor_patterns:
