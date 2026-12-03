@@ -1,20 +1,39 @@
 # GALDR Engine
 
-Voice-first AI orchestration for interactive storytelling. Headless, event-driven, designed for low-latency narrative delivery.
+GALDR is an engine for voice-first interactive stories, written from scratch in Python 3.12 with no agent framework. A dramatist authors the story graph (nod-regi) and directs the AI's performance in each scene (prompt-regi). Dice and authored rules decide every outcome. The AI narrates the decided outcome and never decides it.
 
-A dramatist authors a directed graph of narrative nodes. Within each node, an AI character improvises dialogue freely. The two layers never cross: graph structure is the dramatist's domain, language is the AI's. The two layers are graph control (story structure, authored) and character direction (language, generated).
+**What runs today**
+
+- Plays a scenario written as one JSON file (format 1). The repository ships one: the prologue of CALLOUSED, a voice-only RPG in English, 19 nodes.
+- Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional), a text runner that needs no API keys, and a local FastAPI server with REST, WebSocket and a browser client.
+- Every turn can be written to a JSONL journal. A journal replays to the same state from the session's dice seed.
+- Every generated sentence passes deterministic output guards before it is spoken.
+- Game packages (format 2, a folder of YAML files) are checked and compiled by `galdr validate`. The engine does not play them yet.
+- Engine language packages for `en-GB` and `sv-SE` hold every word the engine itself says, prompts or matches on.
+- 600 tests in 33 modules. Without the game files kept outside the repository, 596 pass and 4 are skipped.
+
+**What is being built next**
+
+- The engine plays compiled game packages, starting with CALLOUSED moved into one.
+- Model choice per role from a YAML profile.
+- A new latency measurement of the voice chain as it is now.
+- Later: rules as packages, several players at one table, and GPS triggering of scenes, which is planned and not built.
+
+**Measured latency.** Input to first audio was 2.9s at p50 over 44 generated turns in May 2026 (Azure gpt-4o and Azure AI Speech), too slow for conversational turn-taking. That profile was measured on code from before commit `74bff2f`, which added the chunking of text before the first synthesis. It has not been measured again since. See [Latency profile](#latency-profile-n44-generated-turns-benchmarks-03-09-azure-gpt-4o--azure-ai-speech).
 
 ---
 
 ## What it does
 
-- **GPS-triggered narrative (planned)**: nodes can carry a GPS anchor, but proximity does not yet activate nodes or advance the story. Location-triggered play for outdoor and site-specific performance is the next step for this layer.
-- **D&D 5e skill checks**: every player action is mechanically resolved before the LLM generates. Dice result shapes what the AI says; the AI never decides outcomes.
-- **Streaming TTS pipeline**: LLM token stream splits into sentences. Sentence N+1 synthesizes while N plays. Near-zero inter-sentence gap after the first sentence.
-- **Two-layer narrator tonality**: authored `VoiceParams` per node (TTS acoustic delivery, static dramatist intent) + game state injected into system prompt (LLM narrative register, dynamic).
-- **Ambient context layer**: daylight phase and weather (WMO codes) in the game's language, off unless a game turns them on under `sources`, cached and never waited for. The narrator knows the time of day and conditions without being told in-scene.
-- **Offline-first**: full game mechanics (dice, flags, transitions) run without any API key. Mock services substitute AI in tests and demos.
-- **Multi-backend**: Azure OpenAI + Azure Speech (current), ElevenLabs TTS (high fidelity, optional), OpenAI (alternative LLM), mock (offline/CI).
+- **Authored outcomes**: a player's line is matched to one of the scene's authored actions, the action's skill check is rolled (d20 plus ability modifier against a DC, D&D 5e style), and the authored consequences and transition are applied. Only then is the narrator model called, with the outcome already decided.
+- **Prompt composed from data**: `galdr/regi/composer.py` builds the narrator's messages in stable, scene and turn slots, with every fixed word from the language package. CALLOUSED keeps the engine's original eight-layer prompt, frozen byte for byte in `galdr/regi/legacy_calloused.py` until it moves to the composer.
+- **Output guards**: each generated sentence is checked for a safety floor matched by stem, the scene's forbidden topics, text from a cast member's `never_reveal`, a prompt leak, numbers the author did not write, a sentence in another language, an outcome told after input that resolved no action, and the scene's word cap. A stopped sentence is replaced by the fallback line and journalled. The guards match words. A paraphrase passes. A correct sentence can also be stopped.
+- **Streaming speech**: the model's token stream is split into sentences. The voice loop merges them into chunks of at least 200 characters (the last one may be shorter). Synthesis of the next chunk runs while the current one plays. Written openings are synthesized in one block without a model call.
+- **Narrator tonality**: each node carries authored `VoiceParams` (emotion, tempo, reverb) for the speech synthesizer. In CALLOUSED's legacy prompt, game state (pressure, Lo's trust, flags) also shapes the narrator's register.
+- **Outside sources, off by default**: a game turns on daylight, weather (Open-Meteo) and the players' position under `sources`. Answers are cached and a turn never waits for them. CALLOUSED turns on daylight from the local clock.
+- **Location**: a node can carry a GPS anchor. With `sources.geo`, a position sent over REST or WebSocket gives the narrator a proximity line and the voice its reverb. GPS triggering is planned and not built: no position activates a node or advances the story. The voice loop sends no position.
+- **Offline**: dice, flags, transitions and offline intent matching run without an API key. The mock model narrates in the text runner and in the tests.
+- **Backends**: Azure OpenAI and Azure AI Speech (the voice loop), ElevenLabs TTS (optional), OpenAI (alternative narrator), mock (offline and tests).
 
 ---
 
@@ -27,34 +46,41 @@ Player speech (microphone)
     Azure Speech STT
          |
          v
-    GPS + ambient context    <-- proximity check, daylight, weather (when the game turns them on)
+    Intent matching          <-- the intent model picks one of the node's actions, or none;
+         |                       offline matching when there is no model or the call fails
+         v
+    Skill check              <-- d20 + modifier against the action's DC, five result tiers
          |
          v
-    Intent matching          <-- LLM constrained to node's available actions
+    Entry conditions,        <-- the target's entry conditions, then the consequences
+    consequences                 (Pydantic-validated)
          |
          v
-    Skill check              <-- gates state mutations before LLM is called
+    Node transition          <-- on_enter once, every auto_next hop
          |
          v
-    State mutation           <-- consequences applied atomically (Pydantic-validated)
-         |
+    Ambient and geofence     <-- daylight, weather and proximity lines from the cache,
+         |                       for the scene being narrated, when the game turns them on
          v
-    Prompt director          <-- 8-layer system prompt: node + game state + dice result
+    Prompt                   <-- legacy composer (CALLOUSED) or the slot composer
          |
          v
     LLM (streaming token stream)
          |
          v
-    Sentence splitter        <-- splits live token stream into playable sentences
+    Sentence splitter        <-- abbreviations from the language package stay whole
          |
          v
-    TTS synthesis            <-- pipelined: sentence N+1 synthesizes while N plays
+    Output guards            <-- every generated sentence, before speech
          |
+         v
+    TTS synthesis            <-- chunks of at least 200 characters; the next chunk
+         |                       synthesizes while the current one plays
          v
     Playback (sounddevice, 16kHz, reverb post-processing)
 ```
 
-The sentence pipeline hides synthesis latency behind playback. Near-zero inter-sentence gap after the first sentence arrives from the token stream.
+Steps from intent matching to the node transition are written to the session once, before anything is said. The full turn is described in [app/ARCHITECTURE.md](app/ARCHITECTURE.md#one-turn-process_turn).
 
 ---
 
@@ -64,30 +90,38 @@ The sentence pipeline hides synthesis latency behind playback. Near-zero inter-s
 app/
 ├── galdr/
 │   ├── core/
-│   │   ├── engine.py              # 8-step orchestration loop
-│   │   ├── nodes.py               # NarrativeNode, Condition, Consequence, Scenario
+│   │   ├── engine.py              # GaldrEngine and process_turn: resolve the turn, then narrate it
+│   │   ├── turn.py                # InputEvent, TurnResult, speech segments
+│   │   ├── nodes.py               # Scenario (format 1), NarrativeNode, Condition, Consequence
 │   │   ├── state.py               # GameState, Character, World: all Pydantic
-│   │   ├── dice.py                # Skill checks, DC, nat 20/1, narrative quality tiers
-│   │   └── saves.py               # Checkpoint persistence
+│   │   ├── dice.py                # Skill checks, DC, nat 20/1, five result tiers
+│   │   └── saves.py               # Checkpoints, written atomically
+│   ├── runtime/
+│   │   └── journal.py             # One JSON line per turn, and replay_journal
+│   ├── pkg/
+│   │   ├── loader.py              # Package YAML with line marks; only true and false are booleans
+│   │   ├── schemas.py             # Strict schemas for every package file
+│   │   ├── compiler.py            # References resolved, build/compiled.json with a content hash
+│   │   └── lang.py                # Engine language packages and their key registry
 │   ├── regi/
-│   │   ├── composer.py            # Narrator prompt from data: stable, scene and turn classes
+│   │   ├── composer.py            # Narrator prompt from data: stable, scene and turn slots
 │   │   ├── guards.py              # Output guards on every generated sentence
-│   │   └── legacy_calloused.py    # CALLOUSED's original 8-layer prompt, frozen until step 7.5
+│   │   └── legacy_calloused.py    # CALLOUSED's original 8-layer prompt, frozen
 │   ├── services/
 │   │   ├── interfaces.py          # VoiceParams, service protocols
 │   │   ├── azure_service.py       # Azure OpenAI LLM + Azure Speech STT/TTS
-│   │   ├── elevenlabs_service.py  # ElevenLabs TTS (higher fidelity, optional)
+│   │   ├── elevenlabs_service.py  # ElevenLabs TTS (optional)
 │   │   ├── openai_service.py      # OpenAI LLM backend (alternative)
-│   │   └── mock_service.py        # Offline stubs: full mechanics, no API keys
+│   │   └── mock_service.py        # Offline model: queued replies, written replies, a failing stream
 │   ├── voice/
-│   │   ├── tts.py                 # TTS abstraction layer
-│   │   └── stt.py                 # STT abstraction layer
+│   │   ├── stt.py                 # OpenAI Whisper transcription for WebSocket audio
+│   │   └── tts.py                 # OpenAI TTS wrapper
 │   ├── api/
-│   │   ├── routes.py              # REST: session management, input, state inspection
-│   │   ├── websocket.py           # Real-time: text in, text+audio out
-│   │   └── middleware.py          # Telemetry middleware (p95 latency tracking)
+│   │   ├── routes.py              # REST under /api/v1: sessions, input, state
+│   │   ├── websocket.py           # Real-time: text or audio in, text and audio out
+│   │   └── middleware.py          # Request timing, warns above 500ms
 │   ├── geo/
-│   │   └── geofence.py            # Haversine proximity + reverb from distance
+│   │   └── geofence.py            # Haversine distance, proximity line, reverb from distance
 │   ├── guardrails/
 │   │   └── filter.py              # Safety floor and per-scene topics, matched by stem
 │   ├── ambient/
@@ -97,61 +131,80 @@ app/
 │   ├── utils/
 │   │   ├── sentence_splitter.py   # Async token stream -> sentence iterator
 │   │   ├── audio.py               # Reverb post-processing (scipy fftconvolve)
-│   │   └── vad.py                 # Voice activity detection for barge-in
-│   ├── config.py                  # Pydantic Settings, all credentials from .env
+│   │   └── vad.py                 # Microphone recording until silence
+│   ├── cli.py                     # The galdr command: validate, schema
+│   ├── config.py                  # Pydantic Settings from app/.env
 │   └── main.py                    # FastAPI app entry point
 ├── scenarios/
-│   └── calloused_prologue.json    # 19-node prologue (CALLOUSED exam PoC)
-├── voice_play.py                  # Voice-only loop (CALLOUSED PoC entry point)
-├── parse_benchmark.py             # Latency + word count analysis from log files
-└── tests/                         # 189 tests across 12 modules
+│   └── calloused_prologue.json    # CALLOUSED prologue, 19 nodes (format 1)
+├── static/index.html              # Browser client for the server
+├── voice_play.py                  # Voice loop
+├── play_text.py                   # Text runner: keyboard in, text out
+├── parse_benchmark.py             # Latency and word counts from a voice loop log
+├── benchmark_01.log ... 09.log    # The logs behind the latency profile
+└── tests/                         # 600 tests in 33 modules, goldens in tests/golden
+packages/
+├── lang/en-GB, lang/sv-SE         # Engine language packages
+└── games/
+    ├── fixture_ship               # Small Swedish game package that shows format 2
+    └── calloused/lang             # CALLOUSED's language override (speech recognition stays en-US)
+Calloused_game/                    # Authoring guide, package field reference, CALLOUSED design and log
 ```
 
 ---
 
 ## Running
 
-Requires Python 3.12 (`requires-python = ">=3.12,<3.13"` in the root `pyproject.toml`) and, for the voice loop, a microphone. The engine itself needs only the runtime dependencies; the voice loop also needs the `azure` and `audio` extras, ElevenLabs TTS the `elevenlabs` extra, and the tests the `dev` extra. `requirements-lock.txt` holds the exact versions the test suite passed on.
+Requires Python 3.12 (`requires-python = ">=3.12,<3.13"` in the root `pyproject.toml`) and, for the voice loop, a microphone. The engine needs only the runtime dependencies. The voice loop also needs the `azure` and `audio` extras, ElevenLabs TTS the `elevenlabs` extra, and the tests the `dev` extra. `requirements-lock.txt` holds the exact versions the test suite passed on.
+
+From the repository root:
 
 ```bash
 python -m venv .venv   # then activate it
 pip install -e ".[azure,elevenlabs,audio,dev]"
-# or, pinned: pip install -r requirements-lock.txt
+# or pinned: pip install -r requirements-lock.txt, then pip install -e . --no-deps
 
-# CALLOUSED voice PoC (--scenario is required and relative to the working directory)
-python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
-
-# Text runner: no audio, no keys with the default mock model. "Name: line" sets the
-# speaker; --show-direction prints every request the narrator model would get, and
-# each --mock-reply "text" gives the mock narrator's next reply word for word.
+# Text runner: no audio and no keys with the default mock model. Each line is one
+# turn; "Name: line" sets the speaker; quit ends the session. --show-direction
+# prints every request the narrator model would get, each --mock-reply "text" gives
+# the mock narrator's next reply word for word, and --journal writes every turn
+# to a JSONL file. --llm azure or --llm openai uses the keys in app/.env.
 python app/play_text.py --scenario app/scenarios/calloused_prologue.json --seed 7 --show-direction
 
-# Game packages (format 2): check a package and write its build/compiled.json, or
-# export the JSON Schema of a file kind. From the repo root, once installed as above:
-galdr validate app/tests/fixtures/packages/skeleton
-galdr validate packages/lang/sv-SE    # an engine language package
-galdr schema scene
-# From app/, without installing:
-python -m galdr.cli validate tests/fixtures/packages/skeleton
-python -m galdr.cli validate ../packages/lang/sv-SE
-python -m galdr.cli schema scene
+# Voice loop: needs Azure keys in app/.env and a microphone.
+python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
 
-# FastAPI server: run from app/ with SCENARIO_PATH set in app/.env (see .env.example).
-# Listens on 127.0.0.1:8000 unless HOST says otherwise.
-uvicorn galdr.main:app --reload
+# Game packages (format 2): check a package and write its build/compiled.json,
+# check an engine language package, or print the JSON Schema of a file kind.
+galdr validate packages/games/fixture_ship
+galdr validate packages/lang/sv-SE
+galdr schema scene
 
 # Benchmark analysis
-python app/parse_benchmark.py app/benchmark_01.log
+python app/parse_benchmark.py app/benchmark_09.log --no-transcript
 
 # Tests
-python -m pytest app/tests/ -v
+python -m pytest app/tests
 ```
+
+From `app/` the same commands work without installing the `galdr` command: `python play_text.py --scenario scenarios/calloused_prologue.json`, `python -m galdr.cli validate ../packages/games/fixture_ship`, `python -m pytest tests`.
+
+The FastAPI server runs from `app/` and needs `SCENARIO_PATH` in `app/.env` or the environment:
+
+```bash
+cd app
+SCENARIO_PATH=scenarios/calloused_prologue.json uvicorn galdr.main:app --reload
+# Browser client: http://127.0.0.1:8000    API docs: http://127.0.0.1:8000/docs
+# REST: /api/v1/health, /api/v1/sessions, /api/v1/sessions/{id}/input, ...
+```
+
+uvicorn listens on 127.0.0.1:8000 unless `--host` and `--port` say otherwise. The server has no authentication. Without keys it starts in offline mode: actions match offline and written openings are returned, while every call to the model or to speech fails and is logged.
 
 ---
 
 ## Configuration
 
-Copy `.env.example` to `.env`:
+Copy `app/.env.example` to `app/.env`. The settings are read by `app/galdr/config.py`:
 
 ```env
 AZURE_OPENAI_API_KEY=...
@@ -160,25 +213,37 @@ AZURE_OPENAI_DEPLOYMENT=gpt-4o
 AZURE_SPEECH_KEY=...
 AZURE_SPEECH_REGION=swedencentral
 
-# Optional: falls back to Azure Speech TTS if absent
+# Optional: the voice loop uses Azure Speech TTS without it
 ELEVENLABS_API_KEY=...
 ELEVENLABS_VOICE_ID=...
 
-# Optional
-REVERB_PROCESSING_ENABLED=true
+# Optional: narrator for the server and the text runner without Azure
+OPENAI_API_KEY=...
+
+SCENARIO_PATH=scenarios/calloused_prologue.json
 ```
 
-Without keys the engine runs in mock mode: full game mechanics, scripted node text, no live AI or TTS.
+Every other setting has a default and is listed in `.env.example`.
 
 ---
 
-## Demo: CALLOUSED (Prologue)
+## Tests
 
-The included scenario is CALLOUSED, a voice-only RPG and exam PoC. Player and Lo investigate a stopped geothermal vent on a glass crater floor. The ground cracks. The player falls through into an Ancestor Facility 50,000 years dormant: a ceramic maintenance unit on a fixed circuit, hundreds of sleeping Ancestors, a census frozen at 479 of 480. 19 nodes. D&D 5e mechanics. Diegetic stat emergence. No screen.
+```bash
+python -m pytest app/tests
+```
 
-Stats emerge from play. Every action carries `stat_weights`, which add up across the prologue. At `prologue_close` the six abilities are ranked and given the standard array 15, 14, 13, 12, 10, 8 in rank order. The rank is the accumulated weight, highest first. Equal weights go to the ability whose name starts earlier in the alphabet. Constitution and charisma share a first letter, so between them the declaration order in `state.py` decides (strength, dexterity, constitution, intelligence, wisdom, charisma), and constitution ranks first. An empty accumulator gives constitution 15, charisma 14, dexterity 13, intelligence 12, strength 10, wisdom 8.
+600 tests in 33 modules: 596 pass and 4 are skipped. The skipped four compare the goldens of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 600 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte.
 
-GPS-triggered scenarios, multi-character casts and outdoor performance are planned and not exercised in this PoC.
+---
+
+## CALLOUSED (prologue)
+
+The included scenario is CALLOUSED, a voice-only RPG first built as a degree project. Player and Lo investigate a stopped geothermal vent on a glass crater floor. The ground cracks. The player falls through into an Ancestor Facility 50,000 years dormant: a ceramic maintenance unit on a fixed circuit, hundreds of sleeping Ancestors, a census frozen at 479 of 480. 19 nodes. D&D 5e mechanics. Diegetic stat emergence. No screen.
+
+Stats emerge from play. Every action carries `stat_weights`, which add up across the prologue. At `prologue_close` the six abilities are ranked and given the standard array 15, 14, 13, 12, 10, 8 in rank order. The rank is the accumulated weight, highest first. Equal weights go to the ability whose name starts earlier in the alphabet. Constitution and charisma share a first letter, so between them the declaration order in `state.py` decides (strength, dexterity, constitution, intelligence, wisdom, charisma). Constitution therefore ranks first. An empty accumulator gives constitution 15, charisma 14, dexterity 13, intelligence 12, strength 10, wisdom 8.
+
+GPS-triggered scenes, several players at one table and outdoor performance are planned and not exercised in this prologue.
 
 ---
 
@@ -186,31 +251,25 @@ GPS-triggered scenarios, multi-character casts and outdoor performance are plann
 
 | Decision | Reason |
 |----------|--------|
-| Pydantic for all state | Mutations fail loudly, not silently |
-| Skill checks before LLM generation | Mechanics drive the story; AI narrates the outcome, never decides it |
-| 8-layer system prompt | Broadest constraints first, scene-specific last. Order is a funnel, not a list |
-| LANGUAGE constraint in Layer 1 | Azure gpt-4o on swedencentral defaults to Swedish under dense context; Layer 1 placement overrides before generation direction is set |
-| Streaming sentence pipeline | Sentence N+1 synthesises while N plays. Inter-sentence gap 86-450ms (p95), under the 500ms conversational threshold |
-| One turn function | `process_turn()` resolves the turn first and then narrates it for every client; a node's scripted opening is read without an LLM call |
-| Two-layer tonality | Layer 1: authored VoiceParams per node (TTS acoustic, static). Layer 2: pressure/lo_trust/flags in system prompt (LLM register, dynamic) |
-| Narrative flags in system prompt | LLM reads structured state, not conversation history. Narrator only references events that actually happened |
+| Pydantic for all state | Mutations fail loudly. Unknown fields in a scenario or package stop the load |
+| Skill checks before LLM generation | Mechanics drive the story; the AI narrates the outcome and never decides it |
+| One turn function | `process_turn()` resolves the turn first and then narrates it for every client; a node's written opening is read without an LLM call |
+| Prompt slots by class | Stable slots, then scene slots, then the turn: the system message is byte-identical between turns in a scene, and `validate_order` rejects a stable slot after a scene or turn slot |
+| Words from language packages | The engine holds no spoken or prompted text of its own outside the legacy composer, so a Swedish game gets a Swedish prompt from the same code |
+| Guards after generation | The prompt shapes generation and the model can ignore it. The guards are deterministic and run on every generated sentence |
+| `never_reveal` outside every prompt | The model gets the cast member's `cover` line; only the output guard reads the secret |
+| Journal per turn | Seed, input, matched action, dice, effects, nodes and spoken segments, so a session can be replayed and checked |
+| Streaming sentence pipeline | Synthesis of the next chunk overlaps playback of the current one. The gap between chunks is not logged |
 
 ---
 
 ## Latency profile (n=44 generated turns, benchmarks 03-09, Azure gpt-4o + Azure AI Speech)
 
-Three instruments measure three disjoint, sequential segments. `pre_latency` covers
-pipeline steps 1-4, `first_token_ms` covers the narration LLM round trip, and `[STREAM TTFA]`
-starts when `narrate_stream()` begins, which is *after* the pipeline has returned. The first
-`[TTS]` line after `[STREAM TTFA]` is the synthesis of the turn's first sentence. Because
-the segments do not overlap, the honest end-to-end figure is their sum. The clock starts
-when the transcript is ready; the time from end of speech to transcript is not logged.
+Benchmarks 01-09 were recorded between 19 and 22 May 2026, on code from before commit `74bff2f`. That commit and the next one, `cac92c2`, changed what comes before the first synthesis: the voice loop now merges streamed sentences into chunks of at least 200 characters (`_MIN_TTS_CHARS` in `app/voice_play.py`), so the first synthesis now waits for 200 characters of text or the end of the reply. Every `[STREAM TTFA]` line in the logs still says "to first sentence", the wording before the chunking. Input to first audio has not been measured again since, so the figures below describe the earlier code.
 
-Every row is computed over the same 44 generated turns, pairing each turn's segments;
-percentiles use linear interpolation, as in `parse_benchmark.py`. Benchmark 02 is left out:
-it synthesised and played each sentence in one blocking call, so its TTS figures include
-playback. The logs for benchmarks 02-09 are in `app/`. The player's own lines in them are
-redacted; every timing line is unchanged.
+Three instruments measure three disjoint, sequential segments. The engine's `[STREAM] steps 1-4 done in` line covers pipeline steps 1-4, `first_token_ms` covers the narration LLM round trip, and `[STREAM TTFA]` starts when `narrate_stream()` begins, which is *after* the pipeline has returned. The first `[TTS]` line after `[STREAM TTFA]` is the synthesis of the turn's first sentence. Because the segments do not overlap, the end-to-end figure is their sum. The clock starts when the transcript is ready; the time from end of speech to transcript is not logged.
+
+Every row is computed over the same 44 generated turns, pairing each turn's segments; percentiles use linear interpolation, as in `parse_benchmark.py`. Benchmark 02 is left out: it synthesised and played each sentence in one blocking call, so its TTS figures include playback. The logs for benchmarks 01-09 are in `app/`. The player's own lines in them are redacted; every timing line is unchanged.
 
 | Segment | mean | p50 | p95 |
 |---------|------|-----|-----|
@@ -220,20 +279,11 @@ redacted; every timing line is unchanged.
 | Azure TTS synthesis, first sentence of the turn | 342ms | 326ms | 611ms |
 | **Input -> first audio (sum, paired n=44)** | **2991ms** | **2914ms** | **4401ms** |
 
-Time to first audio is therefore about **2.9s at p50**, against an original 500ms design
-target that a cloud LLM pipeline does not reach. Per-observation median shares: narration
-LLM 63%, steps 1-4 24%, TTS 11%.
+Time to first audio was therefore about **2.9s at p50**, against an original 500ms design target that a cloud LLM pipeline does not reach. Per-observation median shares: narration LLM 63%, steps 1-4 24%, TTS 11%.
 
-The LLM round trip is the bottleneck and is measured directly: `first_token_ms` p50 1842ms
-over n=44 (min 815ms, max 4401ms). It accounts for essentially all of `[STREAM TTFA]`; the
-sentence splitter adds under 10ms. Steps 1-4 contribute 669ms at p50, and that time is a
-second cloud call: intent matching sends the player's words to gpt-4o, which picks one of
-the node's authored actions. Dice, state mutation and the node transition take about 1ms.
-Each generated turn is therefore two LLM calls in sequence. An earlier local-inference
-estimate (roughly 950-1050ms) assumed the steps 1-4 time would remain; since that time is
-itself an LLM call it would move local too, and a local figure has not been measured. TTS
-cold start (5270ms on the first synthesis) is not structural; a `warmup()` at session start
-opens the Azure synthesiser WebSocket and eliminates it.
+The LLM round trip is the bottleneck and is measured directly: `first_token_ms` p50 1842ms over n=44 (min 815ms, max 4401ms). It accounts for essentially all of `[STREAM TTFA]`; the sentence splitter adds under 10ms. Steps 1-4 contribute 669ms at p50. That time is a second cloud call: intent matching sends the player's words to gpt-4o, which picks one of the node's authored actions. Dice, state mutation and the node transition take about 1ms. Each generated turn is therefore two LLM calls in sequence. An earlier local-inference estimate (roughly 950-1050ms) assumed the steps 1-4 time would remain. That time is itself an LLM call and would move local too. A local figure has not been measured. TTS cold start (5270ms on the first synthesis) is not structural; a `warmup()` at session start opens the Azure synthesiser WebSocket and removes it.
+
+`parse_benchmark.py` summarises one log at a time and reads these logs. It does not yet read a log from the current code: the voice loop's `[STREAM TTFA]` line now says "to first chunk"; the engine no longer writes the steps 1-4 line.
 
 Two earlier errors, kept because the corrections are the useful part:
 
@@ -244,7 +294,7 @@ Two earlier errors, kept because the corrections are the useful part:
   removed time that belongs in the total.
 - The next revision reported 2.7s at p50 over n=46. It added 196ms to every turn, the median
   of all warm syntheses in the logs, instead of the measured synthesis of each turn's first
-  sentence, which is slower (p50 326ms), and it used a different percentile method. The table
+  sentence, which is slower (p50 326ms). It also used a different percentile method. The table
   above uses the measured first synthesis of every turn.
 
 Full design reasoning in [app/ARCHITECTURE.md](app/ARCHITECTURE.md).
