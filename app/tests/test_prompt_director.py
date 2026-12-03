@@ -1,4 +1,4 @@
-"""Test the prompt director with flag combinations and edge cases.
+"""Test the legacy composer's system prompt with flag combinations and edge cases.
 
 Checks that:
 - Active narrative flags appear in the system prompt
@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 from galdr.core.nodes import NarrativeNode, Scenario
-from galdr.core.prompt_director import build_system_prompt
 from galdr.core.state import GameState, NarrativeFlags
+from galdr.regi.legacy_calloused import build_system_prompt
 
 
 SCENARIO_PATH = Path(__file__).parent.parent / "scenarios" / "calloused_prologue.json"

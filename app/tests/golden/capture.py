@@ -72,9 +72,9 @@ from typing import Any
 from galdr.core.dice import SkillCheckResult
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
-from galdr.core.prompt_director import build_system_prompt
 from galdr.core.state import GameState, InventoryItem
 from galdr.core.turn import InputEvent, TurnResult
+from galdr.regi.legacy_calloused import build_system_prompt
 from galdr.services.mock_service import MockAIService
 
 APP_DIR = Path(__file__).resolve().parents[2]

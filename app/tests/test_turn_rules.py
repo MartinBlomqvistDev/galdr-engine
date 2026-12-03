@@ -658,14 +658,17 @@ def test_legacy_input_is_unchanged_for_calloused():
 import random
 
 import galdr.core.engine as engine_module
+import galdr.regi.legacy_calloused as legacy_module
 
 
 def test_the_turn_is_resolved_and_composed_in_one_place():
     source = Path(engine_module.__file__).read_text(encoding="utf-8")
     assert source.count("def _resolve_turn(") == 1
     assert source.count("skill_check(") == 1
-    assert source.count("build_dice_narrative(") == 1
-    assert source.count("build_system_prompt(") == 2  # legacy and outcome composers
+    assert "build_dice_narrative(" not in source
+    assert source.count("build_system_prompt(") == 1  # the outcome composer's system prompt
+    legacy = Path(legacy_module.__file__).read_text(encoding="utf-8")
+    assert legacy.count("build_dice_narrative(") == 2  # its definition and its one call
     assert "_generate_response" not in source
     assert "hasattr(" not in source
 

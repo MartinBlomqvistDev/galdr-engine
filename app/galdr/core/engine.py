@@ -26,12 +26,6 @@ from pydantic import BaseModel, Field
 
 from galdr.core.dice import skill_check, SkillCheckResult
 from galdr.core.nodes import EffectEvent, NarrativeNode, NodeAction, Scenario
-from galdr.core.prompt_director import (
-    build_context_messages,
-    build_dice_narrative,
-    build_outcome_direction,
-    build_system_prompt,
-)
 from galdr.core.state import GameState
 from galdr.core.turn import (
     GuardEvent,
@@ -50,6 +44,8 @@ from galdr.geo.geofence import GeoPoint, check_proximity, calculate_reverb
 from galdr.guardrails.filter import ContentFilter
 from galdr.pkg.lang import Lang, load_lang
 from galdr.pkg.schemas import Matcher
+from galdr.regi.composer import build_outcome_direction
+from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
 from galdr.runtime.journal import TurnJournal, record_turn
 from galdr.services.interfaces import LLMService, LLMUsage, TTSService, VoiceParams
 from galdr.utils.sentence_splitter import split_sentences
@@ -63,14 +59,6 @@ NODE_NOT_FOUND = "node_not_found"
 
 # The fewest tokens a narrator call may write, whatever the word limit.
 MIN_NARRATOR_TOKENS = 80
-
-# The narrator's direction when the player arrives in a node without scripted
-# opening text. Kept word for word: CALLOUSED's narrator messages stay
-# byte-identical until its composer is replaced (decision 18).
-ARRIVAL_DIRECTION = (
-    "[Spelaren anländer till denna plats. Beskriv scenen och bjud in till interaktion.]"
-)
-
 
 # ---------------------------------------------------------------------------
 # Engine Response
@@ -1120,9 +1108,9 @@ class GaldrEngine:
                 state, beat, player_line, player_index, context, result.resolution, result.event.seat
             )
         if beat.kind == "arrival":
-            return self._build_messages(state, node, ARRIVAL_DIRECTION, None, "")
+            return legacy_messages(self.scenario, node, state, ARRIVAL_DIRECTION, None, "")
         dice = result.resolution.dice if result.resolution else None
-        return self._build_messages(state, node, player_line, dice, context)
+        return legacy_messages(self.scenario, node, state, player_line, dice, context)
 
     def _build_outcome_messages(
         self,
@@ -1179,47 +1167,6 @@ class GaldrEngine:
             parts.append(context)
         user_content = "\n\n".join(parts)
         return [{"role": "system", "content": system_prompt}, *history, {"role": "user", "content": user_content}]
-
-    def _build_messages(
-        self,
-        state: GameState,
-        node: NarrativeNode,
-        player_input: str,
-        dice_result: SkillCheckResult | None,
-        context: str,
-    ) -> list[dict[str, str]]:
-        """The message list for one narrator call.
-
-        The system prompt for the node, the recent dialog history, and a user
-        message with the player's line followed by the dice narrative and the
-        context lines.
-
-        Args:
-            state: The session state.
-            node: The node the narration belongs to.
-            player_input: The player's line, or a stage direction on entry.
-            dice_result: The turn's skill check, if any.
-            context: The geofence and ambient lines, or an empty string.
-
-        Returns:
-            The messages, system first and user last.
-        """
-        system_prompt = build_system_prompt(self.scenario, node, state)
-        messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
-        messages.extend(build_context_messages(state, max_history=8))
-
-        # Dice result and geo/ambient context go in as stage directions
-        extra: list[str] = []
-        if dice_result:
-            extra.append(build_dice_narrative(dice_result))
-        if context:
-            extra.append(context)
-
-        user_content = player_input
-        if extra:
-            user_content = player_input + "\n\n" + "\n".join(extra)
-        messages.append({"role": "user", "content": user_content})
-        return messages
 
     def _max_tokens(self, node: NarrativeNode) -> int:
         """The narrator's token limit for a node, from its word limit.

@@ -1,23 +1,30 @@
-"""Director: assembles the LLM system prompt for each node.
+"""The legacy composer: CALLOUSED's narrator messages, frozen word for word.
 
-The director writes instructions ("the character is frightened and hiding it"),
-not a script. The AI fills in the words. This module stacks those instruction
-layers into a single prompt in a deliberate order: broadest constraints first,
-most specific last. Later instructions narrow the space without contradicting
-earlier ones.
+``build_system_prompt`` and the user message with ``build_dice_narrative``
+are the engine's original narrator prompt: eight layers that name Calloused,
+force English, print pressure, Lo, HP and raw flags, list the actions with
+their matcher descriptions and end with fixed rules. Only a scenario with
+``narrator_input: legacy`` gets them, which today means CALLOUSED, whose
+messages stay byte-identical until it moves to the composer in
+``galdr.regi.composer`` (decision 18, step 7.5). Nothing here may change
+before then; the goldens under ``app/tests/golden/calloused`` hold it.
+
+Every other scenario and every game package is composed by
+``galdr.regi.composer``.
 """
 
 from __future__ import annotations
-
-from typing import TYPE_CHECKING
 
 from galdr.core.dice import SkillCheckResult
 from galdr.core.nodes import NarrativeNode, Scenario
 from galdr.core.state import GameState
 
-if TYPE_CHECKING:
-    from galdr.core.turn import TurnResolution
-    from galdr.pkg.lang import Lang
+# The narrator's direction when the player arrives in a node without scripted
+# opening text. Kept word for word: CALLOUSED's narrator messages stay
+# byte-identical until its composer is replaced (decision 18).
+ARRIVAL_DIRECTION = (
+    "[Spelaren anländer till denna plats. Beskriv scenen och bjud in till interaktion.]"
+)
 
 
 def build_system_prompt(
@@ -212,45 +219,6 @@ def build_dice_narrative(result: SkillCheckResult) -> str:
             return f"[{ability_name.capitalize()} check: {result.total} against DC {result.dc}]"
 
 
-def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang: Lang) -> str:
-    """State what the engine decided this turn, in words and without numbers.
-
-    Every word comes from the language package: the heading and lines under
-    ``prompt.outcome``, the actor line ``prompt.outcome_actor``, the result
-    tiers under ``prompt.tiers``, the ability names under ``prompt.abilities``
-    and ``prompt.no_action``.
-
-    Args:
-        resolution: The turn's resolution, or None when there was none.
-        actor: Who acted.
-        lang: The scenario's language package.
-
-    Returns:
-        An outcome block: actor, the matched action's label and
-        description, and the result tier, or that no action was resolved.
-    """
-    heading = lang.text("prompt.outcome.heading")
-    if resolution is None or resolution.action is None:
-        return f"{heading}\n{lang.text('prompt.no_action')}"
-    action = resolution.action
-    lines = [
-        heading,
-        lang.text("prompt.outcome_actor", actor=actor),
-        lang.text("prompt.outcome.action", label=action.label),
-    ]
-    if action.description:
-        lines.append(lang.text("prompt.outcome.meaning", description=action.description))
-    if resolution.dice is None:
-        lines.append(lang.text("prompt.outcome.no_roll"))
-    else:
-        tier = lang.text(f"prompt.tiers.{resolution.dice.narrative_quality}")
-        ability = lang.text(f"prompt.abilities.{resolution.dice.ability.value}")
-        lines.append(lang.text("prompt.outcome.rolled", ability=ability, tier=tier))
-    if resolution.blocked:
-        lines.append(lang.text("prompt.outcome.blocked"))
-    return "\n".join(lines)
-
-
 def build_context_messages(state: GameState, max_history: int = 10) -> list[dict[str, str]]:
     """Convert dialog history to LLM message format."""
     messages: list[dict[str, str]] = []
@@ -259,4 +227,47 @@ def build_context_messages(state: GameState, max_history: int = 10) -> list[dict
             messages.append({"role": "user", "content": entry.text})
         else:
             messages.append({"role": "assistant", "content": entry.text})
+    return messages
+
+
+def legacy_messages(
+    scenario: Scenario,
+    node: NarrativeNode,
+    state: GameState,
+    player_input: str,
+    dice_result: SkillCheckResult | None,
+    context: str,
+) -> list[dict[str, str]]:
+    """The message list for one narrator call, as CALLOUSED has always had it.
+
+    The system prompt for the node, the recent dialog history, and a user
+    message with the player's line followed by the dice narrative and the
+    context lines.
+
+    Args:
+        scenario: The loaded scenario.
+        node: The node the narration belongs to.
+        state: The session state.
+        player_input: The player's line, or ``ARRIVAL_DIRECTION`` on entry.
+        dice_result: The turn's skill check, if any.
+        context: The geofence and ambient lines, or an empty string.
+
+    Returns:
+        The messages, system first and user last.
+    """
+    system_prompt = build_system_prompt(scenario, node, state)
+    messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+    messages.extend(build_context_messages(state, max_history=8))
+
+    # Dice result and geo/ambient context go in as stage directions
+    extra: list[str] = []
+    if dice_result:
+        extra.append(build_dice_narrative(dice_result))
+    if context:
+        extra.append(context)
+
+    user_content = player_input
+    if extra:
+        user_content = player_input + "\n\n" + "\n".join(extra)
+    messages.append({"role": "user", "content": user_content})
     return messages
