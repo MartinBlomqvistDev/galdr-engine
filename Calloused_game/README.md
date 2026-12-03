@@ -20,9 +20,9 @@ This is a steward story, not a hero story. The player becomes the system.
 
 ## Status
 
-**Prologue complete** (v3.2.0): 22 nodes, full RPG mechanics, diegetic stat emergence, voice-only playback.
+**Prologue complete** (v3.2.0): 19 nodes, full RPG mechanics, diegetic stat emergence, voice-only playback.
 
-66-test suite covering graph integrity, intent matching, pressure budget, prompt director, and the diegetic stat system. All passing.
+The engine's test suite covers the prologue's graph, intent matching, pressure budget, the diegetic stat system and byte-for-byte goldens of the narrator's prompts and messages. CALLOUSED still uses the engine's original prompt, frozen in `app/galdr/regi/legacy_calloused.py`. Moving it into a game package is the engine's next step.
 
 Act 1 (overland travel to The Cleft, Lo as guide) is in design.
 
@@ -30,30 +30,34 @@ Act 1 (overland travel to The Cleft, Lo as guide) is in design.
 
 ## Running
 
-From the `galdr-engine/` root:
+From the repository root:
 
 ```bash
+# Voice: Azure credentials in app/.env and a microphone.
 python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
+
+# Text, without keys or audio, on the mock narrator.
+python app/play_text.py --scenario app/scenarios/calloused_prologue.json --seed 7
 ```
 
-Requires Azure credentials in `.env` and a microphone. See `app/README.md` for full setup.
+See the root `README.md` for installation.
 
 ---
 
 ## Mechanics
 
-- D&D 5e-flavoured skill checks gate all state mutations before the LLM generates
-- Pressure (0-10): tracks psychological state; affects narrator register at 4, 7, and 10
+- D&D 5e-flavoured skill checks decide an action's consequences before the LLM generates
+- Pressure (0-10): tracks psychological state; changes the narrator's register at 4, 7 and 10
 - Lo trust (0-5): companion relationship; Lo leaves at 0
-- Inventory: strictly enforced; LLM cannot invent items the player does not hold
+- Inventory: the narrator gets the list of items the player holds and is told never to invent another; no output guard checks it
 - Diegetic stat emergence: every action carries `stat_weights`; weights accumulate across the prologue; D&D 5e standard array (15/14/13/12/10/8) assigned at prologue close by rank
-- Checkpoint saves on designated nodes ("Neural Sync")
+- Checkpoint saves on designated nodes, followed by the line "Biometrics stabilizing. Neural backup synchronized."
 
 ---
 
 ## Voice
 
-Narrator: `en-GB-RyanNeural` (Azure Speech)
+Narrator: `en-GB-RyanNeural` (Azure Speech). Speech recognition: `en-US`.
 
 Each node has authored `VoiceParams`: emotion, tempo, reverb. Two-layer tonality: the authored voice sets the acoustic delivery (TTS); game state (pressure, lo_trust, flags) shapes the LLM's narrative register.
 
@@ -74,6 +78,7 @@ There is no villain. The math is right. The conclusion is monstrous.
 | File | Purpose |
 |------|---------|
 | `calloused_master.md` | Master design document (world, narrative arc, factions) |
-| `dev_log.md` | Development log; all design decisions and benchmark results |
-| `SCENARIO_AUTHORING_GUIDE.md` | How to author nodes, actions, conditions, consequences |
+| `dev_log.md` | Development log from April to May 2026: design decisions and benchmark results |
+| `SCENARIO_AUTHORING_GUIDE.md` | How to author nodes, actions, conditions, consequences, and game packages |
+| `PACKAGE_REFERENCE.md` | Every field of every game package file, generated from the schemas |
 | `app/scenarios/calloused_prologue.json` | Canonical prologue scenario |
