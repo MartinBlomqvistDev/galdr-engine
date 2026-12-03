@@ -349,7 +349,8 @@ class NarrativeNode(BaseModel):
     # Geofencing (Ekokammaren GPS walk)
     geo_lat: float | None = None
     geo_lon: float | None = None
-    geo_radius_meters: float = 50.0
+    # A radius of 0 or less stops the load: the signal would divide by zero.
+    geo_radius_meters: float = Field(default=50.0, gt=0)
 
     entry_conditions: list[Condition] = Field(default_factory=list)
     on_enter: list[Consequence] = Field(default_factory=list)  # run once on every entry

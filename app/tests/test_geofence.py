@@ -105,3 +105,50 @@ def test_find_nearest_nodes():
     results = find_nearest_nodes(player, nodes, max_distance=500)
     assert len(results) == 1
     assert results[0].node_id == "near"
+
+
+def test_a_radius_of_zero_stops_the_load():
+    import pytest
+    from pydantic import ValidationError
+
+    for radius in (0, -5):
+        with pytest.raises(ValidationError, match="geo_radius_meters"):
+            NarrativeNode(id="n", title="N", description="", geo_lat=55.0, geo_lon=13.0,
+                          geo_radius_meters=radius)
+
+
+def test_latitude_and_longitude_zero_are_positions():
+    """A node and a player on the equator at longitude 0 still get proximity and reverb."""
+    import asyncio
+
+    from galdr.core.engine import GaldrEngine
+    from galdr.core.nodes import Scenario
+    from galdr.services.interfaces import VoiceParams
+    from galdr.services.mock_service import MockAIService
+
+    class Recorder:
+        def __init__(self) -> None:
+            self.params: list[VoiceParams] = []
+
+        async def synthesize(self, text: str, params: VoiceParams) -> bytes:
+            self.params.append(params)
+            return b"audio"
+
+    scenario = Scenario.model_validate({
+        "id": "eq", "title": "Eq", "description": "",
+        "start_node": "zero",
+        "nodes": {"zero": {
+            "id": "zero", "title": "Zero", "description": "",
+            "geo_lat": 0.0, "geo_lon": 0.0, "geo_radius_meters": 50,
+        }},
+    })
+    tts = Recorder()
+    ai = MockAIService()
+    engine = GaldrEngine(scenario, ai, tts)
+    state = engine.create_session(rng_seed=1)
+    state.player_lat, state.player_lon = 0.0, 0.0
+    assert asyncio.run(engine._check_geofence(state, scenario.nodes["zero"])).startswith(
+        "[The player is 0m"
+    )
+    asyncio.run(engine.process_input(state.session_id, "Hmm.", 0.0, 0.0002))
+    assert tts.params and tts.params[-1].reverb > 0.05

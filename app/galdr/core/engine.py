@@ -950,8 +950,8 @@ class GaldrEngine:
             emotion=node.voice.emotion,
             style=node.voice.style,
         )
-        if state.player_lat and node.geo_lat:
-            player_point = GeoPoint(state.player_lat, state.player_lon or 0)
+        if state.player_lat is not None and state.player_lon is not None:
+            player_point = GeoPoint(state.player_lat, state.player_lon)
             prox = check_proximity(player_point, node)
             if prox:
                 voice_params.reverb = calculate_reverb(
@@ -1391,10 +1391,10 @@ class GaldrEngine:
             radius, ``prompt.geo.approaching`` while the signal is above 0.3,
             and an empty string otherwise or without a position.
         """
-        if state.player_lat is None or node.geo_lat is None:
+        if state.player_lat is None or state.player_lon is None:
             return ""
 
-        player = GeoPoint(state.player_lat, state.player_lon or 0)
+        player = GeoPoint(state.player_lat, state.player_lon)
         result = check_proximity(player, node)
         if not result:
             return ""
