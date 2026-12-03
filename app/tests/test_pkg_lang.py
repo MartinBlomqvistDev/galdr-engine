@@ -149,6 +149,11 @@ def test_yes_and_quit_ignore_case_and_punctuation():
     assert not en.is_yes("you know what, no") and not en.is_yes("no")
     assert sv.is_yes("Ja!") and sv.is_yes("ja tack") and not sv.is_yes("nej")
     assert not sv.is_yes("japansk")
+    for answer in ("absolut inte", "Kör inte!", "ja nej", "okej nej tack", "ja, aldrig"):
+        assert not sv.is_yes(answer), answer
+    for answer in ("ok no", "Sure, not now.", "yes, never mind"):
+        assert not en.is_yes(answer), answer
+    assert sv.is_yes("Ja tack.") and en.is_yes("Okay, go on.")
 
 
 def test_calloused_hears_en_us_and_speaks_en_gb():

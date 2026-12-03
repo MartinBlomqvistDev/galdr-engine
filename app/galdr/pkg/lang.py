@@ -439,16 +439,38 @@ class Lang:
         said = normalize_phrase(line)
         return any(said == normalize_phrase(phrase) for phrase in self._phrases[key])
 
+    def is_no(self, answer: str) -> bool:
+        """True when an answer holds a no word, a no phrase or a negation anywhere.
+
+        Args:
+            answer: The spoken or typed answer, e.g. ``"Absolut inte."``.
+
+        Returns:
+            Whether any of the package's ``no_words`` or ``matcher.negations``
+            occurs in the normalized answer as whole words.
+        """
+        padded = f" {normalize_phrase(answer)} "
+        for word in [*self.pack.no_words, *self.pack.matcher.negations]:
+            word = normalize_phrase(word)
+            if word and f" {word} " in padded:
+                return True
+        return False
+
     def is_yes(self, answer: str) -> bool:
-        """True when an answer starts with one of the package's yes words.
+        """True when an answer starts with one of the package's yes words and refuses nothing.
+
+        A yes word followed by a no word or a negation, as in ``"absolut
+        inte"`` or ``"ok, no"``, is not a yes.
 
         Args:
             answer: The spoken or typed answer, e.g. ``"Yes, please."``.
 
         Returns:
             Whether the normalized answer is a yes word or begins with one
-            followed by more words.
+            followed by more words, none of which refuse.
         """
+        if self.is_no(answer):
+            return False
         said = normalize_phrase(answer)
         for word in self.pack.yes_words:
             word = normalize_phrase(word)

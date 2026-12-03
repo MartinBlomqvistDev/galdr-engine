@@ -201,6 +201,17 @@ def test_the_voice_loop_speaks_the_scenario_language(tmp_path, spoken, saves_dir
     assert spoken[:2] == ["You stand at the start.", "Jag lyssnar."]
 
 
+def test_a_negated_swedish_answer_keeps_a_broken_save(tmp_path, spoken, saves_dir):
+    path = _write_scenario(tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["language"] = "sv-SE"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    save = _write_broken_save(saves_dir)
+    _play(path, ["absolut inte"])
+    assert spoken == [load_lang("sv-SE").text("engine_lines.broken_save_question")]
+    assert save.read_text(encoding="utf-8") == "{ not json"
+
+
 def test_calloused_keeps_its_own_resume_and_checkpoint_lines():
     from galdr.core.engine import GaldrEngine
     from galdr.core.nodes import Scenario
