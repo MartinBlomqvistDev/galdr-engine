@@ -1,9 +1,9 @@
-"""GALDR Engine — FastAPI application entry point.
+"""GALDR Engine: FastAPI application entry point.
 
-Run with:
+Run from ``app/`` with ``SCENARIO_PATH`` set in ``app/.env`` or the environment:
     uvicorn galdr.main:app --reload
 
-Or:
+Or, with HOST, PORT and DEBUG from the settings:
     python -m galdr.main
 """
 

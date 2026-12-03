@@ -1,13 +1,16 @@
-"""GALDR – Voice-Only Loop (Azure PoC)
+"""GALDR voice loop: play a scenario by voice, with Azure models and speech.
 
 Designed for visually impaired players. No screen required.
 
 Run (the scenario path is resolved against the working directory):
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
+    python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --journal turns.jsonl
 
-TTS priority:
-    1. ElevenLabs (if ELEVENLABS_API_KEY is set) — best quality
-    2. Azure AI Speech en-US — fallback
+Needs the Azure keys in ``app/.env`` and a microphone. Azure OpenAI is the
+narrator and the intent model. Azure AI Speech recognizes the player in
+en-US. Speech is synthesized by ElevenLabs when ``ELEVENLABS_API_KEY`` is
+set, otherwise by Azure AI Speech with the narrator voice en-GB-RyanNeural. Streamed
+narration is merged into chunks of at least 200 characters before synthesis.
 """
 
 from __future__ import annotations
@@ -468,7 +471,7 @@ def main(argv: list[str] | None = None) -> None:
     Args:
         argv: The arguments, or None to read them from the command line.
     """
-    parser = argparse.ArgumentParser(description="GALDR — voice-only game loop")
+    parser = argparse.ArgumentParser(description="GALDR voice-only game loop")
     parser.add_argument(
         "--scenario",
         required=True,

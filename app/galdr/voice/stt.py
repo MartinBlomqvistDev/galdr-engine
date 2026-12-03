@@ -1,7 +1,7 @@
 """Speech-to-text via Whisper.
 
-Optimised for outdoor use (background noise, wind). Raw audio is never
-stored — only the transcript hits the database.
+Used by the WebSocket handler for audio input, with the OpenAI key and
+``STT_MODEL`` from the settings. Raw audio is never stored.
 """
 
 from __future__ import annotations
