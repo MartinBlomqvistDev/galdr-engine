@@ -950,7 +950,9 @@ class GaldrEngine:
             emotion=node.voice.emotion,
             style=node.voice.style,
         )
-        if state.player_lat is not None and state.player_lon is not None:
+        located = state.player_lat is not None and state.player_lon is not None
+        if self.scenario.sources.geo and located:
+            assert state.player_lat is not None and state.player_lon is not None
             player_point = GeoPoint(state.player_lat, state.player_lon)
             prox = check_proximity(player_point, node)
             if prox:
@@ -981,8 +983,14 @@ class GaldrEngine:
             The context lines joined by newlines, or an empty string.
         """
         t0 = time.perf_counter()
+        sources = self.scenario.sources
         geo_context = await self._check_geofence(state, node)
-        ambient_context = await build_ambient_context(state.player_lat, state.player_lon)
+        ambient_context = ""
+        if sources.daylight or sources.weather:
+            ambient_context = await build_ambient_context(
+                state.player_lat, state.player_lon,
+                daylight=sources.daylight, weather=sources.weather,
+            )
         step_times["gps_ambient"] = (time.perf_counter() - t0) * 1000
         return "\n".join(filter(None, [geo_context, ambient_context]))
 
@@ -1380,7 +1388,7 @@ class GaldrEngine:
         return line
 
     async def _check_geofence(self, state: GameState, node: NarrativeNode) -> str:
-        """The narrator's direction near the node's location, when GPS is available.
+        """The narrator's direction near the node's location, when the scenario uses GPS.
 
         Args:
             state: The session state, with the player's position if known.
@@ -1389,8 +1397,11 @@ class GaldrEngine:
         Returns:
             The language package's ``prompt.geo.arrived`` inside the node's
             radius, ``prompt.geo.approaching`` while the signal is above 0.3,
-            and an empty string otherwise or without a position.
+            and an empty string otherwise, without a position or when the
+            scenario's ``sources.geo`` is off.
         """
+        if not self.scenario.sources.geo:
+            return ""
         if state.player_lat is None or state.player_lon is None:
             return ""
 

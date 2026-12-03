@@ -137,6 +137,7 @@ def test_latitude_and_longitude_zero_are_positions():
     scenario = Scenario.model_validate({
         "id": "eq", "title": "Eq", "description": "",
         "start_node": "zero",
+        "sources": {"geo": True},
         "nodes": {"zero": {
             "id": "zero", "title": "Zero", "description": "",
             "geo_lat": 0.0, "geo_lon": 0.0, "geo_radius_meters": 50,

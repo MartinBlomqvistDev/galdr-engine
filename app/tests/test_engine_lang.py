@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -162,6 +163,7 @@ def test_the_geofence_direction_is_in_the_scenario_language():
         ("sv-SE", "[Spelaren är 0m från målpunkten.", "[Spelaren är 60m bort."),
     ]:
         scenario = _scenario(language=language)
+        scenario.sources.geo = True
         node = scenario.nodes["first"]
         node.geo_lat, node.geo_lon, node.geo_radius_meters = 55.0, 14.0, 50.0
         engine = _engine(scenario)
@@ -223,3 +225,27 @@ def test_the_matcher_words_come_from_the_language():
     assert _content_words(line, sv) == {"what", "that", "öppna", "luckan"}
     short = en.model_copy(update={"min_prefix": 6})
     assert _content_words(line, short) == {"egentligen", "luckan"}
+
+
+def test_outside_sources_are_off_unless_the_scenario_turns_them_on():
+    from galdr.pkg.schemas import Sources
+
+    scenario = _scenario(language="sv-SE", unmatched_input="generate")
+    assert scenario.sources == Sources()
+    assert not (scenario.sources.daylight or scenario.sources.weather or scenario.sources.geo)
+    node = scenario.nodes["first"]
+    node.geo_lat, node.geo_lon = 55.0, 14.0
+    ai = MockAIService()
+    engine = GaldrEngine(scenario, ai, ai)
+    state = engine.create_session(rng_seed=1)
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.say("Hmm.", 55.0, 14.0)))
+    user = ai.last_messages[-1]["content"]
+    assert "[Ambient" not in user and "[Spelaren" not in user and "[The player" not in user
+
+
+def test_calloused_turns_on_daylight_only():
+    from galdr.core.nodes import Scenario as LoadedScenario
+
+    path = Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
+    sources = LoadedScenario.load_from_file(path).sources
+    assert (sources.daylight, sources.weather, sources.geo) == (True, False, False)

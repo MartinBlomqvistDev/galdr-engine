@@ -241,8 +241,8 @@ def test_kvall1_is_played_with_the_swedish_language_package():
 def test_kvall1_prompt_has_no_english_no_calloused_no_lo_and_no_dice_numbers():
     """Evening 1's narrator prompt comes from the composer, in Swedish only.
 
-    The ambient daylight line is still English until the guards and sources
-    are data (step 3.4), so the context line is left out of the check.
+    Every part of every request is checked, the user message in full: evening
+    1 turns on no outside source, so no ambient line reaches it.
     """
     import asyncio
     import re
@@ -284,10 +284,9 @@ def test_kvall1_prompt_has_no_english_no_calloused_no_lo_and_no_dice_numbers():
             assert result.dice is not None
             rolled += 1
             for request in ai.requests:
-                turn = request[-1]["content"].split("\n\n")
-                turn = [part for part in turn if not part.startswith("[Ambient:")]
+                turn = request[-1]["content"]
                 assert request[0]["content"] in systems, (node.id, action.id)
-                assert not any(ch.isdigit() for ch in "".join(turn)), (node.id, action.id)
-                assert "DC" not in request[-1]["content"]
-                assert not words("\n".join(turn)) & english, (node.id, action.id)
+                assert not any(ch.isdigit() for ch in turn), (node.id, action.id)
+                assert "DC" not in turn and "[Ambient" not in turn, (node.id, action.id)
+                assert not words(turn) & english, (node.id, action.id)
     assert rolled > 0

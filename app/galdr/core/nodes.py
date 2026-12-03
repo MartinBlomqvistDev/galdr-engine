@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from galdr.core.state import Ability, GameState
 from galdr.pkg.lang import LANG_ROOT
+from galdr.pkg.schemas import Sources
 
 
 # ---------------------------------------------------------------------------
@@ -417,6 +418,9 @@ class Scenario(BaseModel):
     # the player listens live. Empty means the engine waits in silence.
     wait_line: str = ""
     default_voice: VoiceParams = Field(default_factory=VoiceParams)
+    # Outside sources the narrator hears about: daylight, weather and the
+    # players' position. All are off unless the scenario turns them on.
+    sources: Sources = Field(default_factory=Sources)
 
     @field_validator("language")
     @classmethod

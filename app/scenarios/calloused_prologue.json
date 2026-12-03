@@ -10,6 +10,7 @@
     "prologue_close"
   ],
   "narrate_outcome_on_entry": false,
+  "sources": {"daylight": true},
   "language": "en-GB",
   "lang_override": {
     "stt.locale": "en-US",
