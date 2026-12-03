@@ -5,6 +5,11 @@ shown to change nothing:
 
 * ``prompts/<node_id>.txt``: the output of ``build_system_prompt`` for every
   node of a scenario, rendered against a fresh session.
+* ``prompts_state/<node_id>__<variant>.txt``: the same prompt for a few
+  CALLOUSED nodes against hand-built states, so the pressure directives, every
+  Lo status, a lowered HP, a carried item and the Narrative State section are
+  stored as text. The seeded walks only reach pressure 1 to 4 and lo_trust 2
+  to 4 and never change HP.
 * ``journals/seed_<n>.json``: a seeded session played with the mock services.
   A walker with its own seeded RNG picks one available action per turn and
   sends the action's id as the player's input, which the offline matcher
@@ -48,7 +53,7 @@ from galdr.core.dice import SkillCheckResult
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
 from galdr.core.prompt_director import build_system_prompt
-from galdr.core.state import GameState
+from galdr.core.state import GameState, InventoryItem
 from galdr.services.mock_service import MockAIService
 
 APP_DIR = Path(__file__).resolve().parents[2]
@@ -61,6 +66,32 @@ CALLOUSED_GOLDEN = GOLDEN_DIR / "calloused"
 # uncovered: take_fragment (its flag condition expects False from a flag that
 # is never set) and stand_alone (lo_trust never reaches 0 in the prologue).
 CALLOUSED_SEEDS: tuple[int, ...] = (5, 6, 8, 15, 28, 44, 58, 70, 80, 163)
+# Player context the seeded walks never reach. lo_aftermath gates its actions
+# on lo_trust, so lo_trust 0 also stores the stand_alone action text. The
+# terminal_resistance variant sets the flag take_fragment expects, which the
+# prologue itself never does.
+CALLOUSED_STATE_VARIANTS: tuple[tuple[str, str, dict[str, Any]], ...] = (
+    ("lo_aftermath", "lo_trust_0", {"lo_trust": 0}),
+    ("lo_aftermath", "lo_trust_1", {"lo_trust": 1}),
+    ("lo_aftermath", "lo_trust_5", {"lo_trust": 5}),
+    ("the_fall", "pressure_05", {"pressure": 5}),
+    ("the_fall", "pressure_08", {"pressure": 8}),
+    ("the_fall", "pressure_10", {"pressure": 10}),
+    (
+        "the_dark",
+        "wounded_carrying",
+        {
+            "hp": 11,
+            "inventory": ["Console fragment"],
+            "flags": {"prologue_begun": True, "fell_through": True},
+        },
+    ),
+    (
+        "terminal_resistance",
+        "fragment_flag_false",
+        {"flags": {"took_console_fragment": False}},
+    ),
+)
 
 KVALL1_FILE = "frovaktarna_kvall1.json"
 KVALL1_GOLDEN_DIRNAME = "golden_kvall1"
@@ -292,6 +323,56 @@ def render_prompts(scenario: Scenario) -> dict[str, str]:
     return files
 
 
+def _variant_state(node_id: str, overrides: dict[str, Any]) -> GameState:
+    """Build a fresh session state with hand-set player context.
+
+    Args:
+        node_id: The node the session stands on.
+        overrides: Any of ``pressure``, ``lo_trust``, ``hp``, ``inventory``
+            (item names) and ``flags`` (key to value).
+
+    Returns:
+        The prepared state.
+    """
+    state = GameState(rng_seed=0)
+    state.character.name = CHARACTER_NAME
+    state.current_node_id = node_id
+    char = state.character
+    if "pressure" in overrides:
+        char.pressure = overrides["pressure"]
+    if "lo_trust" in overrides:
+        char.lo_trust = overrides["lo_trust"]
+    if "hp" in overrides:
+        char.hp = overrides["hp"]
+    for name in overrides.get("inventory", ()):
+        char.inventory.append(InventoryItem(id=name.lower().replace(" ", "_"), name=name))
+    for key, value in overrides.get("flags", {}).items():
+        state.narrative_flags.flags[key] = value
+    return state
+
+
+def render_state_prompts(
+    scenario: Scenario,
+    variants: tuple[tuple[str, str, dict[str, Any]], ...],
+) -> dict[str, str]:
+    """Render ``build_system_prompt`` against hand-built states.
+
+    Args:
+        scenario: The loaded scenario.
+        variants: ``(node_id, variant_name, overrides)`` triples, see
+            ``_variant_state``.
+
+    Returns:
+        Relative golden path to file content.
+    """
+    files: dict[str, str] = {}
+    for node_id, name, overrides in variants:
+        node = scenario.nodes[node_id]
+        state = _variant_state(node_id, overrides)
+        files[f"prompts_state/{node_id}__{name}.txt"] = build_system_prompt(scenario, node, state)
+    return files
+
+
 def render_journals(scenario: Scenario, seeds: tuple[int, ...]) -> dict[str, str]:
     """Play one seeded walk per seed and serialise each journal.
 
@@ -308,18 +389,25 @@ def render_journals(scenario: Scenario, seeds: tuple[int, ...]) -> dict[str, str
     }
 
 
-def render_goldens(scenario_path: Path, seeds: tuple[int, ...]) -> dict[str, str]:
+def render_goldens(
+    scenario_path: Path,
+    seeds: tuple[int, ...],
+    variants: tuple[tuple[str, str, dict[str, Any]], ...] = (),
+) -> dict[str, str]:
     """Render the full golden set for one scenario file.
 
     Args:
         scenario_path: Path to the scenario JSON.
         seeds: The seeds to play.
+        variants: Hand-built states to render prompts against, see
+            ``render_state_prompts``.
 
     Returns:
         Relative golden path to file content, prompts first.
     """
     scenario = Scenario.load_from_file(scenario_path)
     files = render_prompts(scenario)
+    files.update(render_state_prompts(scenario, variants))
     files.update(render_journals(scenario, seeds))
     return files
 
@@ -407,7 +495,10 @@ def main() -> None:
         except FileExistsError as exc:
             parser.error(str(exc))
 
-    write_goldens(render_goldens(CALLOUSED_SCENARIO, CALLOUSED_SEEDS), args.out)
+    write_goldens(
+        render_goldens(CALLOUSED_SCENARIO, CALLOUSED_SEEDS, CALLOUSED_STATE_VARIANTS),
+        args.out,
+    )
     print(f"CALLOUSED goldens written to {args.out}")
 
     if kvall1_out is not None:

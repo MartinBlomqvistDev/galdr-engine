@@ -27,6 +27,7 @@ from tests.golden.capture import (
     CALLOUSED_GOLDEN,
     CALLOUSED_SCENARIO,
     CALLOUSED_SEEDS,
+    CALLOUSED_STATE_VARIANTS,
     KVALL1_FILE,
     KVALL1_GOLDEN_DIRNAME,
     KVALL1_MANIFEST,
@@ -104,14 +105,36 @@ def _extra_package_dir() -> Path | None:
     pytest.fail(f"{EXTRA_ENV} is set but no listed folder holds {KVALL1_FILE}: {raw}")
 
 
+def _render_calloused() -> dict[str, str]:
+    return render_goldens(CALLOUSED_SCENARIO, CALLOUSED_SEEDS, CALLOUSED_STATE_VARIANTS)
+
+
 def test_calloused_goldens_match():
-    _assert_matches(render_goldens(CALLOUSED_SCENARIO, CALLOUSED_SEEDS), CALLOUSED_GOLDEN)
+    _assert_matches(_render_calloused(), CALLOUSED_GOLDEN)
 
 
 def test_calloused_goldens_render_identically_twice():
-    first = render_goldens(CALLOUSED_SCENARIO, CALLOUSED_SEEDS)
-    second = render_goldens(CALLOUSED_SCENARIO, CALLOUSED_SEEDS)
-    assert first == second
+    assert _render_calloused() == _render_calloused()
+
+
+def test_calloused_state_prompts_reach_every_player_context_branch():
+    texts = [
+        content for rel, content in _render_calloused().items()
+        if rel.startswith("prompts_state/")
+    ]
+    joined = "\n".join(texts)
+    for needle in (
+        "PRESSURE 4-6",
+        "PRESSURE 7-9",
+        "PRESSURE 10: COLLAPSE",
+        "Lo has left; do not mention Lo",
+        "Lo is cold, minimal interaction",
+        "Lo fully trusts the player",
+        "HP: 11/20",
+        "Inventory: Console fragment",
+        "## Narrative State",
+    ):
+        assert needle in joined, needle
 
 
 def test_calloused_prompts_cover_every_node():
