@@ -20,6 +20,7 @@ python voice_play.py --scenario scenarios/calloused_prologue.json
 python -m galdr.cli validate ../packages/games/fixture_ship
 python -m galdr.cli validate ../packages/lang/sv-SE
 python -m galdr.cli schema scene
+python -m galdr.cli migrate scenarios/calloused_prologue.json ../build/calloused --evening prologue --keep-hints-as-comments
 
 # Server: REST under /api/v1, WebSocket at /ws/{session_id}, browser client at /.
 SCENARIO_PATH=scenarios/calloused_prologue.json uvicorn galdr.main:app --reload

@@ -22,7 +22,7 @@ This is a steward story, not a hero story. The player becomes the system.
 
 **Prologue complete** (v3.2.0): 19 nodes, full RPG mechanics, diegetic stat emergence, voice-only playback.
 
-The engine's test suite covers the prologue's graph, intent matching, pressure budget, the diegetic stat system and byte-for-byte goldens of the narrator's prompts and messages. The prologue is also a game package, `packages/games/calloused`, which `galdr migrate` wrote from the scenario file. Played from the package, the narrator gets the same prompts byte for byte. Both use the engine's original prompt, frozen in `app/galdr/regi/legacy_calloused.py` (`narrator_input: legacy` in the package), until CALLOUSED moves to the prompt composer.
+The engine's test suite covers the prologue's graph, intent matching, pressure budget, the diegetic stat system and byte-for-byte goldens of the narrator's prompts and messages. The prologue is also a game package, `packages/games/calloused`, which `galdr migrate` wrote from the scenario file. The narrator gets the same prompts, byte for byte, from the package as from the scenario file. Both use the engine's original prompt, frozen in `app/galdr/regi/legacy_calloused.py` (`narrator_input: legacy` in the package), until CALLOUSED moves to the prompt composer.
 
 Act 1 (overland travel to The Cleft, Lo as guide) is in design.
 
