@@ -504,3 +504,122 @@ def test_legacy_input_is_unchanged_for_calloused():
     assert [m["role"] for m in messages] == ["system", "user", "user"]
     assert messages[1]["content"] == "take_it_in"
     assert messages[2]["content"].startswith("take_it_in\n\n")
+
+
+# ---------------------------------------------------------------------------
+# One code path, driven by the mock
+# ---------------------------------------------------------------------------
+
+import random
+
+import galdr.core.engine as engine_module
+
+
+def test_the_turn_is_resolved_and_composed_in_one_place():
+    source = Path(engine_module.__file__).read_text(encoding="utf-8")
+    assert source.count("def _resolve_turn(") == 1
+    assert source.count("skill_check(") == 1
+    assert source.count("build_dice_narrative(") == 1
+    assert source.count("build_system_prompt(") == 2  # legacy and outcome composers
+    assert "_generate_response" not in source
+    assert "hasattr(" not in source
+
+
+def test_the_mock_answer_queue_drives_the_intent_path():
+    scenario = Scenario.load_from_file(
+        Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
+    )
+    intent = MockAIService(["go_still"])
+    narrator = MockAIService()
+    engine = GaldrEngine(scenario, narrator, narrator, intent_llm=intent)
+    state = engine.create_session(rng_seed=2)
+    state.current_node_id = "the_dark"
+    result = _turn(engine, state.session_id, InputEvent.say("I hold my breath and wait"))
+    assert result.resolution.method == "intent"
+    assert result.resolution.action.id == "go_still"
+    assert len(intent.requests) == 1
+
+
+def _risky_scenario() -> Scenario:
+    """A climb that cannot succeed except on a natural 20; failing hurts beyond the limits."""
+    return Scenario.model_validate({
+        "id": "risky", "title": "Risky", "description": "Failure consequences and clamping.",
+        "start_node": "cliff",
+        "nodes": {
+            "cliff": {
+                "id": "cliff", "title": "Cliff", "description": "d",
+                "actions": [{
+                    "id": "climb", "label": "Climb", "skill_check": "strength", "dc": 40,
+                    "target_node": "top", "failure_node": "ledge",
+                    "consequences": [{"type": "set_flag", "key": "climbed", "value": True}],
+                    "failure_consequences": [
+                        {"type": "modify_hp", "amount": -50},
+                        {"type": "modify_pressure", "amount": 25},
+                        {"type": "set_flag", "key": "fell", "value": True},
+                    ],
+                }],
+            },
+            "top": {"id": "top", "title": "Top", "description": "d"},
+            "ledge": {
+                "id": "ledge", "title": "Ledge", "description": "d",
+                "actions": [{
+                    "id": "rest", "label": "Rest",
+                    "conditions": [{"type": "flag", "key": "fell", "value": True}],
+                }],
+            },
+        },
+    })
+
+
+def _first_roll_is_20(seed: int) -> bool:
+    """Whether the first d20 of a session with this seed shows 20."""
+    return random.Random(seed).randint(1, 20) == 20
+
+
+def test_failure_consequences_are_applied_and_clamped_through_the_engine():
+    engine, _ = _engine(_risky_scenario())
+    seed = next(s for s in range(50) if not _first_roll_is_20(s))
+    state = engine.create_session(rng_seed=seed)
+    result = _turn(engine, state.session_id, InputEvent.say("climb"))
+    assert result.dice is not None and not result.dice.success
+    assert state.current_node_id == "ledge"
+    assert state.character.hp == 0
+    assert state.character.pressure == 10
+    assert state.narrative_flags.get_flag("climbed") is None
+    assert result.available_actions == [{"id": "rest", "label": "Rest"}]
+
+
+def test_a_mock_stream_that_fails_mid_answer_through_process_turn():
+    engine, ai = _engine(_loop_scenario())
+    ai.responses.append("The clock ticks. The room waits. Nothing comes.")
+    ai.fail_after_chunks = 6  # after "The room waits. ", before "Nothing comes."
+    state = engine.create_session(rng_seed=1)
+    heard: list[str] = []
+
+    async def sink(segment, stream):
+        async for sentence in stream:
+            heard.append(sentence)
+
+    result = _turn(engine, state.session_id, InputEvent.say("wait"), sink=sink)
+    assert heard == ["The clock ticks.", "The room waits."]
+    assert result.text == "The clock ticks. The room waits."
+
+
+def test_arrival_without_opening_text_is_streamed():
+    for composer, marker in (("legacy", "Spelaren anländer"), ("outcome", "[Arrival]")):
+        scenario = _loop_scenario()
+        scenario.narrator_input = composer
+        engine, ai = _engine(scenario)
+        state = engine.create_session(rng_seed=1)
+        kinds: list[bool] = []
+
+        async def sink(segment, stream):
+            kinds.append(stream is not None)
+            if stream is not None:
+                async for _ in stream:
+                    pass
+
+        result = _turn(engine, state.session_id, InputEvent.start(), sink=sink)
+        assert kinds == [True]
+        assert result.segments[0].source == SegmentSource.GENERATED
+        assert marker in ai.requests[-1][-1]["content"]
