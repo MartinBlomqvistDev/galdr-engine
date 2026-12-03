@@ -136,6 +136,9 @@ def test_every_mapped_field_lands_in_the_package(tmp_path):
     assert hall.direction == "A cold hall.\nQuiet." and hall.max_words == 40
     assert hall.opening == [{"narrator": "You stand in a hall."}]
     force, wait = hall.actions
+    assert (force.label, force.narration, force.examples) == (
+        "Force the door", "The player forces the door.", [],
+    )
     assert force.available_when == (
         "flag.door == 'locked' and counter.lo_trust >= 1 and counter.lo_trust <= 4"
     )
