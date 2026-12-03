@@ -123,12 +123,13 @@ End nodes are listed in `end_nodes` and must have **no actions** (or the game lo
 | `conditions` | array of Condition | `[]` | All must pass for this action to appear. |
 | `consequences` | array of Consequence | `[]` | Applied on success. |
 | `failure_consequences` | array of Consequence | `[]` | Applied on failure. |
+| `stat_weights` | object | `{}` | Ability name to weight, added to the character's accumulator whenever the action is taken, whatever the roll. Read by the `crystallize_stats` consequence. Keys must be ability names. |
 
 ---
 
 ## Ability Names
 
-Used in `skill_check` fields and `stat` conditions.
+Used in `skill_check` fields, `stat` conditions and the keys of `stat_weights`. Any other name, such as `"wisdon"`, stops the load, and a `stat` condition without an `ability` does too.
 
 | String | Stat | Narrative Use |
 | --- | --- | --- |

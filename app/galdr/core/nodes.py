@@ -39,25 +39,33 @@ class Condition(BaseModel):
     - always:    unconditionally true
 
     An unknown type fails validation, so a typo in a scenario file raises
-    at load time instead of silently making the action available.
+    at load time instead of silently making the action available. The same
+    holds for ``ability``, which must name one of the six abilities, and a
+    ``stat`` condition without one.
     """
     model_config = ConfigDict(extra="forbid")
 
     type: ConditionType
     key: str = ""
     value: Any = True
-    ability: str = ""
+    ability: Ability | None = None
     min: int | None = None
     max: int | None = None
     item_name: str = ""
     location: str = ""
+
+    @model_validator(mode="after")
+    def _stat_needs_ability(self) -> Condition:
+        if self.type == "stat" and self.ability is None:
+            raise ValueError("a condition of type 'stat' needs an ability")
+        return self
 
     def evaluate(self, state: GameState) -> bool:
         match self.type:
             case "flag":
                 return state.narrative_flags.check(self.key, self.value)
             case "stat":
-                stat_val = getattr(state.character.stats, self.ability, 10)
+                stat_val = getattr(state.character.stats, self.ability.value)
                 if self.min is not None and stat_val < self.min:
                     return False
                 if self.max is not None and stat_val > self.max:
@@ -207,7 +215,7 @@ class NodeAction(BaseModel):
 
     # Diegetic character building: accumulated regardless of skill check outcome.
     # The choice reveals the tendency; the dice determine the result.
-    stat_weights: dict[str, float] = Field(default_factory=dict)
+    stat_weights: dict[Ability, float] = Field(default_factory=dict)
 
     def is_available(self, state: GameState) -> bool:
         return all(c.evaluate(state) for c in self.conditions)

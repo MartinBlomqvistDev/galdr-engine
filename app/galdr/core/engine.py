@@ -153,8 +153,8 @@ class GaldrEngine:
                     state_changes.append(c.apply(state))
             if matched_action.stat_weights:
                 for stat, weight in matched_action.stat_weights.items():
-                    state.character.stat_accumulator[stat] = (
-                        state.character.stat_accumulator.get(stat, 0.0) + weight
+                    state.character.stat_accumulator[stat.value] = (
+                        state.character.stat_accumulator.get(stat.value, 0.0) + weight
                     )
                 logger.info("[STAT ACCUM] action=%s -> %s", matched_action.id, state.character.stat_accumulator)
         step_times["mechanics"] = (time.perf_counter() - t0) * 1000
@@ -300,8 +300,8 @@ class GaldrEngine:
                     state_changes.append(c.apply(state))
             if matched_action.stat_weights:
                 for stat, weight in matched_action.stat_weights.items():
-                    state.character.stat_accumulator[stat] = (
-                        state.character.stat_accumulator.get(stat, 0.0) + weight
+                    state.character.stat_accumulator[stat.value] = (
+                        state.character.stat_accumulator.get(stat.value, 0.0) + weight
                     )
                 logger.info("[STAT ACCUM] action=%s -> %s", matched_action.id, state.character.stat_accumulator)
         step_times["mechanics"] = (time.perf_counter() - t0) * 1000

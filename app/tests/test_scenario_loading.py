@@ -125,3 +125,44 @@ def test_empty_target_means_stay():
     data["nodes"]["the_dark"]["actions"][0]["target_node"] = ""
     data["nodes"]["the_dark"]["actions"][0]["failure_node"] = ""
     Scenario.model_validate(data)
+
+
+# ---------------------------------------------------------------------------
+# Ability names
+# ---------------------------------------------------------------------------
+
+def test_misspelled_ability_in_condition_stops_the_load():
+    data = _data()
+    data["nodes"]["the_dark"]["actions"][0]["conditions"] = [
+        {"type": "stat", "ability": "wisdon", "min": 12}
+    ]
+    assert "nodes.the_dark.actions.0.conditions.0.ability" in _load_error(data)
+
+
+def test_stat_condition_without_ability_stops_the_load():
+    data = _data()
+    data["nodes"]["the_dark"]["actions"][0]["conditions"] = [{"type": "stat", "min": 12}]
+    assert "a condition of type 'stat' needs an ability" in _load_error(data)
+
+
+def test_misspelled_stat_weight_stops_the_load():
+    data = _data()
+    data["nodes"]["the_dark"]["actions"][0]["stat_weights"] = {"dexterty": 1.0}
+    assert "nodes.the_dark.actions.0.stat_weights.dexterty" in _load_error(data)
+
+
+def test_stat_weights_accumulate_under_plain_ability_names():
+    import asyncio
+
+    from galdr.core.engine import GaldrEngine
+    from galdr.services.mock_service import MockAIService
+
+    scenario = Scenario.model_validate(_data())
+    ai = MockAIService()
+    engine = GaldrEngine(scenario, ai, ai)
+    state = engine.create_session(rng_seed=1)
+    state.current_node_id = "the_dark"
+    asyncio.run(engine.process_input(state.session_id, "go_still"))
+    accumulator = state.character.stat_accumulator
+    assert accumulator
+    assert all(type(key) is str for key in accumulator)
