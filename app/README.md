@@ -38,6 +38,6 @@ python -m pytest tests
 | `galdr/` | The engine package; the root README lists its modules |
 | `scenarios/calloused_prologue.json` | CALLOUSED prologue, 19 nodes, format 1 |
 | `static/index.html` | Browser client for the server |
-| `benchmark_01.log` to `benchmark_09.log` | Voice loop logs from May 2026, player lines redacted |
+| `benchmark_01.log` to `benchmark_09.log` | Voice loop logs from May 2026, the player's spoken turns redacted |
 | `tests/` | 600 tests in 33 modules; goldens in `tests/golden`, package fixtures in `tests/fixtures` |
-| `.env.example` | Every setting with its default; copy it to `.env` |
+| `.env.example` | The settings the clients read, with their defaults where they have one; copy it to `.env` |

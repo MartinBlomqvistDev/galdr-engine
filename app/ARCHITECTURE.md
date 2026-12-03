@@ -21,13 +21,13 @@ Three patterns keep the pipeline before narration lean and testable. In the May 
 
 ### 1. Inversion of Control (IoC) & Dependency Injection
 `GaldrEngine` depends on **Protocols** (`LLMService`, `TTSService`) and receives its services from the client that builds it: the voice loop, the server, the text runner or a test.
-- **Why?** The mock service implements the same protocols, so tests and the text runner run deterministically without API calls. The intent model is passed in as `intent_llm`; without one the engine matches offline. Azure OpenAI, OpenAI and the mock are the implementations today; A local model would sit behind the same protocol. None is wired in yet.
+- **Why?** The mock service implements the same protocols, so tests and the text runner run deterministically without API calls. The intent model is passed in as `intent_llm`; without one the engine matches offline. Azure OpenAI, OpenAI and the mock are the implementations today. No local model is wired in; one would sit behind the same protocol.
 
 ### 2. Telemetry-First Design
 - `TurnResult` and `EngineResponse` carry a `step_latencies` map with the time of intent matching, mechanics, the transition, the ambient and geofence lines, generation, the guards and speech.
 - The turn result also reports the model tokens and speech characters the turn used. The journal records them.
 - `TelemetryMiddleware` times every HTTP request, returns the time in `X-Process-Time-Ms` and logs a warning above 500ms.
-- The voice loop logs the model's first token, the first chunk and every synthesis, which is what `parse_benchmark.py` reads.
+- The voice loop logs the model's first token, the first chunk and every synthesis. `parse_benchmark.py` reads the first token and every synthesis; it does not yet read the first-chunk line.
 
 ### 3. Strict State Machines
 `GameState` is a Pydantic v2 model with `extra="forbid"` and `validate_assignment=True`. 
@@ -86,13 +86,13 @@ Offline (no LLM): numeric selection (1/2/3) → exact action ID → content word
 
 Online (with LLM): a small constrained prompt, the language package's `matcher.intent_prompt` with one `matcher.intent_menu_line` per available action, asks the model to return an action ID from the available list, or `none`. The answer is trimmed of whitespace, backticks, quotes and punctuation before it is compared. A named action is taken; an explicit `none` keeps the player in the node without a roll. Only a failed call or an answer that names nothing known falls back to offline matching. The intent model is passed to `GaldrEngine` as `intent_llm`; without one the engine matches offline. The engine never reads `.env` itself, so the same input takes the same path on every machine.
 
-The two-tier approach keeps the engine playable without a connection. Losing the API lowers the quality of matching and narration. Dice, state and transitions keep working.
+The two-tier approach keeps the engine playable without a connection. Without the API, actions match offline and only written text is spoken: openings, and the fallback line in place of a generated reply. Dice, state and transitions keep working.
 
 ---
 
 ## The narrator's prompt
 
-`galdr/regi/composer.py` composes the narrator's messages from data in three classes. Stable slots stay the same for the whole game: the language rule, the engine's invariants, the game's identity and rules, and the tone of each result tier. Scene slots stay the same within a scene: the cast present, with each member's direction and `cover` line, and the scene's heading, direction and word cap. Turn slots form the last user message: the player's line once and the decided outcome in words. Stable and scene slots make the system message, so the prefix a provider can reuse is byte-identical between turns in a scene; `validate_order` rejects a stable slot after a scene or turn slot. Every heading and fixed line comes from the language package. `never_reveal` never reaches the composer. Game packages and format 1 scenarios with `narrator_input: outcome` use it. `galdr/regi/legacy_calloused.py` keeps the engine's original eight-layer prompt with the dice totals, frozen byte for byte for CALLOUSED until it moves to the composer.
+`galdr/regi/composer.py` composes the narrator's messages from data in three classes. Stable slots stay the same for the whole game: the language rule, the engine's invariants, the game's identity and rules, and the tone of each result tier. Scene slots stay the same within a scene: the cast present, with each member's direction and `cover` line, and the scene's heading, direction and word cap. Turn slots form the last user message: the player's line once and the decided outcome in words. Stable and scene slots make the system message, so the prefix a provider can reuse is byte-identical between turns in a scene; `validate_order` rejects a stable slot after a scene or turn slot. Every heading and fixed line comes from the language package. `never_reveal` never reaches the composer. Format 1 scenarios with `narrator_input: outcome` use it now. Game packages will use it once the engine plays them. `galdr/regi/legacy_calloused.py` keeps the engine's original eight-layer prompt with the dice totals, frozen byte for byte for CALLOUSED until it moves to the composer.
 
 ## Skill checks and narrative quality
 

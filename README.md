@@ -224,7 +224,7 @@ OPENAI_API_KEY=...
 SCENARIO_PATH=scenarios/calloused_prologue.json
 ```
 
-The other settings the code reads have defaults and are listed with them in `app/.env.example`.
+The other settings the clients read have defaults and are listed with them in `app/.env.example`.
 
 ---
 
