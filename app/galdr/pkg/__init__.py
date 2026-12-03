@@ -1,0 +1,9 @@
+"""Game and language packages: the safe YAML loader, the schemas and the compiler.
+
+A game is data the engine reads, never code. The dramatist writes YAML; the
+loader in ``loader.py`` reads it with line marks and a restricted set of
+types, ``schemas.py`` holds the Pydantic v2 contract for every file, and
+``compiler.py`` resolves the references between files and writes
+``build/compiled.json`` with a content hash. The engine reads only the
+compiled JSON.
+"""
