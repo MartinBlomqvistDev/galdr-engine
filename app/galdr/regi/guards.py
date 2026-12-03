@@ -21,9 +21,10 @@ The narrator's answer is checked sentence by sentence, in this order:
    words whose share of the language's marker words is below
    ``min_share_permille``, which is the answer in another language;
 7. ``unresolved_outcome``: when the player's input resolved no action, a
-   sentence that holds both a content word of one of the scene's action
-   labels and a stem of ``guards.contradiction.resolved``, which tells an
-   outcome nobody decided (plan section 4.6);
+   sentence that holds both a word starting with a content word of one of
+   the scene's action labels, shortened as a forbidden topic's words are,
+   and a stem of ``guards.contradiction.resolved``, which tells an outcome
+   nobody decided (plan section 4.6);
 8. ``word_cap``: the sentence that would take the answer over the scene's
    word cap. The answer ends at the sentence boundary before it.
 
@@ -48,7 +49,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from galdr.guardrails.filter import ContentFilter, stem_pattern, words_of
+from galdr.guardrails.filter import ContentFilter, stem_pattern, topic_stems, words_of
 from galdr.pkg.lang import Lang
 
 if TYPE_CHECKING:
@@ -119,11 +120,6 @@ def _grams(words: Sequence[str], size: int) -> set[tuple[str, ...]]:
     return {tuple(words[i:i + size]) for i in range(len(words) - size + 1)}
 
 
-def _starts_alike(a: str, b: str) -> bool:
-    """True when one word starts with the other."""
-    return a.startswith(b) or b.startswith(a)
-
-
 class ReplyGuard:
     """The guards of one generated answer; ``check`` is called per sentence, in order.
 
@@ -163,11 +159,8 @@ class ReplyGuard:
         self._markers = {word.lower() for word in check.marker_words}
         self._min_share = check.min_share_permille
         self._min_words = check.min_words
-        stopwords = {word.lower() for word in matcher.stopwords}
-        self._min_prefix = matcher.min_prefix
-        self._label_words = {
-            word for label in spec.action_labels for word in words_of(label)
-            if len(word) >= matcher.min_prefix and word not in stopwords
+        self._label_stems = {
+            stem for label in spec.action_labels for stem in topic_stems(label, matcher)
         }
         self._resolved = [
             pattern for pattern in map(stem_pattern, guards.contradiction.resolved)
@@ -233,9 +226,7 @@ class ReplyGuard:
     def _tells_an_outcome(self, sentence: str, words: Sequence[str]) -> bool:
         """True when a sentence names an action's matter and a resolving verb."""
         names_action = any(
-            _starts_alike(word, label_word)
-            for word in words if len(word) >= self._min_prefix
-            for label_word in self._label_words
+            word.startswith(stem) for word in words for stem in self._label_stems
         )
         return names_action and any(pattern.search(sentence) for pattern in self._resolved)
 

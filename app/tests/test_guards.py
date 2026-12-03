@@ -182,6 +182,12 @@ def test_a_resolved_action_may_tell_its_outcome():
     assert result.guard_events == []
 
 
+def test_an_inflected_label_noun_still_counts():
+    spec = GuardSpec(max_words=60, action_labels=["Bryt upp luckorna"], unresolved=True)
+    guard = ReplyGuard(load_lang("sv-SE"), spec)
+    assert guard.check("Luckan glider upp.") is GuardKind.UNRESOLVED_OUTCOME
+
+
 def test_a_forbidden_word_in_a_written_opening_does_not_replace_the_opening():
     opening = "Självmordet på kajen 1923 är glömt. The quay is empty and the wind is cold here."
     ai = MockAIService()
