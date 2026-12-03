@@ -68,6 +68,28 @@ class IntentResult(BaseModel):
     action: NodeAction | None = None
 
 
+class TurnResolution(BaseModel):
+    """What the deterministic part of a turn decided, before any narration.
+
+    Attributes:
+        action: The matched action, or None when the input matched nothing.
+        dice: The skill check, when the action rolled one.
+        from_node: The node the turn started in.
+        node_id: The node the session stands in after the turn.
+        effects: Descriptions of the state changes, in the order applied.
+    """
+    action: NodeAction | None = None
+    dice: SkillCheckResult | None = None
+    from_node: str
+    node_id: str
+    effects: list[str] = Field(default_factory=list)
+
+    @property
+    def moved(self) -> bool:
+        """True when the turn moved the session to another node."""
+        return self.node_id != self.from_node
+
+
 # Characters stripped from both ends of the intent model's answer: whitespace,
 # Markdown code marks, quotes and sentence punctuation.
 _ANSWER_TRIM = " \t\r\n`'\".,;:!?*"
@@ -231,63 +253,14 @@ class GaldrEngine:
 
         state.record_dialog("player", player_input, node_id=node.id)
 
-        # Step 1: GPS proximity + ambient context
-        t0 = time.perf_counter()
-        geo_context = await self._check_geofence(state, node)
-        ambient_context = await build_ambient_context(state.player_lat, state.player_lon)
-        step_times["gps_ambient"] = (time.perf_counter() - t0) * 1000
-
-        # Step 2: Intent matching
-        t0 = time.perf_counter()
-        matched_action = await self._match_action(player_input, node, state)
-        step_times["intent_match"] = (time.perf_counter() - t0) * 1000
-
-        # Step 3: Mechanics
-        t0 = time.perf_counter()
-        dice_result = None
-        state_changes: list[str] = []
-        next_node_id = state.current_node_id
-
-        if matched_action:
-            if matched_action.skill_check:
-                dice_result = skill_check(
-                    state, matched_action.skill_check, matched_action.dc
-                )
-                if dice_result.success:
-                    next_node_id = matched_action.target_node or state.current_node_id
-                    for c in matched_action.consequences:
-                        state_changes.append(c.apply(state))
-                else:
-                    next_node_id = matched_action.failure_node or state.current_node_id
-                    for c in matched_action.failure_consequences:
-                        state_changes.append(c.apply(state))
-            else:
-                next_node_id = matched_action.target_node or state.current_node_id
-                for c in matched_action.consequences:
-                    state_changes.append(c.apply(state))
-            if matched_action.stat_weights:
-                for stat, weight in matched_action.stat_weights.items():
-                    state.character.stat_accumulator[stat.value] = (
-                        state.character.stat_accumulator.get(stat.value, 0.0) + weight
-                    )
-                logger.info("[STAT ACCUM] action=%s -> %s", matched_action.id, state.character.stat_accumulator)
-        step_times["mechanics"] = (time.perf_counter() - t0) * 1000
-
-        # Step 4: Node transition
-        t0 = time.perf_counter()
-        if next_node_id != state.current_node_id:
-            new_node = self.scenario.get_node(next_node_id)
-            if new_node and new_node.can_enter(state):
-                state.current_node_id = next_node_id
-                node = new_node
-                for c in node.on_enter:
-                    state_changes.append(c.apply(state))
-                state.visit_location(node.id, node.title)
-        step_times["transition"] = (time.perf_counter() - t0) * 1000
+        combined_context = await self._scene_context(state, node, step_times)
+        resolution = await self._resolve_turn(state, node, player_input, step_times)
+        node = self.scenario.get_node(resolution.node_id) or node
+        dice_result = resolution.dice
+        state_changes = resolution.effects
 
         # Step 5: LLM generation
         t0 = time.perf_counter()
-        combined_context = "\n".join(filter(None, [geo_context, ambient_context]))
         ai_response = await self._generate_response(
             state, node, player_input, dice_result, combined_context
         )
@@ -384,55 +357,12 @@ class GaldrEngine:
 
         state.record_dialog("player", player_input, node_id=node.id)
 
-        t0 = time.perf_counter()
-        geo_context = await self._check_geofence(state, node)
-        ambient_context = await build_ambient_context(state.player_lat, state.player_lon)
-        step_times["gps_ambient"] = (time.perf_counter() - t0) * 1000
+        combined_context = await self._scene_context(state, node, step_times)
+        resolution = await self._resolve_turn(state, node, player_input, step_times)
+        node = self.scenario.get_node(resolution.node_id) or node
+        dice_result = resolution.dice
+        state_changes = resolution.effects
 
-        t0 = time.perf_counter()
-        matched_action = await self._match_action(player_input, node, state)
-        step_times["intent_match"] = (time.perf_counter() - t0) * 1000
-
-        t0 = time.perf_counter()
-        dice_result = None
-        state_changes: list[str] = []
-        next_node_id = state.current_node_id
-
-        if matched_action:
-            if matched_action.skill_check:
-                dice_result = skill_check(state, matched_action.skill_check, matched_action.dc)
-                if dice_result.success:
-                    next_node_id = matched_action.target_node or state.current_node_id
-                    for c in matched_action.consequences:
-                        state_changes.append(c.apply(state))
-                else:
-                    next_node_id = matched_action.failure_node or state.current_node_id
-                    for c in matched_action.failure_consequences:
-                        state_changes.append(c.apply(state))
-            else:
-                next_node_id = matched_action.target_node or state.current_node_id
-                for c in matched_action.consequences:
-                    state_changes.append(c.apply(state))
-            if matched_action.stat_weights:
-                for stat, weight in matched_action.stat_weights.items():
-                    state.character.stat_accumulator[stat.value] = (
-                        state.character.stat_accumulator.get(stat.value, 0.0) + weight
-                    )
-                logger.info("[STAT ACCUM] action=%s -> %s", matched_action.id, state.character.stat_accumulator)
-        step_times["mechanics"] = (time.perf_counter() - t0) * 1000
-
-        t0 = time.perf_counter()
-        if next_node_id != state.current_node_id:
-            new_node = self.scenario.get_node(next_node_id)
-            if new_node and new_node.can_enter(state):
-                state.current_node_id = next_node_id
-                node = new_node
-                for c in node.on_enter:
-                    state_changes.append(c.apply(state))
-                state.visit_location(node.id, node.title)
-        step_times["transition"] = (time.perf_counter() - t0) * 1000
-
-        combined_context = "\n".join(filter(None, [geo_context, ambient_context]))
         available = node.get_available_actions(state)
         pre_latency = int((time.perf_counter() - start_time) * 1000)
         logger.info("[STREAM] steps 1-4 done in %dms; LLM stream is lazy", pre_latency)
@@ -468,22 +398,8 @@ class GaldrEngine:
         yielded, the scenario's fallback line is yielded instead; when it fails
         after text was already yielded, nothing is added.
         """
-        system_prompt = build_system_prompt(self.scenario, node, state)
-        messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
-        messages.extend(build_context_messages(state, max_history=8))
-
-        extra: list[str] = []
-        if dice_result:
-            extra.append(build_dice_narrative(dice_result))
-        if context:
-            extra.append(context)
-
-        user_content = player_input
-        if extra:
-            user_content = player_input + "\n\n" + "\n".join(extra)
-        messages.append({"role": "user", "content": user_content})
-
-        max_tokens = max(80, int(node.max_response_length * 1.5))
+        messages = self._build_messages(state, node, player_input, dice_result, context)
+        max_tokens = self._max_tokens(node)
         collected: list[str] = []
 
         try:
@@ -584,6 +500,147 @@ class GaldrEngine:
         )
 
     # ----- Internal helpers -----
+
+    async def _scene_context(
+        self, state: GameState, node: NarrativeNode, step_times: dict[str, float]
+    ) -> str:
+        """Step 1: the geofence and ambient lines for the narrator.
+
+        Both are computed against the node the turn starts in.
+
+        Args:
+            state: The session state.
+            node: The node the turn starts in.
+            step_times: Step latencies in ms; ``gps_ambient`` is added.
+
+        Returns:
+            The context lines joined by newlines, or an empty string.
+        """
+        t0 = time.perf_counter()
+        geo_context = await self._check_geofence(state, node)
+        ambient_context = await build_ambient_context(state.player_lat, state.player_lon)
+        step_times["gps_ambient"] = (time.perf_counter() - t0) * 1000
+        return "\n".join(filter(None, [geo_context, ambient_context]))
+
+    async def _resolve_turn(
+        self,
+        state: GameState,
+        node: NarrativeNode,
+        player_input: str,
+        step_times: dict[str, float],
+    ) -> TurnResolution:
+        """Steps 2 to 4: match the input, apply the mechanics, move between nodes.
+
+        Args:
+            state: The session state; it is changed in place.
+            node: The node the turn starts in.
+            player_input: The player's line.
+            step_times: Step latencies in ms; ``intent_match``, ``mechanics``
+                and ``transition`` are added.
+
+        Returns:
+            What the turn decided.
+        """
+        # Step 2: Intent matching
+        t0 = time.perf_counter()
+        matched_action = await self._match_action(player_input, node, state)
+        step_times["intent_match"] = (time.perf_counter() - t0) * 1000
+
+        # Step 3: Mechanics
+        t0 = time.perf_counter()
+        dice_result = None
+        state_changes: list[str] = []
+        next_node_id = state.current_node_id
+
+        if matched_action:
+            if matched_action.skill_check:
+                dice_result = skill_check(
+                    state, matched_action.skill_check, matched_action.dc
+                )
+                if dice_result.success:
+                    next_node_id = matched_action.target_node or state.current_node_id
+                    for c in matched_action.consequences:
+                        state_changes.append(c.apply(state))
+                else:
+                    next_node_id = matched_action.failure_node or state.current_node_id
+                    for c in matched_action.failure_consequences:
+                        state_changes.append(c.apply(state))
+            else:
+                next_node_id = matched_action.target_node or state.current_node_id
+                for c in matched_action.consequences:
+                    state_changes.append(c.apply(state))
+            if matched_action.stat_weights:
+                for stat, weight in matched_action.stat_weights.items():
+                    state.character.stat_accumulator[stat.value] = (
+                        state.character.stat_accumulator.get(stat.value, 0.0) + weight
+                    )
+                logger.info("[STAT ACCUM] action=%s -> %s", matched_action.id, state.character.stat_accumulator)
+        step_times["mechanics"] = (time.perf_counter() - t0) * 1000
+
+        # Step 4: Node transition
+        t0 = time.perf_counter()
+        if next_node_id != state.current_node_id:
+            new_node = self.scenario.get_node(next_node_id)
+            if new_node and new_node.can_enter(state):
+                state.current_node_id = next_node_id
+                for c in new_node.on_enter:
+                    state_changes.append(c.apply(state))
+                state.visit_location(new_node.id, new_node.title)
+        step_times["transition"] = (time.perf_counter() - t0) * 1000
+
+        return TurnResolution(
+            action=matched_action,
+            dice=dice_result,
+            from_node=node.id,
+            node_id=state.current_node_id,
+            effects=[s for s in state_changes if s],
+        )
+
+    def _build_messages(
+        self,
+        state: GameState,
+        node: NarrativeNode,
+        player_input: str,
+        dice_result: SkillCheckResult | None,
+        context: str,
+    ) -> list[dict[str, str]]:
+        """The message list for one narrator call.
+
+        The system prompt for the node, the recent dialog history, and a user
+        message with the player's line followed by the dice narrative and the
+        context lines.
+
+        Args:
+            state: The session state.
+            node: The node the narration belongs to.
+            player_input: The player's line, or a stage direction on entry.
+            dice_result: The turn's skill check, if any.
+            context: The geofence and ambient lines, or an empty string.
+
+        Returns:
+            The messages, system first and user last.
+        """
+        system_prompt = build_system_prompt(self.scenario, node, state)
+        messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+        messages.extend(build_context_messages(state, max_history=8))
+
+        # Dice result and geo/ambient context go in as stage directions
+        extra: list[str] = []
+        if dice_result:
+            extra.append(build_dice_narrative(dice_result))
+        if context:
+            extra.append(context)
+
+        user_content = player_input
+        if extra:
+            user_content = player_input + "\n\n" + "\n".join(extra)
+        messages.append({"role": "user", "content": user_content})
+        return messages
+
+    @staticmethod
+    def _max_tokens(node: NarrativeNode) -> int:
+        """The narrator's token limit for a node, from its word limit."""
+        return max(80, int(node.max_response_length * 1.5))
 
     async def _match_action(
         self,
@@ -736,25 +793,8 @@ class GaldrEngine:
         context: str,
     ) -> str:
         """Orchestrates LLM generation with current narrative and mechanical context."""
-        system_prompt = build_system_prompt(self.scenario, node, state)
-
-        messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
-        messages.extend(build_context_messages(state, max_history=8))
-
-        # Append dice result and geo/ambient context as stage directions
-        extra: list[str] = []
-        if dice_result:
-            extra.append(build_dice_narrative(dice_result))
-        if context:
-            extra.append(context)
-
-        user_content = player_input
-        if extra:
-            user_content = player_input + "\n\n" + "\n".join(extra)
-
-        messages.append({"role": "user", "content": user_content})
-
-        max_tokens = max(80, int(node.max_response_length * 1.5))
+        messages = self._build_messages(state, node, player_input, dice_result, context)
+        max_tokens = self._max_tokens(node)
         try:
             return await self.llm.generate_text(messages=messages, max_tokens=max_tokens)
         except Exception as e:
