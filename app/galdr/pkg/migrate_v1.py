@@ -78,6 +78,7 @@ from galdr.core.nodes import (
     VoiceParams,
 )
 from galdr.pkg.bridge import (
+    RULESET,
     START_TIME,
     STATE_COUNTERS,
     TIME_FLAG,
@@ -96,7 +97,6 @@ CONSEQUENCE_TYPES: tuple[str, ...] = (
 )
 # The word cap a format 1 node has when it writes none.
 V1_MAX_WORDS = 300
-RULESET = "galdr-classic@1.0.0"
 # The value of a migrated enum flag before anything sets it.
 UNSET = "unset"
 CHECKPOINT_SLOT = "checkpoint"

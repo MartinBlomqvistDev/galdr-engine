@@ -304,6 +304,33 @@ def test_the_bridge_refuses_counters_today_does_not_keep_as_declared(tmp_path):
     assert messages[1] == "counter.lo_trust is kept by today's state with start 3, min 0 and max 5"
 
 
+@pytest.mark.parametrize(
+    ("ruleset", "message"),
+    [
+        ("  use: srd521@1.0.0\n", (
+            "the ruleset srd521@1.0.0 cannot be played; today's skill check is "
+            "galdr-classic@1.0.0"
+        )),
+        ("  use: galdr-classic@1.0.0\n  options: {naturals: none}\n",
+         "ruleset options cannot be played before the ruleset package is read"),
+    ],
+)
+def test_the_bridge_refuses_a_ruleset_other_than_todays_skill_check(tmp_path, ruleset, message):
+    package = _package(tmp_path, {
+        "state.yaml": STATE,
+        "scenes/kvall1/start.yaml": "schema: galdr/scene@2\nid: start\ntitle: Hallen\n",
+    })
+    game = package / "game.yaml"
+    text = game.read_text(encoding="utf-8")
+    game.write_text(text.replace("  use: galdr-classic@1.0.0\n", ruleset), encoding="utf-8")
+    with pytest.raises(PackageError) as excinfo:
+        load_game(package)
+    issues = excinfo.value.issues
+    assert [(i.code, i.file, i.message) for i in issues] == [
+        ("err.not_playable", "game.yaml", message)
+    ]
+
+
 def test_a_package_compiled_twice_bridges_the_same(tmp_path):
     first = load_game(_legacy_game(tmp_path))
     second = load_game(tmp_path / "pkg")

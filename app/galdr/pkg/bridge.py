@@ -38,6 +38,11 @@ Flags start unset, as in format 1: ``flag.x`` holds once it is set true and
 ``not flag.x`` once it is set false. Declared defaults are applied with
 declared state.
 
+The rules are today's skill check, which is ``galdr-classic@1.0.0`` without
+options; a package that names another ruleset or sets options is refused.
+Dice are played as today's stream, whatever ``dice`` says, until the
+random number port of step 6 plays ``keyed``.
+
 ``load_game`` loads whatever a player names: a package folder (compiled in
 memory, exactly as ``build/compiled.json`` holds it), a ``compiled.json`` or
 a format 1 scenario file.
@@ -88,6 +93,8 @@ TIME_FLAG = "time_of_day"
 START_TIME = "morning"
 # The weights are written in tenths: 3 is today's 0.3.
 WEIGHT_SCALE = 10
+# The ruleset today's skill check is.
+RULESET = "galdr-classic@1.0.0"
 
 _FLAG = r"flag\.([a-z][a-z0-9_]*)"
 _CLAUSES: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -240,7 +247,14 @@ class _Bridge:
         return Game(scenario=scenario, package=package)
 
     def _check_state(self) -> None:
-        """Refuse declared counters and flags that today's state cannot hold as declared."""
+        """Refuse a ruleset, counters and flags that today's code cannot play as declared."""
+        ruleset = self.game.ruleset
+        if ruleset.use != RULESET:
+            self.refuse("game.yaml", f"the ruleset {ruleset.use} cannot be played; today's "
+                        f"skill check is {RULESET}")
+        if ruleset.options:
+            self.refuse("game.yaml", "ruleset options cannot be played before the ruleset "
+                        "package is read")
         state = self.compiled.state
         for name, counter in state.counters.items():
             if name in STATE_COUNTERS:
