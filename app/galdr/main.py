@@ -139,10 +139,12 @@ async def lifespan(app: FastAPI):
         tts_service = ai_service
 
     scenario = load_scenario()
+    has_model = settings.use_azure or bool(settings.openai_api_key)
     engine = GaldrEngine(
         scenario=scenario,
         llm=llm_service,
         tts=tts_service,
+        intent_llm=llm_service if has_model else None,
     )
     set_engine(engine)
 

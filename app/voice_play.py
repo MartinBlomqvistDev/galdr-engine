@@ -261,7 +261,12 @@ async def voice_loop(scenario_path: Path) -> None:
 
     # 2. Initialize Engine — NullTTS prevents double-billing on synthesize()
     scenario = Scenario.load_from_file(scenario_path)
-    engine = GaldrEngine(scenario=scenario, llm=llm, tts=_NullTTS())
+    engine = GaldrEngine(
+        scenario=scenario,
+        llm=llm,
+        tts=_NullTTS(),
+        intent_llm=llm if settings.use_azure else None,
+    )
 
     print("\n" + "=" * 50)
     print("              CALLOUSED")

@@ -15,7 +15,6 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from galdr.config import settings
 from galdr.core.dice import skill_check, SkillCheckResult
 from galdr.core.nodes import NarrativeNode, NodeAction, Scenario
 from galdr.core.prompt_director import (
@@ -57,20 +56,32 @@ class EngineResponse(BaseModel):
 class GaldrEngine:
     """Core narrative engine — orchestrates state, mechanics, and AI generation.
     
-    Implements Dependency Injection for AI services to support modular 
-    backending and deterministic test mocking.
+    Implements Dependency Injection for AI services to support modular
+    backending and deterministic test mocking. The engine never reads the
+    settings: every service it uses is passed in here.
     """
 
     def __init__(
-        self, 
+        self,
         scenario: Scenario,
         llm: LLMService,
         tts: TTSService,
+        intent_llm: LLMService | None = None,
     ):
+        """Create an engine for one scenario.
+
+        Args:
+            scenario: The loaded scenario.
+            llm: The narrator model.
+            tts: The speech synthesis service.
+            intent_llm: The model that matches free speech to an action. None
+                means the offline word matcher alone resolves player input.
+        """
         self.scenario = scenario
         self.sessions: dict[str, GameState] = {}
         self.llm = llm
         self.tts = tts
+        self.intent_llm = intent_llm
 
     # ----- Session management -----
 
@@ -469,12 +480,12 @@ class GaldrEngine:
         node: NarrativeNode,
         state: GameState,
     ) -> NodeAction | None:
-        """Try LLM intent matching, fall back to offline if no API key or LLM fails."""
+        """Try LLM intent matching, fall back to offline if no intent model or LLM fails."""
         available = node.get_available_actions(state)
         if not available:
             return None
 
-        if not settings.openai_api_key and not settings.use_azure:
+        if self.intent_llm is None:
             return self._match_action_offline(player_input, available)
 
         # Try LLM first, fall back to offline matching
@@ -556,7 +567,7 @@ class GaldrEngine:
         )
 
         try:
-            intent = await self.llm.generate_text(
+            intent = await self.intent_llm.generate_text(
                 messages=[{"role": "user", "content": prompt}],
                 max_tokens=20,
                 temperature=0,
