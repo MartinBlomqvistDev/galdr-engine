@@ -22,7 +22,7 @@ This is a steward story, not a hero story. The player becomes the system.
 
 **Prologue complete** (v3.2.0): 19 nodes, full RPG mechanics, diegetic stat emergence, voice-only playback.
 
-The engine's test suite covers the prologue's graph, intent matching, pressure budget, the diegetic stat system and byte-for-byte goldens of the narrator's prompts and messages. CALLOUSED still uses the engine's original prompt, frozen in `app/galdr/regi/legacy_calloused.py`. Moving it into a game package is the engine's next step.
+The engine's test suite covers the prologue's graph, intent matching, pressure budget, the diegetic stat system and byte-for-byte goldens of the narrator's prompts and messages. The prologue is also a game package, `packages/games/calloused`, which `galdr migrate` wrote from the scenario file. Played from the package, the narrator gets the same prompts byte for byte. Both use the engine's original prompt, frozen in `app/galdr/regi/legacy_calloused.py` (`narrator_input: legacy` in the package), until CALLOUSED moves to the prompt composer.
 
 Act 1 (overland travel to The Cleft, Lo as guide) is in design.
 
@@ -36,8 +36,9 @@ From the repository root:
 # Voice: Azure credentials in app/.env and a microphone.
 python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
 
-# Text, without keys or audio, on the mock narrator.
-python app/play_text.py --scenario app/scenarios/calloused_prologue.json --seed 7
+# Text, without keys or audio, on the mock narrator: from the package or the scenario file.
+galdr play packages/games/calloused --seed 7
+galdr play app/scenarios/calloused_prologue.json --seed 7
 ```
 
 See the root `README.md` for installation.
@@ -81,4 +82,5 @@ There is no villain. The math is right. The conclusion is monstrous.
 | `dev_log.md` | Development log from April to May 2026: design decisions and benchmark results |
 | `SCENARIO_AUTHORING_GUIDE.md` | How to author nodes, actions, conditions, consequences, and game packages |
 | `PACKAGE_REFERENCE.md` | Every field of every game package file, generated from the schemas |
-| `app/scenarios/calloused_prologue.json` | Canonical prologue scenario |
+| `app/scenarios/calloused_prologue.json` | Canonical prologue scenario, format 1 |
+| `packages/games/calloused` | The prologue as a game package, written from the scenario by `galdr migrate` |
