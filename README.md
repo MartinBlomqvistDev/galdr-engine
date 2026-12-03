@@ -114,11 +114,11 @@ app/
 │   │   ├── openai_service.py      # OpenAI LLM backend (alternative)
 │   │   └── mock_service.py        # Offline model: queued replies, written replies, a failing stream
 │   ├── voice/
-│   │   ├── stt.py                 # OpenAI Whisper transcription for WebSocket audio
-│   │   └── tts.py                 # OpenAI TTS wrapper
+│   │   ├── stt.py                 # OpenAI Whisper wrapper, not used by any client yet
+│   │   └── tts.py                 # OpenAI TTS wrapper, not used by any client yet
 │   ├── api/
 │   │   ├── routes.py              # REST under /api/v1: sessions, input, state
-│   │   ├── websocket.py           # Real-time: text or audio in, text and audio out
+│   │   ├── websocket.py           # Real-time: text in (audio too, via Whisper, on OpenAI), text and audio out
 │   │   └── middleware.py          # Request timing, warns above 500ms
 │   ├── geo/
 │   │   └── geofence.py            # Haversine distance, proximity line, reverb from distance
@@ -217,7 +217,8 @@ AZURE_SPEECH_REGION=swedencentral
 ELEVENLABS_API_KEY=...
 ELEVENLABS_VOICE_ID=...
 
-# Optional: narrator for the server and the text runner without Azure
+# Optional: narrator and WebSocket audio transcription for the server without
+# Azure, and the narrator for play_text.py --llm openai
 OPENAI_API_KEY=...
 
 SCENARIO_PATH=scenarios/calloused_prologue.json

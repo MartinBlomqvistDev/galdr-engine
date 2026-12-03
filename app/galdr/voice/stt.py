@@ -1,7 +1,8 @@
 """Speech-to-text via Whisper.
 
-Used by the WebSocket handler for audio input, with the OpenAI key and
-``STT_MODEL`` from the settings. Raw audio is never stored.
+No client uses this module at present: the WebSocket handler transcribes
+audio with the narrator service (``OpenAIService.transcribe``). Raw audio
+is never stored.
 """
 
 from __future__ import annotations
