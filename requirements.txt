@@ -11,6 +11,7 @@ websockets>=14.0  # WebSocket transport for uvicorn
 pydantic>=2.10.0
 pydantic-settings>=2.7.0
 openai>=1.60.0
+pyyaml>=6.0  # game and language packages are written in YAML (app/galdr/pkg/loader.py)
 
 # Extra [azure]: Azure AI Speech, used by the voice loop
 azure-cognitiveservices-speech>=1.40.0

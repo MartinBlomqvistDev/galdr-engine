@@ -90,6 +90,8 @@ pytest-asyncio==1.4.0
     # via galdr-engine (pyproject.toml)
 python-dotenv==1.2.2
     # via pydantic-settings
+pyyaml==6.0.4
+    # via galdr-engine (pyproject.toml)
 requests==2.33.1
     # via
     #   azure-core
