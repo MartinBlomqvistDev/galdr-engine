@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     # JSON list in .env, e.g. CORS_ORIGINS=["http://localhost:5173"]. Empty
     # allows none; the bundled web client is served from the same origin.
     cors_origins: list[str] = Field(default_factory=list)
+    # The scenario the server plays. Required to start the server; a relative
+    # path is resolved against the working directory.
+    scenario_path: Path | None = None
 
     # Database
     database_url: str = ""

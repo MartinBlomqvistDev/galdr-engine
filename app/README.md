@@ -122,7 +122,8 @@ pip install -e ".[azure,elevenlabs,audio,dev]"
 python app/voice_play.py
 python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
 
-# FastAPI server
+# FastAPI server: run from app/ with SCENARIO_PATH set in app/.env (see .env.example).
+# Listens on 127.0.0.1:8000 unless HOST says otherwise.
 uvicorn galdr.main:app --reload
 # Web UI:   http://localhost:8000
 # API docs: http://localhost:8000/docs

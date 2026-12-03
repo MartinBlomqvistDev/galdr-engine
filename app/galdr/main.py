@@ -37,84 +37,32 @@ engine: GaldrEngine | None = None
 
 
 def load_scenario() -> Scenario:
-    """Load the Ekokammaren scenario, or fall back to a minimal demo."""
-    scenario_path = Path(__file__).parent.parent / "scenarios" / "ekokammaren.json"
-    if scenario_path.exists():
-        logger.info(f"Loading scenario: {scenario_path}")
-        return Scenario.load_from_file(scenario_path)
+    """Load the scenario named by the ``SCENARIO_PATH`` setting.
 
-    logger.warning("No scenario found — creating minimal demo scenario")
-    return _create_minimal_scenario()
+    A relative path is resolved against the working directory the server was
+    started from.
 
+    Returns:
+        The loaded scenario.
 
-def _create_minimal_scenario() -> Scenario:
-    """Fallback one-node scenario for testing without the full JSON file."""
-    from galdr.core.nodes import (
-        Condition,
-        Consequence,
-        NarrativeNode,
-        NodeAction,
-        VoiceParams,
-    )
-    from galdr.core.state import Ability
-
-    return Scenario(
-        id="demo",
-        title="GALDR Demo",
-        description="Minimal demo scenario — forest edge at dusk.",
-        global_system_prompt=(
-            "You are a narrator in a northern wilderness setting. "
-            "Speak with atmosphere and economy. Drive the story forward."
-        ),
-        start_node="start",
-        nodes={
-            "start": NarrativeNode(
-                id="start",
-                title="The Forest Edge",
-                description="Player begins at the edge of a dark forest at dusk.",
-                system_prompt=(
-                    "Player stands at the edge of an ancient forest at dusk. "
-                    "Fog moves between the trunks. Describe atmospherically and invite the player in."
-                ),
-                opening_text=(
-                    "You stand at the tree line. Old pines rise like dark pillars "
-                    "against the fading sky. Fog creeps around your feet, and somewhere "
-                    "deep among the trees you hear something faint — like a whisper."
-                ),
-                voice=VoiceParams(
-                    character_name="Narrator",
-                    emotion="mysterious",
-                    style="narrator",
-                ),
-                actions=[
-                    NodeAction(
-                        id="enter_forest",
-                        label="Walk into the forest",
-                        description="Follow the whispers in among the trees.",
-                        target_node="forest",
-                    ),
-                    NodeAction(
-                        id="listen",
-                        label="Listen to the whispers",
-                        description="Stay still and try to make out what the whispers are saying.",
-                        skill_check=Ability.WISDOM,
-                        dc=12,
-                        target_node="forest_aware",
-                        failure_node="forest",
-                        consequences=[
-                            Consequence(type="set_flag", key="heard_whispers", value=True),
-                        ],
-                    ),
-                ],
-            ),
-        },
-    )
+    Raises:
+        RuntimeError: If ``SCENARIO_PATH`` is not set.
+    """
+    if settings.scenario_path is None:
+        raise RuntimeError(
+            "SCENARIO_PATH is not set. Point it at a scenario JSON in app/.env or the "
+            "environment, e.g. SCENARIO_PATH=scenarios/calloused_prologue.json"
+        )
+    scenario_path = settings.scenario_path.expanduser().resolve()
+    logger.info(f"Loading scenario: {scenario_path}")
+    return Scenario.load_from_file(scenario_path)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global engine
     logger.info("=== GALDR Engine starting ===")
+    scenario = load_scenario()
 
     # Service initialization (Dependency Injection)
     if settings.use_azure:
@@ -138,7 +86,6 @@ async def lifespan(app: FastAPI):
         llm_service = ai_service
         tts_service = ai_service
 
-    scenario = load_scenario()
     has_model = settings.use_azure or bool(settings.openai_api_key)
     engine = GaldrEngine(
         scenario=scenario,
