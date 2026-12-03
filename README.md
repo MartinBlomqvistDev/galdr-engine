@@ -198,7 +198,7 @@ SCENARIO_PATH=scenarios/calloused_prologue.json uvicorn galdr.main:app --reload
 # REST: /api/v1/health, /api/v1/sessions, /api/v1/sessions/{id}/input, ...
 ```
 
-uvicorn listens on 127.0.0.1:8000 unless `--host` and `--port` say otherwise. The server has no authentication. Without keys it starts in offline mode: actions match offline and written openings are returned, while every call to the model or to speech fails and is logged.
+uvicorn listens on 127.0.0.1:8000 unless `--host` and `--port` say otherwise. The server has no authentication. Without keys it starts in offline mode: actions match offline and written openings are returned. Every call to the model or to speech fails and is logged.
 
 ---
 
@@ -255,8 +255,8 @@ GPS-triggered scenes, several players at one table and outdoor performance are p
 | Pydantic for all state | Mutations fail loudly. Unknown fields in a scenario or package stop the load |
 | Skill checks before LLM generation | Mechanics drive the story; the AI narrates the outcome and never decides it |
 | One turn function | `process_turn()` resolves the turn first and then narrates it for every client; a node's written opening is read without an LLM call |
-| Prompt slots by class | Stable slots, then scene slots, then the turn: the system message is byte-identical between turns in a scene, and `validate_order` rejects a stable slot after a scene or turn slot |
-| Words from language packages | The engine holds no spoken or prompted text of its own outside the legacy composer, so a Swedish game gets a Swedish prompt from the same code |
+| Prompt slots by class | Stable slots, then scene slots, then the turn. The system message is byte-identical between turns in a scene. `validate_order` rejects a stable slot after a scene or turn slot |
+| Words from language packages | The lines the engine says, the composer's fixed prompt text and the matcher's words come from the language package. A Swedish game gets a Swedish prompt from the same code |
 | Guards after generation | The prompt shapes generation and the model can ignore it. The guards are deterministic and run on every generated sentence |
 | `never_reveal` outside every prompt | The model gets the cast member's `cover` line; only the output guard reads the secret |
 | Journal per turn | Seed, input, matched action, dice, effects, nodes and spoken segments, so a session can be replayed and checked |
