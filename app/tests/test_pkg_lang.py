@@ -173,3 +173,18 @@ def test_calloused_hears_en_us_and_speaks_en_gb():
     assert lang.pack.tts.language == "en-GB"
     plain = load_lang("en-GB")
     assert (plain.pack.stt.locale, plain.pack.tts.language) == ("en-GB", "en-GB")
+
+
+def test_calloused_overrides_the_same_texts_in_its_package_and_its_scenario():
+    from galdr.core.engine import GaldrEngine
+    from galdr.core.nodes import Scenario
+    from galdr.services.mock_service import MockAIService
+
+    package = LANG_ROOT.parent / "games" / "calloused"
+    _, override = load_override_file(package / "lang" / "en-GB.yaml", "lang/en-GB.yaml")
+    scenario = Scenario.load_from_file(
+        Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
+    )
+    assert scenario.lang_override == override.override
+    ai = MockAIService()
+    assert GaldrEngine(scenario, ai, ai).lang.pack.stt.locale == "en-US"

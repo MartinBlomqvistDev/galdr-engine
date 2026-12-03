@@ -12,6 +12,7 @@
   "narrate_outcome_on_entry": false,
   "language": "en-GB",
   "lang_override": {
+    "stt.locale": "en-US",
     "engine_lines.resume": "Welcome back, {{ slot.name }}. Biometrics confirmed."
   },
   "checkpoint_line": "Biometrics stabilizing. Neural backup synchronized.",
