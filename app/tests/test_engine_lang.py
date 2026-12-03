@@ -8,7 +8,8 @@ from typing import Any
 import pytest
 
 from galdr.core.engine import GaldrEngine
-from galdr.core.nodes import Scenario
+from galdr.core.nodes import Consequence, Scenario
+from galdr.core.state import GameState
 from galdr.core.turn import InputEvent
 from galdr.services.mock_service import MockAIService
 
@@ -124,3 +125,44 @@ def test_the_geofence_direction_is_in_the_scenario_language():
         assert asyncio.run(engine._check_geofence(state, node)).startswith(arrived)
         state.player_lat = 55.0 + 60 / 111_195
         assert asyncio.run(engine._check_geofence(state, node)).startswith(approaching)
+
+
+def test_state_changes_are_events_reported_in_the_scenario_language():
+    consequences = [
+        Consequence(type="set_flag", key="door_open", value=True),
+        Consequence(type="add_item", item_name="Glass Blade"),
+        Consequence(type="modify_hp", amount=-3),
+        Consequence(type="modify_pressure", amount=2),
+        Consequence(type="modify_lo_trust", amount=-1),
+        Consequence(type="crystallize_stats"),
+    ]
+    state = GameState()
+    events = [c.apply(state) for c in consequences]
+    assert [e.kind for e in events] == [
+        "flag_set", "item_gained", "hp_lost", "counter_raised", "counter_lowered",
+        "stats_crystallized",
+    ]
+    assert events[2].slots == {"amount": 3, "now": 17}
+    english = [_engine(_scenario())._describe(e) for e in events]
+    swedish = [_engine(_scenario(language="sv-SE"))._describe(e) for e in events]
+    assert english == [
+        "Flag 'door_open' set to True",
+        "You got: Glass Blade",
+        "You lost 3 HP (now: 17)",
+        "pressure rose to 2",
+        "lo_trust fell to 2",
+        "Ability scores crystallized from the actions taken",
+    ]
+    assert swedish[0] == "Flagga 'door_open' satt till True"
+    assert swedish[2] == "Du förlorade 3 HP (nu: 17)"
+
+
+def test_a_turn_reports_its_state_changes_in_the_scenario_language():
+    scenario = _scenario(language="sv-SE")
+    scenario.nodes["first"].actions[0].consequences = [
+        Consequence(type="set_flag", key="gick_vidare", value=True)
+    ]
+    engine = _engine(scenario)
+    state = engine.create_session(rng_seed=1)
+    result = asyncio.run(engine.process_turn(state.session_id, InputEvent.choose("go_on")))
+    assert result.effects == ["Flagga 'gick_vidare' satt till True"]

@@ -288,7 +288,7 @@ class TestCrystallizeConsequence:
         state.character.stat_accumulator = {"charisma": 5.0}
         cons = Consequence(type="crystallize_stats")
         result = cons.apply(state)
-        assert result == "Stats crystallized from prologue actions"
+        assert result.kind == "stats_crystallized"
         assert state.character.stats.charisma == 15
 
     def test_consequence_clears_accumulator(self):
@@ -307,7 +307,7 @@ class TestCrystallizeConsequence:
         state.character.stat_accumulator = {"wisdom": 5.0}
         Consequence(type="crystallize_stats").apply(state)
         result = Consequence(type="crystallize_stats").apply(state)
-        assert result == "Stats already crystallized"
+        assert result.kind == "stats_already_crystallized"
         assert state.character.stats.wisdom == 15
 
     def test_crystallized_flag_survives_a_save(self):
@@ -316,11 +316,11 @@ class TestCrystallizeConsequence:
         restored = GameState.model_validate_json(state.model_dump_json())
         assert restored.character.stats_crystallized is True
 
-    def test_consequence_return_string_is_constant(self):
+    def test_consequence_return_event_is_constant(self):
         for _ in range(3):
             state = GameState()
             result = Consequence(type="crystallize_stats").apply(state)
-            assert result == "Stats crystallized from prologue actions"
+            assert (result.kind, result.slots) == ("stats_crystallized", {})
 
     def test_consequence_mutates_state_character_stats(self):
         state = GameState()

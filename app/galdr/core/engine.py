@@ -25,7 +25,7 @@ from enum import Enum
 from pydantic import BaseModel, Field
 
 from galdr.core.dice import skill_check, SkillCheckResult
-from galdr.core.nodes import NarrativeNode, NodeAction, Scenario
+from galdr.core.nodes import EffectEvent, NarrativeNode, NodeAction, Scenario
 from galdr.core.prompt_director import (
     build_context_messages,
     build_dice_narrative,
@@ -492,6 +492,10 @@ class GaldrEngine:
             return node.narrate_outcome_on_entry
         return self.scenario.narrate_outcome_on_entry
 
+    def _describe(self, event: EffectEvent) -> str:
+        """A state change in words, from the language package's ``effects.<kind>``."""
+        return self.lang.text(f"effects.{event.kind}", **event.slots)
+
     def _player_line(self, event: InputEvent, node: NarrativeNode) -> str:
         """The words recorded and narrated for a player input.
 
@@ -523,7 +527,7 @@ class GaldrEngine:
         """
         result.path.append(node.id)
         for c in node.on_enter:
-            result.effects.append(c.apply(state))
+            result.effects.append(self._describe(c.apply(state)))
         state.visit_location(node.id, node.title)
 
     def _follow_auto(
@@ -1055,7 +1059,7 @@ class GaldrEngine:
                     next_node_id = state.current_node_id
                     consequences = []
             for c in consequences:
-                state_changes.append(c.apply(state))
+                state_changes.append(self._describe(c.apply(state)))
             if matched_action.stat_weights:
                 for stat, weight in matched_action.stat_weights.items():
                     state.character.stat_accumulator[stat.value] = (

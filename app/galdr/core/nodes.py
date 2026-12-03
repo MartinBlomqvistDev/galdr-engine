@@ -119,6 +119,26 @@ ConsequenceType = Literal[
     "crystallize_stats",
 ]
 
+# What a consequence reports, one kind per template ``effects.<kind>`` in the
+# language package.
+EffectKind = Literal[
+    "flag_set", "item_gained", "item_lost", "hp_gained", "hp_lost",
+    "counter_raised", "counter_lowered", "weather_changed", "time_changed",
+    "location_visited", "stats_crystallized", "stats_already_crystallized",
+]
+
+
+class EffectEvent(BaseModel):
+    """A state change as data, rendered into words by the language package.
+
+    Attributes:
+        kind: What changed; the template is ``effects.<kind>``.
+        slots: The template's values, such as the flag's key and value.
+    """
+    kind: EffectKind
+    slots: dict[str, Any] = Field(default_factory=dict)
+
+
 class Consequence(BaseModel):
     """A state mutation applied after an action succeeds or fails.
 
@@ -148,51 +168,65 @@ class Consequence(BaseModel):
     location: str = ""
     location_name: str = ""
 
-    def apply(self, state: GameState) -> str:
-        """Apply the consequence and return a human-readable description."""
+    def apply(self, state: GameState) -> EffectEvent:
+        """Apply the consequence and report what changed as a structured event.
+
+        Returns:
+            The change as data. The engine renders it with the language
+            package's ``effects.<kind>`` template.
+        """
         match self.type:
             case "set_flag":
                 state.narrative_flags.set_flag(self.key, self.value)
-                return f"Flagga '{self.key}' satt till {self.value}"
+                return EffectEvent(kind="flag_set", slots={"key": self.key, "value": self.value})
             case "add_item":
                 from galdr.core.state import InventoryItem
                 state.character.inventory.append(
                     InventoryItem(name=self.item_name, description=self.item_description)
                 )
-                return f"Du fick: {self.item_name}"
+                return EffectEvent(kind="item_gained", slots={"item": self.item_name})
             case "remove_item":
                 state.character.inventory = [
                     i for i in state.character.inventory if i.name != self.item_name
                 ]
-                return f"Du förlorade: {self.item_name}"
+                return EffectEvent(kind="item_lost", slots={"item": self.item_name})
             case "modify_hp":
                 state.character.hp = max(0, min(
                     state.character.max_hp,
                     state.character.hp + self.amount,
                 ))
-                verb = "fick" if self.amount > 0 else "förlorade"
-                return f"Du {verb} {abs(self.amount)} HP (nu: {state.character.hp})"
+                return EffectEvent(
+                    kind="hp_gained" if self.amount > 0 else "hp_lost",
+                    slots={"amount": abs(self.amount), "now": state.character.hp},
+                )
             case "modify_pressure":
                 state.character.pressure = max(0, min(10, state.character.pressure + self.amount))
-                direction = "höjdes" if self.amount > 0 else "sänktes"
-                return f"Pressure {direction} till {state.character.pressure}"
+                return EffectEvent(
+                    kind="counter_raised" if self.amount > 0 else "counter_lowered",
+                    slots={"name": "pressure", "now": state.character.pressure},
+                )
             case "modify_lo_trust":
                 state.character.lo_trust = max(0, min(5, state.character.lo_trust + self.amount))
-                direction = "stärktes" if self.amount > 0 else "försvagades"
-                return f"Lo trust {direction} till {state.character.lo_trust}"
+                return EffectEvent(
+                    kind="counter_raised" if self.amount > 0 else "counter_lowered",
+                    slots={"name": "lo_trust", "now": state.character.lo_trust},
+                )
             case "set_weather":
                 state.world.weather = str(self.value)
-                return f"Vädret ändrades till {self.value}"
+                return EffectEvent(kind="weather_changed", slots={"value": self.value})
             case "set_time":
                 state.world.time_of_day = str(self.value)
-                return f"Tiden är nu {self.value}"
+                return EffectEvent(kind="time_changed", slots={"value": self.value})
             case "visit_location":
                 state.visit_location(self.location, self.location_name)
-                return f"Du besökte {self.location_name or self.location}"
+                return EffectEvent(
+                    kind="location_visited",
+                    slots={"location": self.location_name or self.location},
+                )
             case "crystallize_stats":
                 if state.character.crystallize_stats():
-                    return "Stats crystallized from prologue actions"
-                return "Stats already crystallized"
+                    return EffectEvent(kind="stats_crystallized")
+                return EffectEvent(kind="stats_already_crystallized")
             case _:
                 raise ValueError(f"Unhandled consequence type: {self.type!r}")
 
