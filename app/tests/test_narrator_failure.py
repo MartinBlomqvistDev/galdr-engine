@@ -118,9 +118,17 @@ def test_stream_error_before_any_text_without_fallback_line_yields_nothing():
 
 
 def test_stream_error_after_two_chunks_adds_nothing():
-    """Speech goes out sentence by sentence, so the sentence still open when
-    the model fails is not spoken, and no fallback line follows."""
+    """Both sentences the model finished before it failed are spoken, and no
+    fallback line follows."""
     chunks = ["The pods hum. ", "Frost creeps along the glass."]
+    engine, state, _, _ = _setup(FailingLLM(chunks), FALLBACK, node_id="cryo_room")
+    _, stream = asyncio.run(engine.process_input_stream(state.session_id, "Hmm."))
+    assert _drain(stream) == ["The pods hum.", "Frost creeps along the glass."]
+    assert _narrator_entries(state) == ["The pods hum. Frost creeps along the glass."]
+
+
+def test_stream_error_mid_sentence_leaves_the_open_sentence_unspoken():
+    chunks = ["The pods hum. ", "Frost creeps along"]
     engine, state, _, _ = _setup(FailingLLM(chunks), FALLBACK, node_id="cryo_room")
     _, stream = asyncio.run(engine.process_input_stream(state.session_id, "Hmm."))
     assert _drain(stream) == ["The pods hum."]

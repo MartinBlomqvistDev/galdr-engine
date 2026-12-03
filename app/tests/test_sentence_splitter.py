@@ -137,3 +137,30 @@ def test_many_sentences():
     text = "One. Two. Three. Four. Five."
     result = run(_collect(text))
     assert result == ["One.", "Two.", "Three.", "Four.", "Five."]
+
+
+async def _collect_until_error(chunks: list[str]) -> tuple[list[str], Exception | None]:
+    async def failing() -> AsyncIterator[str]:
+        for chunk in chunks:
+            yield chunk
+        raise RuntimeError("stream cut")
+
+    out: list[str] = []
+    try:
+        async for sentence in split_sentences(failing()):
+            out.append(sentence)
+    except RuntimeError as exc:
+        return out, exc
+    return out, None
+
+
+def test_a_failing_stream_still_yields_its_finished_last_sentence():
+    out, error = run(_collect_until_error(["The pods hum. ", "Frost creeps along the glass.\""]))
+    assert out == ["The pods hum.", "Frost creeps along the glass.\""]
+    assert error is not None
+
+
+def test_a_failing_stream_never_yields_an_unfinished_sentence():
+    out, error = run(_collect_until_error(["The pods hum. ", "Frost creeps"]))
+    assert out == ["The pods hum."]
+    assert error is not None
