@@ -118,9 +118,6 @@ app/
 │   │   ├── elevenlabs_service.py  # ElevenLabs TTS (optional)
 │   │   ├── openai_service.py      # OpenAI LLM backend (alternative)
 │   │   └── mock_service.py        # Offline model: queued replies, written replies, a failing stream
-│   ├── voice/
-│   │   ├── stt.py                 # OpenAI Whisper wrapper, not used by any client yet
-│   │   └── tts.py                 # OpenAI TTS wrapper, not used by any client yet
 │   ├── api/
 │   │   ├── routes.py              # REST under /api/v1: sessions, input, state
 │   │   ├── websocket.py           # Real-time: text in (audio too, via Whisper, on OpenAI), text and audio out

@@ -33,7 +33,6 @@ import logging
 from fastapi import WebSocket, WebSocketDisconnect
 
 from galdr.core.engine import GaldrEngine
-from galdr.voice.stt import STTEngine
 
 logger = logging.getLogger(__name__)
 
