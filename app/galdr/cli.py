@@ -39,6 +39,8 @@ from galdr.pkg.lint import lint
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.migrate_v1 import migrate, write_package
 from galdr.pkg.schemas import FILE_SCHEMAS, field_reference
+from galdr.runtime.profiles import load_profile
+from galdr.runtime.providers import MissingKeyError
 from galdr.runtime.text_runner import play, read_stdin
 
 SCHEMA_KINDS: dict[str, type] = {**FILE_SCHEMAS, "compiled": CompiledPackage}
@@ -141,22 +143,28 @@ def _play(args: argparse.Namespace) -> int:
     if not path.exists():
         _write(sys.stderr, f"no game at {path}\n")
         return 2
-    if args.mock_reply and args.llm != "mock":
-        _write(sys.stderr, "--mock-reply needs --llm mock\n")
+    try:
+        profile = load_profile(args.profile)
+    except PackageError as exc:
+        return _issues(exc.issues, "the game was not played.")
+    if args.mock_reply and profile.roles.narrate.provider != "mock":
+        _write(sys.stderr, "--mock-reply needs a profile with the mock narrator\n")
         return 2
     if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     journal = args.journal.expanduser().resolve() if args.journal else None
-    from galdr.config import settings
 
     try:
         asyncio.run(play(
-            path, read_stdin, sys.stdout, seed=args.seed, llm=args.llm,
+            path, read_stdin, sys.stdout, seed=args.seed, profile=args.profile,
             show_direction=args.show_direction, journal_path=journal,
-            wait_after_seconds=settings.wait_line_after_seconds, mock_replies=args.mock_reply,
+            mock_replies=args.mock_reply,
         ))
     except PackageError as exc:
         return _issues(exc.issues, "the game was not played.")
+    except MissingKeyError as exc:
+        _write(sys.stderr, f"{exc}\n")
+        return 2
     except KeyboardInterrupt:
         _write(sys.stdout, "\n")
     return 0
@@ -208,8 +216,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--seed", type=int, default=None, help="dice seed (default: random, printed)"
     )
     play_.add_argument(
-        "--llm", choices=("mock", "azure", "openai"), default="mock",
-        help="narrator model (default: mock, no keys needed)",
+        "--profile", default="mock",
+        help="runtime profile: a name in config/runtime or a .yaml path (default: mock, no keys)",
     )
     play_.add_argument(
         "--show-direction", action="store_true", help="print every request the narrator gets"

@@ -8,16 +8,12 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-from galdr.config import settings
 from galdr.services.interfaces import VoiceParams
 
 if TYPE_CHECKING:
     from galdr.services.azure_service import AzureSpeechSTTService
 
 logger = logging.getLogger(__name__)
-
-_DEFAULT_VOICE_ID = "21m00Tcm4TlvDq8ikWAM"
-
 
 def _samplerate_from_format(fmt: str) -> int:
     """Parse samplerate from ElevenLabs output format string, e.g. 'pcm_16000' -> 16000."""
@@ -35,17 +31,31 @@ class ElevenLabsTTSService:
     speak_with_barge_in()  plays while sounddevice VAD monitors; stops on speech onset, transcribes via Azure STT.
     """
 
-    def __init__(self, api_key: str, voice_id: str = _DEFAULT_VOICE_ID) -> None:
+    def __init__(
+        self, api_key: str, *, voice_id: str, model: str, output_format: str, reverb: bool
+    ) -> None:
+        """Create the synthesizer. Every value but the key comes from the runtime profile.
+
+        Args:
+            api_key: The ElevenLabs key.
+            voice_id: The voice.
+            model: The model, such as ``eleven_multilingual_v2``.
+            output_format: The PCM format, such as ``pcm_16000``.
+            reverb: Add the voice's reverb before playback.
+        """
         from elevenlabs.client import ElevenLabs
         self._client = ElevenLabs(api_key=api_key)
         self._voice_id_default = voice_id
+        self.model = model
+        self.output_format = output_format
+        self.reverb = reverb
 
     def _generate_pcm(self, text: str, voice_id: str) -> bytes:
         audio_gen = self._client.text_to_speech.convert(
             voice_id=voice_id,
             text=text,
-            model_id="eleven_multilingual_v2",
-            output_format=settings.elevenlabs_output_format,
+            model_id=self.model,
+            output_format=self.output_format,
         )
         return b"".join(chunk for chunk in audio_gen)
 
@@ -61,12 +71,12 @@ class ElevenLabsTTSService:
         import numpy as np
         import sounddevice as sd
         voice_id = self._voice_id_default
-        sr = _samplerate_from_format(settings.elevenlabs_output_format)
+        sr = _samplerate_from_format(self.output_format)
         t0 = time.perf_counter()
         loop = asyncio.get_event_loop()
         pcm = await loop.run_in_executor(None, self._generate_pcm, text, voice_id)
         audio_array = np.frombuffer(pcm, dtype=np.int16)
-        if settings.reverb_processing_enabled and params.reverb > 0.0:
+        if self.reverb and params.reverb > 0.0:
             from galdr.utils.audio import apply_reverb
             audio_array = apply_reverb(audio_array, params.reverb, sr)
         await loop.run_in_executor(None, lambda: (sd.play(audio_array, samplerate=sr), sd.wait()))
@@ -104,9 +114,9 @@ class ElevenLabsTTSService:
         import sounddevice as sd
         from galdr.utils.vad import record_until_silence
 
-        sr = _samplerate_from_format(settings.elevenlabs_output_format)
+        sr = _samplerate_from_format(self.output_format)
         audio_array = np.frombuffer(pcm, dtype=np.int16)
-        if settings.reverb_processing_enabled and reverb > 0.0:
+        if self.reverb and reverb > 0.0:
             from galdr.utils.audio import apply_reverb
             audio_array = apply_reverb(audio_array, reverb, sr)
 

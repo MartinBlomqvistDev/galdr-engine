@@ -6,10 +6,10 @@ import asyncio
 from types import SimpleNamespace
 from typing import Any
 
-from galdr.config import Settings
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
 from galdr.core.turn import InputEvent
+from galdr.runtime.profiles import load_profile
 from galdr.services.azure_service import AzureOpenAIService
 from galdr.services.interfaces import LLMUsage
 from galdr.services.mock_service import MockAIService
@@ -43,8 +43,12 @@ def _stream(service) -> list:
     return asyncio.run(run())
 
 
+_LIMITS = {"timeout": 30.0, "max_retries": 1, "temperature": 0.8, "max_tokens": 250}
+
+
 def test_azure_stream_asks_for_usage_and_yields_it_last():
-    service = AzureOpenAIService(api_key="k", endpoint="https://example.invalid", deployment="d")
+    service = AzureOpenAIService(api_key="k", endpoint="https://example.invalid", deployment="d",
+                                 api_version="2025-01-01-preview", **_LIMITS)
     completions = _FakeCompletions()
     service._client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
     items = _stream(service)
@@ -53,7 +57,7 @@ def test_azure_stream_asks_for_usage_and_yields_it_last():
 
 
 def test_openai_stream_asks_for_usage_and_yields_it_last():
-    service = OpenAIService(api_key="sk-test")
+    service = OpenAIService(api_key="sk-test", model="gpt-4o", **_LIMITS)
     completions = _FakeCompletions()
     service._client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
     assert _stream(service)[-1] == LLMUsage(prompt_tokens=120, completion_tokens=7)
@@ -61,12 +65,14 @@ def test_openai_stream_asks_for_usage_and_yields_it_last():
 
 
 def test_clients_have_a_timeout_and_few_retries():
-    defaults = Settings(_env_file=None)
-    assert defaults.llm_timeout_seconds == 30.0
-    assert defaults.llm_max_retries == 1
+    for name in ("azure", "eu"):
+        for role in (load_profile(name).roles.narrate, load_profile(name).roles.intent):
+            assert role is not None
+            assert (role.timeout_seconds, role.max_retries) == (30.0, 1)
+    limits = {**_LIMITS, "timeout": 12.0, "max_retries": 0}
     azure = AzureOpenAIService(api_key="k", endpoint="https://example.invalid", deployment="d",
-                               timeout=12.0, max_retries=0)
-    openai = OpenAIService(api_key="sk-test", timeout=12.0, max_retries=0)
+                               api_version="2025-01-01-preview", **limits)
+    openai = OpenAIService(api_key="sk-test", model="gpt-4o", **limits)
     for client in (azure._client, openai._client):
         assert client.timeout == 12.0
         assert client.max_retries == 0

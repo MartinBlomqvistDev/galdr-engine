@@ -13,12 +13,13 @@ names as the actor. A quit word or the end of the input ends the session.
 
 Every line the runner writes itself comes from the game's language package
 (``engine_lines.play_*``), so a Swedish game is played without an English
-line from the engine. ``--llm mock`` (the default) needs no keys and costs
+line from the engine. The services come from a runtime profile through
+``build_services``: ``--profile mock`` (the default) needs no keys and costs
 nothing; with ``--show-direction`` every request the narrator model would get
 is printed in full, and each ``--mock-reply`` gives the mock narrator's next
 reply in words, in order. Without one, or once they run out, the mock says
-``engine_lines.play_mock_reply`` in the game's language. ``--llm azure`` and ``--llm openai`` use the keys in
-``app/.env``.
+``engine_lines.play_mock_reply`` in the game's language. Another profile,
+such as ``azure`` or ``local``, reads its keys from ``app/.env``.
 """
 
 from __future__ import annotations
@@ -33,6 +34,8 @@ from galdr.core.turn import InputEvent, Segment, TurnResult
 from galdr.pkg.bridge import load_game
 from galdr.pkg.lang import Lang
 from galdr.runtime.journal import TurnJournal
+from galdr.runtime.profiles import load_profile
+from galdr.runtime.providers import Services, build_services
 from galdr.services.interfaces import LLMService
 from galdr.services.mock_service import MockAIService
 
@@ -79,48 +82,33 @@ class _ShowingLLM:
             yield item
 
 
-def build_models(
-    kind: str, show_direction: bool, out: TextIO, mock_replies: list[str] | None = None
-) -> tuple[LLMService, LLMService | None]:
-    """The narrator and intent models for a ``--llm`` choice.
+def narrator_for(
+    services: Services, show_direction: bool, out: TextIO, mock_replies: list[str] | None = None
+) -> LLMService:
+    """The narrator model of a profile's services, set up for the text runner.
 
     Args:
-        kind: ``mock``, ``azure`` or ``openai``.
+        services: The services the runtime profile names.
         show_direction: Print every narrator request in full.
         out: Where requests are printed.
         mock_replies: The mock narrator's written replies, in order.
 
     Returns:
-        The narrator model and the intent model; the intent model is None for
-        the mock, so the offline word matcher resolves input.
+        The narrator. The mock prints its own requests and takes the
+        written replies; another model is wrapped so that its requests are
+        printed before they are sent.
+
+    Raises:
+        ValueError: Written replies were given for a narrator that is not the mock.
     """
-    if kind == "mock":
-        mock = MockAIService(show_prompt=out if show_direction else None, replies=mock_replies)
-        return mock, None
-    from galdr.config import settings
-
-    if kind == "azure":
-        from galdr.services.azure_service import AzureOpenAIService
-
-        model: LLMService = AzureOpenAIService(
-            api_key=settings.azure_openai_api_key,
-            endpoint=settings.azure_openai_endpoint,
-            deployment=settings.azure_openai_deployment,
-            api_version=settings.azure_openai_api_version,
-            timeout=settings.llm_timeout_seconds,
-            max_retries=settings.llm_max_retries,
-        )
-    else:
-        from galdr.services.openai_service import OpenAIService
-
-        model = OpenAIService(
-            api_key=settings.openai_api_key,
-            model=settings.openai_model,
-            timeout=settings.llm_timeout_seconds,
-            max_retries=settings.llm_max_retries,
-        )
-    narrator = _ShowingLLM(model, out) if show_direction else model
-    return narrator, model
+    narrator = services.narrate
+    if isinstance(narrator, MockAIService):
+        narrator.show_prompt = out if show_direction else None
+        narrator.replies.extend(mock_replies or [])
+        return narrator
+    if mock_replies:
+        raise ValueError("written replies need the mock narrator")
+    return _ShowingLLM(narrator, out) if show_direction else narrator
 
 
 def describe(result: TurnResult, lang: Lang) -> str:
@@ -163,10 +151,9 @@ async def play(
     read_line: LineReader,
     out: TextIO,
     seed: int | None = None,
-    llm: str = "mock",
+    profile: str | Path = "mock",
     show_direction: bool = False,
     journal_path: Path | None = None,
-    wait_after_seconds: float | None = None,
     mock_replies: list[str] | None = None,
 ) -> TurnResult:
     """Play a game as text until its end, a quit word or the end of input.
@@ -177,22 +164,26 @@ async def play(
         read_line: Returns the next typed line, or None at the end of input.
         out: Where the game is written.
         seed: The dice seed, or None to draw one.
-        llm: ``mock``, ``azure`` or ``openai``.
+        profile: The runtime profile: a name in ``config/runtime`` or the path
+            to a profile file.
         show_direction: Print every narrator request in full.
         journal_path: A JSONL file for the turn journal, or None.
-        wait_after_seconds: Seconds without a first narrated sentence before
-            the scenario's ``wait_line`` is said, or None to never say it.
         mock_replies: The mock narrator's written replies, in order.
 
     Returns:
         The last turn's result.
+
+    Raises:
+        PackageError: The game or the profile cannot be loaded.
+        MissingKeyError: The profile needs a key that is not in ``app/.env``.
     """
     game = load_game(path)
-    narrator, intent = build_models(llm, show_direction, out, mock_replies)
+    services = build_services(load_profile(profile))
+    narrator = narrator_for(services, show_direction, out, mock_replies)
     engine = GaldrEngine(
-        game.scenario, narrator, narrator, intent_llm=intent,
+        game.scenario, narrator, services.tts, intent_llm=services.intent,
         journal=TurnJournal(journal_path) if journal_path else None,
-        wait_after_seconds=wait_after_seconds, package=game.package,
+        package=game.package, **services.engine_options(),
     )
     lang = engine.lang
     if isinstance(narrator, MockAIService):

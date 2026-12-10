@@ -7,13 +7,14 @@ This folder holds the engine (`galdr/`), its entry points and its tests. What GA
 Run from this folder:
 
 ```bash
-# Text runner: keyboard in, text out. The default mock model needs no keys. It plays
+# Text runner: keyboard in, text out. The default mock profile needs no keys. It plays
 # a game package folder, its build/compiled.json or a format 1 scenario file.
+# --profile names another runtime profile in ../config/runtime.
 python -m galdr.cli play ../packages/games/calloused --seed 7
 python -m galdr.cli play ../packages/games/fixture_ship --seed 7
 python -m galdr.cli play scenarios/calloused_prologue.json --show-direction --mock-reply "The glass is warm."
 
-# Voice loop: Azure keys in .env and a microphone.
+# Voice loop: the azure profile (or --profile) with its keys in .env, and a microphone.
 python voice_play.py --scenario scenarios/calloused_prologue.json
 
 # Game and language packages.
@@ -23,7 +24,7 @@ python -m galdr.cli schema scene
 python -m galdr.cli migrate scenarios/calloused_prologue.json ../build/calloused --evening prologue --keep-hints-as-comments
 
 # Server: REST under /api/v1, WebSocket at /ws/{session_id}, browser client at /.
-SCENARIO_PATH=scenarios/calloused_prologue.json uvicorn galdr.main:app --reload
+SCENARIO_PATH=scenarios/calloused_prologue.json RUNTIME_PROFILE=mock uvicorn galdr.main:app --reload
 
 # Latency and word counts from a voice loop log.
 python parse_benchmark.py benchmark_09.log --no-transcript

@@ -259,7 +259,7 @@ def test_scenario_argument_resolves_against_the_working_directory(tmp_path, monk
     monkeypatch.chdir(tmp_path)
     started: list[Path] = []
 
-    async def fake_run(path: Path, journal_path: Path | None = None) -> None:
+    async def fake_run(path: Path, journal_path: Path | None, profile: Any) -> None:
         started.append(path)
 
     monkeypatch.setattr(voice_play, "_run", fake_run)
@@ -272,3 +272,38 @@ def test_missing_scenario_file_is_an_error(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         voice_play.main(["--scenario", "nothing.json"])
     assert "scenario file not found" in capsys.readouterr().err
+
+
+def test_the_voice_loop_refuses_a_profile_without_speech_recognition(tmp_path, capsys):
+    scenario = _write_scenario(tmp_path)
+    with pytest.raises(SystemExit):
+        voice_play.main(["--scenario", str(scenario), "--profile", "mock"])
+    assert "the runtime profile 'mock' has no speech recognition" in capsys.readouterr().err
+
+
+def test_the_voice_loop_builds_its_services_from_the_profile(tmp_path, monkeypatch):
+    from galdr.services.azure_service import (
+        AzureOpenAIService,
+        AzureSpeechSTTService,
+        AzureSpeechTTSService,
+    )
+
+    for name, value in [("AZURE_OPENAI_API_KEY", "k"), ("AZURE_SPEECH_KEY", "s"),
+                        ("AZURE_OPENAI_ENDPOINT", "https://example.invalid")]:
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(AzureSpeechTTSService, "warmup", lambda self: None)
+    played: dict[str, Any] = {}
+
+    async def fake_loop(path, llm, stt, tts, intent_llm=None, journal_path=None,
+                        engine_options=None):
+        played.update(llm=llm, stt=stt, tts=tts, intent=intent_llm, options=engine_options)
+
+    monkeypatch.setattr(voice_play, "voice_loop", fake_loop)
+    voice_play.main(["--scenario", str(_write_scenario(tmp_path)), "--profile", "eu"])
+    llm, intent = played["llm"], played["intent"]
+    assert isinstance(llm, AzureOpenAIService) and isinstance(intent, AzureOpenAIService)
+    assert llm._client.default_query == {"api-version": "2025-01-01-preview"}
+    assert (intent.temperature, intent.max_tokens) == (0, 20)
+    assert isinstance(played["stt"], AzureSpeechSTTService)
+    assert isinstance(played["tts"], AzureSpeechTTSService)
+    assert played["options"] == {"wait_after_seconds": 4.0}

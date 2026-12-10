@@ -119,5 +119,7 @@ def test_galdr_play_needs_a_game_and_the_mock_for_mock_replies(tmp_path, capsys)
     assert "path" in capsys.readouterr().err
     assert main(["play", str(tmp_path / "nothing")]) == 2
     assert "no game at" in capsys.readouterr().err
-    assert main(["play", str(CALLOUSED), "--llm", "azure", "--mock-reply", "Hej."]) == 2
-    assert "--mock-reply needs --llm mock" in capsys.readouterr().err
+    assert main(["play", str(CALLOUSED), "--profile", "azure", "--mock-reply", "Hej."]) == 2
+    assert "--mock-reply needs a profile with the mock narrator" in capsys.readouterr().err
+    assert main(["play", str(CALLOUSED), "--profile", "azrue"]) == 1
+    assert "no runtime profile 'azrue'" in capsys.readouterr().err

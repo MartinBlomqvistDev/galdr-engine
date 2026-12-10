@@ -1,15 +1,18 @@
-"""GALDR voice loop: play a scenario by voice, with Azure models and speech.
+"""GALDR voice loop: play a scenario by voice, on the services a runtime profile names.
 
 Designed for visually impaired players. No screen required.
 
 Run (the scenario path is resolved against the working directory):
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --journal turns.jsonl
+    python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --profile eu
 
-Needs the Azure keys in ``app/.env`` and a microphone. Azure OpenAI is the
-narrator and the intent model. Azure AI Speech recognises the player in
-en-US. Speech is synthesised by ElevenLabs when ``ELEVENLABS_API_KEY`` is
-set, otherwise by Azure AI Speech with the narrator voice en-GB-RyanNeural. Streamed
+``--profile`` names a runtime profile in ``config/runtime/`` or the path to
+one; the default is ``azure``. ``build_services`` builds every service from
+it, and the profile must have speech recognition. With ``azure``, Azure
+OpenAI is the narrator and the intent model, and Azure AI Speech recognises
+the player in en-US and speaks with the narrator voice en-GB-RyanNeural. The
+keys are read from ``app/.env``, and a microphone is needed. Streamed
 narration is merged into chunks of at least 200 characters before synthesis.
 """
 
@@ -22,7 +25,7 @@ import re
 import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Protocol
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -32,7 +35,6 @@ if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-from galdr.config import settings
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
 from galdr.core.saves import (
@@ -42,15 +44,12 @@ from galdr.core.saves import (
     load_checkpoint,
     save_checkpoint,
 )
-from galdr.services.azure_service import (
-    AzureOpenAIService,
-    AzureSpeechSTTService,
-    AzureSpeechTTSService,
-)
-from galdr.services.elevenlabs_service import ElevenLabsTTSService
 from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, Segment, SegmentKind, TurnResult
+from galdr.pkg.loader import PackageError
 from galdr.runtime.journal import TurnJournal
+from galdr.runtime.profiles import RuntimeProfile, load_profile
+from galdr.runtime.providers import MicrophoneSTT, MissingKeyError, build_services
 from galdr.services.interfaces import LLMService, TTSService, VoiceParams
 
 logging.basicConfig(
@@ -59,17 +58,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-
-class MicrophoneSTT(Protocol):
-    """A speech recognizer that listens on the microphone for one line."""
-
-    async def listen_from_mic(self) -> str:
-        """Listen until the player stops speaking.
-
-        Returns:
-            The recognized line, or an empty string when nothing was heard.
-        """
-        ...
 
 _NARRATOR_VOICE = VoiceParams(character_name="Narrator", style="narrator")
 
@@ -142,11 +130,12 @@ async def narrate_stream(tts, token_stream, voice: VoiceParams) -> str:
 
     loop = asyncio.get_event_loop()
     from galdr.utils.audio import apply_reverb
-    from galdr.config import settings as _s
+
+    reverb = _reverb_on(tts)
 
     def _play(audio: bytes) -> None:
         arr = np.frombuffer(audio, dtype=np.int16)
-        if _s.reverb_processing_enabled and voice.reverb > 0.0:
+        if reverb and voice.reverb > 0.0:
             arr = apply_reverb(arr, voice.reverb, 16000)
         sd.play(arr, samplerate=16000)
         sd.wait()
@@ -180,6 +169,11 @@ async def narrate_stream(tts, token_stream, voice: VoiceParams) -> str:
     if _spoken:
         logger.info("[NARRATOR] %s", " ".join(_spoken))
     return ""
+
+
+def _reverb_on(tts: object) -> bool:
+    """Whether playback adds reverb: the synthesizer carries the profile's ``audio.reverb``."""
+    return bool(getattr(tts, "reverb", False))
 
 
 _MD_NOISE = re.compile(r'\*{1,3}|_{1,2}|`|^#{1,6}\s*', re.MULTILINE)
@@ -231,11 +225,12 @@ async def narrate_sentences(tts, text: str, voice: VoiceParams) -> str:
     loop = asyncio.get_event_loop()
 
     from galdr.utils.audio import apply_reverb
-    from galdr.config import settings as _s
+
+    reverb = _reverb_on(tts)
 
     def _play(audio: bytes) -> None:
         arr = np.frombuffer(audio, dtype=np.int16)
-        if _s.reverb_processing_enabled and voice.reverb > 0.0:
+        if reverb and voice.reverb > 0.0:
             arr = apply_reverb(arr, voice.reverb, 16000)
         sd.play(arr, samplerate=16000)
         sd.wait()
@@ -247,20 +242,6 @@ async def narrate_sentences(tts, text: str, voice: VoiceParams) -> str:
     else:
         await speak(tts, text, voice)
     return ""
-
-
-def _build_tts() -> TTSService:
-    if settings.elevenlabs_api_key:
-        logger.info("Initializing ElevenLabs TTS (High Fidelity)")
-        return ElevenLabsTTSService(
-            api_key=settings.elevenlabs_api_key,
-            voice_id=settings.elevenlabs_voice_id,
-        )
-    logger.info("Initializing Azure Speech TTS (Standard)")
-    return AzureSpeechTTSService(
-        key=settings.azure_speech_key,
-        region=settings.azure_speech_region,
-    )
 
 
 async def _checkpoint(tts: TTSService, state: GameState, scenario: Scenario) -> None:
@@ -276,32 +257,6 @@ async def _checkpoint(tts: TTSService, state: GameState, scenario: Scenario) -> 
         await speak(tts, scenario.checkpoint_line, _NARRATOR_VOICE)
 
 
-async def build_services() -> tuple[LLMService, MicrophoneSTT, TTSService]:
-    """Build the cloud services the voice loop runs on, from the settings.
-
-    Returns:
-        The narrator model, the speech recognizer and the speech synthesizer.
-    """
-    llm = AzureOpenAIService(
-        api_key=settings.azure_openai_api_key,
-        endpoint=settings.azure_openai_endpoint,
-        deployment=settings.azure_openai_deployment,
-        api_version=settings.azure_openai_api_version,
-        timeout=settings.llm_timeout_seconds,
-        max_retries=settings.llm_max_retries,
-    )
-    stt = AzureSpeechSTTService(
-        key=settings.azure_speech_key,
-        region=settings.azure_speech_region,
-        language="en-US",
-    )
-    tts = _build_tts()
-    if hasattr(tts, "warmup"):
-        logger.info("[TTS] Pre-warming synthesizer connections...")
-        await asyncio.get_event_loop().run_in_executor(None, tts.warmup)
-    return llm, stt, tts
-
-
 async def voice_loop(
     scenario_path: Path,
     llm: LLMService,
@@ -309,7 +264,7 @@ async def voice_loop(
     tts: TTSService,
     intent_llm: LLMService | None = None,
     journal_path: Path | None = None,
-    wait_after_seconds: float | None = None,
+    engine_options: dict[str, Any] | None = None,
 ) -> None:
     """Play a scenario by voice until an end node, a quit word or Ctrl+C.
 
@@ -325,8 +280,8 @@ async def voice_loop(
         intent_llm: The intent model, or None for the offline word matcher.
         journal_path: A JSONL file to write every turn to, or None. It holds
             the players' lines in full; keep it outside the repository.
-        wait_after_seconds: Seconds without a first narrated sentence before
-            the scenario's ``wait_line`` is said, or None to never say it.
+        engine_options: Further keyword arguments for ``GaldrEngine``: the
+            runtime profile's values from ``Services.engine_options``.
     """
     # Initialize Engine: NullTTS prevents double-billing on synthesize()
     scenario = Scenario.load_from_file(scenario_path)
@@ -336,7 +291,7 @@ async def voice_loop(
         tts=_NullTTS(),
         intent_llm=intent_llm,
         journal=TurnJournal(journal_path) if journal_path else None,
-        wait_after_seconds=wait_after_seconds,
+        **(engine_options or {}),
     )
 
     async def sink(segment: Segment, stream: AsyncIterator[str] | None) -> None:
@@ -442,22 +397,24 @@ async def voice_loop(
     logger.info("Session ended.")
 
 
-async def _run(scenario_path: Path, journal_path: Path | None = None) -> None:
-    """Build the cloud services from the settings and play the scenario.
-
-    The narrator model doubles as the intent model when Azure is configured;
-    otherwise the engine matches intent offline.
+async def _run(scenario_path: Path, journal_path: Path | None, profile: RuntimeProfile) -> None:
+    """Build the services a runtime profile names and play the scenario.
 
     Args:
         scenario_path: The scenario JSON.
         journal_path: A JSONL file for the turn journal, or None.
+        profile: The runtime profile; it has speech recognition.
     """
-    llm, stt, tts = await build_services()
+    services = build_services(profile)
+    assert services.stt is not None
+    if hasattr(services.tts, "warmup"):
+        logger.info("[TTS] Pre-warming synthesizer connections...")
+        await asyncio.get_event_loop().run_in_executor(None, services.tts.warmup)
     await voice_loop(
-        scenario_path, llm, stt, tts,
-        intent_llm=llm if settings.use_azure else None,
+        scenario_path, services.narrate, services.stt, services.tts,
+        intent_llm=services.intent,
         journal_path=journal_path,
-        wait_after_seconds=settings.wait_line_after_seconds,
+        engine_options=services.engine_options(),
     )
 
 
@@ -480,14 +437,27 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="Write every turn to this JSONL file (holds the players' lines in full)",
     )
+    parser.add_argument(
+        "--profile",
+        default="azure",
+        help="runtime profile: a name in config/runtime or a .yaml path (default: azure)",
+    )
     args = parser.parse_args(argv)
     scenario_path = args.scenario.expanduser().resolve()
     if not scenario_path.is_file():
         parser.error(f"scenario file not found: {scenario_path}")
+    try:
+        profile = load_profile(args.profile)
+    except PackageError as exc:
+        parser.error(str(exc))
+    if profile.speech.recognition is None:
+        parser.error(f"the runtime profile '{args.profile}' has no speech recognition")
 
     try:
         journal_path = args.journal.expanduser().resolve() if args.journal else None
-        asyncio.run(_run(scenario_path, journal_path))
+        asyncio.run(_run(scenario_path, journal_path, profile))
+    except MissingKeyError as exc:
+        parser.exit(2, f"{parser.prog}: error: {exc}\n")
     except KeyboardInterrupt:
         print("\n[interrupted]")
 

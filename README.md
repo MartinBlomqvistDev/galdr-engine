@@ -170,18 +170,20 @@ pip install -e ".[azure,elevenlabs,audio,dev]"
 # or pinned: pip install -r requirements-lock.txt, then pip install -e . --no-deps
 
 # Text runner: galdr play takes a game package folder, its build/compiled.json or a
-# format 1 scenario file. No audio and no keys with the default mock model. Each line
+# format 1 scenario file. No audio and no keys with the default mock profile. Each line
 # is one turn; "Name: line" sets the speaker; a quit word from the game's language
 # package (quit in English, sluta in Swedish) ends the session. --show-direction
 # prints every request the narrator model would get, each --mock-reply "text" gives
 # the mock narrator's next reply word for word, and --journal writes every turn to a
-# JSONL file. --llm azure or --llm openai uses the keys in app/.env. The runner's own
-# lines come from the game's language package.
+# JSONL file. --profile azure (or eu, local, or the path to a profile file) runs on
+# another runtime profile in config/runtime, with its keys in app/.env. The runner's
+# own lines come from the game's language package.
 galdr play packages/games/calloused --seed 7 --show-direction
 galdr play packages/games/fixture_ship --seed 7
 galdr play app/scenarios/calloused_prologue.json --seed 7
 
-# Voice loop: needs Azure keys in app/.env and a microphone.
+# Voice loop: runs on the azure runtime profile unless --profile names another with
+# speech recognition. Needs the profile's keys in app/.env and a microphone.
 python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
 
 # Game packages (format 2): check a package and write its build/compiled.json,
@@ -204,16 +206,16 @@ python -m pytest app/tests
 
 From `app/` the same commands work without installing the `galdr` command: `python -m galdr.cli play ../packages/games/calloused --seed 7`, `python -m galdr.cli validate ../packages/games/fixture_ship`, `python -m pytest tests`.
 
-The FastAPI server runs from `app/` and needs `SCENARIO_PATH` in `app/.env` or the environment:
+The FastAPI server runs from `app/` and needs `SCENARIO_PATH` and `RUNTIME_PROFILE` in `app/.env` or the environment:
 
 ```bash
 cd app
-SCENARIO_PATH=scenarios/calloused_prologue.json uvicorn galdr.main:app --reload
+SCENARIO_PATH=scenarios/calloused_prologue.json RUNTIME_PROFILE=mock uvicorn galdr.main:app --reload
 # Browser client: http://127.0.0.1:8000    API docs: http://127.0.0.1:8000/docs
 # REST: /api/v1/health, /api/v1/sessions, /api/v1/sessions/{id}/input, ...
 ```
 
-uvicorn listens on 127.0.0.1:8000 unless `--host` and `--port` say otherwise. The server has no authentication. Without keys it starts in offline mode: actions match offline and written openings are returned. Every call to the model or to speech fails and is logged.
+uvicorn listens on 127.0.0.1:8000 unless `--host` and `--port` say otherwise. The server has no authentication. On the `mock` profile it makes no network call: actions match offline, written openings are returned and the mock narrator answers the rest. A profile that needs a key which is not in `app/.env` stops the start with the key's name.
 
 ---
 

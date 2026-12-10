@@ -33,7 +33,7 @@ Act 1 (overland travel to The Cleft, Lo as guide) is in design.
 From the repository root:
 
 ```bash
-# Voice: Azure credentials in app/.env and a microphone.
+# Voice: the azure runtime profile, its keys in app/.env, and a microphone.
 python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
 
 # Text, without keys or audio, on the mock narrator: from the package or the scenario file.

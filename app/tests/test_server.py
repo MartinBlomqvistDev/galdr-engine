@@ -231,3 +231,37 @@ def test_an_engine_error_is_answered_over_rest_and_websocket(monkeypatch):
         ws.send_json({"type": "text", "text": "go"})
         said = ws.receive_json()
     assert entered == said == {"type": "error", "code": "node_not_found"}
+
+
+def test_server_refuses_to_start_without_a_runtime_profile(monkeypatch):
+    import pytest
+
+    from galdr import main
+    from galdr.config import settings
+
+    monkeypatch.setattr(settings, "runtime_profile", None)
+    with pytest.raises(RuntimeError, match="RUNTIME_PROFILE is not set"):
+        main.load_runtime_profile()
+
+
+def test_the_server_runs_on_the_profile_it_is_given(monkeypatch):
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+
+    from galdr import main
+    from galdr.config import settings
+    from galdr.runtime.providers import SilentTTS
+    from galdr.services.mock_service import MockAIService
+
+    app_dir = Path(__file__).resolve().parents[1]
+    monkeypatch.setattr(settings, "scenario_path", app_dir / "scenarios" / "calloused_prologue.json")
+    monkeypatch.setattr(settings, "runtime_profile", "mock")
+    monkeypatch.setattr(main, "engine", None)
+    with TestClient(main.app) as client:
+        engine = main.engine
+        assert engine is not None
+        assert isinstance(engine.llm, MockAIService) and engine.intent_llm is None
+        assert isinstance(engine.tts, SilentTTS)
+        sid = client.post("/api/v1/sessions", json={"character_name": "T"}).json()["session_id"]
+        assert client.post(f"/api/v1/sessions/{sid}/enter").status_code == 200

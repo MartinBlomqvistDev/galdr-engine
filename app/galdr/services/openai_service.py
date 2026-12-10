@@ -8,26 +8,42 @@ logger = logging.getLogger(__name__)
 
 class OpenAIService(LLMService, TTSService, STTService):
     def __init__(
-        self, api_key: str, model: str = "gpt-4o", timeout: float = 30.0, max_retries: int = 1
+        self,
+        api_key: str,
+        model: str,
+        *,
+        timeout: float,
+        max_retries: int,
+        temperature: float,
+        max_tokens: int,
+        base_url: str | None = None,
     ):
-        """Create the client.
+        """Create the client. Every value but the key comes from the runtime profile.
 
         Args:
-            api_key: The OpenAI key.
+            api_key: The OpenAI key, or any text for a local server without keys.
             model: The chat model.
             timeout: Seconds before a call is given up (the SDK default is 600 s).
             max_retries: Retries after a failed call.
+            temperature: The sampling temperature of a call that sets none.
+            max_tokens: The token limit of a call that sets none.
+            base_url: The address of a server with the OpenAI API, such as
+                Ollama; None is OpenAI itself.
         """
-        self._client = AsyncOpenAI(api_key=api_key, timeout=timeout, max_retries=max_retries)
+        self._client = AsyncOpenAI(
+            api_key=api_key, base_url=base_url, timeout=timeout, max_retries=max_retries
+        )
         self.model = model
+        self.temperature = temperature
+        self.max_tokens = max_tokens
 
     async def generate_text(self, messages: list[dict[str, str]], **kwargs) -> str:
         try:
             response = await self._client.chat.completions.create(
                 model=kwargs.get("model", self.model),
                 messages=messages,
-                max_tokens=kwargs.get("max_tokens", 500),
-                temperature=kwargs.get("temperature", 0.8),
+                max_tokens=kwargs.get("max_tokens", self.max_tokens),
+                temperature=kwargs.get("temperature", self.temperature),
             )
             return response.choices[0].message.content or ""
         except Exception as e:
@@ -53,8 +69,8 @@ class OpenAIService(LLMService, TTSService, STTService):
             stream = await self._client.chat.completions.create(
                 model=kwargs.get("model", self.model),
                 messages=messages,
-                max_tokens=kwargs.get("max_tokens", 500),
-                temperature=kwargs.get("temperature", 0.8),
+                max_tokens=kwargs.get("max_tokens", self.max_tokens),
+                temperature=kwargs.get("temperature", self.temperature),
                 stream=True,
                 stream_options={"include_usage": True},
             )

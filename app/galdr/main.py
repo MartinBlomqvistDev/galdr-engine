@@ -1,6 +1,7 @@
 """GALDR Engine: FastAPI application entry point.
 
-Run from ``app/`` with ``SCENARIO_PATH`` set in ``app/.env`` or the environment:
+Run from ``app/`` with ``SCENARIO_PATH`` and ``RUNTIME_PROFILE`` set in
+``app/.env`` or the environment:
     uvicorn galdr.main:app --reload
 
 Or, with HOST, PORT and DEBUG from the settings:
@@ -24,8 +25,8 @@ from galdr.api.websocket import handle_websocket
 from galdr.config import settings
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
-from galdr.services.openai_service import OpenAIService
-from galdr.services.azure_service import AzureOpenAIService, AzureSpeechTTSService
+from galdr.runtime.profiles import RuntimeProfile, load_profile
+from galdr.runtime.providers import build_services
 
 logging.basicConfig(
     level=logging.DEBUG if settings.debug else logging.INFO,
@@ -58,53 +59,45 @@ def load_scenario() -> Scenario:
     return Scenario.load_from_file(scenario_path)
 
 
+def load_runtime_profile() -> RuntimeProfile:
+    """Load the runtime profile named by the ``RUNTIME_PROFILE`` setting.
+
+    Returns:
+        The loaded profile.
+
+    Raises:
+        RuntimeError: If ``RUNTIME_PROFILE`` is not set.
+        PackageError: If the profile cannot be loaded.
+    """
+    if settings.runtime_profile is None:
+        raise RuntimeError(
+            "RUNTIME_PROFILE is not set. Name a profile in config/runtime or give the path "
+            "to one in app/.env or the environment, e.g. RUNTIME_PROFILE=mock"
+        )
+    return load_profile(settings.runtime_profile)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global engine
     logger.info("=== GALDR Engine starting ===")
     scenario = load_scenario()
 
-    # Service initialization (Dependency Injection)
-    if settings.use_azure:
-        logger.info("Azure mode: using AzureOpenAIService + AzureSpeechTTSService")
-        llm_service = AzureOpenAIService(
-            api_key=settings.azure_openai_api_key,
-            endpoint=settings.azure_openai_endpoint,
-            deployment=settings.azure_openai_deployment,
-            api_version=settings.azure_openai_api_version,
-            timeout=settings.llm_timeout_seconds,
-            max_retries=settings.llm_max_retries,
-        )
-        tts_service = AzureSpeechTTSService(
-            key=settings.azure_speech_key,
-            region=settings.azure_speech_region,
-        )
-    else:
-        logger.info("OpenAI mode: using OpenAIService")
-        ai_service = OpenAIService(
-            api_key=settings.openai_api_key,
-            model=settings.openai_model,
-            timeout=settings.llm_timeout_seconds,
-            max_retries=settings.llm_max_retries,
-        )
-        llm_service = ai_service
-        tts_service = ai_service
-
-    has_model = settings.use_azure or bool(settings.openai_api_key)
+    profile = load_runtime_profile()
+    services = build_services(profile, settings)
     engine = GaldrEngine(
         scenario=scenario,
-        llm=llm_service,
-        tts=tts_service,
-        intent_llm=llm_service if has_model else None,
+        llm=services.narrate,
+        tts=services.tts,
+        intent_llm=services.intent,
+        **services.engine_options(),
     )
     set_engine(engine)
 
     logger.info(f"Scenario loaded: {scenario.title} ({len(scenario.nodes)} nodes)")
+    logger.info("Runtime profile: %s", settings.runtime_profile)
     logger.info(f"API: http://{settings.host}:{settings.port}")
     logger.info(f"Docs: http://{settings.host}:{settings.port}/docs")
-
-    if not settings.use_azure and not settings.openai_api_key:
-        logger.warning("No API keys found — running in offline mode (scripted responses, no TTS)")
 
     yield
 

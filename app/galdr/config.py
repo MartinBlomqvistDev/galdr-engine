@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     # The scenario the server plays. Required to start the server; a relative
     # path is resolved against the working directory.
     scenario_path: Path | None = None
+    # The runtime profile the server runs on: a name in config/runtime (mock,
+    # azure, eu, local) or the path to a profile file. Required to start the
+    # server.
+    runtime_profile: str | None = None
 
     # Database
     database_url: str = ""

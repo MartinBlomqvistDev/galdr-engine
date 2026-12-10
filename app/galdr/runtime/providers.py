@@ -1,0 +1,191 @@
+"""The one factory that builds the services the engine runs on, from a runtime profile.
+
+``build_services(profile)`` is the only place that chooses a provider class.
+The voice loop, the server and the text runner call it and never build a
+model or speech client themselves. A provider's module is imported only when
+the profile names it, so the mock profile imports no Azure, OpenAI or
+ElevenLabs code and opens no network connection.
+
+Keys are read from ``app/.env`` through ``galdr.config.Settings``; a profile
+that needs a key which is not there stops with the name of the key.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Protocol
+
+from galdr.runtime.profiles import ModelRole, RuntimeProfile, Synthesis
+from galdr.services.interfaces import LLMService, TTSService, VoiceParams
+from galdr.services.mock_service import MockAIService
+
+if TYPE_CHECKING:
+    from galdr.config import Settings
+
+
+class MissingKeyError(RuntimeError):
+    """The profile names a provider whose key is not in ``app/.env``."""
+
+
+class MicrophoneSTT(Protocol):
+    """A speech recognizer that listens on the microphone for one line."""
+
+    async def listen_from_mic(self) -> str:
+        """Listen until the player stops speaking.
+
+        Returns:
+            The recognized line, or an empty string when nothing was heard.
+        """
+        ...
+
+
+class SilentTTS:
+    """The synthesizer of a profile without speech: every text is silence."""
+
+    async def synthesize(self, text: str, params: VoiceParams) -> bytes:
+        return b""
+
+
+@dataclass
+class Services:
+    """What a profile runs on.
+
+    Attributes:
+        profile: The profile the services were built from.
+        narrate: The narrator model.
+        intent: The intent model, or None for the offline word matcher.
+        tts: The speech synthesizer; silent when the profile has none.
+        stt: The speech recognizer, or None when the profile has none.
+    """
+
+    profile: RuntimeProfile
+    narrate: LLMService
+    intent: LLMService | None
+    tts: TTSService
+    stt: MicrophoneSTT | None
+
+    def engine_options(self) -> dict[str, Any]:
+        """The profile's values for ``GaldrEngine``, other than the services.
+
+        Returns:
+            Keyword arguments for ``GaldrEngine``.
+        """
+        return {"wait_after_seconds": self.profile.narration.wait_line_after_seconds}
+
+
+def _needs_keys(profile: RuntimeProfile) -> bool:
+    """Whether any service the profile names calls out, and so may need a key."""
+    roles = (profile.roles.narrate, profile.roles.intent)
+    return (
+        any(role is not None and role.provider != "mock" for role in roles)
+        or profile.speech.synthesis is not None
+        or profile.speech.recognition is not None
+    )
+
+
+def _require(settings: Settings, names: tuple[str, ...], what: str) -> None:
+    missing = [name.upper() for name in names if not getattr(settings, name)]
+    if missing:
+        raise MissingKeyError(f"{what} needs {' and '.join(missing)} in app/.env")
+
+
+def _model(role: ModelRole, name: str, settings: Settings | None) -> LLMService:
+    """Build the client for one model role; the mock reads no key."""
+    if role.provider == "mock":
+        return MockAIService()
+    assert settings is not None
+    assert role.model and role.sampling and role.timeout_seconds and role.max_retries is not None
+    what = f"the {name} role ({role.provider})"
+    common = {
+        "timeout": role.timeout_seconds,
+        "max_retries": role.max_retries,
+        "temperature": role.sampling.temperature,
+        "max_tokens": role.sampling.max_tokens,
+    }
+    if role.provider == "azure_openai":
+        _require(settings, ("azure_openai_api_key", "azure_openai_endpoint"), what)
+        from galdr.services.azure_service import AzureOpenAIService
+
+        assert role.api_version is not None
+        return AzureOpenAIService(
+            api_key=settings.azure_openai_api_key,
+            endpoint=settings.azure_openai_endpoint,
+            deployment=role.model,
+            api_version=role.api_version,
+            **common,
+        )
+    from galdr.services.openai_service import OpenAIService
+
+    if role.base_url is None:
+        _require(settings, ("openai_api_key",), what)
+    # A local server takes any key; the client refuses to start without one.
+    key = settings.openai_api_key or "local"
+    return OpenAIService(api_key=key, model=role.model, base_url=role.base_url, **common)
+
+
+def _synthesis(
+    synthesis: Synthesis | None, reverb: bool, settings: Settings | None
+) -> TTSService:
+    """Build the speech synthesizer, or a silent one."""
+    if synthesis is None:
+        return SilentTTS()
+    assert settings is not None
+    what = f"speech synthesis ({synthesis.provider})"
+    if synthesis.provider == "azure_speech":
+        _require(settings, ("azure_speech_key",), what)
+        from galdr.services.azure_service import AzureSpeechTTSService
+
+        assert synthesis.region is not None
+        return AzureSpeechTTSService(
+            key=settings.azure_speech_key, region=synthesis.region, reverb=reverb
+        )
+    _require(settings, ("elevenlabs_api_key",), what)
+    from galdr.services.elevenlabs_service import ElevenLabsTTSService
+
+    assert synthesis.voice and synthesis.model and synthesis.output_format
+    return ElevenLabsTTSService(
+        api_key=settings.elevenlabs_api_key,
+        voice_id=synthesis.voice,
+        model=synthesis.model,
+        output_format=synthesis.output_format,
+        reverb=reverb,
+    )
+
+
+def build_services(
+    profile: RuntimeProfile, settings: Settings | None = None, stt_language: str = "en-US"
+) -> Services:
+    """Build every service a profile names.
+
+    Args:
+        profile: The runtime profile.
+        settings: The keys from ``app/.env``; None reads them when a provider
+            needs one, and never for the mock profile.
+        stt_language: The speech recognizer's language, such as ``en-US``.
+
+    Returns:
+        The narrator, the intent model, the speech synthesizer and the speech
+        recognizer, each as the profile names it.
+
+    Raises:
+        MissingKeyError: A provider's key is not in ``app/.env``.
+    """
+    if settings is None and _needs_keys(profile):
+        from galdr.config import Settings
+
+        settings = Settings()
+    narrate = _model(profile.roles.narrate, "narrate", settings)
+    intent = profile.roles.intent
+    intent_model = _model(intent, "intent", settings) if intent is not None else None
+    tts = _synthesis(profile.speech.synthesis, profile.audio.reverb, settings)
+    stt: MicrophoneSTT | None = None
+    recognition = profile.speech.recognition
+    if recognition is not None:
+        assert settings is not None
+        _require(settings, ("azure_speech_key",), f"speech recognition ({recognition.provider})")
+        from galdr.services.azure_service import AzureSpeechSTTService
+
+        stt = AzureSpeechSTTService(
+            key=settings.azure_speech_key, region=recognition.region, language=stt_language
+        )
+    return Services(profile=profile, narrate=narrate, intent=intent_model, tts=tts, stt=stt)

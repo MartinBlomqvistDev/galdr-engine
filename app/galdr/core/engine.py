@@ -1482,8 +1482,6 @@ class GaldrEngine:
         try:
             raw = await self.intent_llm.generate_text(
                 messages=[{"role": "user", "content": prompt}],
-                max_tokens=20,
-                temperature=0,
             )
         except Exception as e:
             logger.error(f"Intent recognition failed: {e}")

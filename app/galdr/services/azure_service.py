@@ -21,7 +21,6 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from openai import AsyncAzureOpenAI
-from galdr.config import settings
 from galdr.services.interfaces import LLMService, LLMUsage, TTSService, STTService, VoiceParams
 
 if TYPE_CHECKING:
@@ -38,11 +37,14 @@ class AzureOpenAIService:
         api_key: str,
         endpoint: str,
         deployment: str,
-        api_version: str = "2025-01-01-preview",
-        timeout: float = 30.0,
-        max_retries: int = 1,
+        *,
+        api_version: str,
+        timeout: float,
+        max_retries: int,
+        temperature: float,
+        max_tokens: int,
     ) -> None:
-        """Create the client.
+        """Create the client. Every value but the key and endpoint comes from the runtime profile.
 
         Args:
             api_key: The Azure OpenAI key.
@@ -52,6 +54,8 @@ class AzureOpenAIService:
             timeout: Seconds before a call is given up. The SDK's own default
                 is 600 s, which would leave the table silent for minutes.
             max_retries: Retries after a failed call.
+            temperature: The sampling temperature of a call that sets none.
+            max_tokens: The token limit of a call that sets none.
         """
         self._client = AsyncAzureOpenAI(
             api_key=api_key,
@@ -61,10 +65,12 @@ class AzureOpenAIService:
             max_retries=max_retries,
         )
         self.deployment = deployment
+        self.temperature = temperature
+        self.max_tokens = max_tokens
 
     async def generate_text(self, messages: list[Any], **kwargs) -> str:
-        max_tokens = kwargs.get("max_tokens", 250)
-        temperature = kwargs.get("temperature", 0.8)
+        max_tokens = kwargs.get("max_tokens", self.max_tokens)
+        temperature = kwargs.get("temperature", self.temperature)
         t0 = time.perf_counter()
         try:
             response = await self._client.chat.completions.create(
@@ -94,8 +100,8 @@ class AzureOpenAIService:
         The stream asks for usage, so the last event carries the token counts,
         which are yielded as one ``LLMUsage`` after the text.
         """
-        max_tokens = kwargs.get("max_tokens", 250)
-        temperature = kwargs.get("temperature", 0.8)
+        max_tokens = kwargs.get("max_tokens", self.max_tokens)
+        temperature = kwargs.get("temperature", self.temperature)
         t0 = time.perf_counter()
         first_token = True
         try:
@@ -172,9 +178,17 @@ class AzureSpeechTTSService:
     }
     _DEFAULT_VOICE = _NARRATOR
 
-    def __init__(self, key: str, region: str) -> None:
+    def __init__(self, key: str, region: str, *, reverb: bool) -> None:
+        """Create the synthesizer.
+
+        Args:
+            key: The Azure Speech key.
+            region: The Azure Speech region.
+            reverb: Add the voice's reverb before playback (the profile's ``audio.reverb``).
+        """
         self._key = key
         self._region = region
+        self.reverb = reverb
         # Cached synthesizers — avoids WebSocket reconnect overhead (~3-5s) on each call.
         self._speaker_synth = None
         self._bytes_synth = None
@@ -273,7 +287,7 @@ class AzureSpeechTTSService:
         voice = self._VOICE_MAP.get(params.style, self._DEFAULT_VOICE)
         t0 = time.perf_counter()
         loop = asyncio.get_event_loop()
-        if settings.reverb_processing_enabled and params.reverb > 0.0:
+        if self.reverb and params.reverb > 0.0:
             import numpy as np
             import sounddevice as sd
             from galdr.utils.audio import apply_reverb
@@ -328,7 +342,7 @@ class AzureSpeechTTSService:
 
         speak_done = threading.Event()
 
-        if settings.reverb_processing_enabled and reverb > 0.0:
+        if self.reverb and reverb > 0.0:
             import sounddevice as sd
             from galdr.utils.audio import apply_reverb, wav_bytes_to_pcm_int16
             wav = self._synth_to_bytes(ssml)
