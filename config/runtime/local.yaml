@@ -1,0 +1,44 @@
+# Runtime profile: a model server on this machine with the OpenAI API, such
+# as Ollama (http://localhost:11434/v1) or llama-server. No key and no cost.
+# There is no local speech yet, so the profile plays as text (galdr play).
+# Set model to the name the server knows the model by.
+# Every field is described in Calloused_game/SCENARIO_AUTHORING_GUIDE.md.
+schema: galdr/runtime@1
+residency: eu
+roles:
+  narrate:
+    provider: openai
+    model: gemma4:12b
+    base_url: http://localhost:11434/v1
+    sampling:
+      temperature: 0.8
+      max_tokens: 250
+    timeout_seconds: 60
+    max_retries: 0
+  intent:
+    provider: openai
+    model: gemma4:12b
+    base_url: http://localhost:11434/v1
+    sampling:
+      temperature: 0
+      max_tokens: 20
+    timeout_seconds: 60
+    max_retries: 0
+speech:
+  synthesis: null
+  recognition: null
+narration:
+  token_floor: 80
+  wait_line_after_seconds: 4.0
+ambient:
+  timeout_seconds: 3.0
+  cache_seconds: 600
+audio:
+  reverb: false
+prices:
+  as_of: 2026-11-27
+  currency: USD
+  sek_per_unit: 10.2291
+  models:
+    gemma4:12b: {input: 0, cached_input: 0, output: 0}
+  speech: {}

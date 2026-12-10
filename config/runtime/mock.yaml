@@ -1,0 +1,28 @@
+# Runtime profile: the mock. No keys, no network, no cost.
+# The narrator is the mock model, which answers with written replies or a
+# fixed line; the offline word matcher alone resolves player input. There is
+# no sound and no listening, so the voice loop cannot use this profile.
+# Every field is described in Calloused_game/SCENARIO_AUTHORING_GUIDE.md.
+schema: galdr/runtime@1
+residency: any
+roles:
+  narrate:
+    provider: mock
+  intent: null
+speech:
+  synthesis: null
+  recognition: null
+narration:
+  token_floor: 80
+  wait_line_after_seconds: 4.0
+ambient:
+  timeout_seconds: 3.0
+  cache_seconds: 600
+audio:
+  reverb: false
+prices:
+  as_of: 2026-11-27
+  currency: USD
+  sek_per_unit: 10.2291
+  models: {}
+  speech: {}

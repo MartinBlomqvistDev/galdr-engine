@@ -1,0 +1,52 @@
+# Runtime profile: every service keeps its data in the EU (decision 26).
+# Azure OpenAI must run Data Zone EU deployments: the profile cannot check
+# that, so name only such deployments here. Azure AI Speech runs in
+# swedencentral. Keys and the Azure OpenAI endpoint are read from app/.env.
+# Every field is described in Calloused_game/SCENARIO_AUTHORING_GUIDE.md.
+schema: galdr/runtime@1
+residency: eu
+roles:
+  narrate:
+    provider: azure_openai
+    model: gpt-4o            # a Data Zone EU deployment
+    api_version: 2025-01-01-preview
+    sampling:
+      temperature: 0.8
+      max_tokens: 250
+    timeout_seconds: 30
+    max_retries: 1
+  intent:
+    provider: azure_openai
+    model: gpt-4o
+    api_version: 2025-01-01-preview
+    sampling:
+      temperature: 0
+      max_tokens: 20
+    timeout_seconds: 30
+    max_retries: 1
+speech:
+  synthesis:
+    provider: azure_speech
+    region: swedencentral
+  recognition:
+    provider: azure_speech
+    region: swedencentral
+narration:
+  token_floor: 80
+  wait_line_after_seconds: 4.0
+ambient:
+  timeout_seconds: 3.0
+  cache_seconds: 600
+audio:
+  reverb: true
+prices:
+  # List prices read 2026-11-27 (plan appendix D). Data Zone EU costs more,
+  # an estimated 10 to 20 percent that Azure's price page did not show; it
+  # is not in these figures.
+  as_of: 2026-11-27
+  currency: USD
+  sek_per_unit: 10.2291
+  models:
+    gpt-4o: {input: 2.50, cached_input: 1.25, output: 10.00}
+  speech:
+    azure_speech: {synthesis_per_million_chars: 15.0, recognition_per_hour: 1.00}

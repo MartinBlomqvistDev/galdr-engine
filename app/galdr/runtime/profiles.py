@@ -1,0 +1,391 @@
+"""The runtime profile: which provider and model plays each role on this machine.
+
+A runtime profile is a YAML file under ``config/runtime/`` in the
+repository: ``mock.yaml``, ``azure.yaml``, ``local.yaml`` and ``eu.yaml``
+ship with the engine. It names the provider and model for each model role
+(``narrate`` and ``intent``), the speech services, the sampling, the time
+limits, the narration and ambient values that depend on the machine rather
+than on the game, and a price table with the date it was read. Keys are never
+in a profile: they stay in ``app/.env`` (``galdr.config``).
+
+``build_services`` in ``galdr.runtime.providers`` turns a profile into the
+services the engine runs on. A profile is loaded with the same safe YAML
+loader as a game package, so an unknown or misspelt key stops the load with
+the file, the line and the closest valid key.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+
+from pydantic import ConfigDict, Field, model_validator
+
+from galdr.pkg.loader import PackageError, PackageIssue, load_yaml_file, validate_doc
+from galdr.pkg.schemas import StrictModel
+
+PROFILE_ROOT = Path(__file__).resolve().parents[3] / "config" / "runtime"
+
+# Providers a model role can name. ``mock`` makes no network call.
+ModelProvider = Literal["mock", "azure_openai", "openai"]
+# Providers the speech roles can name.
+SynthesisProvider = Literal["azure_speech", "elevenlabs"]
+RecognitionProvider = Literal["azure_speech"]
+
+# Hosts a server on this machine answers on; such a server keeps data local.
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+# Providers that can keep data in the EU (decision 26). ``azure_openai`` only
+# with Data Zone EU deployments, which the profile cannot check.
+_EU_MODEL_PROVIDERS = frozenset({"mock", "azure_openai"})
+_EU_SPEECH_PROVIDERS = frozenset({"azure_speech"})
+
+Seconds = Annotated[float, Field(gt=0)]
+
+
+class Sampling(StrictModel):
+    """How a model samples its answer.
+
+    Attributes:
+        temperature: The sampling temperature; 0 for a fixed choice.
+        max_tokens: The most tokens an answer may have when the engine does
+            not set a limit itself. The narrator's limit follows the scene's
+            word cap; the intent answer uses this one.
+    """
+
+    temperature: float = Field(ge=0, le=2)
+    max_tokens: int = Field(gt=0)
+
+
+class ModelRole(StrictModel):
+    """The provider, model and limits for one model role.
+
+    Attributes:
+        provider: ``mock`` (no network), ``azure_openai`` or ``openai``. The
+            ``openai`` provider also reaches a server with the same API, such
+            as Ollama or llama-server, through ``base_url``.
+        model: The model, or for ``azure_openai`` the deployment name.
+            Required except for ``mock``.
+        base_url: The API address for ``openai``; empty means OpenAI itself.
+            The Azure endpoint stays in ``app/.env`` because it names the
+            resource.
+        api_version: The Azure OpenAI API version. Required for
+            ``azure_openai`` and refused for the others.
+        sampling: Temperature and default token limit. Required except for
+            ``mock``.
+        timeout_seconds: Seconds before a call is given up. Required except
+            for ``mock``.
+        max_retries: Retries after a failed call. Required except for ``mock``.
+    """
+
+    provider: ModelProvider
+    model: str | None = Field(default=None, min_length=1)
+    base_url: str | None = Field(default=None, min_length=1)
+    api_version: str | None = Field(default=None, min_length=1)
+    sampling: Sampling | None = None
+    timeout_seconds: Seconds | None = None
+    max_retries: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _fields_fit_the_provider(self) -> ModelRole:
+        if self.provider == "mock":
+            given = [
+                name for name in ("model", "base_url", "api_version", "sampling",
+                                  "timeout_seconds", "max_retries")
+                if getattr(self, name) is not None
+            ]
+            if given:
+                raise ValueError(
+                    f"the mock makes no call, so it takes no {', '.join(given)}"
+                )
+            return self
+        missing = [
+            name for name in ("model", "sampling", "timeout_seconds", "max_retries")
+            if getattr(self, name) is None
+        ]
+        if self.provider == "azure_openai" and self.api_version is None:
+            missing.append("api_version")
+        if missing:
+            raise ValueError(f"{self.provider} needs {', '.join(missing)}")
+        if self.provider != "azure_openai" and self.api_version is not None:
+            raise ValueError("only azure_openai takes api_version")
+        if self.provider != "openai" and self.base_url is not None:
+            raise ValueError(
+                "only openai takes base_url; the Azure endpoint is AZURE_OPENAI_ENDPOINT in app/.env"
+            )
+        return self
+
+    @property
+    def is_local(self) -> bool:
+        """Whether the role runs without data leaving this machine."""
+        if self.provider == "mock":
+            return True
+        if self.base_url is None:
+            return False
+        return (urlsplit(self.base_url).hostname or "") in _LOCAL_HOSTS
+
+
+class ModelRoles(StrictModel):
+    """The model for each role.
+
+    Attributes:
+        narrate: The narrator.
+        intent: The model that matches a player's free line to an action.
+            ``null`` lets the engine's offline word matcher alone decide.
+    """
+
+    narrate: ModelRole
+    intent: ModelRole | None
+
+
+class Synthesis(StrictModel):
+    """The speech synthesizer.
+
+    Attributes:
+        provider: ``azure_speech`` or ``elevenlabs``.
+        region: The Azure Speech region. Required for ``azure_speech``.
+        model: The ElevenLabs model. Required for ``elevenlabs``.
+        voice: The ElevenLabs voice id. Required for ``elevenlabs``.
+        output_format: The ElevenLabs output format, such as ``pcm_16000``.
+            Required for ``elevenlabs``.
+    """
+
+    provider: SynthesisProvider
+    region: str | None = Field(default=None, min_length=1)
+    model: str | None = Field(default=None, min_length=1)
+    voice: str | None = Field(default=None, min_length=1)
+    output_format: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _fields_fit_the_provider(self) -> Synthesis:
+        own = {"azure_speech": ("region",), "elevenlabs": ("model", "voice", "output_format")}
+        needed = own[self.provider]
+        missing = [name for name in needed if getattr(self, name) is None]
+        if missing:
+            raise ValueError(f"{self.provider} needs {', '.join(missing)}")
+        foreign = [
+            name for names in own.values() for name in names
+            if name not in needed and getattr(self, name) is not None
+        ]
+        if foreign:
+            raise ValueError(f"{self.provider} takes no {', '.join(foreign)}")
+        return self
+
+
+class Recognition(StrictModel):
+    """The speech recognizer.
+
+    Attributes:
+        provider: ``azure_speech``.
+        region: The Azure Speech region.
+    """
+
+    provider: RecognitionProvider
+    region: str = Field(min_length=1)
+
+
+class Speech(StrictModel):
+    """The speech services. ``null`` means none: no sound, or no listening.
+
+    Attributes:
+        synthesis: The speech synthesizer, or ``null`` for silence.
+        recognition: The speech recognizer, or ``null``. The voice loop
+            needs one.
+    """
+
+    synthesis: Synthesis | None
+    recognition: Recognition | None
+
+
+class Narration(StrictModel):
+    """Values around the narrator's answer.
+
+    Attributes:
+        token_floor: The narrator's token limit is never below this, however
+            short the scene's word cap.
+        wait_line_after_seconds: Seconds without a first narrated sentence
+            before the scenario's ``wait_line`` is said; ``null`` never says it.
+    """
+
+    token_floor: int = Field(gt=0)
+    wait_line_after_seconds: Seconds | None
+
+
+class Ambient(StrictModel):
+    """The outside services behind a game's ``sources`` (daylight and weather).
+
+    Attributes:
+        timeout_seconds: Seconds before a request to such a service is given up.
+        cache_seconds: How long an answer, or a failure, is kept.
+    """
+
+    timeout_seconds: Seconds
+    cache_seconds: Seconds
+
+
+class Audio(StrictModel):
+    """Sound on this machine.
+
+    Attributes:
+        reverb: Add the voice's reverb to synthesised speech before it plays.
+    """
+
+    reverb: bool
+
+
+class TokenPrice(StrictModel):
+    """A model's list price per million tokens, in the table's currency."""
+
+    input: float = Field(ge=0)
+    cached_input: float = Field(ge=0)
+    output: float = Field(ge=0)
+
+
+class SpeechPrice(StrictModel):
+    """A speech provider's list prices, in the table's currency.
+
+    Attributes:
+        synthesis_per_million_chars: Synthesis per million characters.
+        recognition_per_hour: Recognition per hour of audio.
+    """
+
+    synthesis_per_million_chars: float | None = Field(default=None, ge=0)
+    recognition_per_hour: float | None = Field(default=None, ge=0)
+
+
+class Prices(StrictModel):
+    """The price table, with the day it was read.
+
+    Attributes:
+        as_of: The day the prices were read, ``YYYY-MM-DD``.
+        currency: The currency of every price, such as ``USD``.
+        sek_per_unit: Swedish kronor per unit of the currency on ``as_of``.
+        models: Token prices per model name, as the roles name the model.
+        speech: Prices per speech provider.
+    """
+
+    as_of: Annotated[date, Field(strict=False)]
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    sek_per_unit: float = Field(gt=0)
+    models: dict[str, TokenPrice]
+    speech: dict[str, SpeechPrice]
+
+
+class RuntimeProfile(StrictModel):
+    """One runtime profile: ``config/runtime/<name>.yaml``.
+
+    Attributes:
+        schema_: Always ``galdr/runtime@1``.
+        residency: ``eu`` keeps every provider to those that can hold data
+            in the EU (decision 26); ``any`` allows every provider.
+        roles: The model for each role.
+        speech: The speech services.
+        narration: Values around the narrator's answer.
+        ambient: The outside services' time limit and cache time.
+        audio: Sound on this machine.
+        prices: The price table.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True, populate_by_name=True)
+
+    schema_: Literal["galdr/runtime@1"] = Field(alias="schema")
+    residency: Literal["eu", "any"]
+    roles: ModelRoles
+    speech: Speech
+    narration: Narration
+    ambient: Ambient
+    audio: Audio
+    prices: Prices
+
+    @model_validator(mode="after")
+    def _prices_and_residency(self) -> RuntimeProfile:
+        roles = [("narrate", self.roles.narrate), ("intent", self.roles.intent)]
+        for name, role in roles:
+            if role is None or role.provider == "mock":
+                continue
+            if role.model not in self.prices.models:
+                raise ValueError(f"roles.{name}: the price table has no model '{role.model}'")
+        synthesis, recognition = self.speech.synthesis, self.speech.recognition
+        if synthesis is not None:
+            price = self.prices.speech.get(synthesis.provider)
+            if price is None or price.synthesis_per_million_chars is None:
+                raise ValueError(
+                    f"speech.synthesis: the price table has no synthesis price for "
+                    f"'{synthesis.provider}'"
+                )
+        if recognition is not None:
+            price = self.prices.speech.get(recognition.provider)
+            if price is None or price.recognition_per_hour is None:
+                raise ValueError(
+                    f"speech.recognition: the price table has no recognition price for "
+                    f"'{recognition.provider}'"
+                )
+        if self.residency == "eu":
+            for name, role in roles:
+                if role is None or role.is_local:
+                    continue
+                if role.provider not in _EU_MODEL_PROVIDERS:
+                    raise ValueError(
+                        f"roles.{name}: {role.provider} cannot keep data in the EU; "
+                        "residency eu allows azure_openai, mock and a server on this machine"
+                    )
+            for name, service in (("synthesis", synthesis), ("recognition", recognition)):
+                if service is not None and service.provider not in _EU_SPEECH_PROVIDERS:
+                    raise ValueError(
+                        f"speech.{name}: {service.provider} has no documented EU residency; "
+                        "residency eu allows azure_speech"
+                    )
+        return self
+
+
+def profile_names() -> list[str]:
+    """The profiles that ship with the engine, by name."""
+    return sorted(path.stem for path in PROFILE_ROOT.glob("*.yaml"))
+
+
+def profile_path(profile: str | Path) -> Path:
+    """The file of a profile given by name or by path.
+
+    Args:
+        profile: A shipped profile's name, such as ``azure``, or the path to
+            a profile file. A value that ends in ``.yaml`` is a path.
+
+    Returns:
+        The profile file, which may not exist.
+    """
+    text = str(profile)
+    if isinstance(profile, Path) or text.endswith((".yaml", ".yml")):
+        return Path(profile).expanduser().resolve()
+    return PROFILE_ROOT / f"{text}.yaml"
+
+
+def load_profile(profile: str | Path) -> RuntimeProfile:
+    """Load and validate a runtime profile.
+
+    Args:
+        profile: A shipped profile's name, such as ``mock``, or the path to
+            a profile file.
+
+    Returns:
+        The validated profile.
+
+    Raises:
+        PackageError: The profile does not exist, is not valid YAML for the
+            loader or does not fit the schema. Every issue names the file
+            and, where it can, the line.
+    """
+    path = profile_path(profile)
+    shown = path.name if path.parent == PROFILE_ROOT else str(path)
+    if not path.is_file():
+        raise PackageError([
+            PackageIssue(
+                code="err.no_profile",
+                file=shown,
+                message=(
+                    f"no runtime profile '{profile}'; the shipped profiles are "
+                    f"{', '.join(profile_names())}, or give the path to a .yaml file."
+                ),
+            )
+        ])
+    return validate_doc(load_yaml_file(path, shown), RuntimeProfile)

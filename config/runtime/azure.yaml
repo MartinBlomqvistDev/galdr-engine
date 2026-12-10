@@ -1,0 +1,54 @@
+# Runtime profile: Azure OpenAI and Azure AI Speech, the chain the latency
+# profile measured. Keys and the Azure OpenAI endpoint are read from app/.env
+# (AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT, AZURE_SPEECH_KEY).
+# Every field is described in Calloused_game/SCENARIO_AUTHORING_GUIDE.md.
+schema: galdr/runtime@1
+residency: any
+roles:
+  narrate:
+    provider: azure_openai
+    model: gpt-4o            # the deployment name
+    api_version: 2025-01-01-preview
+    sampling:
+      temperature: 0.8
+      max_tokens: 250
+    timeout_seconds: 30
+    max_retries: 1
+  intent:
+    provider: azure_openai
+    model: gpt-4o
+    api_version: 2025-01-01-preview
+    sampling:
+      temperature: 0
+      max_tokens: 20
+    timeout_seconds: 30
+    max_retries: 1
+speech:
+  # For ElevenLabs instead, with ELEVENLABS_API_KEY in app/.env:
+  #   synthesis: {provider: elevenlabs, model: eleven_multilingual_v2,
+  #               voice: 21m00Tcm4TlvDq8ikWAM, output_format: pcm_16000}
+  # and a price row for elevenlabs under prices.speech.
+  synthesis:
+    provider: azure_speech
+    region: swedencentral
+  recognition:
+    provider: azure_speech
+    region: swedencentral
+narration:
+  token_floor: 80
+  wait_line_after_seconds: 4.0
+ambient:
+  timeout_seconds: 3.0
+  cache_seconds: 600
+audio:
+  reverb: true
+prices:
+  # List prices read 2026-11-27 (plan appendix D). The kronor rate is the
+  # ECB reference rate of the same day.
+  as_of: 2026-11-27
+  currency: USD
+  sek_per_unit: 10.2291
+  models:
+    gpt-4o: {input: 2.50, cached_input: 1.25, output: 10.00}
+  speech:
+    azure_speech: {synthesis_per_million_chars: 15.0, recognition_per_hour: 1.00}

@@ -67,6 +67,58 @@ Beyond the clauses the bridge reads above, expressions such as `available_when` 
 
 ---
 
+## Runtime Profiles
+
+A game says what happens; a runtime profile says what it runs on. A profile is a YAML file in `config/runtime/` at the repository root and belongs to the machine, never to a game: which provider and model play each role, the speech services, sampling, time limits and prices. Four ship: `mock` (no keys, no network, no cost; the offline word matcher decides), `azure` (Azure OpenAI and Azure AI Speech, the chain the latency profile measured), `eu` (the same with every service kept in the EU, decision 26) and `local` (a model server on this machine with the OpenAI API, such as Ollama, with no speech yet). A profile is loaded with the same YAML rules as a package: an unknown or misspelt key, a wrong type or a missing field stops the load with the file, the line and the closest key. Keys are never in a profile; they stay in `app/.env`, and so does the Azure OpenAI endpoint, which names the resource.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | text | Always `galdr/runtime@1`. |
+| `residency` | `eu` or `any` | `eu` stops the load when a role or speech service cannot keep data in the EU: it allows `mock`, `azure_openai` and an `openai` server on this machine (`localhost`, `127.0.0.1`, `::1`) for the models, and `azure_speech` for speech. Azure OpenAI must then use Data Zone EU deployments, which the profile cannot check. `any` allows every provider. |
+| `roles` | mapping | The model for each role: `narrate` and `intent`. |
+| `roles.narrate` | role | The narrator. |
+| `roles.intent` | role or `null` | The model that matches a player's free line to an action. `null` lets the offline word matcher alone decide. The key must be written. |
+| `roles.<role>.provider` | `mock`, `azure_openai` or `openai` | `mock` makes no call and takes no other field. `openai` also reaches any server with the same API through `base_url`. |
+| `roles.<role>.model` | text | The model, or for `azure_openai` the deployment name. Required except for `mock`. |
+| `roles.<role>.base_url` | text | The API address for `openai`, such as `http://localhost:11434/v1`; left out means OpenAI itself. Refused for the other providers. |
+| `roles.<role>.api_version` | text | The Azure OpenAI API version, such as `2025-01-01-preview`. Required for `azure_openai`, refused for the others. |
+| `roles.<role>.sampling` | mapping | Required except for `mock`. |
+| `roles.<role>.sampling.temperature` | number, 0 to 2 | The sampling temperature; `0` for the intent model's fixed choice. |
+| `roles.<role>.sampling.max_tokens` | whole number above 0 | The token limit when the engine sets none. The narrator's limit follows the scene's word cap; the intent answer uses this one. |
+| `roles.<role>.timeout_seconds` | number above 0 | Seconds before a call is given up. Required except for `mock`. |
+| `roles.<role>.max_retries` | whole number, 0 or more | Retries after a failed call. Required except for `mock`. |
+| `speech` | mapping | The speech services. |
+| `speech.synthesis` | mapping or `null` | The speech synthesizer; `null` is silence. |
+| `speech.synthesis.provider` | `azure_speech` or `elevenlabs` | |
+| `speech.synthesis.region` | text | The Azure Speech region, such as `swedencentral`. Only and always for `azure_speech`. |
+| `speech.synthesis.model` | text | The ElevenLabs model, such as `eleven_multilingual_v2`. Only and always for `elevenlabs`. |
+| `speech.synthesis.voice` | text | The ElevenLabs voice id. Only and always for `elevenlabs`. |
+| `speech.synthesis.output_format` | text | The ElevenLabs output format, such as `pcm_16000`. Only and always for `elevenlabs`. |
+| `speech.recognition` | mapping or `null` | The speech recognizer; `null` means none, and the voice loop then refuses the profile. |
+| `speech.recognition.provider` | `azure_speech` | |
+| `speech.recognition.region` | text | The Azure Speech region. |
+| `narration` | mapping | Values around the narrator's answer. |
+| `narration.token_floor` | whole number above 0 | The narrator's token limit is never below this, however short the scene's word cap. |
+| `narration.wait_line_after_seconds` | number above 0, or `null` | Seconds without a first narrated sentence before the scenario's `wait_line` is said; `null` never says it. |
+| `ambient` | mapping | The outside services behind a game's `sources`. |
+| `ambient.timeout_seconds` | number above 0 | Seconds before a request for daylight or weather is given up. |
+| `ambient.cache_seconds` | number above 0 | How long an answer, or a failure, is kept before the service is asked again. |
+| `audio` | mapping | Sound on this machine. |
+| `audio.reverb` | `true` or `false` | Add the voice's reverb to synthesised speech before it plays. |
+| `prices` | mapping | The price table. Every role's model (except `mock`) needs a row in `models`, and every speech service a row in `speech` with its price. |
+| `prices.as_of` | date, `YYYY-MM-DD` | The day the prices were read. |
+| `prices.currency` | three capital letters | The currency of every price, such as `USD`. |
+| `prices.sek_per_unit` | number above 0 | Swedish kronor per unit of the currency on `as_of`. |
+| `prices.models` | mapping | Token prices per model, by the name the roles give it. |
+| `prices.models.<name>.input` | number, 0 or more | Per million input tokens. |
+| `prices.models.<name>.cached_input` | number, 0 or more | Per million cached input tokens. |
+| `prices.models.<name>.output` | number, 0 or more | Per million output tokens. |
+| `prices.speech` | mapping | Prices per speech provider. |
+| `prices.speech.<name>.synthesis_per_million_chars` | number, 0 or more | Synthesis per million characters. |
+| `prices.speech.<name>.recognition_per_hour` | number, 0 or more | Recognition per hour of audio. |
+
+---
+
 ## Scenario Top Level
 
 ```json
