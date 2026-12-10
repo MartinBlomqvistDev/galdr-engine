@@ -14,7 +14,6 @@ import urllib.request
 from dataclasses import dataclass
 
 API_URL = "https://api.open-meteo.com/v1/forecast"
-TIMEOUT_SECONDS = 3.0
 
 
 @dataclass(frozen=True)
@@ -32,12 +31,14 @@ class WeatherData:
     wind_ms: float
 
 
-async def fetch_weather(lat: float, lon: float) -> WeatherData:
+async def fetch_weather(lat: float, lon: float, timeout: float) -> WeatherData:
     """Fetch the current weather at a position.
 
     Args:
         lat: Latitude, already rounded by the caller.
         lon: Longitude, already rounded by the caller.
+        timeout: Seconds before the request is given up (the runtime
+            profile's ``ambient.timeout_seconds``).
 
     Returns:
         The weather.
@@ -55,7 +56,7 @@ async def fetch_weather(lat: float, lon: float) -> WeatherData:
     url = f"{API_URL}?{params}"
 
     def fetch() -> dict:
-        with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
             return json.loads(response.read().decode())
 
     data = await asyncio.to_thread(fetch)

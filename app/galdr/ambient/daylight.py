@@ -19,7 +19,6 @@ from datetime import UTC, datetime, timedelta
 from galdr.pkg.schemas import DaylightPhases
 
 API_URL = "https://api.sunrise-sunset.org/json"
-TIMEOUT_SECONDS = 3.0
 
 PHASES: tuple[str, ...] = ("night", "dawn", "morning", "midday", "afternoon", "dusk")
 
@@ -42,12 +41,14 @@ def local_hour() -> int:
     return datetime.now().hour
 
 
-async def fetch_sun_times(lat: float, lon: float) -> SunTimes:
+async def fetch_sun_times(lat: float, lon: float, timeout: float) -> SunTimes:
     """Fetch today's sunrise and sunset at a position.
 
     Args:
         lat: Latitude, already rounded by the caller.
         lon: Longitude, already rounded by the caller.
+        timeout: Seconds before the request is given up (the runtime
+            profile's ``ambient.timeout_seconds``).
 
     Returns:
         The times in UTC.
@@ -59,7 +60,7 @@ async def fetch_sun_times(lat: float, lon: float) -> SunTimes:
     url = f"{API_URL}?{params}"
 
     def fetch() -> dict:
-        with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
             return json.loads(response.read().decode())
 
     data = await asyncio.to_thread(fetch)

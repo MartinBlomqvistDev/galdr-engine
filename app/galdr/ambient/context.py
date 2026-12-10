@@ -23,6 +23,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Any
 
 from galdr.ambient.daylight import (
@@ -42,9 +43,10 @@ logger = logging.getLogger(__name__)
 # Decimals the position is rounded to before it leaves the engine.
 POSITION_DECIMALS = 2
 
-# How long an answer, or a failure, is kept. The runtime profile takes this
-# over with the provider settings (step 4).
-CACHE_SECONDS = 600.0
+# How long an answer, or a failure, is kept, and seconds before a request is
+# given up, when no runtime profile gives them (``ambient`` in the profile).
+DEFAULT_CACHE_SECONDS = 600.0
+DEFAULT_TIMEOUT_SECONDS = 3.0
 
 Position = tuple[float, float]
 
@@ -61,10 +63,13 @@ class AmbientSources:
         sources: The game's ``sources``.
         lang: The game's language package.
         fetch_weather_at: Fetches the weather at a rounded position; raises
-            on failure.
+            on failure. None asks Open-Meteo with ``timeout_seconds``.
         fetch_sun_at: Fetches sunrise and sunset at a rounded position;
-            raises on failure.
+            raises on failure. None asks the Sunrise-Sunset API with
+            ``timeout_seconds``.
         cache_seconds: How long an answer or a failure is kept.
+        timeout_seconds: Seconds before a request of the default fetchers
+            is given up.
         clock: Seconds for the cache, ``time.monotonic`` by default.
     """
 
@@ -72,16 +77,17 @@ class AmbientSources:
         self,
         sources: Sources,
         lang: Lang,
-        fetch_weather_at: Callable[[float, float], Awaitable[WeatherData]] = fetch_weather,
-        fetch_sun_at: Callable[[float, float], Awaitable[SunTimes]] = fetch_sun_times,
-        cache_seconds: float = CACHE_SECONDS,
+        fetch_weather_at: Callable[[float, float], Awaitable[WeatherData]] | None = None,
+        fetch_sun_at: Callable[[float, float], Awaitable[SunTimes]] | None = None,
+        cache_seconds: float = DEFAULT_CACHE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     ) -> None:
         self.sources = sources
         self.lang = lang
         self._fetchers: dict[str, Callable[[float, float], Awaitable[Any]]] = {
-            "weather": fetch_weather_at,
-            "sun": fetch_sun_at,
+            "weather": fetch_weather_at or partial(fetch_weather, timeout=timeout_seconds),
+            "sun": fetch_sun_at or partial(fetch_sun_times, timeout=timeout_seconds),
         }
         self.cache_seconds = cache_seconds
         self._clock = clock

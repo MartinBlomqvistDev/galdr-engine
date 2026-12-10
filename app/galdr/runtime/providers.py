@@ -70,7 +70,13 @@ class Services:
         Returns:
             Keyword arguments for ``GaldrEngine``.
         """
-        return {"wait_after_seconds": self.profile.narration.wait_line_after_seconds}
+        profile = self.profile
+        return {
+            "wait_after_seconds": profile.narration.wait_line_after_seconds,
+            "token_floor": profile.narration.token_floor,
+            "ambient_timeout_seconds": profile.ambient.timeout_seconds,
+            "ambient_cache_seconds": profile.ambient.cache_seconds,
+        }
 
 
 def _needs_keys(profile: RuntimeProfile) -> bool:

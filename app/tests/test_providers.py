@@ -55,7 +55,10 @@ def test_the_mock_profile_builds_the_mock_and_nothing_else():
     assert services.intent is None
     assert isinstance(services.tts, SilentTTS)
     assert services.stt is None
-    assert services.engine_options() == {"wait_after_seconds": 4.0}
+    assert services.engine_options() == {
+        "wait_after_seconds": 4.0, "token_floor": 80,
+        "ambient_timeout_seconds": 3.0, "ambient_cache_seconds": 600,
+    }
 
 
 def test_the_mock_profile_imports_no_provider_and_opens_no_connection():
@@ -185,3 +188,44 @@ def test_an_elevenlabs_profile_builds_elevenlabs_with_its_model_and_format(tmp_p
     assert (tts.model, tts.output_format, tts._voice_id_default, tts.reverb) == (
         "eleven_multilingual_v2", "pcm_22050", "v1", True
     )
+
+
+def _profile_with(tmp_path: Path, old: str, new: str) -> Path:
+    text = (PROFILE_ROOT / "mock.yaml").read_text(encoding="utf-8")
+    assert old in text
+    path = tmp_path / "tuned.yaml"
+    path.write_text(text.replace(old, new), encoding="utf-8")
+    return path
+
+
+def test_the_token_floor_comes_from_the_runtime_profile(tmp_path):
+    scenario = Scenario.load_from_file(CALLOUSED)
+    node = scenario.nodes["the_dark"].model_copy(update={"max_response_length": 10})
+    for path, floor in [(PROFILE_ROOT / "mock.yaml", 80),
+                        (_profile_with(tmp_path, "token_floor: 80", "token_floor: 120"), 120)]:
+        services = build_services(load_profile(path))
+        engine = GaldrEngine(scenario, services.narrate, services.tts, **services.engine_options())
+        assert engine._max_tokens(node) == floor
+
+
+def test_the_ambient_time_limit_and_cache_time_come_from_the_runtime_profile(tmp_path, monkeypatch):
+    from galdr.ambient import daylight, weather
+
+    path = _profile_with(tmp_path, "  timeout_seconds: 3.0\n  cache_seconds: 600\n",
+                         "  timeout_seconds: 1.5\n  cache_seconds: 90\n")
+    services = build_services(load_profile(path))
+    engine = GaldrEngine(Scenario.load_from_file(CALLOUSED), services.narrate, services.tts,
+                         **services.engine_options())
+    assert engine.ambient.cache_seconds == 90
+    asked: list[float] = []
+
+    def urlopen(url: str, timeout: float) -> Any:
+        asked.append(timeout)
+        raise OSError("no network in tests")
+
+    monkeypatch.setattr(weather.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(daylight.urllib.request, "urlopen", urlopen)
+    for kind in ("weather", "sun"):
+        with pytest.raises(OSError):
+            asyncio.run(engine.ambient._fetchers[kind](55.6, 13.0))
+    assert asked == [1.5, 1.5]

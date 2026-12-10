@@ -40,7 +40,7 @@ from galdr.core.turn import (
     TurnResolution,
     TurnResult,
 )
-from galdr.ambient.context import AmbientSources
+from galdr.ambient.context import DEFAULT_CACHE_SECONDS, DEFAULT_TIMEOUT_SECONDS, AmbientSources
 from galdr.geo.geofence import GeoPoint, check_proximity, calculate_reverb
 from galdr.pkg.lang import Lang, load_lang
 from galdr.pkg.schemas import Matcher
@@ -78,7 +78,8 @@ logger = logging.getLogger(__name__)
 SESSION_NOT_FOUND = "session_not_found"
 NODE_NOT_FOUND = "node_not_found"
 
-# The fewest tokens a narrator call may write, whatever the word limit.
+# The fewest tokens a narrator call may write, whatever the word limit, when
+# no runtime profile gives it (``narration.token_floor`` in the profile).
 MIN_NARRATOR_TOKENS = 80
 
 # Turns of dialog history the narrator gets in a format 1 scenario; a game
@@ -217,6 +218,9 @@ class GaldrEngine:
         lang: Lang | None = None,
         ambient: AmbientSources | None = None,
         package: PackageGame | None = None,
+        token_floor: int = MIN_NARRATOR_TOKENS,
+        ambient_timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        ambient_cache_seconds: float = DEFAULT_CACHE_SECONDS,
     ):
         """Create an engine for one scenario.
 
@@ -241,6 +245,13 @@ class GaldrEngine:
                 from the package, with each cast member's direction and
                 ``cover`` line, and the guards read the package, with every
                 member's ``never_reveal``.
+            token_floor: The narrator's token limit is never below this
+                (the runtime profile's ``narration.token_floor``).
+            ambient_timeout_seconds: Seconds before a daylight or weather
+                request is given up (``ambient.timeout_seconds``); used when
+                ``ambient`` is None.
+            ambient_cache_seconds: How long a daylight or weather answer is
+                kept (``ambient.cache_seconds``); used when ``ambient`` is None.
 
         Raises:
             PackageError: The scenario's language has no package, or an
@@ -253,7 +264,11 @@ class GaldrEngine:
         elif lang is None:
             lang = load_lang(scenario.language, scenario.lang_override)
         self.lang = lang
-        self.ambient = ambient or AmbientSources(scenario.sources, lang)
+        self.ambient = ambient or AmbientSources(
+            scenario.sources, lang,
+            cache_seconds=ambient_cache_seconds, timeout_seconds=ambient_timeout_seconds,
+        )
+        self.token_floor = token_floor
         self.sessions: dict[str, GameState] = {}
         self.llm = llm
         self.tts = tts
@@ -1342,10 +1357,10 @@ class GaldrEngine:
         """The narrator's token limit for a node, from its word limit.
 
         The language package's ``tokens_per_word`` (in tenths) converts words
-        to tokens, never below ``MIN_NARRATOR_TOKENS``.
+        to tokens, never below ``token_floor``.
         """
         tokens = node.max_response_length * self.lang.pack.tokens_per_word // 10
-        return max(MIN_NARRATOR_TOKENS, tokens)
+        return max(self.token_floor, tokens)
 
     async def _match_action(
         self,
