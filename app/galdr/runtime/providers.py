@@ -177,9 +177,9 @@ def build_services(
         MissingKeyError: A provider's key is not in ``app/.env``.
     """
     if settings is None and _needs_keys(profile):
-        from galdr.config import Settings
+        from galdr.config import load_settings
 
-        settings = Settings()
+        settings = load_settings()
     narrate = _model(profile.roles.narrate, "narrate", settings)
     intent = profile.roles.intent
     intent_model = _model(intent, "intent", settings) if intent is not None else None

@@ -22,11 +22,15 @@ from fastapi.staticfiles import StaticFiles
 from galdr.api.middleware import TelemetryMiddleware
 from galdr.api.routes import is_session_id, router, set_engine
 from galdr.api.websocket import handle_websocket
-from galdr.config import settings
+from galdr.config import load_settings
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
 from galdr.runtime.profiles import RuntimeProfile, load_profile
 from galdr.runtime.providers import build_services
+
+# The server is an entry point: it reads app/.env once, here, and passes on
+# what each part needs. A key that no setting reads stops the start.
+settings = load_settings()
 
 logging.basicConfig(
     level=logging.DEBUG if settings.debug else logging.INFO,

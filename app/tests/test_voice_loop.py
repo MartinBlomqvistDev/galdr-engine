@@ -291,6 +291,9 @@ def test_the_voice_loop_builds_its_services_from_the_profile(tmp_path, monkeypat
     for name, value in [("AZURE_OPENAI_API_KEY", "k"), ("AZURE_SPEECH_KEY", "s"),
                         ("AZURE_OPENAI_ENDPOINT", "https://example.invalid")]:
         monkeypatch.setenv(name, value)
+    from galdr import config
+
+    monkeypatch.setattr(config, "load_settings", lambda: config.Settings(_env_file=None))
     monkeypatch.setattr(AzureSpeechTTSService, "warmup", lambda self: None)
     played: dict[str, Any] = {}
 

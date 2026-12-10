@@ -1,89 +1,234 @@
-"""Settings loaded from .env via pydantic-settings."""
+"""Settings from ``app/.env``: the keys and the server. Everything else is in the runtime profile.
+
+Which provider and model play each role, the speech services, sampling, time
+limits and prices are in a runtime profile under ``config/runtime/``
+(``galdr.runtime.profiles``). ``app/.env`` holds only what must stay off the
+repository, the keys and the Azure OpenAI endpoint, and the server's own
+settings.
+
+``load_settings`` reads the file. A key it does not know stops the load with
+the closest known key; a key that used to be read and now lives in the
+runtime profile, or is no longer read at all, is a warning that says where
+the value went. There is no module-level instance: an entry point loads the
+settings and passes on what each part needs.
+
+``app/.env.example`` is generated from ``Settings``; run
+``python -m galdr.config --write`` from ``app/`` after a change, and the test
+``test_env_example_is_generated_from_the_settings`` fails until it is done.
+"""
 
 from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import logging
+import os
+import sys
+import textwrap
 from pathlib import Path
-from pydantic import Field, computed_field
+
+from dotenv import dotenv_values
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_ENV_FILE = Path(__file__).parent.parent / ".env"
+logger = logging.getLogger(__name__)
+
+ENV_FILE = Path(__file__).parent.parent / ".env"
+ENV_EXAMPLE = Path(__file__).parent.parent / ".env.example"
+
+# Keys that ``app/.env`` held before the runtime profile, and where each value is now.
+RETIRED_KEYS: dict[str, str] = {
+    "AZURE_OPENAI_DEPLOYMENT": "roles.<role>.model in the runtime profile",
+    "AZURE_OPENAI_API_VERSION": "roles.<role>.api_version in the runtime profile",
+    "AZURE_OPENAI_MAX_TOKENS": "roles.<role>.sampling.max_tokens in the runtime profile",
+    "OPENAI_MODEL": "roles.<role>.model in the runtime profile",
+    "LLM_TIMEOUT_SECONDS": "roles.<role>.timeout_seconds in the runtime profile",
+    "LLM_MAX_RETRIES": "roles.<role>.max_retries in the runtime profile",
+    "WAIT_LINE_AFTER_SECONDS": "narration.wait_line_after_seconds in the runtime profile",
+    "AZURE_SPEECH_REGION": "speech.synthesis.region and speech.recognition.region "
+    "in the runtime profile",
+    "ELEVENLABS_VOICE_ID": "speech.synthesis.voice in the runtime profile",
+    "ELEVENLABS_OUTPUT_FORMAT": "speech.synthesis.output_format in the runtime profile",
+    "REVERB_PROCESSING_ENABLED": "audio.reverb in the runtime profile",
+    "TTS_MODEL_PATH": "nowhere: nothing read it",
+    "STT_MODEL": "nowhere: only an unused module read it",
+    "MAX_RESPONSE_LATENCY_MS": "nowhere: nothing read it",
+    "DATABASE_URL": "nowhere: nothing read it",
+    "REDIS_URL": "nowhere: nothing read it",
+}
+
+
+class SettingsError(ValueError):
+    """``app/.env`` holds a key that no setting reads."""
+
 
 class Settings(BaseSettings):
+    """The settings in ``app/.env``. Each field's description is its comment in ``.env.example``."""
+
     model_config = SettingsConfigDict(
-        env_file=str(_ENV_FILE),
+        env_file=str(ENV_FILE),
         env_file_encoding="utf-8",
+        # Unknown keys are checked by load_settings, which stops or warns.
         extra="ignore",
     )
 
-    # Azure OpenAI
-    azure_openai_api_key: str = ""
-    azure_openai_endpoint: str = ""
-    azure_openai_deployment: str = "gpt-4o"
-    azure_openai_api_version: str = "2025-01-01-preview"
+    azure_openai_api_key: str = Field(
+        default="",
+        description="Azure OpenAI key, for a runtime profile with the provider azure_openai.",
+    )
+    azure_openai_endpoint: str = Field(
+        default="",
+        description="Azure OpenAI endpoint, https://<resource>.openai.azure.com. It names your "
+        "resource, so it stays here and out of the runtime profile.",
+    )
+    azure_speech_key: str = Field(
+        default="",
+        description="Azure AI Speech key, for a runtime profile with azure_speech.",
+    )
+    openai_api_key: str = Field(
+        default="",
+        description="OpenAI key, for a runtime profile with the provider openai and no base_url. "
+        "The server also transcribes WebSocket audio with it when the narrator is OpenAI.",
+    )
+    elevenlabs_api_key: str = Field(
+        default="",
+        description="ElevenLabs key, for a runtime profile whose speech synthesis is elevenlabs.",
+    )
+    host: str = Field(
+        default="127.0.0.1",
+        description="Server address for python -m galdr.main. Loopback only by default: the "
+        "server has no authentication and every request can spend money on the model and "
+        "speech APIs. uvicorn takes --host instead.",
+    )
+    port: int = Field(default=8000, description="Server port for python -m galdr.main.")
+    debug: bool = Field(
+        default=False, description="Debug logging and reload for python -m galdr.main."
+    )
+    cors_origins: list[str] = Field(
+        default_factory=list,
+        description="Browser origins allowed to call the API from another origin, as a JSON "
+        'list such as ["http://localhost:5173"]. Empty allows none; the bundled web client '
+        "is served from the same origin.",
+    )
+    scenario_path: Path | None = Field(
+        default=None,
+        description="The scenario the server plays. Required by the server; a relative path is "
+        "resolved against the working directory it starts from.",
+        examples=["scenarios/<scenario>.json"],
+    )
+    runtime_profile: str | None = Field(
+        default=None,
+        description="The runtime profile the server runs on: mock, azure, eu, local, or the path "
+        "to a profile file. Required by the server. The voice loop and galdr play take "
+        "--profile instead.",
+        examples=["mock"],
+    )
+    max_concurrent_sessions: int = Field(
+        default=50,
+        description="Not read yet: the cap on sessions the server holds at once.",
+    )
 
-    # Azure AI Speech
-    azure_speech_key: str = ""
-    azure_speech_region: str = "swedencentral"
 
-    # Azure OpenAI constraints
-    azure_openai_max_tokens: int = 100
+def _env_name(field: str) -> str:
+    return field.upper()
 
-    # Model calls: seconds before a call is given up, and retries after a
-    # failure. The SDK defaults (600 s, 2 retries) could leave the table
-    # silent for half an hour.
-    llm_timeout_seconds: float = 30.0
-    llm_max_retries: int = 1
-    # Seconds without a first narrated sentence before the scenario's
-    # wait_line is said, in the voice loop and the text runner.
-    wait_line_after_seconds: float = 4.0
 
-    # Legacy OpenAI (offline/test fallback)
-    openai_api_key: str = ""
-    openai_model: str = "gpt-4o"
+def load_settings(env_file: Path | None = ENV_FILE) -> Settings:
+    """Read the settings from ``app/.env`` and the environment.
 
-    # Server. Loopback only by default: the server has no authentication and
-    # every request can spend money on the model and speech APIs.
-    host: str = "127.0.0.1"
-    port: int = 8000
-    debug: bool = False
-    # Origins allowed to call the API from a browser on another origin, as a
-    # JSON list in .env, e.g. CORS_ORIGINS=["http://localhost:5173"]. Empty
-    # allows none; the bundled web client is served from the same origin.
-    cors_origins: list[str] = Field(default_factory=list)
-    # The scenario the server plays. Required to start the server; a relative
-    # path is resolved against the working directory.
-    scenario_path: Path | None = None
-    # The runtime profile the server runs on: a name in config/runtime (mock,
-    # azure, eu, local) or the path to a profile file. Required to start the
-    # server.
-    runtime_profile: str | None = None
+    Args:
+        env_file: The file to read; None or a missing file reads the
+            environment alone.
 
-    # Database
-    database_url: str = ""
-    redis_url: str = ""
+    Returns:
+        The settings.
 
-    # ElevenLabs (optional — higher quality TTS for voice loop)
-    # Free tier only works with voices created in your own account (Voice Design / cloning).
-    # Premade library voices (Rachel etc.) require a paid plan.
-    # ElevenLabs
-    elevenlabs_api_key: str = ""
-    elevenlabs_voice_id: str = "21m00Tcm4TlvDq8ikWAM"
-    elevenlabs_output_format: str = "pcm_16000"  # pcm_16000 = lowest latency; pcm_22050/pcm_44100 = higher quality
+    Raises:
+        SettingsError: The file holds a key that no setting reads and that
+            was never read before. The message names the closest known key.
+    """
+    known = {_env_name(name) for name in Settings.model_fields}
+    present = env_file is not None and env_file.is_file()
+    in_file = [key.upper() for key in dotenv_values(env_file)] if present else []
+    unknown: list[str] = []
+    for key in in_file:
+        if key in known:
+            continue
+        if key in RETIRED_KEYS:
+            logger.warning("%s in %s is no longer read; it is %s", key, env_file, RETIRED_KEYS[key])
+        else:
+            unknown.append(key)
+    for key in RETIRED_KEYS:
+        if key in os.environ and key not in in_file:
+            logger.warning(
+                "%s in the environment is no longer read; it is %s", key, RETIRED_KEYS[key]
+            )
+    if unknown:
+        lines = []
+        for key in unknown:
+            close = difflib.get_close_matches(key, sorted(known), n=1, cutoff=0.6)
+            hint = f" Did you mean {close[0]}?" if close else ""
+            lines.append(f"{env_file}: unknown key {key}.{hint}")
+        raise SettingsError("\n".join(lines))
+    return Settings(_env_file=env_file if present else None)
 
-    # Voice
-    tts_model_path: str = "./models/galdr_voice"
-    stt_model: str = "whisper-1"
 
-    # Performance targets
-    max_response_latency_ms: int = 2000
-    max_concurrent_sessions: int = 50
+def _example_value(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        return json.dumps(value)
+    return str(value)
 
-    # Reverb post-processing via scipy fftconvolve before sd.play().
-    # Measured cost: ~2-8ms per sentence at 16kHz. Disable via REVERB_PROCESSING_ENABLED=false in .env.
-    reverb_processing_enabled: bool = True
 
-    @computed_field
-    @property
-    def use_azure(self) -> bool:
-        return bool(self.azure_openai_api_key and self.azure_openai_endpoint)
+def render_env_example() -> str:
+    """Render ``app/.env.example`` from the ``Settings`` fields.
 
-settings = Settings()
+    Returns:
+        One commented ``KEY=default`` line per setting, in field order.
+    """
+    lines = [
+        "# GALDR Engine settings, read by app/galdr/config.py. Generated from Settings by",
+        "# python -m galdr.config --write; do not edit by hand.",
+        "# Copy to app/.env and fill in the keys you have. A value left out takes the",
+        "# default shown. A setting without a default is commented out with an",
+        "# example; the server needs both. Providers, models, regions, time limits and",
+        "# prices are in the runtime profiles in config/runtime.",
+    ]
+    for name, field in Settings.model_fields.items():
+        lines.append("")
+        lines += textwrap.wrap(field.description or "", width=78, initial_indent="# ",
+                               subsequent_indent="# ")
+        value = field.get_default(call_default_factory=True)
+        if value is None and field.examples:
+            lines.append(f"# {_env_name(name)}={_example_value(field.examples[0])}")
+        else:
+            lines.append(f"{_env_name(name)}={_example_value(value)}")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Print ``.env.example`` as generated, or write it with ``--write``.
+
+    Args:
+        argv: The arguments; None reads the command line.
+
+    Returns:
+        The exit code.
+    """
+    parser = argparse.ArgumentParser(description="Generate app/.env.example from Settings.")
+    parser.add_argument("--write", action="store_true", help=f"write {ENV_EXAMPLE}")
+    args = parser.parse_args(argv)
+    text = render_env_example()
+    if args.write:
+        ENV_EXAMPLE.write_text(text, encoding="utf-8", newline="\n")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

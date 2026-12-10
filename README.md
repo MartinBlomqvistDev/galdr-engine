@@ -99,6 +99,8 @@ app/
 │   │   └── saves.py               # Checkpoints, written atomically
 │   ├── runtime/
 │   │   ├── journal.py             # One JSON line per turn, and replay_journal
+│   │   ├── profiles.py            # Runtime profiles: the schema and load_profile
+│   │   ├── providers.py           # build_services: every model and speech client from a profile
 │   │   └── text_runner.py         # galdr play: a game as text at the keyboard
 │   ├── pkg/
 │   │   ├── loader.py              # Package YAML with line marks; only true and false are booleans
@@ -135,7 +137,7 @@ app/
 │   │   ├── audio.py               # Reverb post-processing (scipy fftconvolve)
 │   │   └── vad.py                 # Microphone recording until silence
 │   ├── cli.py                     # The galdr command: validate, schema, migrate, play
-│   ├── config.py                  # Pydantic Settings from app/.env
+│   ├── config.py                  # Keys and server settings from app/.env; writes .env.example
 │   └── main.py                    # FastAPI app entry point
 ├── scenarios/
 │   └── calloused_prologue.json    # CALLOUSED prologue, 19 nodes (format 1)
@@ -144,6 +146,8 @@ app/
 ├── parse_benchmark.py             # Latency and word counts from a voice loop log
 ├── benchmark_01.log ... 09.log    # The logs behind the latency profile
 └── tests/                         # The pytest suite, goldens in tests/golden
+config/
+└── runtime/                       # Runtime profiles: mock, azure, eu, local
 packages/
 ├── lang/en-GB, lang/sv-SE         # Engine language packages
 └── games/
@@ -218,27 +222,23 @@ uvicorn listens on 127.0.0.1:8000 unless `--host` and `--port` say otherwise. Th
 
 ## Configuration
 
-Copy `app/.env.example` to `app/.env`. The settings are read by `app/galdr/config.py`:
+Two places hold the configuration. A runtime profile in `config/runtime/` (`mock`, `azure`, `eu`, `local`, or your own file) names the provider and model for each role, the speech services, sampling, time limits and prices; the authoring guide lists its fields. `app/.env` holds only the keys, the Azure OpenAI endpoint and the server's settings. Copy `app/.env.example` to `app/.env` and fill in the keys the profile you run needs:
 
 ```env
 AZURE_OPENAI_API_KEY=...
 AZURE_OPENAI_ENDPOINT=https://...
-AZURE_OPENAI_DEPLOYMENT=gpt-4o
 AZURE_SPEECH_KEY=...
-AZURE_SPEECH_REGION=swedencentral
 
-# Optional: the voice loop uses Azure Speech TTS without it
-ELEVENLABS_API_KEY=...
-ELEVENLABS_VOICE_ID=...
-
-# Optional: narrator and WebSocket audio transcription for the server without
-# Azure, and the narrator for galdr play --llm openai
+# Only for a profile that names them
 OPENAI_API_KEY=...
+ELEVENLABS_API_KEY=...
 
+# The server only
 SCENARIO_PATH=scenarios/calloused_prologue.json
+RUNTIME_PROFILE=mock
 ```
 
-The other settings the clients read have defaults and are listed with them in `app/.env.example`.
+`app/galdr/config.py` reads the file. A key it does not know stops the start and names the closest known key. A key that moved to the profile, such as `AZURE_OPENAI_DEPLOYMENT` or `WAIT_LINE_AFTER_SECONDS`, is a warning that says where it went. `app/.env.example` is generated from the settings with `python -m galdr.config --write`, run from `app/`.
 
 ---
 

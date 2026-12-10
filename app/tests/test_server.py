@@ -21,8 +21,7 @@ def test_cors_origins_come_from_the_environment(monkeypatch):
 
 
 def test_cors_middleware_uses_the_configured_origins():
-    from galdr.config import settings
-    from galdr.main import app
+    from galdr.main import app, settings
 
     cors = [m for m in app.user_middleware if m.cls is CORSMiddleware]
     assert len(cors) == 1
@@ -34,9 +33,8 @@ def test_server_refuses_to_start_without_a_scenario_path(monkeypatch):
     import pytest
 
     from galdr import main
-    from galdr.config import settings
 
-    monkeypatch.setattr(settings, "scenario_path", None)
+    monkeypatch.setattr(main.settings, "scenario_path", None)
     with pytest.raises(RuntimeError, match="SCENARIO_PATH is not set"):
         main.load_scenario()
 
@@ -45,11 +43,10 @@ def test_scenario_path_resolves_against_the_working_directory(monkeypatch):
     from pathlib import Path
 
     from galdr import main
-    from galdr.config import settings
 
     app_dir = Path(__file__).resolve().parents[1]
     monkeypatch.chdir(app_dir)
-    monkeypatch.setattr(settings, "scenario_path", Path("scenarios/calloused_prologue.json"))
+    monkeypatch.setattr(main.settings, "scenario_path", Path("scenarios/calloused_prologue.json"))
     assert main.load_scenario().id == "calloused_prologue"
 
 
@@ -237,9 +234,8 @@ def test_server_refuses_to_start_without_a_runtime_profile(monkeypatch):
     import pytest
 
     from galdr import main
-    from galdr.config import settings
 
-    monkeypatch.setattr(settings, "runtime_profile", None)
+    monkeypatch.setattr(main.settings, "runtime_profile", None)
     with pytest.raises(RuntimeError, match="RUNTIME_PROFILE is not set"):
         main.load_runtime_profile()
 
@@ -250,13 +246,12 @@ def test_the_server_runs_on_the_profile_it_is_given(monkeypatch):
     from fastapi.testclient import TestClient
 
     from galdr import main
-    from galdr.config import settings
     from galdr.runtime.providers import SilentTTS
     from galdr.services.mock_service import MockAIService
 
     app_dir = Path(__file__).resolve().parents[1]
-    monkeypatch.setattr(settings, "scenario_path", app_dir / "scenarios" / "calloused_prologue.json")
-    monkeypatch.setattr(settings, "runtime_profile", "mock")
+    monkeypatch.setattr(main.settings, "scenario_path", app_dir / "scenarios" / "calloused_prologue.json")
+    monkeypatch.setattr(main.settings, "runtime_profile", "mock")
     monkeypatch.setattr(main, "engine", None)
     with TestClient(main.app) as client:
         engine = main.engine

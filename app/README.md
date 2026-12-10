@@ -44,4 +44,4 @@ python -m pytest tests
 | `static/index.html` | Browser client for the server |
 | `benchmark_01.log` to `benchmark_09.log` | Voice loop logs from May 2026, the player's spoken turns redacted |
 | `tests/` | 645 tests in 37 modules; goldens in `tests/golden`, package fixtures in `tests/fixtures` |
-| `.env.example` | The settings the clients read, with their defaults where they have one; copy it to `.env` |
+| `.env.example` | The keys and server settings, generated from `galdr/config.py` by `python -m galdr.config --write`; copy it to `.env` |

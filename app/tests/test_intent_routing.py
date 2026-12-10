@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 
 import galdr.core.engine as engine_module
-from galdr.config import settings
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
 from galdr.pkg.lang import load_lang
@@ -52,9 +51,9 @@ def test_engine_does_not_read_settings():
 @pytest.mark.parametrize("with_keys", [False, True])
 def test_result_is_the_same_with_and_without_env_keys(monkeypatch, with_keys):
     if with_keys:
-        monkeypatch.setattr(settings, "openai_api_key", "sk-test")
-        monkeypatch.setattr(settings, "azure_openai_api_key", "key")
-        monkeypatch.setattr(settings, "azure_openai_endpoint", "https://example.invalid")
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+        monkeypatch.setenv("AZURE_OPENAI_API_KEY", "key")
+        monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://example.invalid")
     engine, state, narrator = _engine_in_the_dark()
     response = asyncio.run(engine.process_input(state.session_id, "charge_at_it"))
     assert response.dice_result is not None
