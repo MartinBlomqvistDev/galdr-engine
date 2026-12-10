@@ -229,3 +229,23 @@ def test_the_ambient_time_limit_and_cache_time_come_from_the_runtime_profile(tmp
         with pytest.raises(OSError):
             asyncio.run(engine.ambient._fetchers[kind](55.6, 13.0))
     assert asked == [1.5, 1.5]
+
+
+def test_the_history_depth_comes_from_the_game_and_the_sampling_from_the_profile(tmp_path):
+    import shutil
+
+    from galdr.pkg.bridge import load_game
+
+    package = tmp_path / "ship"
+    shutil.copytree(APP.parent / "packages" / "games" / "fixture_ship", package,
+                    ignore=shutil.ignore_patterns("build"))
+    game_file = package / "game.yaml"
+    game_file.write_text(
+        game_file.read_text(encoding="utf-8") + "turn_policy: {history_turns: 3}\n",
+        encoding="utf-8",
+    )
+    game = load_game(package)
+    services = build_services(load_profile("mock"))
+    engine = GaldrEngine(game.scenario, services.narrate, services.tts,
+                         package=game.package, **services.engine_options())
+    assert engine._history_turns() == 3
