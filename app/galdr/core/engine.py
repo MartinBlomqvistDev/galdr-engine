@@ -65,7 +65,7 @@ from galdr.regi.guards import (
 )
 from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
 from galdr.runtime.journal import TurnJournal, record_turn
-from galdr.services.interfaces import LLMService, LLMStop, LLMUsage, TTSService, VoiceParams
+from galdr.services.interfaces import LLMService, LLMStop, LLMUsage, StopReason, TTSService, VoiceParams
 from galdr.utils.sentence_splitter import split_sentences
 
 if TYPE_CHECKING:
@@ -81,6 +81,13 @@ NODE_NOT_FOUND = "node_not_found"
 # The fewest tokens a narrator call may write, whatever the word limit, when
 # no runtime profile gives it (``narration.token_floor`` in the profile).
 MIN_NARRATOR_TOKENS = 80
+
+# The guard event a model stop is journalled as, when the model did not end
+# its answer itself.
+_STOP_GUARD_KINDS = {
+    StopReason.MAX_TOKENS: GuardKind.TOKEN_CAP,
+    StopReason.REFUSAL: GuardKind.REFUSAL,
+}
 
 # Turns of dialog history the narrator gets in a format 1 scenario; a game
 # package sets its own in turn_policy.history_turns.
@@ -759,6 +766,12 @@ class GaldrEngine:
         yielded, the fallback line is yielded instead; when it fails later,
         nothing is added.
 
+        When the adapter reports that the model did not end the answer
+        itself (the token cap, a refusal or another stop), the sentence it
+        cut mid-way is never said and the stop is a guard event of its own.
+        The answer then ends at the previous sentence boundary, as with the
+        word cap; when nothing was said, the fallback line is said instead.
+
         Args:
             node: The node being narrated.
             messages: The narrator's message list, system message first.
@@ -777,15 +790,38 @@ class GaldrEngine:
             result.guard_events.append(GuardEvent(kind=kind, node_id=node.id, sentence=sentence))
 
         result.usage.llm_calls += 1
+        stops: list[LLMStop] = []
+        cut: list[str] = []
+
+        def unfinished(sentence: str) -> bool:
+            """Say an unfinished last sentence only when the model ended there itself."""
+            if stops and not stops[-1].finished:
+                cut.append(sentence)
+                return False
+            return True
+
         sentences = split_sentences(
-            self._text_chunks(messages, self._max_tokens(node), result),
+            self._text_chunks(messages, self._max_tokens(node), result, stops),
             self.lang.pack.sentence_split.abbreviations,
+            unfinished,
         )
         guarded = guard_sentences(sentences, guard, self.fallback_line, stopped)
         try:
             async for sentence in guarded:
                 spoken.append(sentence)
                 yield sentence
+            if stops and not stops[-1].finished:
+                stop = stops[-1]
+                logger.warning(
+                    "The narrator stopped in %s without ending its answer: %s",
+                    node.id, stop.raw or stop.reason,
+                )
+                stopped(_STOP_GUARD_KINDS.get(stop.reason, GuardKind.MODEL_STOP), "".join(cut))
+                if not spoken:
+                    fallback = self._generate_fallback()
+                    if fallback:
+                        spoken.append(fallback)
+                        yield fallback
         except Exception as exc:
             logger.error("LLM stream error: %s", exc)
             if not spoken:
@@ -906,7 +942,11 @@ class GaldrEngine:
             await sentences.aclose()
 
     async def _text_chunks(
-        self, messages: list[dict[str, str]], max_tokens: int, result: TurnResult
+        self,
+        messages: list[dict[str, str]],
+        max_tokens: int,
+        result: TurnResult,
+        stops: list[LLMStop] | None = None,
     ) -> AsyncIterator[str]:
         """The narrator's text chunks; reported token counts go to the result.
 
@@ -914,6 +954,7 @@ class GaldrEngine:
             messages: The narrator's message list.
             max_tokens: The token limit.
             result: The turn result; ``usage`` is added to.
+            stops: Filled with the stop the adapter reports, if it reports one.
 
         Yields:
             Text chunks.
@@ -923,7 +964,8 @@ class GaldrEngine:
                 result.usage.prompt_tokens += item.prompt_tokens
                 result.usage.completion_tokens += item.completion_tokens
             elif isinstance(item, LLMStop):
-                continue
+                if stops is not None:
+                    stops.append(item)
             else:
                 yield item
 

@@ -16,7 +16,7 @@ quotes or brackets after it, is followed by whitespace, except:
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncIterator, Collection
+from collections.abc import AsyncIterator, Callable, Collection
 
 # Sentence punctuation, then closing marks, then the whitespace after them.
 _CANDIDATE = re.compile(r'[.!?…]+["\'”’)\]]*\s+')
@@ -68,7 +68,9 @@ def _ends_sentence(
 
 
 async def split_sentences(
-    tokens: AsyncIterator[str], abbreviations: Collection[str] = ()
+    tokens: AsyncIterator[str],
+    abbreviations: Collection[str] = (),
+    unfinished: Callable[[str], bool] | None = None,
 ) -> AsyncIterator[str]:
     """Buffer async token stream and yield complete sentences.
 
@@ -78,10 +80,17 @@ async def split_sentences(
     a complete sentence (it ends with ., !, ? or an ellipsis), and the
     exception is then raised again. An unfinished sentence is never yielded.
 
+    When the stream ends, text after the last sentence boundary is yielded
+    as the last sentence. If it is unfinished (no ., !, ? or ellipsis at its
+    end), ``unfinished`` decides: it gets the text and returns False to
+    drop it, which is how a sentence the token cap cut stays unspoken.
+
     Args:
         tokens: The model's text chunks.
         abbreviations: Words with points that never end a sentence, from
             the language package's ``sentence_split.abbreviations``.
+        unfinished: Called with an unfinished last sentence when the stream
+            ends; True says it. None always says it.
 
     Yields:
         Sentences, cleaned of markdown, without empty ones.
@@ -113,5 +122,7 @@ async def split_sentences(
             yield remainder
         raise
     remainder = _clean(buf)
-    if remainder:
+    if not remainder:
+        return
+    if _is_complete(remainder) or unfinished is None or unfinished(remainder):
         yield remainder

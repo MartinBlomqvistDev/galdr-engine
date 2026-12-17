@@ -34,6 +34,13 @@ once in an answer; a second stopped sentence is dropped. The word cap ends
 the answer, and it is replaced by the fallback line only when nothing was
 said yet. Every stop is journalled as a guard event with its kind.
 
+The engine journals three more kinds when the model did not end its answer
+itself, as the adapter reports it: ``token_cap`` (the token limit cut it),
+``refusal`` (the model or the provider's filter refused) and ``model_stop``
+(any other reason). The sentence such a stop cut mid-way is never said; it
+is the event's sentence, empty when there was none. When nothing was said
+yet, the fallback line is said instead.
+
 The guards match word choice, not meaning, and can give false alarms: an
 overlap is caught only word for word, which is why ``never_reveal`` is kept
 out of the prompt. Guards run on generated text only, never on written
@@ -99,6 +106,9 @@ class GuardKind(StrEnum):
     LANGUAGE = "language"
     UNRESOLVED_OUTCOME = "unresolved_outcome"
     WORD_CAP = "word_cap"
+    TOKEN_CAP = "token_cap"
+    REFUSAL = "refusal"
+    MODEL_STOP = "model_stop"
 
 
 class GuardSpec(BaseModel):
