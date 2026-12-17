@@ -118,6 +118,19 @@ def test_residency_eu_refuses_a_provider_without_eu_residency(tmp_path):
     assert "roles.narrate: openai cannot keep data in the EU" in _issue(tmp_path, remote)
 
 
+def test_residency_eu_refuses_an_azure_speech_region_outside_the_eu(tmp_path):
+    eu = (PROFILE_ROOT / "eu.yaml").read_text(encoding="utf-8")
+    for part in ("synthesis", "recognition"):
+        moved = eu.replace(
+            f"  {part}:\n    provider: azure_speech\n    region: swedencentral\n",
+            f"  {part}:\n    provider: azure_speech\n    region: eastus\n",
+        )
+        assert moved != eu
+        assert f"speech.{part}: the region 'eastus' is outside the EU" in _issue(tmp_path, moved)
+    anywhere = AZURE.replace("region: swedencentral", "region: eastus")
+    assert load_profile(_write(tmp_path, anywhere)).speech.recognition.region == "eastus"
+
+
 def test_an_unknown_profile_name_lists_the_shipped_ones():
     with pytest.raises(PackageError) as stopped:
         load_profile("azrue")

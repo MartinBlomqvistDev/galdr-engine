@@ -40,6 +40,13 @@ _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 # with Data Zone EU deployments, which the profile cannot check.
 _EU_MODEL_PROVIDERS = frozenset({"mock", "azure_openai"})
 _EU_SPEECH_PROVIDERS = frozenset({"azure_speech"})
+# Azure regions in EU member states. Under residency eu an Azure Speech
+# region must be one of them, since the region is where the speech is handled.
+EU_AZURE_REGIONS = frozenset({
+    "swedencentral", "swedensouth", "northeurope", "westeurope", "francecentral",
+    "francesouth", "germanywestcentral", "germanynorth", "italynorth", "polandcentral",
+    "spaincentral",
+})
 
 Seconds = Annotated[float, Field(gt=0)]
 
@@ -331,10 +338,17 @@ class RuntimeProfile(StrictModel):
                         "residency eu allows azure_openai, mock and a server on this machine"
                     )
             for name, service in (("synthesis", synthesis), ("recognition", recognition)):
-                if service is not None and service.provider not in _EU_SPEECH_PROVIDERS:
+                if service is None:
+                    continue
+                if service.provider not in _EU_SPEECH_PROVIDERS:
                     raise ValueError(
                         f"speech.{name}: {service.provider} has no documented EU residency; "
                         "residency eu allows azure_speech"
+                    )
+                if service.region not in EU_AZURE_REGIONS:
+                    raise ValueError(
+                        f"speech.{name}: the region '{service.region}' is outside the EU; "
+                        f"residency eu allows {', '.join(sorted(EU_AZURE_REGIONS))}"
                     )
         return self
 

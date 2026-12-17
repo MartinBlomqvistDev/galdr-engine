@@ -76,7 +76,7 @@ A game says what happens; a runtime profile says what it runs on. A profile is a
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `schema` | text | Always `galdr/runtime@1`. |
-| `residency` | `eu` or `any` | `eu` stops the load when a role or speech service cannot keep data in the EU: it allows `mock`, `azure_openai` and an `openai` server on this machine (`localhost`, `127.0.0.1`, `::1`) for the models, and `azure_speech` for speech. Azure OpenAI must then use Data Zone EU deployments, which the profile cannot check. `any` allows every provider. |
+| `residency` | `eu` or `any` | `eu` stops the load when a role or speech service cannot keep data in the EU: it allows `mock`, `azure_openai` and an `openai` server on this machine (`localhost`, `127.0.0.1`, `::1`) for the models, and `azure_speech` for speech, in a region in an EU member state (`swedencentral`, `swedensouth`, `northeurope`, `westeurope`, `francecentral`, `francesouth`, `germanywestcentral`, `germanynorth`, `italynorth`, `polandcentral` or `spaincentral`). Azure OpenAI must then use Data Zone EU deployments, which the profile cannot check. `any` allows every provider. |
 | `roles` | mapping | The model for each role: `narrate` and `intent`. |
 | `roles.narrate` | role | The narrator. |
 | `roles.intent` | role or `null` | The model that matches a player's free line to an action. `null` lets the offline word matcher alone decide. The key must be written. |
