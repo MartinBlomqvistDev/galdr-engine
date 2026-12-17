@@ -29,7 +29,7 @@ from galdr.pkg.schemas import StrictModel
 PROFILE_ROOT = Path(__file__).resolve().parents[3] / "config" / "runtime"
 
 # Providers a model role can name. ``mock`` makes no network call.
-ModelProvider = Literal["mock", "azure_openai", "openai"]
+ModelProvider = Literal["mock", "azure_openai", "openai", "anthropic"]
 # Providers the speech roles can name.
 SynthesisProvider = Literal["azure_speech", "elevenlabs"]
 RecognitionProvider = Literal["azure_speech"]
@@ -37,8 +37,11 @@ RecognitionProvider = Literal["azure_speech"]
 # Hosts a server on this machine answers on; such a server keeps data local.
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 # Providers that can keep data in the EU (decision 26). ``azure_openai`` only
-# with Data Zone EU deployments, which the profile cannot check.
-_EU_MODEL_PROVIDERS = frozenset({"mock", "azure_openai"})
+# with Data Zone EU deployments, which the profile cannot check;
+# ``anthropic`` only on Vertex AI in the region ``eu`` (appendix D.2).
+_EU_MODEL_PROVIDERS = frozenset({"mock", "azure_openai", "anthropic"})
+# Vertex AI regions Claude runs in: the multi-regions and the global endpoint.
+VERTEX_REGIONS = frozenset({"eu", "us", "global"})
 _EU_SPEECH_PROVIDERS = frozenset({"azure_speech"})
 # Azure regions in EU member states. Under residency eu an Azure Speech
 # region must be one of them, since the region is where the speech is handled.
@@ -55,13 +58,15 @@ class Sampling(StrictModel):
     """How a model samples its answer.
 
     Attributes:
-        temperature: The sampling temperature; 0 for a fixed choice.
+        temperature: The sampling temperature; 0 for a fixed choice. Required
+            for ``azure_openai`` and ``openai``; refused for ``anthropic``,
+            whose models take no sampling parameters.
         max_tokens: The most tokens an answer may have when the engine does
             not set a limit itself. The narrator's limit follows the scene's
             word cap; the intent answer uses this one.
     """
 
-    temperature: float = Field(ge=0, le=2)
+    temperature: float | None = Field(default=None, ge=0, le=2)
     max_tokens: int = Field(gt=0)
 
 
@@ -69,9 +74,10 @@ class ModelRole(StrictModel):
     """The provider, model and limits for one model role.
 
     Attributes:
-        provider: ``mock`` (no network), ``azure_openai`` or ``openai``. The
-            ``openai`` provider also reaches a server with the same API, such
-            as Ollama or llama-server, through ``base_url``.
+        provider: ``mock`` (no network), ``azure_openai``, ``openai`` or
+            ``anthropic``. The ``openai`` provider also reaches a server with
+            the same API, such as Ollama or llama-server, through
+            ``base_url``.
         model: The model, or for ``azure_openai`` the deployment name.
             Required except for ``mock``.
         base_url: The API address for ``openai``; empty means OpenAI itself.
@@ -79,6 +85,9 @@ class ModelRole(StrictModel):
             resource.
         api_version: The Azure OpenAI API version. Required for
             ``azure_openai`` and refused for the others.
+        region: For ``anthropic``, the Vertex AI region (``eu``, ``us`` or
+            ``global``) to run Claude in; left out means Anthropic's own
+            API. Refused for the others.
         sampling: Temperature and default token limit. Required except for
             ``mock``.
         timeout_seconds: Seconds before a call is given up. Required except
@@ -90,6 +99,7 @@ class ModelRole(StrictModel):
     model: str | None = Field(default=None, min_length=1)
     base_url: str | None = Field(default=None, min_length=1)
     api_version: str | None = Field(default=None, min_length=1)
+    region: str | None = Field(default=None, min_length=1)
     sampling: Sampling | None = None
     timeout_seconds: Seconds | None = None
     max_retries: int | None = Field(default=None, ge=0)
@@ -98,8 +108,8 @@ class ModelRole(StrictModel):
     def _fields_fit_the_provider(self) -> ModelRole:
         if self.provider == "mock":
             given = [
-                name for name in ("model", "base_url", "api_version", "sampling",
-                                  "timeout_seconds", "max_retries")
+                name for name in ("model", "base_url", "api_version", "region",
+                                  "sampling", "timeout_seconds", "max_retries")
                 if getattr(self, name) is not None
             ]
             if given:
@@ -121,6 +131,22 @@ class ModelRole(StrictModel):
             raise ValueError(
                 "only openai takes base_url; the Azure endpoint is AZURE_OPENAI_ENDPOINT in app/.env"
             )
+        if self.provider != "anthropic" and self.region is not None:
+            raise ValueError("only anthropic takes region, the Vertex AI region")
+        if self.region is not None and self.region not in VERTEX_REGIONS:
+            raise ValueError(
+                f"the Vertex AI region '{self.region}' is not one Claude runs in; "
+                f"use {', '.join(sorted(VERTEX_REGIONS))}"
+            )
+        assert self.sampling is not None
+        if self.provider == "anthropic":
+            if self.sampling.temperature is not None:
+                raise ValueError(
+                    "Claude's models take no sampling parameters, so anthropic takes no "
+                    "sampling.temperature"
+                )
+        elif self.sampling.temperature is None:
+            raise ValueError(f"{self.provider} needs sampling.temperature")
         return self
 
     @property
@@ -336,7 +362,13 @@ class RuntimeProfile(StrictModel):
                 if role.provider not in _EU_MODEL_PROVIDERS:
                     raise ValueError(
                         f"roles.{name}: {role.provider} cannot keep data in the EU; "
-                        "residency eu allows azure_openai, mock and a server on this machine"
+                        "residency eu allows azure_openai, anthropic on Vertex AI in eu, "
+                        "mock and a server on this machine"
+                    )
+                if role.provider == "anthropic" and role.region != "eu":
+                    raise ValueError(
+                        f"roles.{name}: Anthropic's own API keeps no data in the EU; "
+                        "residency eu needs region: eu, which runs Claude on Vertex AI"
                     )
             for name, service in (("synthesis", synthesis), ("recognition", recognition)):
                 if service is None:

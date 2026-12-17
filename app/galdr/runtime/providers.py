@@ -3,8 +3,8 @@
 ``build_services(profile)`` is the only place that chooses a provider class.
 The voice loop, the server and the text runner call it and never build a
 model or speech client themselves. A provider's module is imported only when
-the profile names it, so the mock profile imports no Azure, OpenAI or
-ElevenLabs code and opens no network connection.
+the profile names it, so the mock profile imports no Azure, OpenAI,
+Anthropic or ElevenLabs code and opens no network connection.
 
 Keys are read from ``app/.env`` through ``galdr.config.Settings``; a profile
 that needs a key which is not there stops with the name of the key.
@@ -102,6 +102,23 @@ def _model(role: ModelRole, name: str, settings: Settings | None) -> LLMService:
     assert settings is not None
     assert role.model and role.sampling and role.timeout_seconds and role.max_retries is not None
     what = f"the {name} role ({role.provider})"
+    if role.provider == "anthropic":
+        from galdr.services.anthropic_service import AnthropicService
+
+        limits = {
+            "max_tokens": role.sampling.max_tokens,
+            "timeout": role.timeout_seconds,
+            "max_retries": role.max_retries,
+        }
+        if role.region is not None:
+            _require(settings, ("anthropic_vertex_project_id",), what)
+            return AnthropicService(
+                role.model, vertex_project=settings.anthropic_vertex_project_id,
+                vertex_region=role.region, **limits,
+            )
+        _require(settings, ("anthropic_api_key",), what)
+        return AnthropicService(role.model, api_key=settings.anthropic_api_key, **limits)
+    assert role.sampling.temperature is not None
     common = {
         "timeout": role.timeout_seconds,
         "max_retries": role.max_retries,

@@ -1,0 +1,26 @@
+{
+  "about": "Messages API responses written in the shape the API reference documents: a streamed answer as its server-sent events, a whole message, and a streamed refusal. No call to the API produced them.",
+  "stream": [
+    {"type": "message_start", "message": {"id": "msg_01", "type": "message", "role": "assistant", "model": "claude-haiku-5-5", "content": [], "stop_reason": null, "usage": {"input_tokens": 12, "cache_read_input_tokens": 900, "cache_creation_input_tokens": 40, "output_tokens": 1}}},
+    {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+    {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "The hatch "}},
+    {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "opens. The corridor beyond"}},
+    {"type": "content_block_stop", "index": 0},
+    {"type": "message_delta", "delta": {"stop_reason": "max_tokens", "stop_sequence": null, "stop_details": null}, "usage": {"output_tokens": 9}},
+    {"type": "message_stop"}
+  ],
+  "message": {
+    "id": "msg_02", "type": "message", "role": "assistant", "model": "claude-haiku-5-5",
+    "content": [{"type": "text", "text": "{\"action_id\": \"wait\"}"}],
+    "stop_reason": "end_turn", "stop_sequence": null, "stop_details": null,
+    "usage": {"input_tokens": 300, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "output_tokens": 8}
+  },
+  "refusal_stream": [
+    {"type": "message_start", "message": {"id": "msg_03", "type": "message", "role": "assistant", "model": "claude-haiku-5-5", "content": [], "stop_reason": null, "usage": {"input_tokens": 50, "output_tokens": 1}}},
+    {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+    {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "The hatch opens. The"}},
+    {"type": "content_block_stop", "index": 0},
+    {"type": "message_delta", "delta": {"stop_reason": "refusal", "stop_sequence": null, "stop_details": {"type": "refusal", "category": "cyber", "explanation": "Declined."}}, "usage": {"output_tokens": 5}},
+    {"type": "message_stop"}
+  ]
+}

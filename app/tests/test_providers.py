@@ -93,9 +93,11 @@ class Out:
         pass
 
 asyncio.run(play(__import__("pathlib").Path({str(CALLOUSED)!r}), read_line, Out(), seed=3))
-loaded = [name for name in sys.modules if name.split(".")[0] in ("azure", "openai", "elevenlabs")
+loaded = [name for name in sys.modules
+          if name.split(".")[0] in ("azure", "openai", "anthropic", "elevenlabs")
           or name in ("galdr.config", "galdr.services.azure_service",
-                      "galdr.services.openai_service", "galdr.services.elevenlabs_service")]
+                      "galdr.services.openai_service", "galdr.services.anthropic_service",
+                      "galdr.services.elevenlabs_service")]
 print("LOADED", loaded)
 """
     done = subprocess.run(

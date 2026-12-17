@@ -92,6 +92,18 @@ class Settings(BaseSettings):
         "it is the key sent to that server, and a server on this machine gets none. The server "
         "also transcribes WebSocket audio with it when the narrator is OpenAI.",
     )
+    anthropic_api_key: str = Field(
+        default="",
+        description="Anthropic key, for a runtime profile with the provider anthropic and no "
+        "region. A role with a region runs on Vertex AI, which signs in with Google Cloud's "
+        "application default credentials instead.",
+    )
+    anthropic_vertex_project_id: str = Field(
+        default="",
+        description="Google Cloud project for Claude on Vertex AI, for a runtime profile with "
+        "the provider anthropic and a region. It names your project, so it stays here and "
+        "out of the runtime profile.",
+    )
     elevenlabs_api_key: str = Field(
         default="",
         description="ElevenLabs key, for a runtime profile whose speech synthesis is elevenlabs.",
