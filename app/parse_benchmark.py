@@ -13,7 +13,9 @@ Usage (from the repository root):
     python app/voice_play.py ... 2>&1 | python app/parse_benchmark.py -
 
 Only player turns count unless ``--all`` is given; the session's opening has
-no player input. The target for the time to first audio is the runtime
+no player input. ``--generated`` counts only turns with a narrator call, the
+population of the May latency profile (44 generated turns), so the two can
+be compared. The target for the time to first audio is the runtime
 profile's ``audio.first_audio_target_ms``, or ``--target-ms``.
 """
 
@@ -65,12 +67,15 @@ def parse_lines(lines: list[str]) -> list[TurnLine]:
     return turns
 
 
-def metrics(turns: list[TurnLine], all_turns: bool = False) -> dict[str, list[float]]:
+def metrics(
+    turns: list[TurnLine], all_turns: bool = False, generated: bool = False
+) -> dict[str, list[float]]:
     """Each timing's values across the turns that reached it.
 
     Args:
         turns: The parsed turn lines.
         all_turns: Count the opening and other signal turns too.
+        generated: Count only turns with a narrator call.
 
     Returns:
         The values per label, plus the first chunk's synthesis time.
@@ -79,6 +84,8 @@ def metrics(turns: list[TurnLine], all_turns: bool = False) -> dict[str, list[fl
     results[SYNTHESIS] = []
     for turn in turns:
         if turn.timing is None or (turn.kind == "signal" and not all_turns):
+            continue
+        if generated and turn.usage.llm_calls == 0:
             continue
         for field, label in METRICS:
             value = getattr(turn.timing, field)
@@ -180,6 +187,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("files", nargs="*", default=["-"], help="log files to read (- for stdin)")
     parser.add_argument("--all", action="store_true", help="count the opening and signal turns")
     parser.add_argument(
+        "--generated", action="store_true",
+        help="count only turns with a narrator call, as the May latency profile did",
+    )
+    parser.add_argument(
         "--profile", default="azure",
         help="runtime profile whose audio.first_audio_target_ms is the target (default: azure)",
     )
@@ -210,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
             target = load_profile(args.profile).audio.first_audio_target_ms
         except PackageError as exc:
             parser.error(str(exc))
-    print(report(metrics(turns, args.all), target))
+    print(report(metrics(turns, args.all, args.generated), target))
     print(usage_report(turns))
     return 0
 

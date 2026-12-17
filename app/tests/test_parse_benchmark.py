@@ -86,3 +86,12 @@ def test_a_log_without_turn_lines_is_an_error(tmp_path, capsys):
     log.write_text("\n".join(FIXTURE[:3]), encoding="utf-8")
     assert parse_benchmark.main([str(log)]) == 1
     assert "No [TURN] lines found" in capsys.readouterr().err
+
+
+def test_generated_counts_only_turns_with_a_narrator_call():
+    scripted = _turn("say", 900.0, steps_ms=5.0).replace('"llm_calls": 1', '"llm_calls": 0')
+    turns = parse_benchmark.parse_lines([*FIXTURE, scripted])
+    every = parse_benchmark.metrics(turns)
+    generated = parse_benchmark.metrics(turns, generated=True)
+    assert every["First audio (playback started)"] == [2000.0, 3000.0, 900.0]
+    assert generated["First audio (playback started)"] == [2000.0, 3000.0]
