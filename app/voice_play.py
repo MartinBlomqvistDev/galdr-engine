@@ -462,7 +462,7 @@ async def voice_loop(
     # 5. Main Loop
     while True:
         if result.error:
-            logger.error("[TURN] %s", result.error)
+            logger.error("[TURN ERROR] %s", result.error)
             break
         if result.checkpoint:
             # Neural Sync: the engine reports entering a checkpoint node

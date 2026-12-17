@@ -32,12 +32,15 @@ FIXTURE = [
           first_synthesis_ms=2950.0),
     _turn("say", None, steps_ms=650.0),
     "2026-12-17 19:06:00,000 [INFO] galdr.core.engine: [TURN] {not json",
+    "2026-12-17 19:06:01,000 [ERROR] __main__: [TURN ERROR] session_not_found",
 ]
 
 
-def test_only_the_turn_lines_are_read():
+def test_only_the_turn_lines_are_read(capsys):
     turns = parse_benchmark.parse_lines(FIXTURE)
     assert [t.kind for t in turns] == ["signal", "say", "say", "say"]
+    # The broken JSON line is noted; the voice loop's turn error line is no turn line.
+    assert capsys.readouterr().err.count("does not parse") == 1
 
 
 def test_player_turns_give_each_timing_and_the_first_chunks_synthesis():
