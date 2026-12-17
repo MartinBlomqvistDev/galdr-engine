@@ -70,7 +70,16 @@ def test_the_evaluation_prompt_has_twenty_turns_and_at_least_four_unmatched():
 
 def test_the_evaluation_prompt_is_in_the_final_format():
     prompt = load_eval_prompt(PROMPT)
-    assert "[narrator]" in prompt.stable and "Du avgör aldrig ett utfall." in prompt.stable
+    assert "Du avgör aldrig ett utfall." in prompt.stable
+    # The output format is a scene slot (plan 4.6): each scene names the tags of
+    # the characters present there, and the stable block names none.
+    assert "[" not in prompt.stable
+    for scene, block in prompt.scenes.items():
+        present = block.split("Närvarande:", 1)[1].splitlines()[0]
+        ids = {part.split("(")[0].strip().rstrip(".") for part in present.split(";")}
+        tags = {word.split("]")[0] for word in block.split("[")[1:]}
+        assert "narrator" in tags and tags <= ids, scene
+        assert block.index("Utdata:") < block.index("Scenens regi:") < block.index("Ordtak:")
     for turn in prompt.turns:
         # The turn block: visible state, the company, the outcome, the player's line once, with a speaker.
         assert turn.text.index("Synligt tillstånd:") < turn.text.index("Utfall:")

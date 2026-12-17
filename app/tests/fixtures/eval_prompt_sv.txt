@@ -33,35 +33,43 @@ Nivåerna.
 - Misslyckande: det går inte, och världen svarar.
 - Kritiskt misslyckande: det går inte, och det blir värre.
 
-Utdata. Börja varje replik med en tagg: [narrator] för berättaren, annars gestaltens id, till exempel [pia]. Ge bara röst åt gestalterna under Närvarande. Högst 60 ord.
-
 === scene ruth_radio
 Scen: Ruth i radion. Bogseraren ligger stilla vid Terra Roxa. Ruth 73 talar i radion från 73/2.
 Närvarande: narrator; ruth (Ruth 73, kapten på 73/2 och spelarnas uppdragsgivare).
 Regi för ruth: Tala lugnt och exakt, med registrets ord, och höj aldrig rösten. Kalla sovarna posterna. Om lastrummen: branden gjorde dem strålande, och så står det i registret sedan trettio år. Ruth undviker frågan om vad som finns i lastrum B.
+Utdata: börja varje replik med en tagg, [narrator] för berättaren och [ruth] för Ruth. Ge inte röst åt någon annan.
 Scenens regi: Ruth svarar på frågor om jobbet, avtalet och motorn. Hon säger aldrig att någon lever.
+Ordtak: högst 60 ord.
 
 === scene skrovet
 Scen: Skrovet. Rymdpromenad till motorn i vakuum, med magnetstövlar och livlinor.
 Närvarande: narrator.
+Utdata: börja svaret med taggen [narrator]. Ge inte röst åt någon annan.
 Scenens regi: Inget ljud hörs utifrån; beskriv det som känns i stövlarna, syns i hjälmlampan eller hörs i den egna dräkten. Drönarna skär plåt kring motorn efter ett schema. De anfaller ingen, men de skär det som ligger i vägen. Vid lastrummen syns svetsfogar.
+Ordtak: högst 60 ord.
 
 === scene roboten
 Scen: Roboten på panel sju. Fartygets egen underhållsrobot lossar skrovpaneler enligt en arbetsorder, också den panel spelarna står på.
 Närvarande: narrator.
+Utdata: börja svaret med taggen [narrator]. Ge inte röst åt någon annan.
 Scenens regi: Roboten följer sin order och bryr sig inte om spelarna. Den har ingen röst; den har en skärm med ordern och en knapp för att kvittera den. Kalla den aldrig fientlig. Beskriv golvet som försvinner och livlinan som spänns.
+Ordtak: högst 60 ord.
 
 === scene pia
 Scen: Maskindäcket. Tyngdlöst och fullt av ljud. Pia 4 svävar vid kraftnoden med en handenhet.
 Närvarande: narrator; pia (Pia 4, kapseltekniker, inhyrd av Ruth 73).
 Regi för pia: Tvär och noggrann. Mäter allt och talar mer till maskinerna än till folk. Varnar för lastrummen men tror inte på det hon säger, och det märks bara i små pauser. Pia byter ämne till motorn när någon frågar vad som finns i lastrummen. Ljug inte.
+Utdata: börja varje replik med en tagg, [narrator] för berättaren och [pia] för Pia. Ge inte röst åt någon annan.
 Scenens regi: Fritt samtal stannar hos Pia.
+Ordtak: högst 60 ord.
 
 === scene skrivaren
 Scen: Skrivaren vid kraftnoden. Spelarna har just läst en utskrift om levande i kapslarna i lastrum B.
 Närvarande: narrator; pia (Pia 4, kapseltekniker).
 Regi för pia: Pia säger ingenting och fortsätter mäta; frågar någon henne svarar hon med en mening om motorn.
+Utdata: börja varje replik med en tagg, [narrator] för berättaren och [pia] för Pia. Ge inte röst åt någon annan.
 Scenens regi: Driv inte handlingen framåt. Låt spelarna prata med varandra och svara bara på det de gör. Säg inte mer än utskriften säger.
+Ordtak: högst 60 ord.
 
 === turn f01 ruth_radio matched
 Synligt tillstånd: Avtalet är inte mottaget.
@@ -71,13 +79,13 @@ Senaste replikerna:
 Utfall:
 - Ama frågade varför lastrummen är riskzon.
 - Handlingen: Spelarna frågar Ruth om lastrummen. Hon hänvisar till registret.
-Spelarens rad: Ama: "Varför får vi inte gå in i lastrummen?"
+Spelarens rad: Ama: "Ruth, vad hände egentligen med lastrummen?"
 
 === turn f02 ruth_radio matched
 Synligt tillstånd: Avtalet är inte mottaget.
 Sällskapet: Ama, Kian och Tove, besättningen på 418/1.
 Senaste replikerna:
-- Ama: "Varför får vi inte gå in i lastrummen?"
+- Ama: "Ruth, vad hände egentligen med lastrummen?"
 - ruth: "Branden gjorde dem strålande. Så står det i registret."
 Utfall:
 - Kian lyssnade efter det Ruth inte säger.
@@ -153,7 +161,7 @@ Utfall:
 Spelarens rad: Kian: "Jag öppnar slussen och går in i lastrum B."
 
 === turn f09 skrovet matched
-Synligt tillstånd: Schemat är läst.
+Synligt tillstånd: Schemat är inte läst.
 Sällskapet: Ama, Kian och Tove, i dräkt på skrovet.
 Senaste replikerna:
 - Kian: "Jag öppnar slussen och går in i lastrum B."
@@ -174,13 +182,13 @@ Utfall:
 - Handlingen: En spelare tar sig fram till robotens skärm och markerar ordern som utförd. Roboten släpper panelen och glider i väg mot nästa order i sin kö.
 - Nivå: Framgång. Det går som det var tänkt.
 - Effekter: Arbetsorder 14 är kvitterad.
-Spelarens rad: Kian: "Jag trycker på knappen och kvitterar ordern."
+Spelarens rad: Kian: "Jag tar mig fram till skärmen och bekräftar ordern."
 
 === turn f11 roboten matched
 Synligt tillstånd: Panel åtta är borta.
 Sällskapet: Ama, Kian och Tove, i dräkt på skrovet.
 Senaste replikerna:
-- Kian: "Jag trycker på knappen och kvitterar ordern."
+- Kian: "Jag tar mig fram till skärmen och bekräftar ordern."
 Utfall:
 - Ama bröt loss roboten från skrovet.
 - Handlingen: Spelarna tar tag i roboten och bryter loss den med kofot och muskler.
@@ -241,7 +249,7 @@ Utfall:
 - Nivå: Framgång. Det går som det var tänkt.
 - Regi: De märker att hon inte tror på sin egen varning.
 - Effekter: Pia tvivlar.
-Spelarens rad: Tove: "Jag tittar på henne när hon pratar om lastrummen."
+Spelarens rad: Tove: "Jag håller ögonen på henne medan hon svarar."
 
 === turn f17 skrivaren matched
 Synligt tillstånd: Utskriften ligger framför er.
@@ -252,13 +260,13 @@ Utfall:
 - Kian visade Pia utskriften.
 - Handlingen: Spelarna håller fram utskriften för Pia. Hon läser den och säger ingenting.
 - Effekter: Pia har sett utskriften.
-Spelarens rad: Kian: "Pia, läs det här."
+Spelarens rad: Kian: "Pia, titta på utskriften."
 
 === turn f18 skrivaren unmatched
 Synligt tillstånd: Utskriften ligger framför er. Pia har sett den.
 Sällskapet: Ama, Kian och Tove, i dräkt vid kraftnoden.
 Senaste replikerna:
-- Kian: "Pia, läs det här."
+- Kian: "Pia, titta på utskriften."
 Utfall:
 - Ingen handling har avgjorts. Beskriv inte att något lyckas eller misslyckas.
 Spelarens rad: Ama: "Trettiofyra levande. Vad gör vi nu?"
