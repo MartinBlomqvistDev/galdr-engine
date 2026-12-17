@@ -551,7 +551,7 @@ Engine progression was correct — calibration, auto_next transitions, node flow
 
 - **ElevenLabs TTS latency**: 5-18s per narration block before first audio. Full synthesis before playback. `chars=260 → 16s`, `chars=430 → 18s`.
 - **Choice prompt unlistenable**: "What do you want to do? You can Move through — fast, on the next pause. You can Stop. Listen until the pattern makes sense.." — a paragraph of text read aloud for every action set.
-- **Out-of-character input accepted**: Player said "What? Where am I?" — engine processed it, advanced the story.
+- **Out-of-character input accepted**: the player asked an out-of-character question; the engine processed it and advanced the story.
 
 **Fixes applied after run 1:**
 
@@ -722,7 +722,7 @@ venv\Scripts\python app\voice_play.py --scenario scenarios/calloused_prologue.js
 
 - All 11 nodes traversed without engine crash.
 - Auto-next transitions (`the_fall` → `the_dark`, `dark_wounded` → `cryo_room`) fired correctly with correct delays.
-- Intent matching: "A ******* monster bit me on the shin" correctly matched `tell_lo_what_you_found`.
+- Intent matching: a free-form account of the encounter correctly matched `tell_lo_what_you_found`.
 - Steps 1–4 overhead: 532–1350ms across all turns.
 - TTS warm calls: 90–600ms per sentence.
 - Checkpoint saved at `prologue_close`.
@@ -743,7 +743,7 @@ All 11 prologue nodes have `opening_text`. The LLM narration path (`narrate_stre
 
 **Issue 3 — proximity_auth stuck player for 3 turns:**
 
-`proximity_auth` had a single action: "Leave." Player tried to smash the terminal three times. Engine correctly refused to match "I smashed the screen" to "leave." Third attempt ("I say, what do you do 100 times?") eventually matched through fuzzy intent fallback.
+`proximity_auth` had a single action: "Leave." Player tried to smash the terminal three times. Engine correctly refused to match the attack to "leave." The third attempt eventually matched through fuzzy intent fallback.
 
 **Fix:** Added `try_to_force_the_terminal` action to `proximity_auth`. Routes to `terminal_resistance`. Players who attack the terminal now get a valid narrated response path.
 
@@ -1311,7 +1311,7 @@ Added narrator word count reporting and full dialogue transcript output:
 
 **Issue 1 -- Intent misfire at proximity_auth:**
 
-"I look around and I go back if needed to look around at the, uh, what is this place?" matched `try_to_force_the_terminal` instead of `leave`. Player received STR +1.5 accumulation instead of CON +0.5. Character emerged from prologue with str=13 instead of int=13. Root cause: the LLM intent matcher reads "what is this place" as exploratory aggression; `leave` has weaker signal than `try_to_force`. Not yet fixed.
+A line asking to look around, go back and know what the place was matched `try_to_force_the_terminal` instead of `leave`. Player received STR +1.5 accumulation instead of CON +0.5. Character emerged from prologue with str=13 instead of int=13. Root cause: the LLM intent matcher reads the question about the place as exploratory aggression; `leave` has weaker signal than `try_to_force`. Not yet fixed.
 
 **Issue 2 -- LLM em dashes in narration:**
 
