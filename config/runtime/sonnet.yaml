@@ -1,8 +1,8 @@
 # Runtime profile: claude-sonnet-5-5 through Anthropic's own API in both
 # roles, the quality reference in the blind test of decision 22. For galdr
 # eval; it has no speech, so the voice loop cannot use it. It needs
-# ANTHROPIC_API_KEY in app/.env and the anthropic package, which the project
-# does not install. Sonnet 5.5 turns thinking off with between_tools and
+# ANTHROPIC_API_KEY in app/.env and the extra anthropic:
+# pip install -e ".[anthropic]". Sonnet 5.5 turns thinking off with between_tools and
 # refuses disabled (plan appendix D.2); the adapter sends between_tools.
 # Every field is described in Calloused_game/SCENARIO_AUTHORING_GUIDE.md.
 schema: galdr/runtime@1

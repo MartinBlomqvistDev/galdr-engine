@@ -170,7 +170,7 @@ From the repository root:
 
 ```bash
 python -m venv .venv   # then activate it
-pip install -e ".[azure,elevenlabs,audio,dev]"
+pip install -e ".[azure,elevenlabs,anthropic,audio,dev]"
 # or pinned: pip install -r requirements-lock.txt, then pip install -e . --no-deps
 
 # Text runner: galdr play takes a game package folder, its build/compiled.json or a

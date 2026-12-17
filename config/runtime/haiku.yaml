@@ -2,7 +2,7 @@
 # roles, with thinking off, a candidate for the intent model (decision 23)
 # and the narrator (decision 22). For galdr eval; it has no speech, so the
 # voice loop cannot use it. It needs ANTHROPIC_API_KEY in app/.env and the
-# anthropic package, which the project does not install.
+# extra anthropic: pip install -e ".[anthropic]".
 # For Vertex AI in the EU instead (decision 26), add region: eu to each role
 # and set ANTHROPIC_VERTEX_PROJECT_ID; Vertex adds 10 % to the prices below.
 # Every field is described in Calloused_game/SCENARIO_AUTHORING_GUIDE.md.

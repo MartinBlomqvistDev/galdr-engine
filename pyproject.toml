@@ -28,6 +28,9 @@ azure = [
 elevenlabs = [
     "elevenlabs>=2.0.0",
 ]
+anthropic = [
+    "anthropic[vertex]>=2.22.0",
+]
 audio = [
     "sounddevice>=0.5.0",
     "scipy>=1.14.0",
