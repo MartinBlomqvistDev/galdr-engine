@@ -28,7 +28,7 @@ speech:
   recognition: null
 narration:
   token_floor: 80
-  tokenizer_percent: 150   # measured 2026-12-17: Claude took 1.4 to 1.6 times the packages' tokens per word
+  tokenizer_percent: 180   # measured 2026-12-17 on Swedish answers: median 155, highest 181; the word cap ends the answer
   wait_line_after_seconds: 4.0
 ambient:
   timeout_seconds: 3.0

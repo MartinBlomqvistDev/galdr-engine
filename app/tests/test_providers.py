@@ -228,7 +228,7 @@ def test_the_token_limit_scales_with_the_tokenizer_percent_in_the_runtime_profil
     scenario = Scenario.load_from_file(CALLOUSED)
     node = scenario.nodes["the_dark"].model_copy(update={"max_response_length": 80})
     for path, limit in [(PROFILE_ROOT / "mock.yaml", 120),
-                        (PROFILE_ROOT / "haiku.yaml", 180),
+                        (PROFILE_ROOT / "haiku.yaml", 216),
                         (_profile_with(tmp_path, "tokenizer_percent: 100", "tokenizer_percent: 200"),
                          240)]:
         profile = load_profile(path)
