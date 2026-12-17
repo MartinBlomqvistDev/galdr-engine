@@ -35,6 +35,7 @@ if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
+from galdr.config import SettingsError
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
 from galdr.core.saves import (
@@ -458,7 +459,7 @@ def main(argv: list[str] | None = None) -> None:
     try:
         journal_path = args.journal.expanduser().resolve() if args.journal else None
         asyncio.run(_run(scenario_path, journal_path, profile))
-    except MissingKeyError as exc:
+    except (MissingKeyError, SettingsError) as exc:
         parser.exit(2, f"{parser.prog}: error: {exc}\n")
     except KeyboardInterrupt:
         print("\n[interrupted]")

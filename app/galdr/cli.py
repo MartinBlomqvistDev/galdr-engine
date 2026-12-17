@@ -28,6 +28,7 @@ import sys
 from pathlib import Path
 from typing import TextIO
 
+from galdr.config import SettingsError
 from galdr.pkg.bridge import load_game
 from galdr.pkg.compiler import (
     CompiledPackage,
@@ -162,7 +163,7 @@ def _play(args: argparse.Namespace) -> int:
         ))
     except PackageError as exc:
         return _issues(exc.issues, "the game was not played.")
-    except MissingKeyError as exc:
+    except (MissingKeyError, SettingsError) as exc:
         _write(sys.stderr, f"{exc}\n")
         return 2
     except KeyboardInterrupt:

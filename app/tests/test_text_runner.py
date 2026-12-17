@@ -123,3 +123,19 @@ def test_galdr_play_needs_a_game_and_the_mock_for_mock_replies(tmp_path, capsys)
     assert "--mock-reply needs a profile with the mock narrator" in capsys.readouterr().err
     assert main(["play", str(CALLOUSED), "--profile", "azrue"]) == 1
     assert "no runtime profile 'azrue'" in capsys.readouterr().err
+
+
+def test_an_unknown_key_in_app_env_stops_galdr_play_without_a_traceback(
+    tmp_path, monkeypatch, capsys
+):
+    from galdr import config
+
+    env = tmp_path / ".env"
+    env.write_text("AZURE_OPENAI_KEY=x\n", encoding="utf-8")
+    load = config.load_settings
+    monkeypatch.setattr(config, "load_settings", lambda: load(env))
+    game = Path(__file__).resolve().parents[2] / "packages" / "games" / "fixture_ship"
+    assert main(["play", str(game), "--seed", "1", "--profile", "azure"]) == 2
+    assert "unknown key AZURE_OPENAI_KEY. Did you mean AZURE_OPENAI_API_KEY?" in (
+        capsys.readouterr().err
+    )

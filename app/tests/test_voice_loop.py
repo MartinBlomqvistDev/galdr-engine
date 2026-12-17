@@ -327,3 +327,18 @@ def test_the_voice_loop_builds_its_services_from_the_profile(tmp_path, monkeypat
         "wait_after_seconds": 4.0, "token_floor": 80,
         "ambient_timeout_seconds": 3.0, "ambient_cache_seconds": 600,
     }
+
+
+def test_an_unknown_key_in_app_env_stops_the_voice_loop_without_a_traceback(
+    tmp_path, monkeypatch, capsys
+):
+    from galdr import config
+
+    env = tmp_path / ".env"
+    env.write_text("AZURE_OPENAI_KEY=x\n", encoding="utf-8")
+    load = config.load_settings
+    monkeypatch.setattr(config, "load_settings", lambda: load(env))
+    with pytest.raises(SystemExit) as stopped:
+        voice_play.main(["--scenario", str(_write_scenario(tmp_path)), "--profile", "azure"])
+    assert stopped.value.code == 2
+    assert "unknown key AZURE_OPENAI_KEY" in capsys.readouterr().err
