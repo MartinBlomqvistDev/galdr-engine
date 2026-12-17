@@ -39,6 +39,21 @@ def _is_complete(sentence: str) -> bool:
     return sentence.rstrip(_CLOSERS)[-1:] in (".", "!", "?", "…")
 
 
+def _ends_for_certain(sentence: str, abbreviations: frozenset[str]) -> bool:
+    """True when text at the end of a stream surely ends a sentence.
+
+    It must be complete, and its last word must be neither an abbreviation
+    nor end in an ellipsis: with no next word to read, either could be a
+    sentence cut mid-way.
+    """
+    if not _is_complete(sentence):
+        return False
+    core = sentence.rsplit(None, 1)[-1].rstrip(_CLOSERS)
+    if core.endswith(("..", "…")):
+        return False
+    return core.lstrip(_OPENERS).lower() not in abbreviations
+
+
 def _ends_sentence(
     buf: str, match: re.Match[str], abbreviations: frozenset[str]
 ) -> bool | None:
@@ -81,16 +96,18 @@ async def split_sentences(
     exception is then raised again. An unfinished sentence is never yielded.
 
     When the stream ends, text after the last sentence boundary is yielded
-    as the last sentence. If it is unfinished (no ., !, ? or ellipsis at its
-    end), ``unfinished`` decides: it gets the text and returns False to
-    drop it, which is how a sentence the token cap cut stays unspoken.
+    as the last sentence. If it may be unfinished (no ., !, ? or ellipsis at
+    its end, or it ends in an abbreviation or an ellipsis, which need the
+    next word to decide), ``unfinished`` decides: it gets the text and
+    returns False to drop it, which is how a sentence the token cap cut
+    stays unspoken.
 
     Args:
         tokens: The model's text chunks.
         abbreviations: Words with points that never end a sentence, from
             the language package's ``sentence_split.abbreviations``.
-        unfinished: Called with an unfinished last sentence when the stream
-            ends; True says it. None always says it.
+        unfinished: Called with a last sentence that may be unfinished when
+            the stream ends; True says it. None always says it.
 
     Yields:
         Sentences, cleaned of markdown, without empty ones.
@@ -124,5 +141,5 @@ async def split_sentences(
     remainder = _clean(buf)
     if not remainder:
         return
-    if _is_complete(remainder) or unfinished is None or unfinished(remainder):
+    if _ends_for_certain(remainder, known) or unfinished is None or unfinished(remainder):
         yield remainder

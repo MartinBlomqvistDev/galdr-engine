@@ -55,6 +55,21 @@ def test_a_finished_last_sentence_at_the_token_cap_is_spoken():
     assert _events(result) == [("token_cap", "")]
 
 
+def test_a_cut_ending_in_an_abbreviation_or_an_ellipsis_is_not_spoken():
+    result = _turn("The hatch opens. He turns to Dr.", StopReason.MAX_TOKENS)
+    assert result.text == "The hatch opens."
+    assert _events(result) == [("token_cap", "He turns to Dr.")]
+    result = _turn("The hatch opens. The unit...", StopReason.MAX_TOKENS)
+    assert result.text == "The hatch opens."
+    assert _events(result) == [("token_cap", "The unit...")]
+
+
+def test_an_answer_the_model_ended_with_an_ellipsis_is_spoken_whole():
+    result = _turn("The hatch opens. The unit waits...", StopReason.END)
+    assert result.text == "The hatch opens. The unit waits..."
+    assert result.guard_events == []
+
+
 def test_a_refused_answer_keeps_its_finished_sentences_only():
     result = _turn("The hatch opens. The corridor", StopReason.REFUSAL)
     assert result.text == "The hatch opens."
