@@ -114,6 +114,23 @@ def test_a_later_chunk_is_synthesised_while_the_one_before_plays():
     assert len(playing) == 3
 
 
+def test_one_synthesis_runs_at_a_time_and_the_chunks_are_synthesised_in_order():
+    events: list[str] = []
+
+    async def run() -> None:
+        await voice_play.narrate_stream(
+            _RecordingTTS(events, delay=0.02), _sentences([FIRST, *LATER]), VOICE,
+            min_chars=100, play=lambda audio: None,
+        )
+
+    asyncio.run(run())
+    synth = [e for e in events if e.startswith("synth")]
+    assert synth == [
+        f"synth {step} {text[:12]}"
+        for text in (FIRST, LATER[0], LATER[2]) for step in ("start", "done")
+    ]
+
+
 def test_the_turn_clock_gets_first_chunk_synthesis_and_playback_in_order():
     clock = TurnClock()
 

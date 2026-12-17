@@ -153,8 +153,10 @@ async def narrate_stream(
     The first sentence is the first chunk: it goes to synthesis as soon as it
     arrives, and its playback starts as soon as its synthesis is done. Later
     sentences are merged into chunks of at least ``min_chars``; each chunk is
-    synthesised as soon as it is complete, while earlier chunks play, and
-    the chunks play in order. The turn's clock gets ``first_chunk``,
+    synthesised as soon as it is complete and the synthesis before it is
+    done, while earlier chunks play, and the chunks play in order. One
+    synthesis runs at a time, so the synthesizer and the provider never get
+    parallel requests. The turn's clock gets ``first_chunk``,
     ``first_synthesis`` and ``playback``.
 
     Args:
@@ -183,9 +185,12 @@ async def narrate_stream(
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[asyncio.Task[bytes] | None] = asyncio.Queue()
     pending: list[asyncio.Task[bytes]] = []
+    # Waiters get the lock in the order they asked, so chunks are synthesised in order.
+    one_at_a_time = asyncio.Lock()
 
     async def synthesize(text: str, first: bool) -> bytes:
-        audio = await tts.synthesize(text, voice)
+        async with one_at_a_time:
+            audio = await tts.synthesize(text, voice)
         if first:
             mark("first_synthesis")
         return audio
