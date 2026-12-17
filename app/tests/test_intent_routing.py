@@ -372,3 +372,22 @@ def test_match_input_takes_the_action_with_the_intent_model_and_leaves_the_sessi
     assert state.model_dump() == before
     exact, usage = asyncio.run(engine.match_input(state.session_id, "go_still"))
     assert exact.method == "exact" and usage.intent_calls == 0 and len(intent.calls) == 1
+
+
+def test_match_input_writes_no_journal_line_and_draws_no_dice(tmp_path):
+    import random
+
+    from galdr.runtime.journal import TurnJournal
+
+    scenario = Scenario.load_from_file(SCENARIO_PATH)
+    # The first answer names no action, so the miss and the word matcher run too.
+    intent = ScriptedLLM(['{"action_id": "fly_away", "confidence": 0.9}'])
+    engine = GaldrEngine(scenario, MockAIService(), MockAIService(), intent_llm=intent)
+    engine.journal = TurnJournal(tmp_path / "j.jsonl")
+    state = engine.create_session(rng_seed=11)
+    state.current_node_id, state.started = "the_dark", True
+    resolution, usage = asyncio.run(engine.match_input(state.session_id, "I charge at it"))
+    assert resolution.method == "offline" and usage.intent_calls == 1
+    assert not (tmp_path / "j.jsonl").exists() or (tmp_path / "j.jsonl").read_text() == ""
+    assert state.rng.getstate() == random.Random(11).getstate()
+    assert state.dialog_history == [] and state.turns_in_node == 0
