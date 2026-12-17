@@ -1556,10 +1556,12 @@ class GaldrEngine:
         if earlier and earlier[-1].speaker == "player":
             earlier = earlier[:-1]  # this turn's line, recorded before matching
         turns = self._history_turns()
+        # The history does not keep which seat said an earlier player line,
+        # so it goes under the player character's name, never this speaker's.
         lines = [
             lang.text(
                 "prompt.history_line",
-                name=speaker if entry.speaker == "player" else entry.speaker,
+                name=state.character.name if entry.speaker == "player" else entry.speaker,
                 text=_as_data(entry.text),
             )
             for entry in (earlier[-turns:] if turns else [])

@@ -210,6 +210,16 @@ def test_the_intent_prompt_names_the_seat_that_spoke():
     assert "\nSpeaker: Ines\n" in intent.calls[0][0]["content"]
 
 
+def test_an_earlier_player_line_is_not_put_on_the_seat_speaking_now():
+    intent = ScriptedLLM(["none"])
+    engine, state, _ = _engine_in_the_dark(intent)
+    state.record_dialog("player", "hello?", node_id="the_dark")
+    asyncio.run(engine.process_turn(state.session_id, InputEvent(text="I ram it", seat="Ines")))
+    prompt = intent.calls[0][0]["content"]
+    assert f'\n{state.character.name}: "hello?"\n' in prompt
+    assert 'Ines: "hello?"' not in prompt
+
+
 def test_the_intent_prompt_has_at_most_the_narrators_history_lines():
     intent = ScriptedLLM(["none"])
     engine, state, _ = _engine_in_the_dark(intent)
