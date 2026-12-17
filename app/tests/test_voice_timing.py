@@ -225,6 +225,18 @@ def test_the_voice_loop_journals_the_seconds_listened_and_the_timing(tmp_path, m
     assert turn.timing.first_synthesis_ms is not None
 
 
+def test_silent_listens_are_billed_on_the_next_turn(tmp_path, monkeypatch):
+    monkeypatch.setattr(voice_play, "speak", _quiet_speak)
+    journal = tmp_path / "evening.jsonl"
+    asyncio.run(voice_play.voice_loop(
+        _write_scenario(tmp_path), MockAIService(), _SlowSTT(["", "", "go"], 0.05),
+        _SpeakingTTS("a", []), journal_path=journal,
+    ))
+    turn = next(r for r in read_journal(journal) if r.kind == "say")
+    # Two silent listens and the one that heard the line.
+    assert turn.usage.stt_seconds >= 0.14
+
+
 async def _quiet_speak(tts: Any, text: str, voice: Any) -> None:
     return None
 

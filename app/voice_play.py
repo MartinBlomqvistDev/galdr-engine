@@ -419,6 +419,9 @@ async def voice_loop(
     print("=" * 50)
 
     # 3. Resume from checkpoint or start fresh
+    # Seconds the recognizer listened with no turn to bill them on, such as a
+    # resume answer or two silent listens; the next player turn carries them.
+    carried = 0.0
     saved_state = None
     if checkpoint_exists(scenario.id):
         try:
@@ -428,7 +431,8 @@ async def voice_loop(
             logger.error("[RESUME] %s", exc)
             await speak(live.tts, lang.text("engine_lines.broken_save_question"), _NARRATOR_VOICE)
             print("\n[Listening for new-game choice...]")
-            answer = await live.stt.listen_from_mic()
+            answer, seconds = await _listen(live)
+            carried += seconds
             if not lang.is_yes(answer):
                 logger.info("Session ended; the save file was kept.")
                 return
@@ -438,7 +442,8 @@ async def voice_loop(
     if saved_state is not None:
         await speak(live.tts, lang.text("engine_lines.resume_question"), _NARRATOR_VOICE)
         print("\n[Listening for resume choice...]")
-        resume_answer = await live.stt.listen_from_mic()
+        resume_answer, seconds = await _listen(live)
+        carried += seconds
         if lang.is_yes(resume_answer):
             engine.sessions[saved_state.session_id] = saved_state
             state = saved_state
@@ -490,6 +495,7 @@ async def voice_loop(
             user_input, again = await _listen(live)
             heard_seconds += again
             if not user_input:
+                carried += heard_seconds
                 result = engine.read_turn(state.session_id)
                 continue
 
@@ -500,7 +506,8 @@ async def voice_loop(
 
         # 6. One turn: the engine resolves it, then streams its speech to the sink.
         # Its clock starts now, when the recognizer has returned the line.
-        clock = TurnClock(heard_seconds=heard_seconds)
+        clock = TurnClock(heard_seconds=heard_seconds + carried)
+        carried = 0.0
         result = await engine.process_turn(
             state.session_id, InputEvent.say(user_input), sink=sink, clock=clock
         )
