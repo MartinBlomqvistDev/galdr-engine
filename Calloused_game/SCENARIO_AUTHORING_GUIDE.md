@@ -71,7 +71,7 @@ Beyond the clauses the bridge reads above, expressions such as `available_when` 
 
 A game says what happens; a runtime profile says what it runs on. A profile is a YAML file in `config/runtime/` at the repository root and belongs to the machine, never to a game: which provider and model play each role, the speech services, sampling, time limits and prices. Four ship: `mock` (no keys, no network, no cost; the offline word matcher decides), `azure` (Azure OpenAI and Azure AI Speech, the chain the latency profile measured), `eu` (the same with every service kept in the EU, decision 26) and `local` (a model server on this machine with the OpenAI API, such as Ollama, with no speech yet). A profile is loaded with the same YAML rules as a package: an unknown or misspelt key, a wrong type or a missing field stops the load with the file, the line and the closest key. Keys are never in a profile; they stay in `app/.env`, and so does the Azure OpenAI endpoint, which names the resource.
 
-`build_services(profile)` in `app/galdr/runtime/providers.py` is the one place that builds the services from a profile; no client builds a model or speech client itself. `galdr play --profile <name>` uses `mock` by default, the voice loop's `--profile` uses `azure` by default and needs a profile with speech recognition, and the server reads `RUNTIME_PROFILE` from `app/.env`. A name is a file in `config/runtime/`; a value ending in `.yaml` is the path to your own profile. A provider is imported only when a profile names it, so the `mock` profile loads no Azure, OpenAI or ElevenLabs code and opens no connection. A profile that needs a key which is not in `app/.env` stops with the key's name.
+`build_services(profile)` in `app/galdr/runtime/providers.py` is the one place that builds the services from a profile; no client builds a model or speech client itself. `galdr play --profile <name>` uses `mock` by default, the voice loop's `--profile` uses `azure` by default and needs a profile with speech recognition and synthesis, and the server reads `RUNTIME_PROFILE` from `app/.env`. A name is a file in `config/runtime/`; a value ending in `.yaml` is the path to your own profile. A provider is imported only when a profile names it, so the `mock` profile loads no Azure, OpenAI or ElevenLabs code and opens no connection. A profile that needs a key which is not in `app/.env` stops with the key's name.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ A game says what happens; a runtime profile says what it runs on. A profile is a
 | `roles.<role>.timeout_seconds` | number above 0 | Seconds before a call is given up. Required except for `mock`. |
 | `roles.<role>.max_retries` | whole number, 0 or more | Retries after a failed call. Required except for `mock`. |
 | `speech` | mapping | The speech services. |
-| `speech.synthesis` | mapping or `null` | The speech synthesizer; `null` is silence. |
+| `speech.synthesis` | mapping or `null` | The speech synthesizer; `null` is silence, and the voice loop then refuses the profile. |
 | `speech.synthesis.provider` | `azure_speech` or `elevenlabs` | |
 | `speech.synthesis.region` | text | The Azure Speech region, such as `swedencentral`. Only and always for `azure_speech`. |
 | `speech.synthesis.model` | text | The ElevenLabs model, such as `eleven_multilingual_v2`. Only and always for `elevenlabs`. |

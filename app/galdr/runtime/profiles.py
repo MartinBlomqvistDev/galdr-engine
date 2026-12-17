@@ -196,7 +196,8 @@ class Speech(StrictModel):
     """The speech services. ``null`` means none: no sound, or no listening.
 
     Attributes:
-        synthesis: The speech synthesizer, or ``null`` for silence.
+        synthesis: The speech synthesizer, or ``null`` for silence. The
+            voice loop needs one.
         recognition: The speech recognizer, or ``null``. The voice loop
             needs one.
     """

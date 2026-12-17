@@ -9,8 +9,8 @@ Run (the scenario path is resolved against the working directory):
 
 ``--profile`` names a runtime profile in ``config/runtime/`` or the path to
 one; the default is ``azure``. ``build_services`` builds every service from
-it, and the profile must have speech recognition. With ``azure``, Azure
-OpenAI is the narrator and the intent model, and Azure AI Speech recognises
+it, and the profile must have speech recognition and synthesis. With
+``azure``, Azure OpenAI is the narrator and the intent model, and Azure AI Speech recognises
 the player in en-US and speaks with the narrator voice en-GB-RyanNeural. The
 keys are read from ``app/.env``, and a microphone is needed. Streamed
 narration is merged into chunks of at least 200 characters before synthesis.
@@ -452,6 +452,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(str(exc))
     if profile.speech.recognition is None:
         parser.error(f"the runtime profile '{args.profile}' has no speech recognition")
+    if profile.speech.synthesis is None:
+        parser.error(f"the runtime profile '{args.profile}' has no speech synthesis")
 
     try:
         journal_path = args.journal.expanduser().resolve() if args.journal else None

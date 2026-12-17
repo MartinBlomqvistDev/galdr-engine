@@ -184,7 +184,7 @@ galdr play packages/games/fixture_ship --seed 7
 galdr play app/scenarios/calloused_prologue.json --seed 7
 
 # Voice loop: runs on the azure runtime profile unless --profile names another with
-# speech recognition. Needs the profile's keys in app/.env and a microphone.
+# speech recognition and synthesis. Needs the profile's keys in app/.env and a microphone.
 python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
 
 # Game packages (format 2): check a package and write its build/compiled.json,

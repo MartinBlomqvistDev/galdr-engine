@@ -281,6 +281,20 @@ def test_the_voice_loop_refuses_a_profile_without_speech_recognition(tmp_path, c
     assert "the runtime profile 'mock' has no speech recognition" in capsys.readouterr().err
 
 
+def test_the_voice_loop_refuses_a_profile_without_speech_synthesis(tmp_path, capsys):
+    from galdr.runtime.profiles import PROFILE_ROOT
+
+    silent = (PROFILE_ROOT / "azure.yaml").read_text(encoding="utf-8").replace(
+        "  synthesis:\n    provider: azure_speech\n    region: swedencentral\n",
+        "  synthesis: null\n",
+    )
+    profile = tmp_path / "silent.yaml"
+    profile.write_text(silent, encoding="utf-8")
+    with pytest.raises(SystemExit):
+        voice_play.main(["--scenario", str(_write_scenario(tmp_path)), "--profile", str(profile)])
+    assert "has no speech synthesis" in capsys.readouterr().err
+
+
 def test_the_voice_loop_builds_its_services_from_the_profile(tmp_path, monkeypatch):
     from galdr.services.azure_service import (
         AzureOpenAIService,
