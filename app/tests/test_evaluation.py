@@ -286,3 +286,22 @@ def test_the_latency_percentiles_interpolate_as_parse_benchmark_does():
     for share in (0.5, 0.9):
         assert _percentile(values, share) == pytest.approx(benchmark_percentile(values, share * 100))
     assert _percentile([], 0.9) is None and _percentile([7.0], 0.9) == 7.0
+
+
+def test_a_played_turn_prices_the_model_roles_and_never_speech(tmp_path):
+    path = tmp_path / "speech.yaml"
+    path.write_text(PRICED.replace(
+        "speech: {synthesis: null, recognition: null}",
+        "speech:\n  synthesis: {provider: azure_speech, region: swedencentral}\n  recognition: null",
+    ).replace("  speech: {}", "  speech:\n    azure_speech: {synthesis_per_million_chars: 15.0}"),
+        encoding="utf-8")
+    profile = load_profile(path)
+
+    def services(loaded: RuntimeProfile) -> Services:
+        return Services(profile=loaded, narrate=MockAIService(), intent=None, tts=SilentTTS(), stt=None)
+
+    turns = [TurnItem.model_validate(TURNS[0])]
+    result = _run("speech", profile, CALLOUSED, [], turns, None, services_factory=services)
+    row = result.narration[0]
+    assert row.answer and row.usage.tts_characters > 0
+    assert row.cost_sek == 0.0 and result.summary.cost_sek == 0.0

@@ -17,8 +17,9 @@ Three sets, each optional, are played against every profile given:
   prompt format (``load_eval_prompt``). Each of its turns is sent straight to
   the narrator role as one system and one user message.
 
-Every row carries its usage and its cost with VAT, priced with the profile's
-table (``galdr.runtime.metering.turn_cost``). The files the sets come from
+Every row carries its usage and the cost of its model calls with VAT,
+priced with the profile's table (``galdr.runtime.metering.turn_cost``).
+Nothing is synthesized or recognized, so speech is never priced. The files the sets come from
 may hold players' lines; they are read from the paths given and never
 copied anywhere but the output folder.
 
@@ -354,8 +355,14 @@ def _percentile(values: list[float], share: float) -> float | None:
 
 
 def _cost(usage: TurnUsage, profile: RuntimeProfile) -> float:
-    """The usage's cost in kronor with VAT."""
-    return turn_cost(usage, profile).total * (1 + profile.prices.vat_rate)
+    """The model roles' cost of the usage in kronor with VAT.
+
+    Only the narrator and the intent model are priced. Nothing is synthesized
+    or recognized in a run, so a profile with speech is compared with one
+    without on the same terms.
+    """
+    cost = turn_cost(usage, profile)
+    return (cost.narrate + cost.intent) * (1 + profile.prices.vat_rate)
 
 
 def check_items(engine: GaldrEngine, intent: list[IntentItem], turns: list[TurnItem]) -> None:
