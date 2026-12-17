@@ -16,6 +16,7 @@ wrappers that keep the older REST and test entry points working.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import secrets
 import time
@@ -142,6 +143,15 @@ class _Beat(BaseModel):
     node: NarrativeNode
     kind: str
     delay_seconds: float = 0.0
+
+
+def _as_data(text: str) -> str:
+    """A line as a JSON string, for a prompt that marks it as data.
+
+    Quotes, backslashes and line breaks are escaped, so the line cannot end
+    the string early or add lines of its own to the prompt.
+    """
+    return json.dumps(text, ensure_ascii=False)
 
 
 def _content_words(text: str, matcher: Matcher) -> set[str]:
@@ -1415,7 +1425,9 @@ class GaldrEngine:
             return exact, "exact", None
 
         if self.intent_llm is not None:
-            verdict = await self._match_action_llm(player_input, available, state)
+            verdict = await self._match_action_llm(
+                player_input, available, state, result.event.seat
+            )
             match verdict.outcome:
                 case IntentOutcome.MATCH:
                     return verdict.action, "intent", verdict.confidence
@@ -1498,16 +1510,25 @@ class GaldrEngine:
         player_input: str,
         available: list[NodeAction],
         state: GameState,
+        seat: str = "",
     ) -> IntentResult:
         """Ask the intent model which available action the player means.
 
-        The prompt is the language package's ``matcher.intent_prompt``, with
-        one ``matcher.intent_menu_line`` per available action.
+        The prompt is the language package's ``matcher.intent_prompt`` with
+        four slots: the speaker (the seat, or the player character), the
+        latest dialog lines before this one (as many as the narrator gets,
+        each a ``prompt.history_line``, or ``matcher.intent_no_history``),
+        the player's line, and the menu, one ``matcher.intent_menu_line`` per
+        available action with its written examples. Every line a player said
+        goes in as a JSON string, so the prompt can mark it as data and no
+        quote or line break in it can end that string early.
 
         Args:
             player_input: The player's line.
             available: The actions the player can take now.
-            state: The session state, for the speaker's name.
+            state: The session state, for the speaker's name and the
+                dialog history.
+            seat: Who spoke, or empty for the single player character.
 
         The answer must follow ``intent_schema``: an available action's id
         or ``none`` with a confidence. The schema goes to the adapter as
@@ -1521,12 +1542,34 @@ class GaldrEngine:
         """
         assert self.intent_llm is not None
         lang = self.lang
+        speaker = seat or state.character.name
         menu = "\n".join(
-            lang.text("matcher.intent_menu_line", id=a.id, label=a.label, description=a.description)
+            lang.text(
+                "matcher.intent_menu_line", id=a.id, label=a.label, description=a.description,
+                examples=lang.text("matcher.intent_examples", examples=", ".join(
+                    _as_data(example) for example in a.examples
+                )) if a.examples else "",
+            )
             for a in available
         )
+        earlier = state.dialog_history
+        if earlier and earlier[-1].speaker == "player":
+            earlier = earlier[:-1]  # this turn's line, recorded before matching
+        turns = self._history_turns()
+        lines = [
+            lang.text(
+                "prompt.history_line",
+                name=speaker if entry.speaker == "player" else entry.speaker,
+                text=_as_data(entry.text),
+            )
+            for entry in (earlier[-turns:] if turns else [])
+        ]
         prompt = lang.text(
-            "matcher.intent_prompt", text=player_input, menu=menu, speaker=state.character.name
+            "matcher.intent_prompt",
+            speaker=speaker,
+            history="\n".join(lines) or lang.text("matcher.intent_no_history"),
+            text=_as_data(player_input),
+            menu=menu,
         )
 
         try:

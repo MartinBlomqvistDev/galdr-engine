@@ -93,8 +93,10 @@ REGISTRY: dict[str, frozenset[str]] = {
     # What the mock narrator says when no --mock-reply gives it words.
     "engine_lines.play_mock_reply": _NONE,
     # The intent model's prompt.
-    "matcher.intent_prompt": _slots("speaker", "text", "menu"),
-    "matcher.intent_menu_line": _slots("id", "label", "description"),
+    "matcher.intent_prompt": _slots("speaker", "history", "text", "menu"),
+    "matcher.intent_menu_line": _slots("id", "label", "description", "examples"),
+    "matcher.intent_examples": _slots("examples"),
+    "matcher.intent_no_history": _NONE,
     # The narrator prompt's fixed text.
     "prompt.language_rule": _NONE,
     "prompt.invariants.no_outcomes": _NONE,

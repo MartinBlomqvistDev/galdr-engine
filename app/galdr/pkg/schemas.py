@@ -968,6 +968,12 @@ class Matcher(StrictModel):
     intent_menu_line: Text = Field(
         description="One available action in the intent prompt's menu, with `slot.` templates.",
     )
+    intent_examples: Text = Field(
+        description="An action's written examples in its menu line; left out when it has none.",
+    )
+    intent_no_history: Text = Field(
+        description="The intent prompt's history when nothing has been said yet.",
+    )
 
 
 class SentenceSplit(StrictModel):

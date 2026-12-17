@@ -606,6 +606,8 @@ The offline matcher's words and the intent prompt.
 | `pronouns` | list of text | empty | Pronouns that refer back. |
 | `intent_prompt` | text | required | The intent model's prompt, with `slot.` templates. |
 | `intent_menu_line` | text | required | One available action in the intent prompt's menu, with `slot.` templates. |
+| `intent_examples` | text | required | An action's written examples in its menu line; left out when it has none. |
+| `intent_no_history` | text | required | The intent prompt's history when nothing has been said yet. |
 
 ### OddsBand
 
