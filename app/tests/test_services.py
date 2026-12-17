@@ -115,6 +115,34 @@ def test_a_filtered_whole_answer_raises_a_refusal():
         asyncio.run(service.generate_text([{"role": "user", "content": "x"}]))
 
 
+def test_a_refusal_in_the_message_is_a_refusal_on_both_paths():
+    refused = SimpleNamespace(content=None, refusal="I can't help with that.")
+
+    class Refusing(_FakeCompletions):
+        async def create(self, **kwargs: Any):
+            if not kwargs.get("stream"):
+                return SimpleNamespace(
+                    choices=[SimpleNamespace(message=refused, finish_reason="stop")], usage=None
+                )
+
+            async def events():
+                yield SimpleNamespace(choices=[SimpleNamespace(
+                    delta=SimpleNamespace(content=None, refusal="I can't help."),
+                    finish_reason=None)], usage=None)
+                yield _event("", finish="stop")
+
+            return events()
+
+    for service in (_azure(), OpenAIService(api_key="sk-test", model="gpt-4o", **_LIMITS)):
+        service._client = SimpleNamespace(chat=SimpleNamespace(completions=Refusing()))
+        with pytest.raises(ModelRefusal) as raised:
+            asyncio.run(service.generate_text([{"role": "user", "content": "x"}]))
+        assert raised.value.stop.detail == "I can't help with that."
+        assert _stream(service)[-1] == LLMStop(
+            reason=StopReason.REFUSAL, raw="refusal", detail="I can't help."
+        )
+
+
 def test_the_chat_adapters_translate_a_response_schema_to_structured_output():
     schema = {"type": "object", "properties": {"action_id": {"type": "string"}},
               "required": ["action_id"], "additionalProperties": False}

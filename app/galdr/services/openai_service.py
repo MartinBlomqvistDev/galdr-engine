@@ -80,12 +80,17 @@ def chat_answer(response: Any) -> str:
     """The text of a whole chat completion.
 
     Raises:
-        ModelRefusal: The provider's content filter stopped the answer.
+        ModelRefusal: The provider's content filter stopped the answer, or
+            the model refused a structured answer, which OpenAI reports in
+            the message's ``refusal`` with ``finish_reason`` ``stop``.
     """
     choice = response.choices[0]
     stop = chat_stop(getattr(choice, "finish_reason", None))
     if stop.reason == StopReason.REFUSAL:
         raise ModelRefusal(stop)
+    refusal = getattr(choice.message, "refusal", None)
+    if refusal:
+        raise ModelRefusal(LLMStop(reason=StopReason.REFUSAL, raw="refusal", detail=refusal))
     return choice.message.content or ""
 
 
@@ -97,15 +102,18 @@ async def stream_chat(stream: Any) -> AsyncIterator[str | LLMUsage | LLMStop]:
 
     Yields:
         Text chunks, then one ``LLMUsage`` when the stream carried one, then
-        one ``LLMStop``.
+        one ``LLMStop``; a refusal the model streamed in ``delta.refusal``
+        is a ``refusal`` stop.
     """
     finish: str | None = None
+    refusal = ""
     usage: LLMUsage | None = None
     async for event in stream:
         if event.choices:
             choice = event.choices[0]
             if choice.delta.content:
                 yield choice.delta.content
+            refusal += getattr(choice.delta, "refusal", None) or ""
             finish = getattr(choice, "finish_reason", None) or finish
         if getattr(event, "usage", None):
             usage = LLMUsage(
@@ -114,7 +122,10 @@ async def stream_chat(stream: Any) -> AsyncIterator[str | LLMUsage | LLMStop]:
             )
     if usage is not None:
         yield usage
-    yield chat_stop(finish)
+    if refusal:
+        yield LLMStop(reason=StopReason.REFUSAL, raw="refusal", detail=refusal)
+    else:
+        yield chat_stop(finish)
 
 
 class OpenAIService(LLMService, STTService):
