@@ -120,7 +120,7 @@ def test_the_turn_clock_gets_first_chunk_synthesis_and_playback_in_order():
     async def run() -> None:
         with running(clock):
             await voice_play.narrate_stream(
-                _RecordingTTS([], delay=0.01), _sentences([FIRST, *LATER]), VOICE,
+                _RecordingTTS([], delay=0.05), _sentences([FIRST, *LATER]), VOICE,
                 min_chars=100, play=lambda audio: None,
             )
 
@@ -128,7 +128,7 @@ def test_the_turn_clock_gets_first_chunk_synthesis_and_playback_in_order():
     timing = clock.timing()
     assert timing.first_chunk_ms is not None
     assert timing.first_chunk_ms <= timing.first_synthesis_ms <= timing.playback_ms
-    assert timing.first_synthesis_ms - timing.first_chunk_ms >= 9
+    assert timing.first_synthesis_ms - timing.first_chunk_ms >= 20
 
 
 def test_a_failed_synthesis_stops_the_chunk_and_reaches_the_caller():
