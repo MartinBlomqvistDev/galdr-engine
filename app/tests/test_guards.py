@@ -209,9 +209,12 @@ async def _guarded(package, scene_ref: str, reply: str, unresolved: bool = False
     guard = ReplyGuard(lang, package_guard_spec(package, scene_ref, [prefix], unresolved))
     ai = MockAIService(replies=[reply])
     events: list[tuple[GuardKind, str]] = []
-    sentences = split_sentences(
-        ai.generate_text_stream([]), lang.pack.sentence_split.abbreviations
-    )
+    async def text() -> AsyncIterator[str]:
+        async for item in ai.generate_text_stream([]):
+            if isinstance(item, str):
+                yield item
+
+    sentences = split_sentences(text(), lang.pack.sentence_split.abbreviations)
     stream = guard_sentences(
         sentences, guard, lang.text("engine_lines.fallback"),
         lambda kind, sentence: events.append((kind, sentence)),

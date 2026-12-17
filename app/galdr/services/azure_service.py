@@ -21,7 +21,8 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from openai import AsyncAzureOpenAI
-from galdr.services.interfaces import LLMService, LLMUsage, TTSService, STTService, VoiceParams
+from galdr.services.interfaces import LLMService, LLMStop, LLMUsage, TTSService, STTService, VoiceParams
+from galdr.services.openai_service import chat_answer, chat_request, stream_chat
 
 if TYPE_CHECKING:
     pass
@@ -68,72 +69,58 @@ class AzureOpenAIService:
         self.temperature = temperature
         self.max_tokens = max_tokens
 
-    async def generate_text(self, messages: list[Any], **kwargs) -> str:
-        max_tokens = kwargs.get("max_tokens", self.max_tokens)
-        temperature = kwargs.get("temperature", self.temperature)
+    async def generate_text(self, messages: list[Any], **kwargs: Any) -> str:
+        """Return the whole answer; see ``LLMService.generate_text``."""
+        params = chat_request(self.deployment, messages, kwargs, self.temperature, self.max_tokens)
+        params["model"] = self.deployment
         t0 = time.perf_counter()
         try:
-            response = await self._client.chat.completions.create(
-                model=self.deployment,
-                messages=messages,
-                max_tokens=max_tokens,
-                temperature=temperature,
-            )
-            latency_ms = (time.perf_counter() - t0) * 1000
-            usage = response.usage
-            logger.info(
-                "[LLM CALL] tokens_in=%d tokens_out=%d latency_ms=%.0f",
-                usage.prompt_tokens if usage else 0,
-                usage.completion_tokens if usage else 0,
-                latency_ms,
-            )
-            return response.choices[0].message.content or ""
+            response = await self._client.chat.completions.create(**params)
         except Exception as e:
             logger.error("Azure OpenAI error: %s", e)
             raise
+        usage = response.usage
+        logger.info(
+            "[LLM CALL] tokens_in=%d tokens_out=%d latency_ms=%.0f",
+            usage.prompt_tokens if usage else 0,
+            usage.completion_tokens if usage else 0,
+            (time.perf_counter() - t0) * 1000,
+        )
+        return chat_answer(response)
 
-    async def generate_text_stream(self, messages: list[Any], **kwargs):
-        """Stream LLM tokens as they arrive. Yields str chunks, then the usage.
+    async def generate_text_stream(self, messages: list[Any], **kwargs: Any):
+        """Stream LLM tokens as they arrive. Yields str chunks, then the usage, then the stop.
 
         First token typically arrives in 300-800ms. Callers should pipe through
         galdr.utils.sentence_splitter.split_sentences for TTS-ready output.
         The stream asks for usage, so the last event carries the token counts,
-        which are yielded as one ``LLMUsage`` after the text.
+        which are yielded as one ``LLMUsage`` after the text. One ``LLMStop``
+        says why the model stopped.
         """
-        max_tokens = kwargs.get("max_tokens", self.max_tokens)
-        temperature = kwargs.get("temperature", self.temperature)
+        params = chat_request(self.deployment, messages, kwargs, self.temperature, self.max_tokens)
+        params["model"] = self.deployment
         t0 = time.perf_counter()
         first_token = True
+        usage: LLMUsage | None = None
         try:
             stream = await self._client.chat.completions.create(
-                model=self.deployment,
-                messages=messages,
-                max_tokens=max_tokens,
-                temperature=temperature,
-                stream=True,
-                stream_options={"include_usage": True},
+                **params, stream=True, stream_options={"include_usage": True}
             )
-            usage: LLMUsage | None = None
-            async for event in stream:
-                content = event.choices[0].delta.content if event.choices else None
-                if content:
-                    if first_token:
-                        logger.info("[LLM STREAM] first_token_ms=%.0f", (time.perf_counter() - t0) * 1000)
-                        first_token = False
-                    yield content
-                if getattr(event, "usage", None):
-                    usage = LLMUsage(
-                        prompt_tokens=event.usage.prompt_tokens,
-                        completion_tokens=event.usage.completion_tokens,
+            async for item in stream_chat(stream):
+                if isinstance(item, str) and first_token:
+                    logger.info("[LLM STREAM] first_token_ms=%.0f", (time.perf_counter() - t0) * 1000)
+                    first_token = False
+                if isinstance(item, LLMUsage):
+                    usage = item
+                if isinstance(item, LLMStop):
+                    logger.info(
+                        "[LLM STREAM] total_ms=%.0f tokens_in=%d tokens_out=%d stop=%s",
+                        (time.perf_counter() - t0) * 1000,
+                        usage.prompt_tokens if usage else 0,
+                        usage.completion_tokens if usage else 0,
+                        item.raw or item.reason,
                     )
-            logger.info(
-                "[LLM STREAM] total_ms=%.0f tokens_in=%d tokens_out=%d",
-                (time.perf_counter() - t0) * 1000,
-                usage.prompt_tokens if usage else 0,
-                usage.completion_tokens if usage else 0,
-            )
-            if usage is not None:
-                yield usage
+                yield item
         except Exception as e:
             logger.error("Azure OpenAI stream error: %s", e)
             raise

@@ -18,7 +18,8 @@ def _stream(mock: MockAIService) -> tuple[list[str], Exception | None]:
 
     async def run() -> None:
         async for chunk in mock.generate_text_stream(MESSAGES, max_tokens=10):
-            chunks.append(chunk)
+            if isinstance(chunk, str):
+                chunks.append(chunk)
 
     try:
         asyncio.run(run())

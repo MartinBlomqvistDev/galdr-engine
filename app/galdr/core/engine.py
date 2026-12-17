@@ -65,7 +65,7 @@ from galdr.regi.guards import (
 )
 from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
 from galdr.runtime.journal import TurnJournal, record_turn
-from galdr.services.interfaces import LLMService, LLMUsage, TTSService, VoiceParams
+from galdr.services.interfaces import LLMService, LLMStop, LLMUsage, TTSService, VoiceParams
 from galdr.utils.sentence_splitter import split_sentences
 
 if TYPE_CHECKING:
@@ -922,6 +922,8 @@ class GaldrEngine:
             if isinstance(item, LLMUsage):
                 result.usage.prompt_tokens += item.prompt_tokens
                 result.usage.completion_tokens += item.completion_tokens
+            elif isinstance(item, LLMStop):
+                continue
             else:
                 yield item
 

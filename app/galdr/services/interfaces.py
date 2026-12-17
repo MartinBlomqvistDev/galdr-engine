@@ -1,15 +1,68 @@
 """Service contracts the engine depends on: narrator model, speech synthesis, speech recognition."""
 
 from collections.abc import AsyncIterator
-from typing import Protocol, runtime_checkable
+from enum import StrEnum
+from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
 
 class LLMUsage(BaseModel):
-    """Token counts a model reports for one call."""
+    """Token counts a model reports for one call.
+
+    Attributes:
+        prompt_tokens: Input tokens, cached ones included.
+        completion_tokens: Output tokens.
+        cache_read_tokens: Input tokens read from the provider's prompt cache.
+        cache_write_tokens: Input tokens written to the provider's prompt
+            cache, which some providers bill above the input price.
+    """
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+
+
+class StopReason(StrEnum):
+    """Why a model stopped writing, in the engine's terms.
+
+    Each adapter translates its provider's own value: OpenAI's ``stop`` and
+    Claude's ``end_turn`` are ``end``; ``length`` and ``max_tokens`` are
+    ``max_tokens``; OpenAI's ``content_filter`` and Claude's ``refusal`` are
+    ``refusal``. Anything else is ``other``.
+    """
+
+    END = "end"
+    MAX_TOKENS = "max_tokens"
+    REFUSAL = "refusal"
+    OTHER = "other"
+
+
+class LLMStop(BaseModel):
+    """The last item of a stream: why the model stopped.
+
+    Attributes:
+        reason: The reason in the engine's terms.
+        raw: The provider's own value, such as ``length`` or ``end_turn``.
+        detail: More from the provider when it gives any, such as a
+            refusal's category.
+    """
+    reason: StopReason
+    raw: str = ""
+    detail: str = ""
+
+    @property
+    def finished(self) -> bool:
+        """True when the model ended its answer itself."""
+        return self.reason == StopReason.END
+
+
+class ModelRefusal(RuntimeError):
+    """A whole answer (``generate_text``) was refused by the model or the provider's filter."""
+
+    def __init__(self, stop: LLMStop) -> None:
+        super().__init__(f"the model refused ({stop.raw or stop.reason}) {stop.detail}".strip())
+        self.stop = stop
 
 
 class VoiceParams(BaseModel):
@@ -23,23 +76,35 @@ class VoiceParams(BaseModel):
 
 @runtime_checkable
 class LLMService(Protocol):
-    """A text model. Every narrator and intent model implements both methods."""
+    """A text model. Every narrator and intent model implements both methods.
 
-    async def generate_text(self, messages: list[dict[str, str]], **kwargs) -> str:
+    The engine states what a call needs and the adapter translates it for its
+    provider: the messages in OpenAI's chat form with the system message
+    first, ``max_tokens`` for a short answer, and ``response_schema`` for an
+    answer that must be JSON of a fixed shape. Sampling comes from the
+    runtime profile's role; an adapter whose models take no sampling
+    parameters never sends any.
+    """
+
+    async def generate_text(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
         """Return the model's whole answer.
 
         Args:
             messages: The chat messages, system first.
-            **kwargs: Call options such as ``max_tokens`` and ``temperature``.
+            **kwargs: Call options: ``max_tokens``, and ``response_schema``,
+                a JSON schema the answer must follow (structured output).
 
         Returns:
-            The answer text.
+            The answer text; with ``response_schema``, the JSON text.
+
+        Raises:
+            ModelRefusal: The model or the provider's filter refused.
         """
         ...
 
     def generate_text_stream(
-        self, messages: list[dict[str, str]], **kwargs
-    ) -> AsyncIterator[str | LLMUsage]:
+        self, messages: list[dict[str, str]], **kwargs: Any
+    ) -> AsyncIterator[str | LLMUsage | LLMStop]:
         """Yield the model's answer in chunks as they arrive.
 
         Args:
@@ -48,8 +113,10 @@ class LLMService(Protocol):
 
         Returns:
             An async iterator of text chunks. A service that knows the token
-            counts yields one ``LLMUsage`` after the last chunk. The iterator
-            raises when the call fails, also after some chunks were yielded.
+            counts yields one ``LLMUsage`` after the last chunk, and a
+            service that knows why the model stopped yields one ``LLMStop``
+            last. The iterator raises when the call fails, also after some
+            chunks were yielded.
         """
         ...
 
