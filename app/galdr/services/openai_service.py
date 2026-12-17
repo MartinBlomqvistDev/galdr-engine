@@ -16,8 +16,6 @@ from galdr.services.interfaces import (
     ModelRefusal,
     StopReason,
     STTService,
-    TTSService,
-    VoiceParams,
 )
 
 logger = logging.getLogger(__name__)
@@ -119,7 +117,13 @@ async def stream_chat(stream: Any) -> AsyncIterator[str | LLMUsage | LLMStop]:
     yield chat_stop(finish)
 
 
-class OpenAIService(LLMService, TTSService, STTService):
+class OpenAIService(LLMService, STTService):
+    """A chat model with the OpenAI API, and Whisper for the server's WebSocket audio.
+
+    It has no speech synthesis: a runtime profile names its synthesizer under
+    ``speech.synthesis``.
+    """
+
     def __init__(
         self,
         api_key: str,
@@ -187,30 +191,6 @@ class OpenAIService(LLMService, TTSService, STTService):
         except Exception as e:
             logger.error("OpenAI stream error: %s", e)
             raise
-
-    async def synthesize(self, text: str, params: VoiceParams) -> bytes:
-        # Map narrative parameters to available OpenAI TTS voices.
-        # Reverb is currently simulated via speech tempo scaling as a placeholder
-        # for custom neural voice model integration.
-        try:
-            voice_map = {
-                "narrator": "onyx",
-                "mystic": "shimmer",
-                "aggressive": "fable",
-                "friendly": "nova",
-            }
-            voice = voice_map.get(params.style, "onyx")
-            
-            response = await self._client.audio.speech.create(
-                model="tts-1",
-                voice=voice,
-                input=text,
-                speed=1.0 + (params.reverb * 0.2), 
-            )
-            return await response.read()
-        except Exception as e:
-            logger.error(f"OpenAI TTS error: {e}")
-            return b""
 
     async def transcribe(self, audio_data: bytes) -> str:
         try:

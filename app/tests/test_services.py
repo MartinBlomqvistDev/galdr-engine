@@ -177,3 +177,8 @@ def test_a_turn_reports_model_tokens_and_speech_characters():
     assert result.usage.llm_calls == 1
     assert (result.usage.prompt_tokens, result.usage.completion_tokens) == (300, 5)
     assert result.usage.tts_characters == len("Dust settles. Nothing else.")
+
+
+def test_the_openai_adapter_has_no_speech_synthesis():
+    service = OpenAIService(api_key="sk-test", model="gpt-4o", **_LIMITS)
+    assert not hasattr(service, "synthesize")
