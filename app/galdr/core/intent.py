@@ -145,7 +145,7 @@ def match_exact(player_input: str, available: list[MatchableAction]) -> Matchabl
         The action, or None.
     """
     text = player_input.lower().strip(_INPUT_TRIM)
-    if text.isdigit():
+    if text.isdecimal():
         index = int(text) - 1
         if 0 <= index < len(available):
             return available[index]

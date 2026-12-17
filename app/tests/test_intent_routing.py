@@ -268,6 +268,15 @@ def test_the_word_matcher_takes_a_written_example_without_a_model():
     assert (result.resolution.method, result.resolution.action.id) == ("exact", "find_the_panel")
 
 
+@pytest.mark.parametrize("line", ["²", "①", "I pick 2", "0", "99"])
+def test_a_digit_that_is_no_menu_place_goes_to_the_intent_model(line):
+    intent = ScriptedLLM(["none"])
+    engine, state, _ = _engine_in_the_dark(intent)
+    result = asyncio.run(engine.process_turn(state.session_id, InputEvent.say(line)))
+    assert len(intent.calls) == 1
+    assert result.resolution.method == "none" and not result.error
+
+
 def test_the_intent_call_asks_for_the_fixed_schema_with_the_scenes_ids():
     intent = ScriptedLLM(['{"action_id": "go_still", "confidence": 0.8}'])
     engine, state, _ = _engine_in_the_dark(intent)
