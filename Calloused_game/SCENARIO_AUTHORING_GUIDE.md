@@ -82,7 +82,7 @@ A game says what happens; a runtime profile says what it runs on. A profile is a
 | `roles.intent` | role or `null` | The model that matches a player's free line to an action. `null` lets the offline word matcher alone decide. The key must be written. |
 | `roles.<role>.provider` | `mock`, `azure_openai` or `openai` | `mock` makes no call and takes no other field. `openai` also reaches any server with the same API through `base_url`. |
 | `roles.<role>.model` | text | The model, or for `azure_openai` the deployment name. Required except for `mock`. |
-| `roles.<role>.base_url` | text | The API address for `openai`, such as `http://localhost:11434/v1`; left out means OpenAI itself. Refused for the other providers. |
+| `roles.<role>.base_url` | text | The API address for `openai`, such as `http://localhost:11434/v1`; left out means OpenAI itself. `OPENAI_API_KEY` from `app/.env` is sent to OpenAI and to a server elsewhere; a server on this machine gets no key. Refused for the other providers. |
 | `roles.<role>.api_version` | text | The Azure OpenAI API version, such as `2025-01-01-preview`. Required for `azure_openai`, refused for the others. |
 | `roles.<role>.sampling` | mapping | Required except for `mock`. |
 | `roles.<role>.sampling.temperature` | number, 0 to 2 | The sampling temperature; `0` for the intent model's fixed choice. |

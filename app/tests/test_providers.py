@@ -156,6 +156,20 @@ def test_the_local_profile_reaches_a_server_on_this_machine_without_a_key():
     assert isinstance(services.tts, SilentTTS) and services.stt is None
 
 
+def test_the_openai_key_goes_only_to_openai_or_a_server_elsewhere(tmp_path):
+    keyed = Settings(_env_file=None, openai_api_key="sk-test")
+    local = build_services(load_profile("local"), keyed)
+    assert local.narrate._client.api_key == "local"
+    remote_text = (PROFILE_ROOT / "local.yaml").read_text(encoding="utf-8").replace(
+        "http://localhost:11434/v1", "https://api.example.invalid/v1"
+    ).replace("residency: eu", "residency: any")
+    remote = tmp_path / "remote.yaml"
+    remote.write_text(remote_text, encoding="utf-8")
+    assert build_services(load_profile(remote), keyed).narrate._client.api_key == "sk-test"
+    with pytest.raises(MissingKeyError, match="OPENAI_API_KEY"):
+        build_services(load_profile(remote), Settings(_env_file=None, openai_api_key=""))
+
+
 def test_a_missing_key_stops_with_its_name(tmp_path):
     with pytest.raises(MissingKeyError, match="AZURE_OPENAI_API_KEY and AZURE_OPENAI_ENDPOINT"):
         build_services(load_profile("azure"), Settings(_env_file=None))

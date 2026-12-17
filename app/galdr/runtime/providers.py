@@ -122,10 +122,13 @@ def _model(role: ModelRole, name: str, settings: Settings | None) -> LLMService:
         )
     from galdr.services.openai_service import OpenAIService
 
-    if role.base_url is None:
+    if role.is_local:
+        # A server on this machine takes any key, and the client refuses to
+        # start without one. The OpenAI key is never sent to it.
+        key = "local"
+    else:
         _require(settings, ("openai_api_key",), what)
-    # A local server takes any key; the client refuses to start without one.
-    key = settings.openai_api_key or "local"
+        key = settings.openai_api_key
     return OpenAIService(api_key=key, model=role.model, base_url=role.base_url, **common)
 
 

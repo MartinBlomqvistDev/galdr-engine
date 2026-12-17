@@ -88,8 +88,9 @@ class Settings(BaseSettings):
     )
     openai_api_key: str = Field(
         default="",
-        description="OpenAI key, for a runtime profile with the provider openai and no base_url. "
-        "The server also transcribes WebSocket audio with it when the narrator is OpenAI.",
+        description="OpenAI key, for a runtime profile with the provider openai. With a base_url "
+        "it is the key sent to that server, and a server on this machine gets none. The server "
+        "also transcribes WebSocket audio with it when the narrator is OpenAI.",
     )
     elevenlabs_api_key: str = Field(
         default="",
