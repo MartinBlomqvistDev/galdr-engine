@@ -74,7 +74,8 @@ class TurnRecord(BaseModel):
         to_node: The node the turn ended in.
         path: The nodes entered during the turn.
         blocked: Nodes whose entry conditions refused the player.
-        guard_events: Generated sentences the output guard replaced.
+        guard_events: Generated sentences the output guard replaced, and an
+            intent answer that missed (``intent_miss``).
         segments: What was said.
         checkpoint: Whether a checkpoint node was entered.
         ended: Whether the session stands on an end node.
