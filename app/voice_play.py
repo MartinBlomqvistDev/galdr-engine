@@ -12,8 +12,16 @@ one; the default is ``azure``. ``build_services`` builds every service from
 it, and the profile must have speech recognition and synthesis. With
 ``azure``, Azure OpenAI is the narrator and the intent model, and Azure AI Speech recognises
 the player in en-US and speaks with the narrator voice en-GB-RyanNeural. The
-keys are read from ``app/.env``, and a microphone is needed. Streamed
-narration is merged into chunks of at least 200 characters before synthesis.
+keys are read from ``app/.env``, and a microphone is needed.
+
+Generated narration is spoken as it streams: the first sentence goes to
+synthesis alone and plays as soon as it is synthesised, and later sentences
+are merged into chunks of at least the profile's ``audio.chunk_min_chars``,
+each synthesised while the one before it plays. Every turn runs on a clock
+that starts when the speech recognizer returns; the loop marks the first
+chunk, its synthesis and the start of playback, and the engine logs the
+turn's ``[TURN]`` line and journals it. The profile's budget guard may
+switch every service to its fallback profile during the evening.
 """
 
 from __future__ import annotations
@@ -23,7 +31,9 @@ import asyncio
 import logging
 import re
 import sys
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +59,7 @@ from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, Segment, SegmentKind, TurnResult
 from galdr.pkg.loader import PackageError
 from galdr.runtime.journal import TurnJournal
+from galdr.runtime.metering import Metering, TurnClock, mark
 from galdr.runtime.profiles import RuntimeProfile, load_profile
 from galdr.runtime.providers import MicrophoneSTT, MissingKeyError, build_services
 from galdr.services.interfaces import LLMService, TTSService, VoiceParams
@@ -61,6 +72,10 @@ logger = logging.getLogger(__name__)
 
 
 _NARRATOR_VOICE = VoiceParams(character_name="Narrator", style="narrator")
+
+# The least characters per chunk after the first when no profile gives
+# ``audio.chunk_min_chars``; the shipped profiles use the same value.
+DEFAULT_CHUNK_MIN_CHARS = 200
 
 
 def _node_voice(node) -> VoiceParams:
@@ -88,87 +103,119 @@ async def speak(tts, text: str, voice: VoiceParams) -> None:
     text = _clean_text(text)
     if not text:
         return
+    mark("first_chunk")
     if hasattr(tts, "speak"):
         await tts.speak(text, voice)
     else:
         audio = await tts.synthesize(text, voice)
+        mark("first_synthesis")
         if audio:
             import numpy as np
             import sounddevice as sd
             audio_array = np.frombuffer(audio, dtype=np.int16)
+            mark("playback")
             sd.play(audio_array, samplerate=16000)
             sd.wait()
 
 
 
-async def narrate_stream(tts, token_stream, voice: VoiceParams) -> str:
-    """Sentence-level streaming narration with synthesis pipelining.
+Player = Callable[[bytes], None]
 
-    Merges the engine's sentences into chunks of at least _MIN_TTS_CHARS. The
-    first chunk is synthesised as soon as it is complete. Each later chunk is
-    synthesised while the previous one plays.
 
-    Returns '' always.
-    """
-    import time
+def _player(tts: object, voice: VoiceParams) -> Player:
+    """Blocking playback of 16 kHz PCM on the speaker, with the voice's reverb when the profile adds it."""
     import numpy as np
     import sounddevice as sd
 
-    if not hasattr(tts, "synthesize"):
-        # Fallback for TTS services without synthesize()
-        t0 = time.perf_counter()
-        first = True
-        _spoken: list[str] = []
-        async for sentence in _chunked_stream(token_stream):
-            _spoken.append(sentence)
-            if first:
-                logger.info("[STREAM TTFA] %.0fms to first chunk", (time.perf_counter() - t0) * 1000)
-                first = False
-            await speak(tts, sentence, voice)
-        if _spoken:
-            logger.info("[NARRATOR] %s", " ".join(_spoken))
-        return ""
-
-    loop = asyncio.get_event_loop()
     from galdr.utils.audio import apply_reverb
 
     reverb = _reverb_on(tts)
 
-    def _play(audio: bytes) -> None:
+    def play(audio: bytes) -> None:
         arr = np.frombuffer(audio, dtype=np.int16)
         if reverb and voice.reverb > 0.0:
             arr = apply_reverb(arr, voice.reverb, 16000)
         sd.play(arr, samplerate=16000)
         sd.wait()
 
-    t0 = time.perf_counter()
-    first = True
-    pending: bytes | None = None
-    synth_task = None
-    _spoken: list[str] = []
+    return play
 
-    async for sentence in _chunked_stream(token_stream):
-        _spoken.append(sentence)
+
+async def narrate_stream(
+    tts,
+    token_stream: AsyncIterator[str],
+    voice: VoiceParams,
+    min_chars: int = DEFAULT_CHUNK_MIN_CHARS,
+    play: Player | None = None,
+) -> str:
+    """Speak a generated reply as it streams, sentence by sentence.
+
+    The first sentence is the first chunk: it goes to synthesis as soon as it
+    arrives, and its playback starts as soon as its synthesis is done. Later
+    sentences are merged into chunks of at least ``min_chars``; each chunk is
+    synthesised as soon as it is complete, while earlier chunks play, and
+    the chunks play in order. The turn's clock gets ``first_chunk``,
+    ``first_synthesis`` and ``playback``.
+
+    Args:
+        tts: The speech synthesizer.
+        token_stream: The engine's guarded sentences.
+        voice: The voice to speak in.
+        min_chars: The least characters of every chunk after the first
+            (the profile's ``audio.chunk_min_chars``).
+        play: Blocking playback of one chunk's audio; None plays on the
+            speaker. It runs off the event loop.
+
+    Returns:
+        '' always.
+    """
+    spoken: list[str] = []
+    if not hasattr(tts, "synthesize"):
+        # Fallback for TTS services without synthesize()
+        async for chunk in _chunked_stream(token_stream, min_chars):
+            spoken.append(chunk)
+            await speak(tts, chunk, voice)
+        if spoken:
+            logger.info("[NARRATOR] %s", " ".join(spoken))
+        return ""
+
+    play = play or _player(tts, voice)
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[asyncio.Task[bytes] | None] = asyncio.Queue()
+    pending: list[asyncio.Task[bytes]] = []
+
+    async def synthesize(text: str, first: bool) -> bytes:
+        audio = await tts.synthesize(text, voice)
         if first:
-            logger.info("[STREAM TTFA] %.0fms to first chunk", (time.perf_counter() - t0) * 1000)
-            first = False
-            # Start synthesizing first chunk immediately
-            synth_task = asyncio.create_task(tts.synthesize(sentence, voice))
-        else:
-            # Wait for previous synthesis, start next, play previous
-            pending = await synth_task
-            synth_task = asyncio.create_task(tts.synthesize(sentence, voice))
-            if pending:
-                await loop.run_in_executor(None, _play, pending)
+            mark("first_synthesis")
+        return audio
 
-    # Drain: play the last synthesized sentence
-    if synth_task is not None:
-        pending = await synth_task
-        if pending:
-            await loop.run_in_executor(None, _play, pending)
+    async def player() -> None:
+        while (task := await queue.get()) is not None:
+            audio = await task
+            if audio:
+                mark("playback")
+                await loop.run_in_executor(None, play, audio)
 
-    if _spoken:
-        logger.info("[NARRATOR] %s", " ".join(_spoken))
+    player_task = asyncio.create_task(player())
+    try:
+        async for chunk in _chunked_stream(token_stream, min_chars):
+            if player_task.done():
+                break
+            mark("first_chunk")
+            task = asyncio.create_task(synthesize(chunk, not spoken))
+            spoken.append(chunk)
+            pending.append(task)
+            queue.put_nowait(task)
+        queue.put_nowait(None)
+        await player_task
+    finally:
+        for task in [player_task, *pending]:
+            if not task.done():
+                task.cancel()
+
+    if spoken:
+        logger.info("[NARRATOR] %s", " ".join(spoken))
     return ""
 
 
@@ -179,33 +226,40 @@ def _reverb_on(tts: object) -> bool:
 
 _MD_NOISE = re.compile(r'\*{1,3}|_{1,2}|`|^#{1,6}\s*', re.MULTILINE)
 
-# Minimum chars per TTS call for streamed LLM output. Merge short fragments before
-# synthesis to avoid choppy playback from brief phrases.
-_MIN_TTS_CHARS = 200
-
 
 def _clean_text(text: str) -> str:
     return _MD_NOISE.sub('', text).strip()
 
 
 
-async def _chunked_stream(sentences, min_chars: int = _MIN_TTS_CHARS):
-    """Buffer short sentences from the engine before yielding them.
+async def _chunked_stream(
+    sentences: AsyncIterator[str], min_chars: int = DEFAULT_CHUNK_MIN_CHARS
+) -> AsyncIterator[str]:
+    """Yield the first sentence at once, then later sentences merged into chunks.
 
     The engine has already split the narrator's text into sentences with the
     language package's abbreviations, so they are merged here, never split
-    again. Yields a chunk when the next sentence arrives and the buffer holds
-    at least min_chars, and the rest when the stream ends.
+    again. After the first sentence, a chunk is yielded as soon as it holds
+    at least ``min_chars``, and the rest when the stream ends.
+
+    Args:
+        sentences: The engine's sentences.
+        min_chars: The least characters of every chunk after the first.
+
+    Yields:
+        The chunks, in order.
     """
+    first = True
     buf = ""
     async for sentence in sentences:
-        if not buf:
-            buf = sentence
-        elif len(buf) < min_chars:
-            buf = buf + " " + sentence
-        else:
+        if first:
+            first = False
+            yield sentence
+            continue
+        buf = f"{buf} {sentence}" if buf else sentence
+        if len(buf) >= min_chars:
             yield buf
-            buf = sentence
+            buf = ""
     if buf:
         yield buf
 
@@ -237,8 +291,11 @@ async def narrate_sentences(tts, text: str, voice: VoiceParams) -> str:
         sd.wait()
 
     if hasattr(tts, "synthesize"):
+        mark("first_chunk")
         audio = await tts.synthesize(text, voice)
+        mark("first_synthesis")
         if audio:
+            mark("playback")
             await loop.run_in_executor(None, _play, audio)
     else:
         await speak(tts, text, voice)
@@ -258,6 +315,22 @@ async def _checkpoint(tts: TTSService, state: GameState, scenario: Scenario) -> 
         await speak(tts, scenario.checkpoint_line, _NARRATOR_VOICE)
 
 
+@dataclass
+class _Live:
+    """The speech services and chunk size the loop plays with; the budget guard may replace them."""
+
+    tts: TTSService
+    stt: MicrophoneSTT
+    chunk_min_chars: int
+
+
+async def _listen(live: _Live) -> tuple[str, float]:
+    """Listen for one line; returns it and the seconds the recognizer listened."""
+    started = time.perf_counter()
+    line = await live.stt.listen_from_mic()
+    return line, time.perf_counter() - started
+
+
 async def voice_loop(
     scenario_path: Path,
     llm: LLMService,
@@ -266,6 +339,8 @@ async def voice_loop(
     intent_llm: LLMService | None = None,
     journal_path: Path | None = None,
     engine_options: dict[str, Any] | None = None,
+    chunk_min_chars: int = DEFAULT_CHUNK_MIN_CHARS,
+    metering: Metering | None = None,
 ) -> None:
     """Play a scenario by voice until an end node, a quit word or Ctrl+C.
 
@@ -283,6 +358,12 @@ async def voice_loop(
             the players' lines in full; keep it outside the repository.
         engine_options: Further keyword arguments for ``GaldrEngine``: the
             runtime profile's values from ``Services.engine_options``.
+        chunk_min_chars: The least characters of every speech chunk after
+            the first (the profile's ``audio.chunk_min_chars``).
+        metering: Counts each turn's cost and runs the profile's budget
+            guard. Its switch to the fallback profile rebuilds every service
+            here; a fallback without speech recognition and synthesis is
+            refused and the switch records why.
     """
     # Initialize Engine: NullTTS prevents double-billing on synthesize()
     scenario = Scenario.load_from_file(scenario_path)
@@ -292,8 +373,27 @@ async def voice_loop(
         tts=_NullTTS(),
         intent_llm=intent_llm,
         journal=TurnJournal(journal_path) if journal_path else None,
+        metering=metering,
         **(engine_options or {}),
     )
+    live = _Live(tts=tts, stt=stt, chunk_min_chars=chunk_min_chars)
+
+    def switch(name: str, profile: RuntimeProfile) -> None:
+        """The budget guard's switch: every service from the fallback profile."""
+        if profile.speech.recognition is None or profile.speech.synthesis is None:
+            raise ValueError(f"the fallback profile '{name}' has no speech recognition or synthesis")
+        services = build_services(profile)
+        assert services.stt is not None
+        engine.llm = services.narrate
+        engine.intent_llm = services.intent
+        engine.token_floor = profile.narration.token_floor
+        engine.wait_after_seconds = profile.narration.wait_line_after_seconds
+        live.tts, live.stt = services.tts, services.stt
+        live.chunk_min_chars = profile.audio.chunk_min_chars
+        print(f"\n[budget: switched to the profile {name}]")
+
+    if metering is not None:
+        metering.on_switch = switch
 
     async def sink(segment: Segment, stream: AsyncIterator[str] | None) -> None:
         """Speak one segment: a scripted block at once, generated text as it streams."""
@@ -302,11 +402,11 @@ async def voice_loop(
         if segment.delay_seconds:
             await asyncio.sleep(segment.delay_seconds)
         if stream is not None:
-            await narrate_stream(tts, stream, voice)
+            await narrate_stream(live.tts, stream, voice, min_chars=live.chunk_min_chars)
         elif segment.kind == SegmentKind.LISTEN:
-            await speak(tts, segment.text, voice)
+            await speak(live.tts, segment.text, voice)
         else:
-            await narrate_sentences(tts, segment.text, voice)
+            await narrate_sentences(live.tts, segment.text, voice)
 
     lang = engine.lang
     print("\n" + "=" * 50)
@@ -321,9 +421,9 @@ async def voice_loop(
         except CheckpointError as exc:
             # A damaged or outdated save is never replaced by a new game silently.
             logger.error("[RESUME] %s", exc)
-            await speak(tts, lang.text("engine_lines.broken_save_question"), _NARRATOR_VOICE)
+            await speak(live.tts, lang.text("engine_lines.broken_save_question"), _NARRATOR_VOICE)
             print("\n[Listening for new-game choice...]")
-            answer = await stt.listen_from_mic()
+            answer = await live.stt.listen_from_mic()
             if not lang.is_yes(answer):
                 logger.info("Session ended; the save file was kept.")
                 return
@@ -331,9 +431,9 @@ async def voice_loop(
 
     result: TurnResult | None = None
     if saved_state is not None:
-        await speak(tts, lang.text("engine_lines.resume_question"), _NARRATOR_VOICE)
+        await speak(live.tts, lang.text("engine_lines.resume_question"), _NARRATOR_VOICE)
         print("\n[Listening for resume choice...]")
-        resume_answer = await stt.listen_from_mic()
+        resume_answer = await live.stt.listen_from_mic()
         if lang.is_yes(resume_answer):
             engine.sessions[saved_state.session_id] = saved_state
             state = saved_state
@@ -342,7 +442,7 @@ async def voice_loop(
                 state.character.name, state.current_node_id, state.rng_seed,
             )
             welcome = lang.text("engine_lines.resume", name=state.character.name)
-            await speak(tts, welcome, _NARRATOR_VOICE)
+            await speak(live.tts, welcome, _NARRATOR_VOICE)
             result = engine.read_turn(state.session_id)
         else:
             delete_checkpoint(scenario.id)
@@ -361,7 +461,7 @@ async def voice_loop(
             break
         if result.checkpoint:
             # Neural Sync: the engine reports entering a checkpoint node
-            await _checkpoint(tts, engine.get_session(state.session_id), scenario)
+            await _checkpoint(live.tts, engine.get_session(state.session_id), scenario)
         if result.ended:
             break
 
@@ -373,16 +473,17 @@ async def voice_loop(
         elif result.available_actions:
             print(f"\n[Listening, node: {result.node_id}]")
             if engine.listen_line:
-                await speak(tts, engine.listen_line, listen_voice)
+                await speak(live.tts, engine.listen_line, listen_voice)
         else:
             print("\n[Listening...]")
-        user_input = await stt.listen_from_mic()
+        user_input, heard_seconds = await _listen(live)
 
         if not user_input:
             logger.info("[LISTEN] no input detected; re-prompting")
             if engine.listen_line:
-                await speak(tts, engine.listen_line, listen_voice)
-            user_input = await stt.listen_from_mic()
+                await speak(live.tts, engine.listen_line, listen_voice)
+            user_input, again = await _listen(live)
+            heard_seconds += again
             if not user_input:
                 result = engine.read_turn(state.session_id)
                 continue
@@ -392,20 +493,32 @@ async def voice_loop(
 
         logger.info("[USER INPUT]: %s", user_input)
 
-        # 6. One turn: the engine resolves it, then streams its speech to the sink
-        result = await engine.process_turn(state.session_id, InputEvent.say(user_input), sink=sink)
+        # 6. One turn: the engine resolves it, then streams its speech to the sink.
+        # Its clock starts now, when the recognizer has returned the line.
+        clock = TurnClock(heard_seconds=heard_seconds)
+        result = await engine.process_turn(
+            state.session_id, InputEvent.say(user_input), sink=sink, clock=clock
+        )
 
     logger.info("Session ended.")
 
 
-async def _run(scenario_path: Path, journal_path: Path | None, profile: RuntimeProfile) -> None:
+async def _run(
+    scenario_path: Path,
+    journal_path: Path | None,
+    profile: RuntimeProfile,
+    profile_name: str = "azure",
+) -> None:
     """Build the services a runtime profile names and play the scenario.
 
     Args:
         scenario_path: The scenario JSON.
         journal_path: A JSONL file for the turn journal, or None.
         profile: The runtime profile; it has speech recognition.
+        profile_name: The profile as given on the command line; the journal
+            names it on every turn so that ``galdr cost`` can price it.
     """
+    metering = Metering(profile_name, profile)
     services = build_services(profile)
     assert services.stt is not None
     if hasattr(services.tts, "warmup"):
@@ -416,6 +529,8 @@ async def _run(scenario_path: Path, journal_path: Path | None, profile: RuntimeP
         intent_llm=services.intent,
         journal_path=journal_path,
         engine_options=services.engine_options(),
+        chunk_min_chars=profile.audio.chunk_min_chars,
+        metering=metering,
     )
 
 
@@ -455,10 +570,20 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(f"the runtime profile '{args.profile}' has no speech recognition")
     if profile.speech.synthesis is None:
         parser.error(f"the runtime profile '{args.profile}' has no speech synthesis")
+    if profile.budget is not None:
+        try:
+            fallback = load_profile(profile.budget.fallback)
+        except PackageError as exc:
+            parser.error(str(exc))
+        if fallback.speech.recognition is None or fallback.speech.synthesis is None:
+            parser.error(
+                f"the budget fallback '{profile.budget.fallback}' has no speech recognition "
+                "or synthesis"
+            )
 
     try:
         journal_path = args.journal.expanduser().resolve() if args.journal else None
-        asyncio.run(_run(scenario_path, journal_path, profile))
+        asyncio.run(_run(scenario_path, journal_path, profile, args.profile))
     except (MissingKeyError, SettingsError) as exc:
         parser.exit(2, f"{parser.prog}: error: {exc}\n")
     except KeyboardInterrupt:

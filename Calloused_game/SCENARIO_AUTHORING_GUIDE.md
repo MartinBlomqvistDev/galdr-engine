@@ -496,13 +496,13 @@ The engine resolves a check into one of five tiers (`app/galdr/core/dice.py`), w
 
 ## Latency: What Authors Control
 
-The engine streams the narrator's reply sentence by sentence. In the May 2026 profile (44 generated turns, Azure gpt-4o and Azure AI Speech), time to first audio after the player's line was 2.9s at p50. The medians of its parts were 669ms for the intent-matching model call and the mechanics, 1848ms to the narrator's first sentence and 326ms to synthesise that sentence. The profile predates the voice loop's merging of sentences into chunks of at least 200 characters. It has not been measured again. The root README holds the full profile.
+The engine streams the narrator's reply sentence by sentence. In the May 2026 profile (44 generated turns, Azure gpt-4o and Azure AI Speech), time to first audio after the player's line was 2.9s at p50. The medians of its parts were 669ms for the intent-matching model call and the mechanics, 1848ms to the narrator's first sentence and 326ms to synthesise that sentence. That profile was recorded on an older voice loop and has not been measured again on today's. Every turn now logs one `[TURN]` line with when each part was done, and `app/parse_benchmark.py` reports those lines; the root README holds the old profile.
 
 What authors control:
 
-- **When the voice loop starts speaking.** It hands text to synthesis in chunks. A chunk goes when it holds at least 200 characters and the next sentence has arrived, or when the reply ends. A short first sentence no longer brings the audio forward.
+- **When the voice loop starts speaking.** The first sentence of a generated reply goes to synthesis alone and plays as soon as it is synthesised. Later sentences are merged into chunks of at least the runtime profile's `audio.chunk_min_chars` (200 in the shipped profiles), each synthesised while the one before it plays. A short first sentence brings the first audio forward.
 - **Using `opening_text` for key beats.** Scripted `opening_text` needs no LLM call: entering a node with `opening_text` without a roll reads the text at once, synthesised in one block. After a roll the outcome is generated first unless `narrate_outcome_on_entry` is `false`.
-- **Keeping `max_response_length` to 60-100.** Shorter replies finish sooner. At 60 words a reply already passes 200 characters, so the cap does not change when the audio starts.
+- **Keeping `max_response_length` to 60-100.** Shorter replies finish sooner and cost less. The first audio waits only for the first sentence, so the cap does not change when it starts.
 
 If a node has BOTH `opening_text` AND a player action that might generate a long LLM response, consider splitting it into two nodes.
 

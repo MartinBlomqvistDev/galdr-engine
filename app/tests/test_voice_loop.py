@@ -43,7 +43,7 @@ def spoken(monkeypatch) -> list[str]:
         said.append(text)
         return ""
 
-    async def fake_narrate_stream(tts: Any, token_stream: Any, voice: Any) -> str:
+    async def fake_narrate_stream(tts: Any, token_stream: Any, voice: Any, **kwargs: Any) -> str:
         said.append("".join([chunk async for chunk in token_stream]))
         return ""
 
@@ -259,7 +259,7 @@ def test_scenario_argument_resolves_against_the_working_directory(tmp_path, monk
     monkeypatch.chdir(tmp_path)
     started: list[Path] = []
 
-    async def fake_run(path: Path, journal_path: Path | None, profile: Any) -> None:
+    async def fake_run(path: Path, journal_path: Path | None, profile: Any, name: str) -> None:
         started.append(path)
 
     monkeypatch.setattr(voice_play, "_run", fake_run)
@@ -312,8 +312,9 @@ def test_the_voice_loop_builds_its_services_from_the_profile(tmp_path, monkeypat
     played: dict[str, Any] = {}
 
     async def fake_loop(path, llm, stt, tts, intent_llm=None, journal_path=None,
-                        engine_options=None):
-        played.update(llm=llm, stt=stt, tts=tts, intent=intent_llm, options=engine_options)
+                        engine_options=None, chunk_min_chars=None, metering=None):
+        played.update(llm=llm, stt=stt, tts=tts, intent=intent_llm, options=engine_options,
+                      chunk=chunk_min_chars, metering=metering)
 
     monkeypatch.setattr(voice_play, "voice_loop", fake_loop)
     voice_play.main(["--scenario", str(_write_scenario(tmp_path)), "--profile", "eu"])
@@ -327,6 +328,8 @@ def test_the_voice_loop_builds_its_services_from_the_profile(tmp_path, monkeypat
         "wait_after_seconds": 4.0, "token_floor": 80,
         "ambient_timeout_seconds": 3.0, "ambient_cache_seconds": 600,
     }
+    assert played["chunk"] == 200
+    assert played["metering"].profile_name == "eu"
 
 
 def test_an_unknown_key_in_app_env_stops_the_voice_loop_without_a_traceback(
