@@ -57,6 +57,7 @@ prices:
 budget:
   # Decision 27: 50 kr before VAT, so 62.5 kr with Swedish VAT. The guard
   # switches once when the forecast for the evening reaches 80 % of that.
+  # azure_lean is an interim fallback; see its header.
   max_sek_per_evening: 62.5
   switch_at: 0.8
   evening_hours: 3.0

@@ -1,7 +1,10 @@
-# Runtime profile: the budget guard's fallback for azure. The same narrator
-# and speech; the offline word matcher alone resolves player input, so the
-# evening makes no intent calls. A cheaper narrator model is chosen from the
-# candidate comparison. Keys are read from app/.env.
+# Runtime profile: the budget guard's fallback for azure, for now. Decision
+# 27's fallback moves the role voices from ElevenLabs to Azure, and azure
+# already speaks every voice with Azure, so that switch has nothing to change
+# here. Until the candidate comparison picks the real fallback, this one keeps
+# the narrator and speech and drops the intent model: the offline word matcher
+# alone resolves player input, which matches fewer free-form lines. Keys are
+# read from app/.env.
 # Every field is described in Calloused_game/SCENARIO_AUTHORING_GUIDE.md.
 schema: galdr/runtime@1
 residency: any
