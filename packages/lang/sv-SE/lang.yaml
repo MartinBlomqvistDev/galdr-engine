@@ -30,6 +30,7 @@ engine_lines:
   play_checkpoint: "sparpunkt"
   play_end: "slut"
   play_error: "fel: {{ slot.code }}"
+  play_budget_switch: "budget: bytte till profilen {{ slot.profile }}"
   # Mockberättarens svar när inget --mock-reply ger den ord.
   play_mock_reply: "(berättarens svar)"
 meta:

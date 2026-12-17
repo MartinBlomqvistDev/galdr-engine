@@ -72,6 +72,35 @@ def test_seats_and_the_journal(tmp_path):
     ]
 
 
+def test_each_journalled_turn_names_its_profile_and_a_budget_switch_is_written(
+    tmp_path, monkeypatch
+):
+    from galdr.runtime.profiles import PROFILE_ROOT, load_profile
+
+    journal = tmp_path / "text.jsonl"
+    _play(["survey_the_crater"], journal_path=journal)
+    assert {r.profile for r in read_journal(journal)} == {"mock"}
+
+    # The mock with a budget and a priced synthesizer: the first turn passes
+    # the threshold and the runner switches to the fallback, the mock itself.
+    mock = (PROFILE_ROOT / "mock.yaml").read_text(encoding="utf-8")
+    azure = (PROFILE_ROOT / "azure.yaml").read_text(encoding="utf-8")
+    priced = mock.replace("  synthesis: null\n", "  synthesis: {provider: azure_speech, region: swedencentral}\n")
+    priced = priced.replace("  speech: {}\n", "  speech:\n    azure_speech: {synthesis_per_million_chars: 100000.0}\n")
+    priced += azure.split("budget:\n", 1)[1].join(["budget:\n", ""]).replace("fallback: azure_lean", "fallback: mock")
+    path = tmp_path / "priced.yaml"
+    path.write_text(priced, encoding="utf-8")
+    # The services stay the mock's: no key, no network.
+    build = text_runner.build_services
+    monkeypatch.setattr(text_runner, "build_services", lambda profile: build(load_profile("mock")))
+    switched = tmp_path / "switched.jsonl"
+    text, _ = _play(["survey_the_crater"], journal_path=switched, profile=path)
+    records = read_journal(switched)
+    assert records[0].budget_switch is not None and records[0].budget_switch.to_profile == "mock"
+    assert records[0].profile == str(path) and records[1].profile == "mock"
+    assert "[budget: switched to the profile mock]" in text
+
+
 def test_a_mock_reply_is_what_the_narrator_says():
     text, _ = _play(["survey_the_crater"], mock_replies=["The crater is glass.", "Unused."])
     label = "Look around — read what the crater tells you"

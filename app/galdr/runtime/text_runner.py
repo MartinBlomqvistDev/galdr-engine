@@ -34,7 +34,8 @@ from galdr.core.turn import InputEvent, Segment, TurnResult
 from galdr.pkg.bridge import load_game
 from galdr.pkg.lang import Lang
 from galdr.runtime.journal import TurnJournal
-from galdr.runtime.profiles import load_profile
+from galdr.runtime.metering import Metering
+from galdr.runtime.profiles import RuntimeProfile, load_profile
 from galdr.runtime.providers import Services, build_services
 from galdr.services.interfaces import LLMService
 from galdr.services.mock_service import MockAIService
@@ -167,7 +168,8 @@ async def play(
         profile: The runtime profile: a name in ``config/runtime`` or the path
             to a profile file.
         show_direction: Print every narrator request in full.
-        journal_path: A JSONL file for the turn journal, or None.
+        journal_path: A JSONL file for the turn journal, or None. Each turn
+            names the profile, so ``galdr cost`` can price the journal.
         mock_replies: The mock narrator's written replies, in order.
 
     Returns:
@@ -178,13 +180,30 @@ async def play(
         MissingKeyError: The profile needs a key that is not in ``app/.env``.
     """
     game = load_game(path)
-    services = build_services(load_profile(profile))
+    loaded = load_profile(profile)
+    budget = game.package.compiled.game.budget if game.package is not None else None
+    metering = Metering(
+        str(profile), loaded, ceiling_sek=budget.max_sek_per_evening if budget else None
+    )
+    services = build_services(loaded)
     narrator = narrator_for(services, show_direction, out, mock_replies)
     engine = GaldrEngine(
         game.scenario, narrator, services.tts, intent_llm=services.intent,
         journal=TurnJournal(journal_path) if journal_path else None,
-        package=game.package, **services.engine_options(),
+        package=game.package, metering=metering, **services.engine_options(),
     )
+
+    def switch(name: str, fallback: RuntimeProfile) -> None:
+        """The budget guard's switch: the models and the synthesizer from the fallback."""
+        rebuilt = build_services(fallback)
+        engine.llm = narrator_for(rebuilt, show_direction, out, None)
+        engine.intent_llm = rebuilt.intent
+        engine.tts = rebuilt.tts
+        engine.token_floor = fallback.narration.token_floor
+        engine.wait_after_seconds = fallback.narration.wait_line_after_seconds
+        out.write("[" + engine.lang.text("engine_lines.play_budget_switch", profile=name) + "]\n")
+
+    metering.on_switch = switch
     lang = engine.lang
     if isinstance(narrator, MockAIService):
         narrator.next_response = lang.text("engine_lines.play_mock_reply")
