@@ -27,7 +27,7 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
-from galdr.services.interfaces import LLMStop, LLMUsage, ModelRefusal, StopReason
+from galdr.services.interfaces import LLMStop, LLMUsage, ModelRefusal, StopReason, report_usage
 
 logger = logging.getLogger(__name__)
 
@@ -211,6 +211,8 @@ class AnthropicService:
         """
         params = claude_request(self.model, messages, kwargs, self.max_tokens)
         response = await self._client.messages.create(**params)
+        if getattr(response, "usage", None) is not None:
+            report_usage(_usage(response.usage))
         stop = claude_stop(response.stop_reason, getattr(response, "stop_details", None))
         if stop.reason == StopReason.REFUSAL:
             raise ModelRefusal(stop)

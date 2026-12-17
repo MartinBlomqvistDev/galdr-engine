@@ -20,7 +20,8 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from galdr.core.state import GameState
-from galdr.core.turn import GuardEvent, InputEvent, InputKind, TurnResult, TurnUsage
+from galdr.core.turn import GuardEvent, InputEvent, InputKind, TurnResult, TurnTiming, TurnUsage
+from galdr.runtime.metering import BudgetSwitch
 
 
 class JournalDraw(BaseModel):
@@ -80,6 +81,11 @@ class TurnRecord(BaseModel):
         checkpoint: Whether a checkpoint node was entered.
         ended: Whether the session stands on an end node.
         usage: Model calls, tokens and speech characters of the turn.
+        timing: When the parts of the turn were done.
+        profile: The runtime profile the turn ran on, as the runner named
+            it; ``galdr cost`` prices the turn with it. Empty without metering.
+        budget_switch: The budget guard's switch to the fallback profile,
+            on the turn after which it happened.
     """
     at: datetime = Field(default_factory=datetime.now)
     session_id: str
@@ -105,6 +111,9 @@ class TurnRecord(BaseModel):
     checkpoint: bool = False
     ended: bool = False
     usage: TurnUsage = Field(default_factory=TurnUsage)
+    timing: TurnTiming | None = None
+    profile: str = ""
+    budget_switch: BudgetSwitch | None = None
 
 
 def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRecord:
@@ -159,6 +168,7 @@ def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRec
         checkpoint=result.checkpoint,
         ended=result.ended,
         usage=result.usage,
+        timing=result.timing,
     )
 
 

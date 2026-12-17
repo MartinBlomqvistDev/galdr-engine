@@ -39,6 +39,8 @@ ambient:
   cache_seconds: 600
 audio:
   reverb: true
+  chunk_min_chars: 200      # later chunks; the first is the first sentence
+  first_audio_target_ms: 2000
 prices:
   # List prices read 2026-11-27 (plan appendix D). Data Zone EU costs more,
   # an estimated 10 to 20 percent that Azure's price page did not show; it

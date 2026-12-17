@@ -72,7 +72,16 @@ from galdr.regi.guards import (
 )
 from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
 from galdr.runtime.journal import TurnJournal, record_turn
-from galdr.services.interfaces import LLMService, LLMStop, LLMUsage, StopReason, TTSService, VoiceParams
+from galdr.runtime.metering import Metering, TurnClock, mark, running, turn_line
+from galdr.services.interfaces import (
+    LLMService,
+    LLMStop,
+    LLMUsage,
+    StopReason,
+    TTSService,
+    VoiceParams,
+    collect_usage,
+)
 from galdr.utils.sentence_splitter import split_sentences
 
 if TYPE_CHECKING:
@@ -205,6 +214,7 @@ class GaldrEngine:
         token_floor: int = MIN_NARRATOR_TOKENS,
         ambient_timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         ambient_cache_seconds: float = DEFAULT_CACHE_SECONDS,
+        metering: Metering | None = None,
     ):
         """Create an engine for one scenario.
 
@@ -236,6 +246,9 @@ class GaldrEngine:
                 ``ambient`` is None.
             ambient_cache_seconds: How long a daylight or weather answer is
                 kept (``ambient.cache_seconds``); used when ``ambient`` is None.
+            metering: Counts each turn's cost against the runtime profile's
+                prices and runs the budget guard, which may switch the
+                services to the profile's fallback; None counts nothing.
 
         Raises:
             PackageError: The scenario's language has no package, or an
@@ -258,6 +271,7 @@ class GaldrEngine:
         self.tts = tts
         self.intent_llm = intent_llm
         self.journal = journal
+        self.metering = metering
         self.wait_after_seconds = wait_after_seconds
         # One lock per session: turns of a session run one after the other.
         self._locks: dict[str, asyncio.Lock] = {}
@@ -316,6 +330,7 @@ class GaldrEngine:
         session_id: str,
         event: InputEvent,
         sink: SegmentSink | None = None,
+        clock: TurnClock | None = None,
     ) -> TurnResult:
         """Run one turn: resolve it, write it to the session, then narrate it.
 
@@ -335,10 +350,20 @@ class GaldrEngine:
         the sink, such as a speech synthesis failure, is logged and the turn
         still returns its result.
 
+        The turn runs on a clock that marks when its parts were done
+        (``TurnTiming``); the sink marks the speech parts with
+        ``galdr.runtime.metering.mark``. Every turn that ran is logged as one
+        ``[TURN]`` line of JSON with its timing and usage and without the
+        player's words, and with metering its cost is counted and the budget
+        guard asked.
+
         Args:
             session_id: The session.
             event: The input.
             sink: The consumer of speech while the turn runs, or None.
+            clock: The turn's clock, started when the input was done; None
+                starts one now. The voice loop starts it when the speech
+                recognizer returns, with the seconds it listened.
 
         Returns:
             The turn's resolution, segments and events. ``error`` is set and
@@ -347,28 +372,41 @@ class GaldrEngine:
         state = self.get_session(session_id)
         if state is None:
             return TurnResult(session_id=session_id, event=event, error=SESSION_NOT_FOUND)
+        clock = clock or TurnClock()
         async with self._locks.setdefault(session_id, asyncio.Lock()):
             from_node = state.current_node_id
-            result = await self._run_turn(state, event, sink)
+            with running(clock):
+                result = await self._run_turn(state, event, sink)
+            result.usage.stt_seconds = clock.heard_seconds
+            result.timing = clock.timing()
             ran = result.resolution is not None or bool(result.path)
-            if self.journal is not None and not result.error and ran:
-                await self._write_journal(result, state, from_node)
+            if not result.error and ran:
+                await self._record(result, state, from_node)
             return result
 
-    async def _write_journal(self, result: TurnResult, state: GameState, from_node: str) -> None:
-        """Append the turn to the journal; a failed write is logged, never raised.
+    async def _record(self, result: TurnResult, state: GameState, from_node: str) -> None:
+        """Meter the turn, log its ``[TURN]`` line and append it to the journal.
 
-        The turn is already applied to the session, so an exception here would
-        make a client send the same input again and apply it twice.
+        A failure here is logged, never raised: the turn is already applied
+        to the session, so an exception would make a client send the same
+        input again and apply it twice.
 
         Args:
             result: The finished turn.
             state: The session state after the turn.
             from_node: The node the turn started in.
         """
-        assert self.journal is not None
+        record = record_turn(result, state, from_node)
+        if self.metering is not None:
+            try:
+                self.metering.observe(record)
+            except Exception as exc:
+                logger.error("Metering failed for %s: %s", result.session_id, exc)
+        logger.info("%s", turn_line(record))
+        if self.journal is None:
+            return
         try:
-            await self.journal.append(record_turn(result, state, from_node))
+            await self.journal.append(record)
         except Exception as exc:
             logger.error("Journal write failed for %s: %s", result.session_id, exc)
 
@@ -423,11 +461,13 @@ class GaldrEngine:
             beats = [_Beat(node=node, kind="opening" if node.opening_text else "arrival")]
             beats += self._follow_auto(state, node, result)
             step_times["mechanics"] = (time.perf_counter() - t0) * 1000
+            mark("steps")
         else:
             player_line = self._player_line(event, node)
             player_index = len(state.dialog_history)
             state.record_dialog("player", player_line, node_id=node.id)
             resolution = await self._resolve_turn(state, node, event, result)
+            mark("steps")
             result.resolution = resolution
             beats = self._turn_beats(state, node, resolution, result)
             t0 = time.perf_counter()
@@ -927,6 +967,8 @@ class GaldrEngine:
     ) -> AsyncIterator[str]:
         """The narrator's text chunks; reported token counts go to the result.
 
+        The first chunk of the turn marks ``first_token`` on the turn's clock.
+
         Args:
             messages: The narrator's message list.
             max_tokens: The token limit.
@@ -940,10 +982,13 @@ class GaldrEngine:
             if isinstance(item, LLMUsage):
                 result.usage.prompt_tokens += item.prompt_tokens
                 result.usage.completion_tokens += item.completion_tokens
+                result.usage.cache_read_tokens += item.cache_read_tokens
+                result.usage.cache_write_tokens += item.cache_write_tokens
             elif isinstance(item, LLMStop):
                 if stops is not None:
                     stops.append(item)
             else:
+                mark("first_token")
                 yield item
 
     # ----- Thin wrappers -----
@@ -1425,9 +1470,17 @@ class GaldrEngine:
             return exact, "exact", None
 
         if self.intent_llm is not None:
-            verdict = await self._match_action_llm(
-                player_input, available, state, result.event.seat
-            )
+            with collect_usage() as reported:
+                verdict = await self._match_action_llm(
+                    player_input, available, state, result.event.seat
+                )
+            usage = result.usage
+            usage.intent_calls += 1
+            for item in reported:
+                usage.intent_prompt_tokens += item.prompt_tokens
+                usage.intent_completion_tokens += item.completion_tokens
+                usage.intent_cache_read_tokens += item.cache_read_tokens
+                usage.intent_cache_write_tokens += item.cache_write_tokens
             match verdict.outcome:
                 case IntentOutcome.MATCH:
                     return verdict.action, "intent", verdict.confidence

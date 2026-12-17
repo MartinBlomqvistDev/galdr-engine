@@ -1,6 +1,8 @@
 """Service contracts the engine depends on: narrator model, speech synthesis, speech recognition."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
@@ -21,6 +23,41 @@ class LLMUsage(BaseModel):
     completion_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+
+
+# The usage collector of the call in progress; see ``collect_usage``.
+_USAGE_COLLECTOR: ContextVar[list[LLMUsage] | None] = ContextVar("usage_collector", default=None)
+
+
+def report_usage(usage: LLMUsage) -> None:
+    """Hand the token counts of a whole answer to the caller that collects them.
+
+    An adapter calls this in ``generate_text`` with the counts its provider
+    reported. Nothing happens when no caller collects. The collector lives in
+    a context variable, so calls in other tasks, such as another session's
+    turn on a server, never mix their counts.
+
+    Args:
+        usage: The counts of one call.
+    """
+    collector = _USAGE_COLLECTOR.get()
+    if collector is not None:
+        collector.append(usage)
+
+
+@contextmanager
+def collect_usage() -> Iterator[list[LLMUsage]]:
+    """Collect the usage that ``generate_text`` calls report inside the block.
+
+    Yields:
+        The list the reports are appended to, one per call.
+    """
+    collected: list[LLMUsage] = []
+    token = _USAGE_COLLECTOR.set(collected)
+    try:
+        yield collected
+    finally:
+        _USAGE_COLLECTOR.reset(token)
 
 
 class StopReason(StrEnum):
@@ -95,7 +132,9 @@ class LLMService(Protocol):
                 a JSON schema the answer must follow (structured output).
 
         Returns:
-            The answer text; with ``response_schema``, the JSON text.
+            The answer text; with ``response_schema``, the JSON text. An
+            adapter that knows the token counts passes them to
+            ``report_usage`` before it returns.
 
         Raises:
             ModelRefusal: The model or the provider's filter refused.

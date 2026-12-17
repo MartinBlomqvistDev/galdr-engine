@@ -277,17 +277,34 @@ class Audio(StrictModel):
 
     Attributes:
         reverb: Add the voice's reverb to synthesised speech before it plays.
+        chunk_min_chars: The voice loop sends the first sentence of a
+            generated reply to synthesis alone; every later chunk holds at
+            least this many characters, merged from whole sentences.
+        first_audio_target_ms: The target for the time from the end of the
+            player's input to the first audio, which ``parse_benchmark.py``
+            reports against.
     """
 
     reverb: bool
+    chunk_min_chars: int = Field(gt=0)
+    first_audio_target_ms: int = Field(gt=0)
 
 
 class TokenPrice(StrictModel):
-    """A model's list price per million tokens, in the table's currency."""
+    """A model's list price per million tokens, in the table's currency.
+
+    Attributes:
+        input: Input tokens.
+        cached_input: Input tokens read from the prompt cache.
+        output: Output tokens.
+        cache_write: Input tokens written to the prompt cache, where the
+            provider bills them above ``input``; left out means ``input``.
+    """
 
     input: float = Field(ge=0)
     cached_input: float = Field(ge=0)
     output: float = Field(ge=0)
+    cache_write: float | None = Field(default=None, ge=0)
 
 
 class SpeechPrice(StrictModel):
@@ -309,6 +326,8 @@ class Prices(StrictModel):
         as_of: The day the prices were read, ``YYYY-MM-DD``.
         currency: The currency of every price, such as ``USD``.
         sek_per_unit: Swedish kronor per unit of the currency on ``as_of``.
+        vat_rate: The VAT added to the list prices, 0.25 for Swedish VAT on
+            an evening paid privately; costs and the budget count it.
         models: Token prices per model name, as the roles name the model.
         speech: Prices per speech provider.
     """
@@ -316,8 +335,36 @@ class Prices(StrictModel):
     as_of: Annotated[date, Field(strict=False)]
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     sek_per_unit: float = Field(gt=0)
+    vat_rate: float = Field(default=0.25, ge=0, le=1)
     models: dict[str, TokenPrice]
     speech: dict[str, SpeechPrice]
+
+
+class Budget(StrictModel):
+    """The budget guard (decision 27): a forecast of the evening's cost and a fallback.
+
+    After every turn the guard forecasts what the evening will cost in all,
+    from what it has cost so far, and switches to the fallback profile once
+    when the forecast reaches ``switch_at`` of the ceiling.
+
+    Attributes:
+        max_sek_per_evening: The ceiling in kronor, VAT included. A game's
+            own ``budget.max_sek_per_evening`` takes its place.
+        switch_at: The share of the ceiling the forecast may reach before
+            the guard switches, such as 0.8.
+        evening_hours: How long an evening is planned to last; the forecast
+            spreads the cost so far over it.
+        warmup_minutes: The forecast never counts less time than this as
+            gone, so the first turns cannot swing it.
+        fallback: The profile to switch to, by name in ``config/runtime``
+            or as a path; it is loaded when the run starts.
+    """
+
+    max_sek_per_evening: float = Field(gt=0)
+    switch_at: float = Field(gt=0, le=1)
+    evening_hours: Seconds
+    warmup_minutes: float = Field(ge=0)
+    fallback: str = Field(min_length=1)
 
 
 class RuntimeProfile(StrictModel):
@@ -333,6 +380,8 @@ class RuntimeProfile(StrictModel):
         ambient: The outside services' time limit and cache time.
         audio: Sound on this machine.
         prices: The price table.
+        budget: The budget guard, or None for no guard. Costs are counted
+            either way.
     """
 
     model_config = ConfigDict(extra="forbid", strict=True, populate_by_name=True)
@@ -345,6 +394,7 @@ class RuntimeProfile(StrictModel):
     ambient: Ambient
     audio: Audio
     prices: Prices
+    budget: Budget | None = None
 
     @model_validator(mode="after")
     def _prices_and_residency(self) -> RuntimeProfile:

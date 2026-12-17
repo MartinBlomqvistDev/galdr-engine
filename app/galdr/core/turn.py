@@ -9,6 +9,7 @@ ordered speech segments and the events a client reacts to (checkpoint, end).
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import datetime
 from enum import Enum
 
 from pydantic import BaseModel, Field, model_validator
@@ -113,19 +114,64 @@ class Segment(BaseModel):
 
 
 class TurnUsage(BaseModel):
-    """What a turn spent on the model and on speech.
+    """What a turn spent on the models and on speech, the units they are billed in.
+
+    Input token counts include cached tokens, as the providers report them.
 
     Attributes:
         llm_calls: Narrator calls made.
         prompt_tokens: Input tokens the narrator reported.
         completion_tokens: Output tokens the narrator reported.
+        cache_read_tokens: The narrator's input tokens read from the prompt cache.
+        cache_write_tokens: The narrator's input tokens written to the prompt cache.
+        intent_calls: Intent model calls made.
+        intent_prompt_tokens: Input tokens the intent model reported.
+        intent_completion_tokens: Output tokens the intent model reported.
+        intent_cache_read_tokens: The intent model's input tokens read from
+            the prompt cache.
+        intent_cache_write_tokens: The intent model's input tokens written to
+            the prompt cache.
         tts_characters: Characters of all spoken segments, the unit speech
             synthesis is billed in.
+        stt_seconds: Seconds the speech recognizer listened for the turn's
+            input, the unit recognition is billed in; 0 for typed input.
     """
     llm_calls: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    intent_calls: int = 0
+    intent_prompt_tokens: int = 0
+    intent_completion_tokens: int = 0
+    intent_cache_read_tokens: int = 0
+    intent_cache_write_tokens: int = 0
     tts_characters: int = 0
+    stt_seconds: float = 0.0
+
+
+class TurnTiming(BaseModel):
+    """When the parts of a turn were done, in ms after the input was done.
+
+    A mark that the turn never reached is None: a turn without a model call
+    has no first token, and a client without speech has no synthesis.
+
+    Attributes:
+        input_done: When the input was complete: the speech recognizer
+            returned the line, or the engine received the typed one.
+        steps_ms: Steps 1 to 4 done: the action matched, the dice rolled,
+            the state changed and the transition taken.
+        first_token_ms: The narrator's first text chunk arrived.
+        first_chunk_ms: The first speech chunk went to synthesis.
+        first_synthesis_ms: The first chunk's synthesis was done.
+        playback_ms: The first audio started playing.
+    """
+    input_done: datetime
+    steps_ms: float | None = None
+    first_token_ms: float | None = None
+    first_chunk_ms: float | None = None
+    first_synthesis_ms: float | None = None
+    playback_ms: float | None = None
 
 
 class GuardEvent(BaseModel):
@@ -198,6 +244,8 @@ class TurnResult(BaseModel):
         error: The code of why the turn could not run, such as
             ``session_not_found``; empty when it ran. Never spoken.
         usage: Model calls, tokens and speech characters of the turn.
+        timing: When the parts of the turn were done; None until the turn
+            has finished.
         step_latencies: Time per step in ms.
         latency_ms: Time for the whole turn in ms.
     """
@@ -215,6 +263,7 @@ class TurnResult(BaseModel):
     ended: bool = False
     error: str = ""
     usage: TurnUsage = Field(default_factory=TurnUsage)
+    timing: TurnTiming | None = None
     step_latencies: dict[str, float] = Field(default_factory=dict)
     latency_ms: int = 0
 

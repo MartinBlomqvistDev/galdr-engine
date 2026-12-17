@@ -34,10 +34,24 @@ def _issue(tmp_path: Path, text: str) -> str:
     return str(stopped.value)
 
 
-def test_the_four_profiles_ship_and_load():
-    assert profile_names() == ["azure", "eu", "local", "mock"]
+def test_the_shipped_profiles_load():
+    assert profile_names() == ["azure", "azure_lean", "eu", "local", "mock"]
     for name in profile_names():
         assert isinstance(load_profile(name), RuntimeProfile)
+
+
+def test_the_azure_budget_switches_to_its_named_fallback():
+    budget = load_profile("azure").budget
+    assert budget is not None
+    assert (budget.max_sek_per_evening, budget.switch_at, budget.fallback) == (62.5, 0.8, "azure_lean")
+    lean = load_profile(budget.fallback)
+    assert lean.roles.intent is None and lean.budget is None
+    assert load_profile("azure").prices.vat_rate == 0.25
+
+
+def test_the_chunk_size_and_the_latency_target_come_from_the_profile():
+    audio = load_profile("azure").audio
+    assert (audio.chunk_min_chars, audio.first_audio_target_ms) == (200, 2000)
 
 
 def test_the_azure_profile_holds_todays_chain():
@@ -134,7 +148,7 @@ def test_residency_eu_refuses_an_azure_speech_region_outside_the_eu(tmp_path):
 def test_an_unknown_profile_name_lists_the_shipped_ones():
     with pytest.raises(PackageError) as stopped:
         load_profile("azrue")
-    assert "no runtime profile 'azrue'; the shipped profiles are azure, eu, local, mock" in str(
+    assert "no runtime profile 'azrue'; the shipped profiles are azure, azure_lean, eu, local, mock" in str(
         stopped.value
     )
 

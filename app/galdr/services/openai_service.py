@@ -16,6 +16,7 @@ from galdr.services.interfaces import (
     ModelRefusal,
     StopReason,
     STTService,
+    report_usage,
 )
 
 logger = logging.getLogger(__name__)
@@ -86,14 +87,37 @@ def chat_request(
     return params
 
 
+def chat_usage(usage: Any) -> LLMUsage | None:
+    """Translate a chat completion's ``usage``, cached input tokens included.
+
+    Args:
+        usage: The response's or the last stream event's ``usage``, or None.
+
+    Returns:
+        The counts, or None when the provider sent none.
+    """
+    if not usage:
+        return None
+    details = getattr(usage, "prompt_tokens_details", None)
+    cached = getattr(details, "cached_tokens", None) if details is not None else None
+    return LLMUsage(
+        prompt_tokens=usage.prompt_tokens or 0,
+        completion_tokens=usage.completion_tokens or 0,
+        cache_read_tokens=cached if isinstance(cached, int) else 0,
+    )
+
+
 def chat_answer(response: Any) -> str:
-    """The text of a whole chat completion.
+    """The text of a whole chat completion; its usage goes to ``report_usage``.
 
     Raises:
         ModelRefusal: The provider's content filter stopped the answer, or
             the model refused a structured answer, which OpenAI reports in
             the message's ``refusal`` with ``finish_reason`` ``stop``.
     """
+    usage = chat_usage(getattr(response, "usage", None))
+    if usage is not None:
+        report_usage(usage)
     choice = response.choices[0]
     stop = chat_stop(getattr(choice, "finish_reason", None))
     if stop.reason == StopReason.REFUSAL:
@@ -125,11 +149,7 @@ async def stream_chat(stream: Any) -> AsyncIterator[str | LLMUsage | LLMStop]:
                 yield choice.delta.content
             refusal += getattr(choice.delta, "refusal", None) or ""
             finish = getattr(choice, "finish_reason", None) or finish
-        if getattr(event, "usage", None):
-            usage = LLMUsage(
-                prompt_tokens=event.usage.prompt_tokens,
-                completion_tokens=event.usage.completion_tokens,
-            )
+        usage = chat_usage(getattr(event, "usage", None)) or usage
     if usage is not None:
         yield usage
     if refusal:

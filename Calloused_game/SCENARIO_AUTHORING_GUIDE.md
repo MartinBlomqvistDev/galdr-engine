@@ -69,7 +69,7 @@ Beyond the clauses the bridge reads above, expressions such as `available_when` 
 
 ## Runtime Profiles
 
-A game says what happens; a runtime profile says what it runs on. A profile is a YAML file in `config/runtime/` at the repository root and belongs to the machine, never to a game: which provider and model play each role, the speech services, sampling, time limits and prices. Four ship: `mock` (no keys, no network, no cost; the offline word matcher decides), `azure` (Azure OpenAI and Azure AI Speech, the chain the latency profile measured), `eu` (the same with every service kept in the EU, decision 26) and `local` (a model server on this machine with the OpenAI API, such as Ollama, with no speech yet). A profile is loaded with the same YAML rules as a package: an unknown or misspelt key, a wrong type or a missing field stops the load with the file, the line and the closest key. Keys are never in a profile; they stay in `app/.env`, and so does the Azure OpenAI endpoint, which names the resource.
+A game says what happens; a runtime profile says what it runs on. A profile is a YAML file in `config/runtime/` at the repository root and belongs to the machine, never to a game: which provider and model play each role, the speech services, sampling, time limits and prices. Five ship: `mock` (no keys, no network, no cost; the offline word matcher decides), `azure` (Azure OpenAI and Azure AI Speech, the chain the latency profile measured), `azure_lean` (the budget guard's fallback for `azure`: the same chain without the intent model), `eu` (the same with every service kept in the EU, decision 26) and `local` (a model server on this machine with the OpenAI API, such as Ollama, with no speech yet). A profile is loaded with the same YAML rules as a package: an unknown or misspelt key, a wrong type or a missing field stops the load with the file, the line and the closest key. Keys are never in a profile; they stay in `app/.env`, and so does the Azure OpenAI endpoint, which names the resource.
 
 `build_services(profile)` in `app/galdr/runtime/providers.py` is the one place that builds the services from a profile; no client builds a model or speech client itself. `galdr play --profile <name>` uses `mock` by default, the voice loop's `--profile` uses `azure` by default and needs a profile with speech recognition and synthesis, and the server reads `RUNTIME_PROFILE` from `app/.env`. A name is a file in `config/runtime/`; a value ending in `.yaml` is the path to your own profile. A provider is imported only when a profile names it, so the `mock` profile loads no Azure, OpenAI, Anthropic or ElevenLabs code and opens no connection. A profile that needs a key which is not in `app/.env` stops with the key's name.
 
@@ -109,17 +109,27 @@ A game says what happens; a runtime profile says what it runs on. A profile is a
 | `ambient.cache_seconds` | number above 0 | How long an answer, or a failure, is kept before the service is asked again. |
 | `audio` | mapping | Sound on this machine. |
 | `audio.reverb` | `true` or `false` | Add the voice's reverb to synthesised speech before it plays. |
+| `audio.chunk_min_chars` | whole number above 0 | The voice loop sends the first sentence of a generated reply to synthesis alone and plays it as soon as it is synthesised. Every later chunk is merged from whole sentences until it holds at least this many characters; the shipped profiles use 200. |
+| `audio.first_audio_target_ms` | whole number above 0 | The target for the time from the end of the player's input to the first audio. `parse_benchmark.py` reports the share of turns under it. |
 | `prices` | mapping | The price table. Every role's model (except `mock`) needs a row in `models`, and every speech service a row in `speech` with its price. |
 | `prices.as_of` | date, `YYYY-MM-DD` | The day the prices were read. |
 | `prices.currency` | three capital letters | The currency of every price, such as `USD`. |
 | `prices.sek_per_unit` | number above 0 | Swedish kronor per unit of the currency on `as_of`. |
+| `prices.vat_rate` | number from 0 to 1 | The VAT added to the list prices; left out it is `0.25`, Swedish VAT on an evening paid privately. `galdr cost` and the budget guard count costs with it. |
 | `prices.models` | mapping | Token prices per model, by the name the roles give it. |
 | `prices.models.<name>.input` | number, 0 or more | Per million input tokens. |
 | `prices.models.<name>.cached_input` | number, 0 or more | Per million cached input tokens. |
 | `prices.models.<name>.output` | number, 0 or more | Per million output tokens. |
+| `prices.models.<name>.cache_write` | number, 0 or more | Per million input tokens written to the prompt cache, where the provider bills them above `input` (Claude); left out they cost `input`. |
 | `prices.speech` | mapping | Prices per speech provider. |
 | `prices.speech.<name>.synthesis_per_million_chars` | number, 0 or more | Synthesis per million characters. |
 | `prices.speech.<name>.recognition_per_hour` | number, 0 or more | Recognition per hour of audio. |
+| `budget` | mapping or `null` | The budget guard (decision 27); left out or `null` means no guard. Every turn's cost is counted either way and stands in the journal through the turn's profile and usage; `galdr cost <journal>` prices a journal. After each turn the guard forecasts what the evening will cost in all, VAT included, and once the forecast reaches `switch_at` of the ceiling it switches to the `fallback` profile: it logs a warning, rebuilds the services from the fallback and writes the switch on that turn's journal line as `budget_switch`. It switches once. When the fallback's services cannot be built, the evening goes on as it was and the switch records the error. |
+| `budget.max_sek_per_evening` | number above 0 | The ceiling in kronor, VAT included. A game's `budget.max_sek_per_evening` takes its place; the voice loop, which plays a scenario file, uses this one. `azure` has 62.5: 50 kr before VAT. |
+| `budget.switch_at` | number above 0, at most 1 | The share of the ceiling the forecast may reach before the guard switches; `azure` has `0.8`. |
+| `budget.evening_hours` | number above 0 | How long an evening is planned to last. The forecast is the cost so far divided by the time gone and multiplied by this, and never less than the cost so far. |
+| `budget.warmup_minutes` | number, 0 or more | The forecast never counts less time than this as gone, so the first turns of an evening cannot swing it. |
+| `budget.fallback` | text | The profile to switch to, by name in `config/runtime` or as a path. It is loaded when the run starts, so a missing fallback stops the start. |
 
 ---
 
