@@ -265,3 +265,43 @@ def test_the_history_depth_comes_from_the_game_and_the_sampling_from_the_profile
     engine = GaldrEngine(game.scenario, services.narrate, services.tts,
                          package=game.package, **services.engine_options())
     assert engine._history_turns() == 3
+
+
+def _reasoning_profile(tmp_path: Path, intent_sampling: str) -> Path:
+    text = (PROFILE_ROOT / "azure.yaml").read_text(encoding="utf-8")
+    old = "      temperature: 0\n      max_tokens: 20\n"
+    assert old in text
+    path = tmp_path / "reasoning.yaml"
+    path.write_text(text.replace(old, intent_sampling), encoding="utf-8")
+    return path
+
+
+def test_a_reasoning_model_gets_max_completion_tokens_and_its_effort(tmp_path):
+    path = _reasoning_profile(tmp_path, "      reasoning_effort: none\n      max_tokens: 20\n")
+    services = build_services(load_profile(path), _keys())
+    intent = services.intent
+    completions = SimpleNamespace(kwargs={})
+
+    async def create(**kwargs: Any):
+        completions.kwargs = kwargs
+        message = SimpleNamespace(content="wait", refusal=None)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")],
+                               usage=None)
+
+    intent._client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    asyncio.run(intent.generate_text([{"role": "user", "content": "x"}]))
+    assert completions.kwargs["max_completion_tokens"] == 20
+    assert completions.kwargs["reasoning_effort"] == "none"
+    assert "max_tokens" not in completions.kwargs and "temperature" not in completions.kwargs
+    narrate = services.narrate
+    narrate._client = intent._client
+    asyncio.run(narrate.generate_text([{"role": "user", "content": "x"}]))
+    assert (completions.kwargs["max_tokens"], completions.kwargs["temperature"]) == (250, 0.8)
+    assert "max_completion_tokens" not in completions.kwargs
+
+
+def test_a_chat_role_needs_a_temperature_or_a_reasoning_effort(tmp_path):
+    from galdr.pkg.loader import PackageError
+
+    with pytest.raises(PackageError, match="sampling.reasoning_effort for a reasoning model"):
+        load_profile(_reasoning_profile(tmp_path, "      max_tokens: 20\n"))

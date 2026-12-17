@@ -45,8 +45,9 @@ def chat_request(
     model: str,
     messages: list[dict[str, str]],
     kwargs: dict[str, Any],
-    temperature: float,
+    temperature: float | None,
     max_tokens: int,
+    reasoning_effort: str | None = None,
 ) -> dict[str, Any]:
     """The parameters of one chat completion call.
 
@@ -55,18 +56,27 @@ def chat_request(
         messages: The chat messages.
         kwargs: The engine's call options: ``max_tokens``, ``temperature``
             and ``response_schema``.
-        temperature: The role's temperature, for a call that sets none.
+        temperature: The role's temperature, for a call that sets none;
+            None sends no temperature.
         max_tokens: The role's token limit, for a call that sets none.
+        reasoning_effort: A reasoning model's effort. When given, it is
+            sent with the token limit as ``max_completion_tokens``, which is
+            the name reasoning models take; otherwise the limit is
+            ``max_tokens``.
 
     Returns:
         Keyword arguments for ``chat.completions.create``.
     """
-    params: dict[str, Any] = {
-        "model": kwargs.get("model", model),
-        "messages": messages,
-        "max_tokens": kwargs.get("max_tokens", max_tokens),
-        "temperature": kwargs.get("temperature", temperature),
-    }
+    limit = kwargs.get("max_tokens", max_tokens)
+    params: dict[str, Any] = {"model": kwargs.get("model", model), "messages": messages}
+    if reasoning_effort is None:
+        params["max_tokens"] = limit
+    else:
+        params["max_completion_tokens"] = limit
+        params["reasoning_effort"] = reasoning_effort
+    temperature = kwargs.get("temperature", temperature)
+    if temperature is not None:
+        params["temperature"] = temperature
     schema = kwargs.get("response_schema")
     if schema is not None:
         params["response_format"] = {
@@ -142,9 +152,10 @@ class OpenAIService(LLMService, STTService):
         *,
         timeout: float,
         max_retries: int,
-        temperature: float,
+        temperature: float | None,
         max_tokens: int,
         base_url: str | None = None,
+        reasoning_effort: str | None = None,
     ):
         """Create the client. Every value but the key comes from the runtime profile.
 
@@ -153,10 +164,12 @@ class OpenAIService(LLMService, STTService):
             model: The chat model.
             timeout: Seconds before a call is given up (the SDK default is 600 s).
             max_retries: Retries after a failed call.
-            temperature: The sampling temperature of a call that sets none.
+            temperature: The sampling temperature of a call that sets none;
+                None sends none.
             max_tokens: The token limit of a call that sets none.
             base_url: The address of a server with the OpenAI API, such as
                 Ollama; None is OpenAI itself.
+            reasoning_effort: A reasoning model's effort; see ``chat_request``.
         """
         self._client = AsyncOpenAI(
             api_key=api_key, base_url=base_url, timeout=timeout, max_retries=max_retries
@@ -164,11 +177,15 @@ class OpenAIService(LLMService, STTService):
         self.model = model
         self.temperature = temperature
         self.max_tokens = max_tokens
+        self.reasoning_effort = reasoning_effort
 
     async def generate_text(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
         try:
             response = await self._client.chat.completions.create(
-                **chat_request(self.model, messages, kwargs, self.temperature, self.max_tokens)
+                **chat_request(
+                    self.model, messages, kwargs, self.temperature, self.max_tokens,
+                    self.reasoning_effort,
+                )
             )
         except Exception as e:
             logger.error(f"OpenAI LLM error: {e}")
@@ -193,7 +210,10 @@ class OpenAIService(LLMService, STTService):
         """
         try:
             stream = await self._client.chat.completions.create(
-                **chat_request(self.model, messages, kwargs, self.temperature, self.max_tokens),
+                **chat_request(
+                    self.model, messages, kwargs, self.temperature, self.max_tokens,
+                    self.reasoning_effort,
+                ),
                 stream=True,
                 stream_options={"include_usage": True},
             )

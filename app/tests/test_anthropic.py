@@ -257,6 +257,8 @@ def test_an_anthropic_role_takes_no_temperature_and_a_known_region(tmp_path):
         load_profile(_profile(tmp_path, temperature="      temperature: 0.8\n"))
     with pytest.raises(PackageError, match="not one Claude runs in"):
         load_profile(_profile(tmp_path, region="europe-west4"))
+    with pytest.raises(PackageError, match="no sampling.reasoning_effort"):
+        load_profile(_profile(tmp_path, temperature="      reasoning_effort: low\n"))
 
 
 def test_a_missing_sdk_stops_with_the_package_name(tmp_path, monkeypatch):

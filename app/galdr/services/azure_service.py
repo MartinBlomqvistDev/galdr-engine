@@ -42,8 +42,9 @@ class AzureOpenAIService:
         api_version: str,
         timeout: float,
         max_retries: int,
-        temperature: float,
+        temperature: float | None,
         max_tokens: int,
+        reasoning_effort: str | None = None,
     ) -> None:
         """Create the client. Every value but the key and endpoint comes from the runtime profile.
 
@@ -55,8 +56,12 @@ class AzureOpenAIService:
             timeout: Seconds before a call is given up. The SDK's own default
                 is 600 s, which would leave the table silent for minutes.
             max_retries: Retries after a failed call.
-            temperature: The sampling temperature of a call that sets none.
+            temperature: The sampling temperature of a call that sets none;
+                None sends none.
             max_tokens: The token limit of a call that sets none.
+            reasoning_effort: A reasoning model's effort; see
+                ``openai_service.chat_request``. It needs an API version
+                that takes ``max_completion_tokens`` and ``reasoning_effort``.
         """
         self._client = AsyncAzureOpenAI(
             api_key=api_key,
@@ -68,10 +73,14 @@ class AzureOpenAIService:
         self.deployment = deployment
         self.temperature = temperature
         self.max_tokens = max_tokens
+        self.reasoning_effort = reasoning_effort
 
     async def generate_text(self, messages: list[Any], **kwargs: Any) -> str:
         """Return the whole answer; see ``LLMService.generate_text``."""
-        params = chat_request(self.deployment, messages, kwargs, self.temperature, self.max_tokens)
+        params = chat_request(
+            self.deployment, messages, kwargs, self.temperature, self.max_tokens,
+            self.reasoning_effort,
+        )
         params["model"] = self.deployment
         t0 = time.perf_counter()
         try:
@@ -97,7 +106,10 @@ class AzureOpenAIService:
         which are yielded as one ``LLMUsage`` after the text. One ``LLMStop``
         says why the model stopped.
         """
-        params = chat_request(self.deployment, messages, kwargs, self.temperature, self.max_tokens)
+        params = chat_request(
+            self.deployment, messages, kwargs, self.temperature, self.max_tokens,
+            self.reasoning_effort,
+        )
         params["model"] = self.deployment
         t0 = time.perf_counter()
         first_token = True

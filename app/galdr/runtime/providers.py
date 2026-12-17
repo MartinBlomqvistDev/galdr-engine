@@ -118,12 +118,12 @@ def _model(role: ModelRole, name: str, settings: Settings | None) -> LLMService:
             )
         _require(settings, ("anthropic_api_key",), what)
         return AnthropicService(role.model, api_key=settings.anthropic_api_key, **limits)
-    assert role.sampling.temperature is not None
     common = {
         "timeout": role.timeout_seconds,
         "max_retries": role.max_retries,
         "temperature": role.sampling.temperature,
         "max_tokens": role.sampling.max_tokens,
+        "reasoning_effort": role.sampling.reasoning_effort,
     }
     if role.provider == "azure_openai":
         _require(settings, ("azure_openai_api_key", "azure_openai_endpoint"), what)

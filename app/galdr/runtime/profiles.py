@@ -59,15 +59,22 @@ class Sampling(StrictModel):
 
     Attributes:
         temperature: The sampling temperature; 0 for a fixed choice. Required
-            for ``azure_openai`` and ``openai``; refused for ``anthropic``,
-            whose models take no sampling parameters.
+            for ``azure_openai`` and ``openai`` unless ``reasoning_effort``
+            is given; refused for ``anthropic``, whose models take no
+            sampling parameters.
         max_tokens: The most tokens an answer may have when the engine does
             not set a limit itself. The narrator's limit follows the scene's
             word cap; the intent answer uses this one.
+        reasoning_effort: For ``azure_openai`` and ``openai``, a reasoning
+            model's effort, such as ``none`` or ``low``. A reasoning model
+            takes its token limit as ``max_completion_tokens``, so the
+            adapter sends that instead of ``max_tokens``. Refused for
+            ``anthropic``.
     """
 
     temperature: float | None = Field(default=None, ge=0, le=2)
     max_tokens: int = Field(gt=0)
+    reasoning_effort: str | None = Field(default=None, min_length=1)
 
 
 class ModelRole(StrictModel):
@@ -145,8 +152,15 @@ class ModelRole(StrictModel):
                     "Claude's models take no sampling parameters, so anthropic takes no "
                     "sampling.temperature"
                 )
-        elif self.sampling.temperature is None:
-            raise ValueError(f"{self.provider} needs sampling.temperature")
+            if self.sampling.reasoning_effort is not None:
+                raise ValueError(
+                    "anthropic takes no sampling.reasoning_effort; thinking is set by model"
+                )
+        elif self.sampling.temperature is None and self.sampling.reasoning_effort is None:
+            raise ValueError(
+                f"{self.provider} needs sampling.temperature, or sampling.reasoning_effort "
+                "for a reasoning model"
+            )
         return self
 
     @property

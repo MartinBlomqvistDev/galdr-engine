@@ -86,8 +86,9 @@ A game says what happens; a runtime profile says what it runs on. A profile is a
 | `roles.<role>.api_version` | text | The Azure OpenAI API version, such as `2025-01-01-preview`. Required for `azure_openai`, refused for the others. |
 | `roles.<role>.region` | `eu`, `us` or `global` | For `anthropic`: run Claude on Vertex AI in this region, signed in with Google Cloud's application default credentials and `ANTHROPIC_VERTEX_PROJECT_ID` from `app/.env`. Left out, Claude runs on Anthropic's own API. Vertex prices `eu` and `us` about 10 % above the list price; write the price you pay in `prices`. Refused for the others. |
 | `roles.<role>.sampling` | mapping | Required except for `mock`. |
-| `roles.<role>.sampling.temperature` | number, 0 to 2 | The sampling temperature; `0` for the intent model's fixed choice. Required for `azure_openai` and `openai`, refused for `anthropic`, whose models take no sampling parameters. |
+| `roles.<role>.sampling.temperature` | number, 0 to 2 | The sampling temperature; `0` for the intent model's fixed choice. Required for `azure_openai` and `openai` unless `reasoning_effort` is given, and then sent only when written; refused for `anthropic`, whose models take no sampling parameters. |
 | `roles.<role>.sampling.max_tokens` | whole number above 0 | The token limit when the engine sets none. The narrator's limit follows the scene's word cap; the intent answer uses this one. |
+| `roles.<role>.sampling.reasoning_effort` | text | For `azure_openai` and `openai`: a reasoning model's effort, such as `none` or `low`, sent as `reasoning_effort`. A reasoning model takes its token limit as `max_completion_tokens`, so with this field the adapter sends that name instead of `max_tokens`. Azure needs an `api_version` that takes both. Left out for a model such as gpt-4o. Refused for `anthropic`. |
 | `roles.<role>.timeout_seconds` | number above 0 | Seconds before a call is given up. Required except for `mock`. |
 | `roles.<role>.max_retries` | whole number, 0 or more | Retries after a failed call. Required except for `mock`. |
 | `speech` | mapping | The speech services. |
