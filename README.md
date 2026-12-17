@@ -11,7 +11,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - Turns can be written to a JSONL journal, one line per turn. A journal replays to the same state from the session's dice seed.
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. CALLOUSED's frozen legacy prompt keeps its English text in code. A format 1 node without a voice name also gets the English default `Narrator` as its cast name.
-- 686 tests in 40 modules. Without the game files kept outside the repository, 680 pass and 6 are skipped.
+- 717 tests in 42 modules. Without the game files kept outside the repository, 711 pass and 6 are skipped.
 
 **What is being built next**
 
@@ -34,7 +34,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - **Outside sources, off by default**: a game turns on daylight, weather (Open-Meteo) and the players' position under `sources`. Answers are cached and a turn never waits for them. CALLOUSED turns on daylight from the local clock.
 - **Location**: a node can carry a GPS anchor. With `sources.geo`, a position sent over REST or WebSocket gives the narrator a proximity line and the voice its reverb. GPS triggering is planned and not built: no position activates a node or advances the story. The voice loop sends no position.
 - **Offline**: dice, flags, transitions and offline intent matching run without an API key. The mock model narrates in the text runner and in the tests.
-- **Backends**: Azure OpenAI and Azure AI Speech (the voice loop), ElevenLabs TTS (optional), OpenAI (alternative narrator), mock (offline and tests).
+- **Backends**: Azure OpenAI and Azure AI Speech (the voice loop), ElevenLabs TTS (optional), OpenAI and servers with its API such as Ollama, Claude through the Anthropic SDK (on Vertex AI in `eu` when the profile keeps data in the EU; the SDK is not a dependency and is installed separately), mock (offline and tests).
 
 ---
 
@@ -118,7 +118,8 @@ app/
 │   │   ├── interfaces.py          # VoiceParams, service protocols
 │   │   ├── azure_service.py       # Azure OpenAI LLM + Azure Speech STT/TTS
 │   │   ├── elevenlabs_service.py  # ElevenLabs TTS (optional)
-│   │   ├── openai_service.py      # OpenAI LLM backend (alternative)
+│   │   ├── openai_service.py      # OpenAI chat completions, also for local servers
+│   │   ├── anthropic_service.py   # Claude through the Anthropic SDK, or on Vertex AI
 │   │   └── mock_service.py        # Offline model: queued replies, written replies, a failing stream
 │   ├── api/
 │   │   ├── routes.py              # REST under /api/v1: sessions, input, state
@@ -231,6 +232,8 @@ AZURE_SPEECH_KEY=...
 
 # Only for a profile that names them
 OPENAI_API_KEY=...
+ANTHROPIC_API_KEY=...
+ANTHROPIC_VERTEX_PROJECT_ID=...
 ELEVENLABS_API_KEY=...
 
 # The server only
@@ -248,7 +251,7 @@ RUNTIME_PROFILE=mock
 python -m pytest app/tests
 ```
 
-686 tests in 40 modules: 680 pass and 6 are skipped. The skipped six read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 680 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte, once with the game played from the scenario file and once from `packages/games/calloused`. Over 1000 seeded walks the package and the scenario file crystallize the same ability scores. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
+717 tests in 42 modules: 711 pass and 6 are skipped. The skipped six read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 717 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte, once with the game played from the scenario file and once from `packages/games/calloused`. Over 1000 seeded walks the package and the scenario file crystallize the same ability scores. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
 
 ---
 
