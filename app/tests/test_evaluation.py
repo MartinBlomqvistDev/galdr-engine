@@ -276,3 +276,13 @@ def test_galdr_eval_needs_a_set_and_a_game_for_lines(tmp_path, capsys):
     assert main(["eval", "--prompt", str(tmp_path / "missing.txt"), "--out", str(tmp_path)]) == 2
     errors = capsys.readouterr().err
     assert "give at least one of" in errors and "need --game" in errors and "no file at" in errors
+
+
+def test_the_latency_percentiles_interpolate_as_parse_benchmark_does():
+    from galdr.runtime.evaluation import _percentile
+    from parse_benchmark import _percentile as benchmark_percentile
+
+    values = [float(v) for v in (120, 40, 300, 80, 95, 210, 60, 150, 75, 500, 66)]
+    for share in (0.5, 0.9):
+        assert _percentile(values, share) == pytest.approx(benchmark_percentile(values, share * 100))
+    assert _percentile([], 0.9) is None and _percentile([7.0], 0.9) == 7.0

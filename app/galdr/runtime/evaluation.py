@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import json
 import random
-import statistics
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -340,12 +339,18 @@ class ProfileResult(BaseModel):
 
 
 def _percentile(values: list[float], share: float) -> float | None:
-    """The value below which ``share`` of the values lie (nearest rank), or None."""
+    """A percentile by linear interpolation between ranks, or None without values.
+
+    The same definition ``parse_benchmark.py`` reports latencies with, so a
+    p90 here and a p90 from a voice loop log mean the same thing.
+    """
     if not values:
         return None
     ordered = sorted(values)
-    rank = max(1, round(share * len(ordered) + 0.4999))
-    return ordered[min(rank, len(ordered)) - 1]
+    index = share * (len(ordered) - 1)
+    low = int(index)
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (index - low) * (ordered[high] - ordered[low])
 
 
 def _cost(usage: TurnUsage, profile: RuntimeProfile) -> float:
@@ -505,10 +510,10 @@ def summarize(name: str, profile: RuntimeProfile, result: ProfileResult) -> Prof
         sure_lines=len(sure),
         sure_accuracy=sum(row.correct for row in sure) / len(sure) if sure else None,
         intent_model_calls=len(called),
-        intent_p50_ms=statistics.median(called) if called else None,
+        intent_p50_ms=_percentile(called, 0.5),
         intent_p90_ms=_percentile(called, 0.9),
         narration_items=len(narration),
-        first_token_p50_ms=statistics.median(first) if first else None,
+        first_token_p50_ms=_percentile(first, 0.5),
         first_token_p90_ms=_percentile(first, 0.9),
         prompt_tokens=sum(u.prompt_tokens + u.intent_prompt_tokens for u in usages),
         completion_tokens=sum(u.completion_tokens + u.intent_completion_tokens for u in usages),
