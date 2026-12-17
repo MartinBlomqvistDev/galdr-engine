@@ -46,6 +46,7 @@ from galdr.core.turn import (
     Signal,
     TurnResolution,
     TurnResult,
+    TurnUsage,
 )
 from galdr.ambient.context import DEFAULT_CACHE_SECONDS, DEFAULT_TIMEOUT_SECONDS, AmbientSources
 from galdr.geo.geofence import GeoPoint, check_proximity, calculate_reverb
@@ -383,6 +384,42 @@ class GaldrEngine:
             if not result.error and ran:
                 await self._record(result, state, from_node)
             return result
+
+    async def match_input(
+        self, session_id: str, text: str, seat: str = ""
+    ) -> tuple[TurnResolution, TurnUsage]:
+        """Match a line to an action in the session's node without playing the turn.
+
+        The same matching a turn runs (exact match, the intent model, the
+        word matcher), and nothing else: no roll, no move, no narration, and
+        the session is left as it was. ``galdr eval`` uses it to measure the
+        intent model on labelled lines.
+
+        Args:
+            session_id: The session, standing on the node to match in.
+            text: The player's line.
+            seat: Who spoke, or empty for the player character.
+
+        Returns:
+            A resolution with the matched action or None, the method that
+            decided and the confidence, whose ``node_id`` is the node; and
+            the usage, which holds the intent call when there was one.
+
+        Raises:
+            KeyError: The session or its node does not exist.
+        """
+        state = self.sessions[session_id]
+        node = self.scenario.get_node(state.current_node_id)
+        if node is None:
+            raise KeyError(state.current_node_id)
+        event = InputEvent.say(text).model_copy(update={"seat": seat})
+        result = TurnResult(session_id=session_id, event=event)
+        action, method, confidence = await self._match_action(text, node, state, result)
+        resolution = TurnResolution(
+            action=action, method=method, confidence=confidence,
+            from_node=node.id, node_id=node.id,
+        )
+        return resolution, result.usage
 
     async def _record(self, result: TurnResult, state: GameState, from_node: str) -> None:
         """Meter the turn, log its ``[TURN]`` line and append it to the journal.

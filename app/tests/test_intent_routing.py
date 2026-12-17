@@ -356,3 +356,19 @@ def test_a_miss_fails_loudly_and_the_word_matcher_decides(answer, caplog, tmp_pa
     assert (result.resolution.method, result.resolution.action.id) == ("offline", "charge_at_it")
     record = read_journal(tmp_path / "j.jsonl")[-1]
     assert record.guard_events[0].kind == "intent_miss" and record.confidence is None
+
+
+def test_match_input_takes_the_action_with_the_intent_model_and_leaves_the_session_as_it_was():
+    scenario = Scenario.load_from_file(SCENARIO_PATH)
+    intent = ScriptedLLM(['{"action_id": "go_still", "confidence": 0.7}'])
+    engine = GaldrEngine(scenario, MockAIService(), MockAIService(), intent_llm=intent)
+    state = engine.create_session(rng_seed=3)
+    state.current_node_id, state.started = "the_dark", True
+    before = state.model_dump()
+    resolution, usage = asyncio.run(engine.match_input(state.session_id, "I stop and hold my breath"))
+    assert resolution.action.id == "go_still" and resolution.method == "intent"
+    assert resolution.confidence == 0.7 and resolution.node_id == "the_dark"
+    assert usage.intent_calls == 1 and len(intent.calls) == 1
+    assert state.model_dump() == before
+    exact, usage = asyncio.run(engine.match_input(state.session_id, "go_still"))
+    assert exact.method == "exact" and usage.intent_calls == 0 and len(intent.calls) == 1
