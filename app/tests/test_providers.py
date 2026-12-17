@@ -57,6 +57,7 @@ def test_the_mock_profile_builds_the_mock_and_nothing_else():
     assert services.stt is None
     assert services.engine_options() == {
         "wait_after_seconds": 4.0, "token_floor": 80, "tokenizer_percent": 100,
+        "intent_min_confidence": None,
         "ambient_timeout_seconds": 3.0, "ambient_cache_seconds": 600,
     }
 

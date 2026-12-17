@@ -293,16 +293,22 @@ class ProfileSummary(BaseModel):
         prices_as_of: The day its prices were read.
         intent_lines: Labelled lines matched.
         intent_correct: Lines whose answer equals the label.
-        intent_accuracy: ``intent_correct`` over ``intent_lines``.
+        intent_accuracy: ``intent_correct`` over ``intent_lines``; None when
+            an intent call failed, since the word matcher then answered in
+            the model's place.
         sure_lines: Lines whose label is not marked uncertain.
-        sure_accuracy: Accuracy on those lines.
+        sure_accuracy: Accuracy on those lines; None as above.
         uncertain_lines: Lines whose label is marked uncertain.
         uncertain_accuracy: Accuracy on those lines, reported apart so a
-            judgement call never hides in the headline figure.
+            judgement call never hides in the headline figure; None as above.
         intent_model_calls: Lines the intent model was asked about.
-        intent_p50_ms: Median matching time of those lines.
+        intent_errors: Of those, the calls that failed.
+        intent_p50_ms: Median matching time of the calls that did not fail.
         intent_p90_ms: The 90th percentile of the same.
         narration_items: Generated turns and prompt turns narrated.
+        narration_errors: Of those, the items where the narrator call or the
+            turn's intent call failed. A model that stopped its answer early
+            is a result, kept in the row's ``error``, and not counted here.
         first_token_p50_ms: Median time to the first token.
         first_token_p90_ms: The 90th percentile of the same.
         prompt_tokens: All input tokens, both roles.
@@ -320,9 +326,11 @@ class ProfileSummary(BaseModel):
     uncertain_lines: int = 0
     uncertain_accuracy: float | None = None
     intent_model_calls: int = 0
+    intent_errors: int = 0
     intent_p50_ms: float | None = None
     intent_p90_ms: float | None = None
     narration_items: int = 0
+    narration_errors: int = 0
     first_token_p50_ms: float | None = None
     first_token_p90_ms: float | None = None
     prompt_tokens: int = 0
@@ -487,6 +495,7 @@ async def _prompt_rows(
                     words.append(item)
         except Exception as exc:  # noqa: BLE001  a failed call is a result of the run
             error = f"{type(exc).__name__}: {exc}"
+            usage.llm_errors += 1
         total = (time.perf_counter() - started) * 1000
         rows.append(NarrationRow(
             id=turn.id, kind="prompt", where=turn.scene, matched=turn.matched, line=turn.text,
@@ -511,25 +520,39 @@ def summarize(name: str, profile: RuntimeProfile, result: ProfileResult) -> Prof
     intent, narration = result.intent, result.narration
     sure = [row for row in intent if not row.uncertain]
     uncertain = [row for row in intent if row.uncertain]
-    called = [row.latency_ms for row in intent if row.intent_calls]
+    failed = sum(row.usage.intent_errors for row in intent)
+    called = [
+        row.latency_ms for row in intent if row.intent_calls and not row.usage.intent_errors
+    ]
     first = [row.first_token_ms for row in narration if row.first_token_ms is not None]
     usages = [row.usage for row in [*intent, *narration]]
+
+    def accuracy(rows: list[IntentRow]) -> float | None:
+        # A failed call was answered by the word matcher, which says nothing
+        # about the profile's model, so no share is given at all.
+        if not rows or failed:
+            return None
+        return sum(row.correct for row in rows) / len(rows)
+
     return ProfileSummary(
         profile=name,
         prices_as_of=profile.prices.as_of.isoformat(),
         intent_lines=len(intent),
         intent_correct=sum(row.correct for row in intent),
-        intent_accuracy=sum(row.correct for row in intent) / len(intent) if intent else None,
+        intent_accuracy=accuracy(intent),
         sure_lines=len(sure),
-        sure_accuracy=sum(row.correct for row in sure) / len(sure) if sure else None,
+        sure_accuracy=accuracy(sure),
         uncertain_lines=len(uncertain),
-        uncertain_accuracy=(
-            sum(row.correct for row in uncertain) / len(uncertain) if uncertain else None
-        ),
-        intent_model_calls=len(called),
+        uncertain_accuracy=accuracy(uncertain),
+        intent_model_calls=sum(1 for row in intent if row.intent_calls),
+        intent_errors=failed,
         intent_p50_ms=_percentile(called, 0.5),
         intent_p90_ms=_percentile(called, 0.9),
         narration_items=len(narration),
+        narration_errors=sum(
+            1 for row in narration
+            if row.usage.llm_errors or row.usage.intent_errors or (row.kind == "turn" and row.error)
+        ),
         first_token_p50_ms=_percentile(first, 0.5),
         first_token_p90_ms=_percentile(first, 0.9),
         prompt_tokens=sum(u.prompt_tokens + u.intent_prompt_tokens for u in usages),

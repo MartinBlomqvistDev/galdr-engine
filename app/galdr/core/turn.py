@@ -120,11 +120,15 @@ class TurnUsage(BaseModel):
 
     Attributes:
         llm_calls: Narrator calls made.
+        llm_errors: Narrator calls that failed; the fallback line, or the
+            sentences already said, stood in for the answer.
         prompt_tokens: Input tokens the narrator reported.
         completion_tokens: Output tokens the narrator reported.
         cache_read_tokens: The narrator's input tokens read from the prompt cache.
         cache_write_tokens: The narrator's input tokens written to the prompt cache.
         intent_calls: Intent model calls made.
+        intent_errors: Intent model calls that failed; the offline word
+            matcher decided instead.
         intent_prompt_tokens: Input tokens the intent model reported.
         intent_completion_tokens: Output tokens the intent model reported.
         intent_cache_read_tokens: The intent model's input tokens read from
@@ -137,11 +141,13 @@ class TurnUsage(BaseModel):
             input, the unit recognition is billed in; 0 for typed input.
     """
     llm_calls: int = 0
+    llm_errors: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
     intent_calls: int = 0
+    intent_errors: int = 0
     intent_prompt_tokens: int = 0
     intent_completion_tokens: int = 0
     intent_cache_read_tokens: int = 0

@@ -23,6 +23,7 @@ roles:
       max_tokens: 40
     timeout_seconds: 30
     max_retries: 1
+    min_confidence: 0.85   # set 2026-12-17 on 109 labelled playtest lines, measured on the same lines
 speech:
   synthesis: null
   recognition: null

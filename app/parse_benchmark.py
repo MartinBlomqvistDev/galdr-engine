@@ -155,16 +155,18 @@ def report(results: dict[str, list[float]], target_ms: int) -> str:
 
 def usage_report(turns: list[TurnLine]) -> str:
     """What the turns spent, summed: model calls and tokens, speech characters and seconds."""
-    total = {"narrator calls": 0, "narrator tokens in": 0, "narrator tokens out": 0,
-             "intent calls": 0, "intent tokens in": 0, "intent tokens out": 0,
-             "speech characters": 0}
+    total = {"narrator calls": 0, "narrator calls failed": 0, "narrator tokens in": 0,
+             "narrator tokens out": 0, "intent calls": 0, "intent calls failed": 0,
+             "intent tokens in": 0, "intent tokens out": 0, "speech characters": 0}
     seconds = 0.0
     for turn in turns:
         u = turn.usage
         total["narrator calls"] += u.llm_calls
+        total["narrator calls failed"] += u.llm_errors
         total["narrator tokens in"] += u.prompt_tokens
         total["narrator tokens out"] += u.completion_tokens
         total["intent calls"] += u.intent_calls
+        total["intent calls failed"] += u.intent_errors
         total["intent tokens in"] += u.intent_prompt_tokens
         total["intent tokens out"] += u.intent_completion_tokens
         total["speech characters"] += u.tts_characters

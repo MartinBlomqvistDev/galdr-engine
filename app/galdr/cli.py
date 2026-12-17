@@ -294,10 +294,16 @@ def _eval(args: argparse.Namespace) -> int:
             return 2
     paths = write_results(results, args.out.expanduser().resolve(), args.seed)
     out = sys.stdout
+    failed_profiles: list[str] = []
     for result in results:
         s = result.summary
         _write(out, f"{s.profile} (prices as of {s.prices_as_of})\n")
-        if s.intent_lines:
+        if s.intent_lines and s.intent_errors:
+            _write(out, (
+                f"  intent: {s.intent_errors} of {s.intent_model_calls} model calls failed, "
+                "so no accuracy is given; the errors are logged above\n"
+            ))
+        elif s.intent_lines:
             _write(out, (
                 f"  intent: {s.intent_correct}/{s.intent_lines} right ({_share(s.intent_accuracy)}), "
                 f"sure labels {_share(s.sure_accuracy)} of {s.sure_lines}, "
@@ -310,11 +316,24 @@ def _eval(args: argparse.Namespace) -> int:
                 f"  narrator: {s.narration_items} answers, first token p50 "
                 f"{_ms(s.first_token_p50_ms)}, p90 {_ms(s.first_token_p90_ms)}\n"
             ))
+        if s.narration_errors:
+            _write(out, (
+                f"  narrator: {s.narration_errors} of {s.narration_items} answers came from a "
+                "failed call; see error in results.json\n"
+            ))
+        if s.intent_errors or s.narration_errors:
+            failed_profiles.append(s.profile)
         _write(out, (
             f"  tokens {s.prompt_tokens} in, {s.completion_tokens} out; "
             f"cost {s.cost_sek:.2f} kr with VAT\n"
         ))
     _write(out, "Wrote " + ", ".join(str(path) for path in paths) + "\n")
+    if failed_profiles:
+        _write(sys.stderr, (
+            f"calls failed for {', '.join(failed_profiles)}; those figures are not a "
+            "measurement of the profile\n"
+        ))
+        return 1
     return 0
 
 
@@ -437,8 +456,8 @@ def main(argv: list[str] | None = None) -> int:
             the command line.
 
     Returns:
-        The exit code: 0 on success, 1 when a package has issues, 2 on a
-        usage error.
+        The exit code: 0 on success, 1 when a package has issues or a model
+        call in ``eval`` failed, 2 on a usage error.
     """
     args = build_parser().parse_args(argv)
     return int(args.run(args))

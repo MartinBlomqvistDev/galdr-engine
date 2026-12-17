@@ -93,6 +93,7 @@ A game says what happens; a runtime profile says what it runs on. A profile is a
 | `roles.<role>.sampling.reasoning_effort` | text | For `azure_openai` and `openai`: a reasoning model's effort, such as `none` or `low`, sent as `reasoning_effort`. A reasoning model takes its token limit as `max_completion_tokens`, so with this field the adapter sends that name instead of `max_tokens`. Azure needs an `api_version` that takes both. Left out for a model such as gpt-4o. Refused for `anthropic`. |
 | `roles.<role>.timeout_seconds` | number above 0 | Seconds before a call is given up. Required except for `mock`. |
 | `roles.<role>.max_retries` | whole number, 0 or more | Retries after a failed call. Required except for `mock`. |
+| `roles.<role>.min_confidence` | number, 0 to 1 | For `roles.intent` only: a match the model gives a lower confidence than this is no action, and the word matcher is not asked instead. A match without a confidence is taken. Left out takes every match. A wrong match starts an action the player did not mean and cannot be taken back; a missed one only asks for the line again. Refused for the narrator and for `mock`. |
 | `speech` | mapping | The speech services. |
 | `speech.synthesis` | mapping or `null` | The speech synthesizer; `null` is silence, and the voice loop then refuses the profile. |
 | `speech.synthesis.provider` | `azure_speech` or `elevenlabs` | |

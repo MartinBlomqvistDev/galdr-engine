@@ -101,6 +101,11 @@ class ModelRole(StrictModel):
         timeout_seconds: Seconds before a call is given up. Required except
             for ``mock``.
         max_retries: Retries after a failed call. Required except for ``mock``.
+        min_confidence: For the intent role only: a match the model gives a
+            lower confidence than this, from 0 to 1, is no action. Left out
+            takes every match. A forced match starts an action the player did
+            not mean, which cannot be taken back; a missed one only asks the
+            player to say it again.
     """
 
     provider: ModelProvider
@@ -111,13 +116,15 @@ class ModelRole(StrictModel):
     sampling: Sampling | None = None
     timeout_seconds: Seconds | None = None
     max_retries: int | None = Field(default=None, ge=0)
+    min_confidence: float | None = Field(default=None, ge=0, le=1)
 
     @model_validator(mode="after")
     def _fields_fit_the_provider(self) -> ModelRole:
         if self.provider == "mock":
             given = [
                 name for name in ("model", "base_url", "api_version", "region",
-                                  "sampling", "timeout_seconds", "max_retries")
+                                  "sampling", "timeout_seconds", "max_retries",
+                                  "min_confidence")
                 if getattr(self, name) is not None
             ]
             if given:
@@ -185,6 +192,12 @@ class ModelRoles(StrictModel):
 
     narrate: ModelRole
     intent: ModelRole | None
+
+    @model_validator(mode="after")
+    def _only_the_intent_role_has_a_confidence_floor(self) -> ModelRoles:
+        if self.narrate.min_confidence is not None:
+            raise ValueError("min_confidence is for roles.intent; the narrator gives no confidence")
+        return self
 
 
 class Synthesis(StrictModel):

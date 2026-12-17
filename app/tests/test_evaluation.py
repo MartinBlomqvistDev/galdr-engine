@@ -244,6 +244,129 @@ def test_an_intent_model_answer_is_scored_timed_and_priced_with_vat(tmp_path):
     assert summary.intent_model_calls == 2 and summary.intent_p50_ms is not None
     assert summary.prices_as_of == "2026-12-01"
     assert summary.cost_sek == pytest.approx(2 * first.cost_sek)
+    assert summary.intent_errors == 0 and summary.intent_accuracy == 1.0
+
+
+class _RefusingIntent(MockAIService):
+    """An intent model whose every call fails, as with a wrong key."""
+
+    async def generate_text(self, messages, **kwargs) -> str:
+        raise RuntimeError("Error code: 401 - invalid subscription key")
+
+
+class _RefusingNarrator(MockAIService):
+    """A narrator whose stream fails before the first word."""
+
+    async def generate_text_stream(self, messages, **kwargs):
+        raise RuntimeError("Error code: 401 - invalid subscription key")
+        yield ""  # an async generator, as the engine reads one
+
+
+def _priced(tmp_path: Path, text: str = PRICED) -> RuntimeProfile:
+    path = tmp_path / "priced.yaml"
+    path.write_text(text, encoding="utf-8")
+    return load_profile(path)
+
+
+def test_a_failed_intent_call_is_counted_and_no_accuracy_is_given(tmp_path):
+    def services(loaded: RuntimeProfile) -> Services:
+        return Services(profile=loaded, narrate=MockAIService(), intent=_RefusingIntent(),
+                        tts=SilentTTS(), stt=None)
+
+    intent = [IntentItem.model_validate(row) for row in INTENT_LINES[1:3]]
+    result = _run("priced", _priced(tmp_path), CALLOUSED, intent, [], None,
+                  services_factory=services)
+    assert [row.usage.intent_errors for row in result.intent] == [1, 1]
+    # The word matcher still answered: the 401 run of 2026-12-17 read as 56 % right.
+    assert [row.method for row in result.intent] == ["offline", "none"]
+    summary = result.summary
+    assert (summary.intent_model_calls, summary.intent_errors) == (2, 2)
+    assert summary.intent_accuracy is None and summary.sure_accuracy is None
+    assert summary.uncertain_accuracy is None and summary.intent_p50_ms is None
+
+
+def test_a_failed_narrator_call_in_a_played_turn_and_a_prompt_turn_is_counted(tmp_path):
+    def services(loaded: RuntimeProfile) -> Services:
+        return Services(profile=loaded, narrate=_RefusingNarrator(), intent=None,
+                        tts=SilentTTS(), stt=None)
+
+    turns = [TurnItem.model_validate(TURNS[0])]
+    result = _run("mock", load_profile("mock"), CALLOUSED, [], turns, load_eval_prompt(PROMPT),
+                  services_factory=services)
+    played = result.narration[0]
+    assert played.kind == "turn" and played.usage.llm_errors == 1
+    assert all(row.usage.llm_errors == 1 and row.error for row in result.narration[1:])
+    assert result.summary.narration_errors == result.summary.narration_items == 21
+
+
+def test_galdr_eval_exits_with_1_and_gives_no_accuracy_when_calls_fail(tmp_path, capsys,
+                                                                     monkeypatch):
+    from galdr import cli
+
+    path = tmp_path / "priced.yaml"
+    path.write_text(PRICED, encoding="utf-8")
+
+    def build(profile: RuntimeProfile) -> Services:
+        return Services(profile=profile, narrate=MockAIService(), intent=_RefusingIntent(),
+                        tts=SilentTTS(), stt=None)
+
+    monkeypatch.setattr(cli, "build_services", build)
+    lines = _jsonl(tmp_path / "lines.jsonl", INTENT_LINES[1:3])
+    out = tmp_path / "out"
+    code = main(["eval", "--profile", str(path), "--game", str(CALLOUSED), "--intent", str(lines),
+                 "--out", str(out)])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "intent: 2 of 2 model calls failed, so no accuracy is given" in captured.out
+    assert "right" not in captured.out
+    assert "calls failed for" in captured.err and "not a measurement" in captured.err
+    saved = json.loads((out / "results.json").read_text(encoding="utf-8"))
+    assert saved[0]["summary"]["intent_errors"] == 2
+    assert saved[0]["summary"]["intent_accuracy"] is None
+
+
+def test_an_intent_match_below_the_profiles_floor_is_no_action(tmp_path):
+    floored = PRICED.replace("    max_retries: 0\n", "    max_retries: 0\n    min_confidence: 0.85\n")
+    profile = _priced(tmp_path, floored)
+    assert profile.roles.intent is not None and profile.roles.intent.min_confidence == 0.85
+    intent_model = MockAIService(responses=[
+        '{"action_id": "charge_at_it", "confidence": 0.8}',
+        '{"action_id": "charge_at_it", "confidence": 0.85}',
+        '{"action_id": "charge_at_it"}',
+    ])
+
+    def services(loaded: RuntimeProfile) -> Services:
+        return Services(profile=loaded, narrate=MockAIService(), intent=intent_model,
+                        tts=SilentTTS(), stt=None)
+
+    line = {"node": "the_dark", "text": "I throw my whole weight at the noise and charge",
+            "label": "charge_at_it"}
+    intent = [IntentItem.model_validate({"id": f"f{n}", **line}) for n in range(3)]
+    result = _run("floored", profile, CALLOUSED, intent, [], None, services_factory=services)
+    low, at_floor, without = result.intent
+    # Below the floor is no action, and the word matcher is not asked instead.
+    assert (low.predicted, low.method, low.confidence) == ("none", "none", 0.8)
+    assert (at_floor.predicted, at_floor.method) == ("charge_at_it", "intent")
+    # A match without a confidence is not a low one.
+    assert (without.predicted, without.method) == ("charge_at_it", "intent")
+
+
+@pytest.mark.parametrize("role, message", [
+    ("narrate", "min_confidence is for roles.intent"),
+    ("mock", "the mock makes no call, so it takes no min_confidence"),
+])
+def test_only_a_called_intent_role_takes_a_confidence_floor(tmp_path, role, message):
+    if role == "narrate":
+        text = PRICED.replace("  narrate: {provider: mock}",
+                              "  narrate:\n    provider: openai\n    model: test-model\n"
+                              "    sampling: {temperature: 0, max_tokens: 40}\n"
+                              "    timeout_seconds: 5\n    max_retries: 0\n"
+                              "    min_confidence: 0.85")
+    else:
+        text = PRICED.replace("  narrate: {provider: mock}",
+                              "  narrate: {provider: mock, min_confidence: 0.85}")
+    with pytest.raises(Exception, match=message):
+        _priced(tmp_path, text)
 
 
 # ----- the blind test and the command -----

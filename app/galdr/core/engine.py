@@ -214,6 +214,7 @@ class GaldrEngine:
         package: PackageGame | None = None,
         token_floor: int = MIN_NARRATOR_TOKENS,
         tokenizer_percent: int = 100,
+        intent_min_confidence: float | None = None,
         ambient_timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         ambient_cache_seconds: float = DEFAULT_CACHE_SECONDS,
         metering: Metering | None = None,
@@ -246,6 +247,10 @@ class GaldrEngine:
             tokenizer_percent: The narrate model's tokens per word against the
                 language package's figure, in percent (the runtime profile's
                 ``narration.tokenizer_percent``).
+            intent_min_confidence: An intent model match whose confidence is
+                below this is no action, and the word matcher does not run
+                (the runtime profile's ``roles.intent.min_confidence``). None
+                takes every match.
             ambient_timeout_seconds: Seconds before a daylight or weather
                 request is given up (``ambient.timeout_seconds``); used when
                 ``ambient`` is None.
@@ -272,6 +277,7 @@ class GaldrEngine:
         )
         self.token_floor = token_floor
         self.tokenizer_percent = tokenizer_percent
+        self.intent_min_confidence = intent_min_confidence
         self.sessions: dict[str, GameState] = {}
         self.llm = llm
         self.tts = tts
@@ -883,6 +889,7 @@ class GaldrEngine:
                         yield fallback
         except Exception as exc:
             logger.error("LLM stream error: %s", exc)
+            result.usage.llm_errors += 1
             if not spoken:
                 fallback = self._generate_fallback()
                 if fallback:
@@ -1490,12 +1497,14 @@ class GaldrEngine:
         A line that names an action exactly (a digit, an action id or one of
         the action's written examples) takes it without a model. Otherwise,
         with an intent model, its answer decides: a named action is taken, and
-        an explicit "none" leaves the turn in the node without a roll. An
-        answer that names no available action, or JSON that breaks the
-        answer's schema, is a miss: it is logged as an error and journalled
-        as the guard event ``intent_miss`` with the answer as it came. The
-        offline word matcher runs only when the model call fails or misses,
-        and when no intent model was passed in.
+        an explicit "none" leaves the turn in the node without a roll. A named
+        action whose confidence is below ``intent_min_confidence`` counts as
+        none. An answer that names no available action, or JSON that breaks
+        the answer's schema, is a miss: it is logged as an error and
+        journalled as the guard event ``intent_miss`` with the answer as it
+        came. A call that fails is counted in the usage's ``intent_errors``.
+        The offline word matcher runs only when the model call fails or
+        misses, and when no intent model was passed in.
 
         Args:
             player_input: The player's line.
@@ -1529,9 +1538,22 @@ class GaldrEngine:
                 usage.intent_cache_write_tokens += item.cache_write_tokens
             match verdict.outcome:
                 case IntentOutcome.MATCH:
+                    floor = self.intent_min_confidence
+                    # A match without a confidence is not a low one; the floor
+                    # acts on the confidence the model gave.
+                    if floor is not None and verdict.confidence is not None \
+                            and verdict.confidence < floor:
+                        logger.info(
+                            "Intent model matched %s in %s at %.2f, below %.2f: no action",
+                            verdict.action.id if verdict.action else "?", node.id,
+                            verdict.confidence, floor,
+                        )
+                        return None, "none", verdict.confidence
                     return verdict.action, "intent", verdict.confidence
                 case IntentOutcome.NONE:
                     return None, "none", verdict.confidence
+                case IntentOutcome.ERROR:
+                    usage.intent_errors += 1
                 case IntentOutcome.MISS:
                     logger.error(
                         "Intent model answered %r in %s, which names no available action "

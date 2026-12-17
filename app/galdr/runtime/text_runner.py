@@ -201,6 +201,9 @@ async def play(
         engine.tts = rebuilt.tts
         engine.token_floor = fallback.narration.token_floor
         engine.tokenizer_percent = fallback.narration.tokenizer_percent
+        engine.intent_min_confidence = (
+            fallback.roles.intent.min_confidence if fallback.roles.intent else None
+        )
         engine.wait_after_seconds = fallback.narration.wait_line_after_seconds
         out.write("[" + engine.lang.text("engine_lines.play_budget_switch", profile=name) + "]\n")
 

@@ -75,6 +75,9 @@ class Services:
             "wait_after_seconds": profile.narration.wait_line_after_seconds,
             "token_floor": profile.narration.token_floor,
             "tokenizer_percent": profile.narration.tokenizer_percent,
+            "intent_min_confidence": (
+                profile.roles.intent.min_confidence if profile.roles.intent else None
+            ),
             "ambient_timeout_seconds": profile.ambient.timeout_seconds,
             "ambient_cache_seconds": profile.ambient.cache_seconds,
         }
