@@ -145,8 +145,8 @@ app/
 │   └── calloused_prologue.json    # CALLOUSED prologue, 19 nodes (format 1)
 ├── static/index.html              # Browser client for the server
 ├── voice_play.py                  # Voice loop
-├── parse_benchmark.py             # Latency and word counts from a voice loop log
-├── benchmark_01.log ... 09.log    # The logs behind the latency profile
+├── parse_benchmark.py             # Latency and usage from the [TURN] lines of a log
+├── benchmark_01.log ... 09.log    # The logs behind the May 2026 latency profile
 └── tests/                         # The pytest suite, goldens in tests/golden
 config/
 └── runtime/                       # Runtime profiles: mock, azure, eu, local
@@ -200,8 +200,11 @@ galdr schema scene
 # comments in its lang/en-GB.yaml were added by hand. build/ is ignored by git.
 galdr migrate app/scenarios/calloused_prologue.json build/calloused --evening prologue --keep-hints-as-comments
 
-# Benchmark analysis
-python app/parse_benchmark.py app/benchmark_09.log --no-transcript
+# Latency from the voice loop's log: the engine logs one [TURN] line per turn, and
+# parse_benchmark reads only those lines. galdr cost prices a turn journal.
+python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --journal evening.jsonl 2>&1 | tee voice.log
+python app/parse_benchmark.py voice.log
+galdr cost evening.jsonl
 
 # Tests
 python -m pytest app/tests
@@ -302,7 +305,7 @@ Time to first audio was therefore about **2.9s at p50**, against an original 500
 
 The LLM round trip is the bottleneck and is measured directly: `first_token_ms` p50 1842ms over n=44 (min 815ms, max 4401ms). It accounts for essentially all of `[STREAM TTFA]`; the sentence splitter adds under 10ms. Steps 1-4 contribute 669ms at p50. That time is a second cloud call: intent matching sends the player's words to gpt-4o, which picks one of the node's authored actions. Dice, state mutation and the node transition take about 1ms. Each generated turn is therefore two LLM calls in sequence. An earlier local-inference estimate (roughly 950-1050ms) assumed the steps 1-4 time would remain. That time is itself an LLM call and would move local too. A local figure has not been measured. TTS cold start is not structural. In benchmark 01 the first call, which synthesised a line and played it in one call, took 5270ms. A `warmup()` at session start now opens the Azure synthesiser WebSocket; after it, the first synthesis in benchmark 03 took 520ms.
 
-`parse_benchmark.py` summarises one log at a time, segment by segment; the paired table above was computed from the same logs turn by turn. It reads only part of a log from the current code. Its `[STREAM TTFA]` pattern needs "to first sentence". The voice loop now writes "to first chunk". The engine no longer writes the steps 1-4 line.
+The paired table above was computed from the logs turn by turn. Today's `parse_benchmark.py` reads only the `[TURN]` line the engine writes for every turn, which these logs predate; the version that read their free-text lines is `app/parse_benchmark.py` at commit `cd11192`.
 
 Two earlier errors, kept because the corrections are the useful part:
 

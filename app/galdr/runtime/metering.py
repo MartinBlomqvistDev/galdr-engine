@@ -140,6 +140,7 @@ class TurnLine(BaseModel):
         at: When the turn ended.
         session_id: The session.
         player_turns: The session's player turn count after the turn.
+        kind: ``say``, ``choose`` or ``signal``.
         node_id: The node the turn ended in.
         method: How the action was found.
         profile: The runtime profile the turn ran on; empty without metering.
@@ -151,6 +152,7 @@ class TurnLine(BaseModel):
     at: datetime
     session_id: str
     player_turns: int
+    kind: str = ""
     node_id: str
     method: str = ""
     profile: str = ""
@@ -170,7 +172,7 @@ def turn_line(record: TurnRecord) -> str:
     """
     line = TurnLine(
         at=record.at, session_id=record.session_id, player_turns=record.player_turns,
-        node_id=record.to_node, method=record.method, profile=record.profile,
+        kind=record.kind, node_id=record.to_node, method=record.method, profile=record.profile,
         timing=record.timing, usage=record.usage, budget_switch=record.budget_switch,
     )
     return f"{TURN_LINE_MARK} {line.model_dump_json()}"

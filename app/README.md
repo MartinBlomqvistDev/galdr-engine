@@ -26,8 +26,8 @@ python -m galdr.cli migrate scenarios/calloused_prologue.json ../build/calloused
 # Server: REST under /api/v1, WebSocket at /ws/{session_id}, browser client at /.
 SCENARIO_PATH=scenarios/calloused_prologue.json RUNTIME_PROFILE=mock uvicorn galdr.main:app --reload
 
-# Latency and word counts from a voice loop log.
-python parse_benchmark.py benchmark_09.log --no-transcript
+# Latency and usage from the [TURN] lines of a voice loop log.
+python parse_benchmark.py voice.log
 
 # Tests: 680 pass and 6 are skipped without GALDR_EXTRA_PACKAGES.
 python -m pytest tests

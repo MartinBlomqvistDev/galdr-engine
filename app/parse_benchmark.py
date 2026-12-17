@@ -1,36 +1,93 @@
-"""Parse a GALDR voice loop log file and report latency statistics.
+"""Report latency from the ``[TURN]`` lines of a GALDR log.
 
-Usage:
-    python parse_benchmark.py benchmark_01.log
-    python parse_benchmark.py benchmark_01.log benchmark_02.log ...
-    cat benchmark_01.log | python parse_benchmark.py -
-    python parse_benchmark.py benchmark_09.log --no-transcript
+The engine logs one ``[TURN]`` line of JSON per turn (``galdr.runtime.metering``)
+with the turn's timing and usage and without the player's words. This tool
+reads only those lines; every other log line is ignored. Each time is in ms
+after the player's input was done: steps 1 to 4, the narrator's first token,
+the first speech chunk, its synthesis, and the start of playback, which is
+the time to first audio.
+
+Usage (from the repository root):
+    python app/parse_benchmark.py voice.log
+    python app/parse_benchmark.py voice_01.log voice_02.log --profile azure
+    python app/voice_play.py ... 2>&1 | python app/parse_benchmark.py -
+
+Only player turns count unless ``--all`` is given; the session's opening has
+no player input. The target for the time to first audio is the runtime
+profile's ``audio.first_audio_target_ms``, or ``--target-ms``.
 """
 
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parent))
 
-# ---------------------------------------------------------------------------
-# Patterns — each maps a label to a regex capturing one float value
-# ---------------------------------------------------------------------------
+from pydantic import ValidationError
 
-_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("[STREAM TTFA] (LLM call -> first sentence)", re.compile(r"\[STREAM TTFA\] (\d+(?:\.\d+)?)ms to first sentence")),
-    ("Pre-LLM overhead (steps 1-4)",   re.compile(r"\[STREAM\] steps 1-4 done in (\d+(?:\.\d+)?)ms")),
-    ("LLM first token",                re.compile(r"\[LLM STREAM\] first_token_ms=(\d+(?:\.\d+)?)")),
-    ("LLM total stream",               re.compile(r"\[LLM STREAM\] total_ms=(\d+(?:\.\d+)?)")),
-    ("ElevenLabs TTS synthesis",       re.compile(r"\[EL TTS\] chars=\d+ bytes=\d+ latency_ms=(\d+(?:\.\d+)?)")),
-    ("Azure TTS synthesis",            re.compile(r"\[TTS\] voice=\S+(?: emotion=\S+ tempo=\S+)? chars=\d+ latency_ms=(\d+(?:\.\d+)?)")),
-    ("LLM call (non-streaming)",       re.compile(r"\[LLM CALL\] tokens_in=\d+ tokens_out=\d+ latency_ms=(\d+(?:\.\d+)?)")),
+from galdr.pkg.loader import PackageError
+from galdr.runtime.metering import TURN_LINE_MARK, TurnLine
+from galdr.runtime.profiles import load_profile
+
+# The timing fields reported, with their labels, in the order they happen.
+METRICS: list[tuple[str, str]] = [
+    ("steps_ms", "Steps 1-4 done"),
+    ("first_token_ms", "Narrator first token"),
+    ("first_chunk_ms", "First chunk to synthesis"),
+    ("first_synthesis_ms", "First synthesis done"),
+    ("playback_ms", "First audio (playback started)"),
 ]
+SYNTHESIS = "First chunk synthesis time"
 
-_NARRATOR_PAT = re.compile(r"\[NARRATOR\] (.+)")
-_USER_PAT     = re.compile(r"\[USER INPUT\]: (.+)")
+
+def parse_lines(lines: list[str]) -> list[TurnLine]:
+    """The turn lines among a log's lines.
+
+    Args:
+        lines: The log's lines.
+
+    Returns:
+        Each ``[TURN]`` line's contents, in order. A line whose JSON does
+        not parse is skipped with a note on stderr.
+    """
+    turns: list[TurnLine] = []
+    for number, line in enumerate(lines, start=1):
+        at = line.find(TURN_LINE_MARK)
+        if at < 0:
+            continue
+        try:
+            turns.append(TurnLine.model_validate_json(line[at + len(TURN_LINE_MARK):].strip()))
+        except ValidationError:
+            print(f"line {number}: a {TURN_LINE_MARK} line that does not parse; skipped",
+                  file=sys.stderr)
+    return turns
+
+
+def metrics(turns: list[TurnLine], all_turns: bool = False) -> dict[str, list[float]]:
+    """Each timing's values across the turns that reached it.
+
+    Args:
+        turns: The parsed turn lines.
+        all_turns: Count the opening and other signal turns too.
+
+    Returns:
+        The values per label, plus the first chunk's synthesis time.
+    """
+    results: dict[str, list[float]] = {label: [] for _, label in METRICS}
+    results[SYNTHESIS] = []
+    for turn in turns:
+        if turn.timing is None or (turn.kind == "signal" and not all_turns):
+            continue
+        for field, label in METRICS:
+            value = getattr(turn.timing, field)
+            if value is not None:
+                results[label].append(value)
+        chunk, done = turn.timing.first_chunk_ms, turn.timing.first_synthesis_ms
+        if chunk is not None and done is not None:
+            results[SYNTHESIS].append(done - chunk)
+    return results
 
 
 def _percentile(data: list[float], p: float) -> float:
@@ -46,126 +103,117 @@ def _stats(values: list[float]) -> dict[str, float]:
     if not values:
         return {}
     return {
-        "n":    len(values),
-        "min":  min(values),
+        "n": len(values),
+        "min": min(values),
         "mean": sum(values) / len(values),
-        "p50":  _percentile(values, 50),
-        "p95":  _percentile(values, 95),
-        "max":  max(values),
+        "p50": _percentile(values, 50),
+        "p95": _percentile(values, 95),
+        "max": max(values),
     }
 
 
-def parse_lines(lines: list[str]) -> dict[str, list[float]]:
-    results: dict[str, list[float]] = {label: [] for label, _ in _PATTERNS}
-    for line in lines:
-        for label, pat in _PATTERNS:
-            m = pat.search(line)
-            if m:
-                results[label].append(float(m.group(1)))
-    return results
+def report(results: dict[str, list[float]], target_ms: int) -> str:
+    """The latency table and the target line.
 
+    Args:
+        results: The values per label, from ``metrics``.
+        target_ms: The target for the time to first audio.
 
-def parse_narrator_words(lines: list[str]) -> list[int]:
-    counts = []
-    for line in lines:
-        m = _NARRATOR_PAT.search(line)
-        if m:
-            counts.append(len(m.group(1).split()))
-    return counts
-
-
-def build_transcript(lines: list[str]) -> list[tuple[str, str]]:
-    entries: list[tuple[str, str]] = []
-    for line in lines:
-        m = _NARRATOR_PAT.search(line)
-        if m:
-            entries.append(("N", m.group(1)))
-            continue
-        m = _USER_PAT.search(line)
-        if m:
-            entries.append(("P", m.group(1)))
-    return entries
-
-
-def report(results: dict[str, list[float]]) -> None:
-    print(f"\n{'Metric':<45} {'n':>4}  {'min':>7}  {'mean':>7}  {'p50':>7}  {'p95':>7}  {'max':>7}")
-    print("-" * 90)
+    Returns:
+        The report text.
+    """
+    out = [
+        f"\n{'Metric':<34} {'n':>4}  {'min':>8}  {'mean':>8}  {'p50':>8}  {'p95':>8}  {'max':>8}",
+        "-" * 90,
+    ]
     for label, values in results.items():
         if not values:
             continue
         s = _stats(values)
-        print(
-            f"{label:<45} {s['n']:>4.0f}  "
-            f"{s['min']:>6.0f}ms  {s['mean']:>6.0f}ms  "
+        out.append(
+            f"{label:<34} {s['n']:>4.0f}  {s['min']:>6.0f}ms  {s['mean']:>6.0f}ms  "
             f"{s['p50']:>6.0f}ms  {s['p95']:>6.0f}ms  {s['max']:>6.0f}ms"
         )
-    print()
-
-    ttfa = results.get("[STREAM TTFA] (LLM call -> first sentence)", [])
-    if ttfa:
-        s = _stats(ttfa)
-        target = 500
-        pct_under = sum(1 for v in ttfa if v < target) / len(ttfa) * 100
-        print(f"Target p95 < {target}ms: {'PASS' if s['p95'] < target else 'MISS'}  "
-              f"({pct_under:.0f}% of turns under {target}ms)")
-        print()
-
-
-def report_words(word_counts: list[int]) -> None:
-    if not word_counts:
-        return
-    s = _stats([float(w) for w in word_counts])
-    print(f"{'Narrator word counts':<45} {s['n']:>4.0f}  "
-          f"{s['min']:>6.0f}w   {s['mean']:>6.0f}w   "
-          f"{s['p50']:>6.0f}w   {s['p95']:>6.0f}w   {s['max']:>6.0f}w")
-    print()
+    audio = results.get("First audio (playback started)", [])
+    if audio:
+        s = _stats(audio)
+        under = sum(1 for v in audio if v < target_ms) / len(audio) * 100
+        out.append("")
+        out.append(
+            f"First audio target {target_ms}ms: p50 {s['p50']:.0f}ms, p95 {s['p95']:.0f}ms; "
+            f"{under:.0f}% of turns under the target"
+        )
+    return "\n".join(out) + "\n"
 
 
-def print_transcript(entries: list[tuple[str, str]]) -> None:
-    if not entries:
-        return
-    print("=" * 70)
-    print("DIALOGUE TRANSCRIPT")
-    print("=" * 70)
-    for speaker, text in entries:
-        tag = "PLAYER  " if speaker == "P" else "NARRATOR"
-        print(f"[{tag}] {text}")
-    print()
+def usage_report(turns: list[TurnLine]) -> str:
+    """What the turns spent, summed: model calls and tokens, speech characters and seconds."""
+    total = {"narrator calls": 0, "narrator tokens in": 0, "narrator tokens out": 0,
+             "intent calls": 0, "intent tokens in": 0, "intent tokens out": 0,
+             "speech characters": 0}
+    seconds = 0.0
+    for turn in turns:
+        u = turn.usage
+        total["narrator calls"] += u.llm_calls
+        total["narrator tokens in"] += u.prompt_tokens
+        total["narrator tokens out"] += u.completion_tokens
+        total["intent calls"] += u.intent_calls
+        total["intent tokens in"] += u.intent_prompt_tokens
+        total["intent tokens out"] += u.intent_completion_tokens
+        total["speech characters"] += u.tts_characters
+        seconds += u.stt_seconds
+    lines = [f"{label:<34} {value:>8}" for label, value in total.items()]
+    lines.append(f"{'seconds listened':<34} {seconds:>8.1f}")
+    return f"{len(turns)} turn lines\n" + "\n".join(lines) + "\n"
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Parse GALDR benchmark log for latency stats")
-    parser.add_argument("files", nargs="*", default=["-"], help="Log files to parse (- for stdin)")
-    parser.add_argument("--no-transcript", action="store_true", help="Suppress dialogue transcript")
-    args = parser.parse_args()
+def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point.
 
-    all_lines: list[str] = []
-    for path in args.files:
-        if path == "-":
-            all_lines.extend(sys.stdin.readlines())
-        else:
-            p = Path(path)
-            if not p.exists():
-                print(f"File not found: {path}", file=sys.stderr)
-                continue
-            all_lines.extend(p.read_text(encoding="utf-8", errors="replace").splitlines())
+    Args:
+        argv: The arguments, or None to read them from the command line.
 
-    if not all_lines:
+    Returns:
+        0, or 1 when there is no input or no turn line.
+    """
+    parser = argparse.ArgumentParser(description="Latency from the [TURN] lines of a GALDR log")
+    parser.add_argument("files", nargs="*", default=["-"], help="log files to read (- for stdin)")
+    parser.add_argument("--all", action="store_true", help="count the opening and signal turns")
+    parser.add_argument(
+        "--profile", default="azure",
+        help="runtime profile whose audio.first_audio_target_ms is the target (default: azure)",
+    )
+    parser.add_argument("--target-ms", type=int, default=None, help="the target, overriding the profile's")
+    args = parser.parse_args(argv)
+
+    lines: list[str] = []
+    for name in args.files:
+        if name == "-":
+            lines.extend(sys.stdin.read().splitlines())
+            continue
+        path = Path(name)
+        if not path.exists():
+            print(f"File not found: {name}", file=sys.stderr)
+            continue
+        lines.extend(path.read_text(encoding="utf-8", errors="replace").splitlines())
+    if not lines:
         print("No input.", file=sys.stderr)
-        sys.exit(1)
+        return 1
 
-    results = parse_lines(all_lines)
-    total = sum(len(v) for v in results.values())
-    if total == 0:
-        print("No benchmark entries found. Is this the right log file?", file=sys.stderr)
-        sys.exit(1)
-
-    report(results)
-    report_words(parse_narrator_words(all_lines))
-
-    if not args.no_transcript:
-        print_transcript(build_transcript(all_lines))
+    turns = parse_lines(lines)
+    if not turns:
+        print(f"No {TURN_LINE_MARK} lines found. Is this a log from today's engine?", file=sys.stderr)
+        return 1
+    target = args.target_ms
+    if target is None:
+        try:
+            target = load_profile(args.profile).audio.first_audio_target_ms
+        except PackageError as exc:
+            parser.error(str(exc))
+    print(report(metrics(turns, args.all), target))
+    print(usage_report(turns))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
