@@ -1,0 +1,47 @@
+# Runtime profile: claude-haiku-5-5 through Anthropic's own API in both
+# roles, with thinking off, a candidate for the intent model (decision 23)
+# and the narrator (decision 22). For galdr eval; it has no speech, so the
+# voice loop cannot use it. It needs ANTHROPIC_API_KEY in app/.env and the
+# anthropic package, which the project does not install.
+# For Vertex AI in the EU instead (decision 26), add region: eu to each role
+# and set ANTHROPIC_VERTEX_PROJECT_ID; Vertex adds 10 % to the prices below.
+# Every field is described in Calloused_game/SCENARIO_AUTHORING_GUIDE.md.
+schema: galdr/runtime@1
+residency: any
+roles:
+  narrate:
+    provider: anthropic
+    model: claude-haiku-5-5
+    sampling:
+      max_tokens: 250
+    timeout_seconds: 30
+    max_retries: 1
+  intent:
+    provider: anthropic
+    model: claude-haiku-5-5
+    sampling:
+      max_tokens: 40
+    timeout_seconds: 30
+    max_retries: 1
+speech:
+  synthesis: null
+  recognition: null
+narration:
+  token_floor: 80
+  wait_line_after_seconds: 4.0
+ambient:
+  timeout_seconds: 3.0
+  cache_seconds: 600
+audio:
+  reverb: false
+  chunk_min_chars: 200      # later chunks; the first is the first sentence
+  first_audio_target_ms: 2000
+prices:
+  # List prices read 2026-11-27 (plan appendix D.2). The kronor rate is the
+  # ECB rate of that day.
+  as_of: 2026-11-27
+  currency: USD
+  sek_per_unit: 10.2291
+  models:
+    claude-haiku-5-5: {input: 0.10, cached_input: 0.01, cache_write: 0.125, output: 0.50}
+  speech: {}

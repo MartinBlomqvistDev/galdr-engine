@@ -35,9 +35,29 @@ def _issue(tmp_path: Path, text: str) -> str:
 
 
 def test_the_shipped_profiles_load():
-    assert profile_names() == ["azure", "azure_lean", "eu", "local", "mock"]
+    assert profile_names() == [
+        "azure", "azure_lean", "eu", "haiku", "local", "luna", "mock", "sonnet", "terra",
+    ]
     for name in profile_names():
         assert isinstance(load_profile(name), RuntimeProfile)
+
+
+@pytest.mark.parametrize(("name", "model", "price"), [
+    ("luna", "gpt-6-luna", (0.10, 0.01, 0.50, None)),
+    ("terra", "gpt-6.1-terra", (1.00, 0.05, 5.00, None)),
+    ("haiku", "claude-haiku-5-5", (0.10, 0.01, 0.50, 0.125)),
+    ("sonnet", "claude-sonnet-5-5", (2.00, 0.10, 10.00, 2.50)),
+])
+def test_the_candidate_profiles_name_one_model_with_its_appendix_d_price(name, model, price):
+    profile = load_profile(name)
+    roles = (profile.roles.narrate, profile.roles.intent)
+    assert all(role is not None and role.model == model for role in roles)
+    assert str(profile.prices.as_of) == "2026-11-27"
+    row = profile.prices.models[model]
+    assert (row.input, row.cached_input, row.output, row.cache_write) == price
+    assert profile.speech.synthesis is None and profile.budget is None
+    if model.startswith("gpt-"):
+        assert all(role.sampling.reasoning_effort == "none" for role in roles)
 
 
 def test_the_azure_budget_switches_to_its_named_fallback():
@@ -148,7 +168,7 @@ def test_residency_eu_refuses_an_azure_speech_region_outside_the_eu(tmp_path):
 def test_an_unknown_profile_name_lists_the_shipped_ones():
     with pytest.raises(PackageError) as stopped:
         load_profile("azrue")
-    assert "no runtime profile 'azrue'; the shipped profiles are azure, azure_lean, eu, local, mock" in str(
+    assert "no runtime profile 'azrue'; the shipped profiles are azure, azure_lean, eu, haiku, local, luna, mock, sonnet, terra" in str(
         stopped.value
     )
 

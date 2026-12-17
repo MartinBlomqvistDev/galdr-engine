@@ -1,0 +1,46 @@
+# Runtime profile: claude-sonnet-5-5 through Anthropic's own API in both
+# roles, the quality reference in the blind test of decision 22. For galdr
+# eval; it has no speech, so the voice loop cannot use it. It needs
+# ANTHROPIC_API_KEY in app/.env and the anthropic package, which the project
+# does not install. Sonnet 5.5 turns thinking off with between_tools and
+# refuses disabled (plan appendix D.2); the adapter sends between_tools.
+# Every field is described in Calloused_game/SCENARIO_AUTHORING_GUIDE.md.
+schema: galdr/runtime@1
+residency: any
+roles:
+  narrate:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    sampling:
+      max_tokens: 250
+    timeout_seconds: 30
+    max_retries: 1
+  intent:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    sampling:
+      max_tokens: 40
+    timeout_seconds: 30
+    max_retries: 1
+speech:
+  synthesis: null
+  recognition: null
+narration:
+  token_floor: 80
+  wait_line_after_seconds: 4.0
+ambient:
+  timeout_seconds: 3.0
+  cache_seconds: 600
+audio:
+  reverb: false
+  chunk_min_chars: 200      # later chunks; the first is the first sentence
+  first_audio_target_ms: 2000
+prices:
+  # List prices read 2026-11-27 (plan appendix D.2). The kronor rate is the
+  # ECB rate of that day.
+  as_of: 2026-11-27
+  currency: USD
+  sek_per_unit: 10.2291
+  models:
+    claude-sonnet-5-5: {input: 2.00, cached_input: 0.10, cache_write: 2.50, output: 10.00}
+  speech: {}

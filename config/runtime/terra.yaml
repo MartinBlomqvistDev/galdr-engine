@@ -1,0 +1,51 @@
+# Runtime profile: gpt-6.1-terra on Azure OpenAI in both roles, without
+# reasoning, a narrator candidate in the blind test of decision 22. For
+# galdr eval; it has no speech, so the voice loop cannot use it.
+# Create the deployment gpt-6.1-terra as Data Zone Standard EU in the
+# resource AZURE_OPENAI_ENDPOINT names. The API version is the one the azure
+# profile uses and has not been tried with this model; use one that takes
+# reasoning_effort.
+# Every field is described in Calloused_game/SCENARIO_AUTHORING_GUIDE.md.
+schema: galdr/runtime@1
+residency: any
+roles:
+  narrate:
+    provider: azure_openai
+    model: gpt-6.1-terra            # the deployment name
+    api_version: 2025-01-01-preview
+    sampling:
+      reasoning_effort: none
+      max_tokens: 250
+    timeout_seconds: 30
+    max_retries: 1
+  intent:
+    provider: azure_openai
+    model: gpt-6.1-terra            # the deployment name
+    api_version: 2025-01-01-preview
+    sampling:
+      reasoning_effort: none
+      max_tokens: 40
+    timeout_seconds: 30
+    max_retries: 1
+speech:
+  synthesis: null
+  recognition: null
+narration:
+  token_floor: 80
+  wait_line_after_seconds: 4.0
+ambient:
+  timeout_seconds: 3.0
+  cache_seconds: 600
+audio:
+  reverb: false
+  chunk_min_chars: 200      # later chunks; the first is the first sentence
+  first_audio_target_ms: 2000
+prices:
+  # List prices read 2026-11-27 (plan appendix D.2); Data Zone EU may cost
+  # more and is not in them. The kronor rate is the ECB rate of that day.
+  as_of: 2026-11-27
+  currency: USD
+  sek_per_unit: 10.2291
+  models:
+    gpt-6.1-terra: {input: 1.00, cached_input: 0.05, output: 5.00}
+  speech: {}
