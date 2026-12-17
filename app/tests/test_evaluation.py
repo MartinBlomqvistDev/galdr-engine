@@ -309,3 +309,19 @@ def test_a_played_turn_prices_the_model_roles_and_never_speech(tmp_path):
     row = result.narration[0]
     assert row.answer and row.usage.tts_characters > 0
     assert row.cost_sek == 0.0 and result.summary.cost_sek == 0.0
+
+
+def test_the_blind_test_never_shows_an_error_that_could_name_the_provider(tmp_path):
+    turns = [TurnItem.model_validate(TURNS[0])]
+    results = [
+        _run(name, load_profile("mock"), CALLOUSED, [], turns, None) for name in ("mock", "other")
+    ]
+    results[1].summary.profile = "other"
+    failed = results[1].narration[0]
+    failed.answer, failed.error = "", "AuthenticationError: provider says no; stopped: end_turn"
+    paths = write_results(results, tmp_path / "out", seed=2)
+    blind = paths[1].read_text(encoding="utf-8")
+    assert "(no generated answer)" in blind
+    assert "AuthenticationError" not in blind and "end_turn" not in blind
+    saved = json.loads(paths[0].read_text(encoding="utf-8"))
+    assert saved[1]["narration"][0]["error"] == failed.error

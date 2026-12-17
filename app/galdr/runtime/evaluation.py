@@ -642,7 +642,9 @@ def write_results(results: list[ProfileResult], out: Path, seed: int) -> list[Pa
         key[item] = {}
         for letter, (profile, row) in zip(letters, order):
             key[item][letter] = profile
-            text = row.answer or f"(no generated answer{'; ' + row.error if row.error else ''})"
+            # An error names the provider's client or stop reason, so it stays in
+            # results.json and the blind test shows only that nothing came.
+            text = row.answer or "(no generated answer)"
             lines += [f"**{letter}.** {text}", ""]
     paths[1].write_text("\n".join(lines), encoding="utf-8")
     paths[2].write_text(json.dumps(key, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
