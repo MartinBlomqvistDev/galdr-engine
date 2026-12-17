@@ -234,6 +234,7 @@ End nodes are listed in `end_nodes` and should have **no actions**: the engine t
 | `id` | string | required | Snake_case, unique within the node |
 | `label` | string | required | Short player-facing text. Read aloud as a choice prompt. |
 | `description` | string | `""` | Stage direction fed to the AI. Describes what the player does. Not read aloud. |
+| `examples` | array of string | `[]` | Lines a player might say for this action, for the matcher only. A line equal to one of them, ignoring case and surrounding punctuation, takes the action without the intent model; the intent prompt lists them beside the action. An example two available actions share names neither. A package action's `examples` mean the same. |
 | `target_node` | string | `""` | Node to transition to on success (or when no skill check). |
 | `skill_check` | string or null | `null` | Ability name if this action requires a roll. See §Ability Names. |
 | `dc` | int | `10` | Difficulty class (8=easy, 10=standard, 12=moderate, 14=hard, 16=very hard, 18=extreme). |

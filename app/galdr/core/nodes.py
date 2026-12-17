@@ -247,6 +247,9 @@ class NodeAction(BaseModel):
     id: str
     label: str        # short display text: "Öppna dörren", "Tala med älvan"
     description: str = ""  # longer description fed to the AI as stage direction
+    # Lines that name the action exactly, for the matcher only: a line equal
+    # to one skips the intent model, and the intent prompt lists them.
+    examples: list[str] = Field(default_factory=list)
 
     # All conditions must pass for this action to appear
     conditions: list[Condition] = Field(default_factory=list)

@@ -335,3 +335,12 @@ def test_a_package_compiled_twice_bridges_the_same(tmp_path):
     first = load_game(_legacy_game(tmp_path))
     second = load_game(tmp_path / "pkg")
     assert first.model_dump(mode="json") == second.model_dump(mode="json")
+
+
+def test_an_actions_examples_reach_the_engine():
+    game = load_game(FIXTURE_SHIP)
+    examples = {
+        action.id: action.examples
+        for node in game.scenario.nodes.values() for action in node.actions
+    }
+    assert examples["oppna_luckan"] == ["jag bänder upp luckan", "vi öppnar lastluckan"]

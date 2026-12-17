@@ -38,8 +38,8 @@ Where each format 1 field goes:
   block, ``pressure_base`` included. That prompt never rendered the lore
   and loot hints, so they stop the migration unless the dramatist chooses
   to keep them as comments in the scene file;
-- an action's ``label`` stays, ``description`` is its ``narration`` and
-  ``examples`` is left empty; ``conditions`` are ``available_when``;
+- an action's ``label`` and ``examples`` stay, ``description`` is its
+  ``narration``; ``conditions`` are ``available_when``;
   ``skill_check`` and ``dc`` are a ``check`` under ``galdr-classic``;
   ``target_node``, ``failure_node``, ``consequences`` and
   ``failure_consequences`` are the outcome groups ``success`` and
@@ -355,6 +355,8 @@ class _Migration:
     def _action(self, node: NarrativeNode, action: NodeAction) -> dict[str, Any]:
         where = f"node '{node.id}', action '{action.id}'"
         data: dict[str, Any] = {"id": self._id(where, action.id), "label": action.label}
+        if action.examples:
+            data["examples"] = list(action.examples)
         if action.description:
             data["narration"] = action.description
         available = self._expression(where, action.conditions)

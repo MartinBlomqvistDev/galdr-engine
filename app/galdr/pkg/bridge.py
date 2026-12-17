@@ -356,6 +356,7 @@ class _Bridge:
             "id": action.id,
             "label": action.label,
             "description": action.narration,
+            "examples": list(action.examples),
             "conditions": _conditions(action.available_when, file, f"{where}, available_when"),
         }
         if action.check is None:

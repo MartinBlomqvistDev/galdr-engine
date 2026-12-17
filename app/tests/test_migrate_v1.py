@@ -280,3 +280,14 @@ def test_galdr_migrate_writes_a_package_that_plays(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "the condition type item is not migrated" in err and "nothing was written." in err
     assert not (tmp_path / "other").exists()
+
+
+def test_an_actions_examples_survive_the_migration_and_the_bridge(tmp_path):
+    data = copy.deepcopy(V1)
+    data["nodes"]["hall"]["actions"][1]["examples"] = ["I wait", "let us wait"]
+    write_package(migrate(_write(tmp_path, data)), tmp_path / "pkg")
+    game = load_game(tmp_path / "pkg")
+    force, wait = game.package.compiled.scenes["evening1/hall"].actions
+    assert (force.examples, wait.examples) == ([], ["I wait", "let us wait"])
+    force, wait = game.scenario.nodes["hall"].actions
+    assert (force.examples, wait.examples) == ([], ["I wait", "let us wait"])

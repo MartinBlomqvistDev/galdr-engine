@@ -3,8 +3,8 @@
 A lint names something the dramatist probably wants to fix but that the
 engine can play as it stands. ``galdr validate`` and ``galdr migrate`` print
 every warning and still compile. One lint exists so far: an action without
-``examples``, which is what ``galdr migrate`` writes, since a format 1 action
-has nothing to take them from.
+``examples``, which is what ``galdr migrate`` writes for a format 1 action
+that has none.
 """
 
 from __future__ import annotations
