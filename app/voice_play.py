@@ -392,6 +392,7 @@ async def voice_loop(
         engine.llm = services.narrate
         engine.intent_llm = services.intent
         engine.token_floor = profile.narration.token_floor
+        engine.tokenizer_percent = profile.narration.tokenizer_percent
         engine.wait_after_seconds = profile.narration.wait_line_after_seconds
         live.tts, live.stt = services.tts, services.stt
         live.chunk_min_chars = profile.audio.chunk_min_chars
