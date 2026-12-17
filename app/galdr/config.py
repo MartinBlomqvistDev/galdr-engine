@@ -34,7 +34,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
-ENV_FILE = Path(__file__).parent.parent / ".env"
+ENV_FILE: Path | None = Path(__file__).parent.parent / ".env"
 ENV_EXAMPLE = Path(__file__).parent.parent / ".env.example"
 
 # Keys that ``app/.env`` held before the runtime profile, and where each value is now.
@@ -135,12 +135,20 @@ def _env_name(field: str) -> str:
     return field.upper()
 
 
-def load_settings(env_file: Path | None = ENV_FILE) -> Settings:
+class _AppEnvFile:
+    """Stands for ``ENV_FILE`` as it is when ``load_settings`` is called."""
+
+
+_APP_ENV_FILE = _AppEnvFile()
+
+
+def load_settings(env_file: Path | None | _AppEnvFile = _APP_ENV_FILE) -> Settings:
     """Read the settings from ``app/.env`` and the environment.
 
     Args:
-        env_file: The file to read; None or a missing file reads the
-            environment alone.
+        env_file: The file to read; by default ``ENV_FILE`` as it is at the
+            call, which the tests point away from ``app/.env``. None or a
+            missing file reads the environment alone.
 
     Returns:
         The settings.
@@ -149,6 +157,8 @@ def load_settings(env_file: Path | None = ENV_FILE) -> Settings:
         SettingsError: The file holds a key that no setting reads and that
             was never read before. The message names the closest known key.
     """
+    if isinstance(env_file, _AppEnvFile):
+        env_file = ENV_FILE
     known = {_env_name(name) for name in Settings.model_fields}
     present = env_file is not None and env_file.is_file()
     in_file = [key.upper() for key in dotenv_values(env_file)] if present else []

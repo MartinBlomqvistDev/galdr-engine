@@ -75,3 +75,11 @@ def test_env_example_is_generated_from_the_settings():
     assert written == render_env_example(), "run python -m galdr.config --write from app/"
     for name in Settings.model_fields:
         assert f"\n{name.upper()}=" in written or f"\n# {name.upper()}=" in written
+
+
+def test_load_settings_reads_the_env_file_named_at_the_call(tmp_path, monkeypatch):
+    assert config.ENV_FILE is None
+    env = tmp_path / ".env"
+    env.write_text("RUNTIME_PROFILE=local\n", encoding="utf-8")
+    monkeypatch.setattr(config, "ENV_FILE", env)
+    assert load_settings().runtime_profile == "local"
