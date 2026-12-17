@@ -140,6 +140,9 @@ def test_the_mock_profile_matches_the_lines_and_plays_the_turns_without_cost():
     assert all(row.intent_calls == 0 for row in result.intent)
     summary = result.summary
     assert (summary.intent_lines, summary.sure_lines, summary.intent_model_calls) == (4, 3, 0)
+    assert summary.uncertain_lines == 1
+    assert summary.uncertain_accuracy == float(rows["t2"].correct)
+    assert summary.sure_accuracy == sum(rows[i].correct for i in ("t1", "t3", "t4")) / 3
     assert summary.intent_correct == sum(row.correct for row in result.intent)
     assert summary.cost_sek == 0.0 and summary.prices_as_of == "2026-11-27"
     played = {row.id: row for row in result.narration}
@@ -265,6 +268,7 @@ def test_galdr_eval_runs_the_prompt_and_a_swedish_set_on_the_mock(tmp_path, caps
     printed = capsys.readouterr().out
     assert code == 0
     assert "mock (prices as of 2026-11-27)" in printed and "intent: 2/2 right" in printed
+    assert "sure labels 100% of 2, uncertain labels - of 0" in printed
     assert "narrator: 20 answers" in printed
     assert {p.name for p in out.iterdir()} == {"results.json", "blind.md", "blind_key.json"}
 

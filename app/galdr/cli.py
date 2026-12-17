@@ -291,7 +291,8 @@ def _eval(args: argparse.Namespace) -> int:
         if s.intent_lines:
             _write(out, (
                 f"  intent: {s.intent_correct}/{s.intent_lines} right ({_share(s.intent_accuracy)}), "
-                f"sure labels {_share(s.sure_accuracy)} of {s.sure_lines}; "
+                f"sure labels {_share(s.sure_accuracy)} of {s.sure_lines}, "
+                f"uncertain labels {_share(s.uncertain_accuracy)} of {s.uncertain_lines}; "
                 f"{s.intent_model_calls} model calls, p50 {_ms(s.intent_p50_ms)}, "
                 f"p90 {_ms(s.intent_p90_ms)}\n"
             ))

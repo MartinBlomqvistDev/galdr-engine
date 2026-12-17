@@ -296,6 +296,9 @@ class ProfileSummary(BaseModel):
         intent_accuracy: ``intent_correct`` over ``intent_lines``.
         sure_lines: Lines whose label is not marked uncertain.
         sure_accuracy: Accuracy on those lines.
+        uncertain_lines: Lines whose label is marked uncertain.
+        uncertain_accuracy: Accuracy on those lines, reported apart so a
+            judgement call never hides in the headline figure.
         intent_model_calls: Lines the intent model was asked about.
         intent_p50_ms: Median matching time of those lines.
         intent_p90_ms: The 90th percentile of the same.
@@ -314,6 +317,8 @@ class ProfileSummary(BaseModel):
     intent_accuracy: float | None = None
     sure_lines: int = 0
     sure_accuracy: float | None = None
+    uncertain_lines: int = 0
+    uncertain_accuracy: float | None = None
     intent_model_calls: int = 0
     intent_p50_ms: float | None = None
     intent_p90_ms: float | None = None
@@ -505,6 +510,7 @@ def summarize(name: str, profile: RuntimeProfile, result: ProfileResult) -> Prof
     """
     intent, narration = result.intent, result.narration
     sure = [row for row in intent if not row.uncertain]
+    uncertain = [row for row in intent if row.uncertain]
     called = [row.latency_ms for row in intent if row.intent_calls]
     first = [row.first_token_ms for row in narration if row.first_token_ms is not None]
     usages = [row.usage for row in [*intent, *narration]]
@@ -516,6 +522,10 @@ def summarize(name: str, profile: RuntimeProfile, result: ProfileResult) -> Prof
         intent_accuracy=sum(row.correct for row in intent) / len(intent) if intent else None,
         sure_lines=len(sure),
         sure_accuracy=sum(row.correct for row in sure) / len(sure) if sure else None,
+        uncertain_lines=len(uncertain),
+        uncertain_accuracy=(
+            sum(row.correct for row in uncertain) / len(uncertain) if uncertain else None
+        ),
         intent_model_calls=len(called),
         intent_p50_ms=_percentile(called, 0.5),
         intent_p90_ms=_percentile(called, 0.9),
