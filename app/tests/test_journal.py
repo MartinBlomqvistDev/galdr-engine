@@ -58,7 +58,7 @@ def test_one_line_per_turn_with_seed_input_dice_and_nodes(tmp_path):
     assert {r.seed for r in records} == {8}
     assert [r.text for r in records[1:]] == LINES
     roll = next(r for r in records if r.matched == "read_the_ground")
-    assert roll.method == "offline"
+    assert roll.method == "exact"
     assert roll.draws and roll.draws[0].sides == 20 and 1 <= roll.draws[0].face <= 20
     assert roll.tier is not None
     assert roll.from_node == "crater_investigation" and roll.path[0] == "the_fall"
@@ -122,14 +122,14 @@ def test_a_journal_from_an_intent_model_replays(tmp_path):
 
     async def run() -> None:
         await engine.process_turn(state.session_id, InputEvent.start())
-        await engine.process_turn(state.session_id, InputEvent(text="survey_the_crater", seat="Ines"))
+        await engine.process_turn(state.session_id, InputEvent(text="I survey the crater", seat="Ines"))
         await engine.process_turn(state.session_id, InputEvent(text="I read the ground", seat="Ines"))
 
     asyncio.run(run())
     records = read_journal(path)
     assert [r.matched for r in records[1:]] == ["", "read_the_ground"]
     assert GaldrEngine._match_action_offline(
-        "survey_the_crater",
+        "I survey the crater",
         Scenario.load_from_file(CALLOUSED).nodes["crater_investigation"].actions,
         load_lang("en-GB").pack.matcher,
     ) is not None

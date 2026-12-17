@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 
 from galdr.core.dice import skill_check, SkillCheckResult
+from galdr.core.intent import match_exact
 from galdr.core.nodes import EffectEvent, NarrativeNode, NodeAction, Scenario
 from galdr.core.state import GameState
 from galdr.core.turn import (
@@ -158,10 +159,6 @@ class _Beat(BaseModel):
 # Characters stripped from both ends of the intent model's answer: whitespace,
 # Markdown code marks, quotes and sentence punctuation.
 _ANSWER_TRIM = " \t\r\n`'\".,;:!?*"
-
-
-# Characters stripped from both ends of a player's line before an exact match.
-_INPUT_TRIM = " \t\r\n.,;:!?'\"`*()"
 
 
 def _content_words(text: str, matcher: Matcher) -> set[str]:
@@ -1414,7 +1411,9 @@ class GaldrEngine:
     ) -> tuple[NodeAction | None, str]:
         """Match the player's line to an available action, or to none.
 
-        With an intent model, its answer decides: a named action is taken, and
+        A line that names an action exactly (a digit, an action id or one of
+        the action's written examples) takes it without a model. Otherwise,
+        with an intent model, its answer decides: a named action is taken, and
         an explicit "none" leaves the turn in the node without a roll. The
         offline word matcher runs only when the model call fails or its answer
         names nothing known, and when no intent model was passed in.
@@ -1426,11 +1425,14 @@ class GaldrEngine:
 
         Returns:
             The matched action or None, and the method that decided:
-            ``intent``, ``offline`` or ``none``.
+            ``exact``, ``intent``, ``offline`` or ``none``.
         """
         available = node.get_available_actions(state)
         if not available:
             return None, "none"
+        exact = match_exact(player_input, available)
+        if exact is not None:
+            return exact, "exact"
 
         if self.intent_llm is not None:
             result = await self._match_action_llm(player_input, available, state)
@@ -1450,9 +1452,10 @@ class GaldrEngine:
     ) -> NodeAction | None:
         """Offline matching, no LLM required. Priority order:
 
-        1. A number: the 1-based index into the available actions.
-        2. An action id, ignoring case and surrounding punctuation.
-        3. Content words: an input word of at least the language's
+        1. An exact match (``match_exact``): a number as the 1-based index
+           into the available actions, an action id, or a written example,
+           ignoring case and surrounding punctuation.
+        2. Content words: an input word of at least the language's
            ``min_prefix`` letters hits a word of an action when
            either of the two starts with the other, so "wait" hits
            "waiting" but "searched" does not hit "searching". Each action
@@ -1475,18 +1478,11 @@ class GaldrEngine:
         Returns:
             The matched action, or None.
         """
-        text = player_input.lower().strip(_INPUT_TRIM)
+        exact = match_exact(player_input, available)
+        if exact is not None:
+            return exact
 
-        if text.isdigit():
-            idx = int(text) - 1
-            if 0 <= idx < len(available):
-                return available[idx]
-
-        for action in available:
-            if action.id.lower() == text:
-                return action
-
-        input_words = _content_words(text, matcher)
+        input_words = _content_words(player_input, matcher)
         if not input_words or not available:
             return None
 

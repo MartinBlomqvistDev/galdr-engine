@@ -474,7 +474,7 @@ def test_two_inputs_at_once_run_one_after_the_other():
     speakers = [e.speaker for e in state.dialog_history]
     assert speakers == ["player", "Narrator", "player", "Narrator"]
     assert state.player_turns == 2
-    assert [first.resolution.method, second.resolution.method] == ["offline", "offline"]
+    assert [first.resolution.method, second.resolution.method] == ["exact", "exact"]
 
 
 # ---------------------------------------------------------------------------

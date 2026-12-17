@@ -146,8 +146,9 @@ class TurnResolution(BaseModel):
 
     Attributes:
         action: The matched action, or None when the input matched nothing.
-        method: How the action was found: ``choose``, ``intent``, ``offline``,
-            or ``none`` when nothing matched.
+        method: How the action was found: ``choose``, ``exact`` (a digit,
+            an id or a written example, without a model), ``intent``,
+            ``offline``, or ``none`` when nothing matched.
         dice: The skill check, when the action rolled one.
         from_node: The node the turn started in.
         node_id: The node the action led to (before any ``auto_next``).

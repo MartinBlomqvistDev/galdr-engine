@@ -11,6 +11,7 @@ import pytest
 import galdr.core.engine as engine_module
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
+from galdr.core.turn import InputEvent
 from galdr.pkg.lang import load_lang
 from galdr.services.mock_service import MockAIService
 
@@ -108,7 +109,8 @@ def test_intent_answer_is_normalized_before_comparison(answer):
 def test_intent_error_falls_back_to_the_word_matcher():
     intent = ScriptedLLM([RuntimeError("model down")])
     engine, state, _ = _engine_in_the_dark(intent)
-    response = asyncio.run(engine.process_input(state.session_id, "charge_at_it"))
+    response = asyncio.run(engine.process_input(state.session_id, "I charge at it"))
+    assert len(intent.calls) == 1
     assert response.dice_result is not None
     assert response.dice_result.ability.value == "strength"
 
@@ -117,7 +119,7 @@ def test_unknown_intent_answer_counts_as_error_and_falls_back(caplog):
     intent = ScriptedLLM(["the third one"])
     engine, state, _ = _engine_in_the_dark(intent)
     with caplog.at_level("WARNING", logger="galdr.core.engine"):
-        response = asyncio.run(engine.process_input(state.session_id, "charge_at_it"))
+        response = asyncio.run(engine.process_input(state.session_id, "I charge at it"))
     assert response.dice_result is not None
     assert response.dice_result.ability.value == "strength"
     assert "names no available action" in caplog.text
@@ -171,3 +173,50 @@ def test_the_intent_prompt_comes_from_the_language_package():
     assert 'Spelaren säger: "jag skallar den"' in prompt
     assert "Möjliga handlingar:" in prompt and "- id: charge_at_it | Etikett:" in prompt
     assert "Available actions" not in prompt and "headbutt" not in prompt
+
+
+def _with_examples(engine, examples: dict[str, list[str]]) -> None:
+    for action in engine.scenario.nodes["the_dark"].actions:
+        action.examples = examples.get(action.id, [])
+
+
+@pytest.mark.parametrize(
+    ("line", "action_id"),
+    [("2", "go_still"), ("Go_Still.", "go_still"), ("  `charge_at_it`!", "charge_at_it"),
+     ("I headbutt it!", "charge_at_it"), ("i   HEADBUTT it", "charge_at_it")],
+)
+def test_an_exact_match_skips_the_intent_model(line, action_id):
+    intent = ScriptedLLM(["slip_through"])
+    engine, state, _ = _engine_in_the_dark(intent)
+    _with_examples(engine, {"charge_at_it": ["I headbutt it"]})
+    available = engine.scenario.nodes["the_dark"].get_available_actions(state)
+    assert [a.id for a in available][1] == "go_still"
+    result = asyncio.run(engine.process_turn(state.session_id, InputEvent.say(line)))
+    assert intent.calls == []
+    assert result.resolution.method == "exact"
+    assert result.resolution.action.id == action_id
+
+
+def test_an_example_two_actions_share_goes_to_the_intent_model():
+    intent = ScriptedLLM(["go_still"])
+    engine, state, _ = _engine_in_the_dark(intent)
+    _with_examples(engine, {"charge_at_it": ["I move"], "slip_through": ["I move"]})
+    result = asyncio.run(engine.process_turn(state.session_id, InputEvent.say("I move")))
+    assert len(intent.calls) == 1
+    assert (result.resolution.method, result.resolution.action.id) == ("intent", "go_still")
+
+
+def test_a_line_that_only_contains_an_example_goes_to_the_intent_model():
+    intent = ScriptedLLM(["none"])
+    engine, state, _ = _engine_in_the_dark(intent)
+    _with_examples(engine, {"charge_at_it": ["headbutt"]})
+    result = asyncio.run(engine.process_turn(state.session_id, InputEvent.say("I headbutt it")))
+    assert len(intent.calls) == 1
+    assert result.resolution.method == "none"
+
+
+def test_the_word_matcher_takes_a_written_example_without_a_model():
+    engine, state, _ = _engine_in_the_dark()
+    _with_examples(engine, {"find_the_panel": ["I feel along the wall"]})
+    result = asyncio.run(engine.process_turn(state.session_id, InputEvent.say("I feel along the wall")))
+    assert (result.resolution.method, result.resolution.action.id) == ("exact", "find_the_panel")

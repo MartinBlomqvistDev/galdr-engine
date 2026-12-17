@@ -64,7 +64,8 @@ class TurnRecord(BaseModel):
         text: The player's line, in full.
         action_id: The action id a ``choose`` input named.
         matched: The action the turn resolved to, or empty.
-        method: How it was found: ``choose``, ``intent``, ``offline`` or ``none``.
+        method: How it was found: ``choose``, ``exact``, ``intent``, ``offline``
+            or ``none``.
         draws: Every die the turn rolled.
         tier: The skill check's tier, if any.
         effects: The state changes in order.
