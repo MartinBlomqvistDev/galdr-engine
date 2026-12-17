@@ -381,7 +381,13 @@ class Limits(StrictModel):
 class Budget(StrictModel):
     """The cost ceiling for one evening."""
 
-    max_sek_per_evening: int = Field(gt=0, description="Most SEK, excluding VAT, per evening.")
+    max_sek_per_evening: float = Field(
+        gt=0,
+        description=(
+            "Most SEK per evening, VAT included. It takes the place of the runtime "
+            "profile's `budget.max_sek_per_evening`."
+        ),
+    )
 
 
 class GameFile(StrictModel):

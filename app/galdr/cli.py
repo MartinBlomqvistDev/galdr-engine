@@ -10,13 +10,16 @@ project is installed:
     galdr schema --reference             # the Markdown field reference
     galdr migrate old.json path/to/game  # a format 1 scenario to a package folder
     galdr play path/to/game --seed 7     # play a package or a scenario as text
+    galdr cost evening.jsonl             # what a journal cost, with the forecast
 
 ``validate`` prints every issue with its file and line and exits with 1 when
 there is any; otherwise it prints the package id and its content hash,
 after any lint warnings (``galdr.pkg.lint``), which stop nothing.
 ``migrate`` writes a format 1 scenario as a package, then compiles it and
 checks that the engine can play it; it lists every part it does not take.
-``play`` is the text runner (``galdr.runtime.text_runner``).
+``play`` is the text runner (``galdr.runtime.text_runner``). ``cost``
+prices every turn of a journal with the runtime profile it ran on
+(``galdr.runtime.metering``).
 """
 
 from __future__ import annotations
@@ -40,6 +43,8 @@ from galdr.pkg.lint import lint
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.migrate_v1 import migrate, write_package
 from galdr.pkg.schemas import FILE_SCHEMAS, field_reference
+from galdr.runtime.journal import read_journal
+from galdr.runtime.metering import cost_report
 from galdr.runtime.profiles import load_profile
 from galdr.runtime.providers import MissingKeyError
 from galdr.runtime.text_runner import play, read_stdin
@@ -171,6 +176,59 @@ def _play(args: argparse.Namespace) -> int:
     return 0
 
 
+def _kr(value: float) -> str:
+    return f"{value:8.2f} kr"
+
+
+def _cost(args: argparse.Namespace) -> int:
+    path: Path = args.journal.expanduser().resolve()
+    if not path.is_file():
+        _write(sys.stderr, f"no journal at {path}\n")
+        return 2
+    try:
+        records = read_journal(path)
+    except ValueError as exc:
+        _write(sys.stderr, f"{path.name} is not a turn journal: {exc}\n")
+        return 2
+    if args.profile is None and any(not r.profile for r in records):
+        _write(sys.stderr, "the journal has turns that name no runtime profile; give --profile\n")
+        return 2
+    try:
+        report = cost_report(records, args.profile or "mock", ceiling_sek=args.ceiling)
+    except PackageError as exc:
+        return _issues(exc.issues, "the journal was not priced.")
+    out = sys.stdout
+    span = ""
+    if report.started and report.ended:
+        minutes = int((report.ended - report.started).total_seconds() // 60)
+        span = (f", {report.started:%Y-%m-%d %H:%M} to {report.ended:%H:%M} "
+                f"({minutes // 60} h {minutes % 60} min)")
+    _write(out, f"{path.name}: {report.turns} turns{span}\n")
+    for name, as_of in report.profiles.items():
+        _write(out, f"prices: {name} as of {as_of}\n")
+    for label, value in (
+        ("narrator", report.cost.narrate), ("intent", report.cost.intent),
+        ("synthesis", report.cost.synthesis), ("recognition", report.cost.recognition),
+        ("before VAT", report.cost.total), ("VAT", report.vat_sek), ("total", report.total_sek),
+    ):
+        _write(out, f"{label:<12}{_kr(value)}\n")
+    if report.forecast_sek is not None:
+        line = f"forecast for the evening: {report.forecast_sek:.2f} kr"
+        if report.threshold_sek is not None and report.ceiling_sek is not None:
+            line += (f"; the guard switches at {report.threshold_sek:.2f} kr "
+                     f"of the ceiling {report.ceiling_sek:.2f} kr")
+        _write(out, line + "\n")
+    elif report.ceiling_sek is not None:
+        _write(out, f"ceiling: {report.ceiling_sek:.2f} kr\n")
+    for switch in report.switches:
+        failed = f"; it failed: {switch.error}" if switch.error else ""
+        _write(out, (
+            f"switched from {switch.from_profile} to {switch.to_profile} at {switch.at:%H:%M} "
+            f"(forecast {switch.forecast_sek:.2f} kr){failed}\n"
+        ))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser for the ``galdr`` command."""
     parser = argparse.ArgumentParser(prog="galdr", description="GALDR package tools.")
@@ -232,6 +290,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="write every turn to this JSONL file (holds the players' lines in full)",
     )
     play_.set_defaults(run=_play)
+
+    cost = commands.add_parser(
+        "cost", help="what a turn journal cost, VAT included, and the forecast for the evening"
+    )
+    cost.add_argument("journal", type=Path, help="the JSONL turn journal")
+    cost.add_argument(
+        "--profile", default=None,
+        help="runtime profile for turns that name none, such as journals written before metering",
+    )
+    cost.add_argument(
+        "--ceiling", type=float, default=None, metavar="SEK",
+        help="the game's ceiling in kronor with VAT (default: the profile's budget)",
+    )
+    cost.set_defaults(run=_cost)
     return parser
 
 

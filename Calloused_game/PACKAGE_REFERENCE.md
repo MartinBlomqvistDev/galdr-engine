@@ -35,7 +35,7 @@ The cost ceiling for one evening.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `max_sek_per_evening` | whole number | required | Most SEK, excluding VAT, per evening. |
+| `max_sek_per_evening` | number | required | Most SEK per evening, VAT included. It takes the place of the runtime profile's `budget.max_sek_per_evening`. |
 
 ### ClockPhases
 

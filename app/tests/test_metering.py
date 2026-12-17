@@ -325,3 +325,45 @@ def test_the_report_forecasts_with_the_budget_of_the_first_profile(tmp_path):
     assert report.total_sek == pytest.approx(3.0)
     assert report.forecast_sek == pytest.approx(9.0)
     assert (report.ceiling_sek, report.threshold_sek) == (50.0, 40.0)
+
+
+# ----- galdr cost -----
+
+def test_galdr_cost_prints_the_journal_cost_with_vat_and_the_switch(tmp_path, capsys):
+    from galdr.cli import main
+    from galdr.runtime.metering import BudgetSwitch
+
+    path = _round_profile(tmp_path, vat="0.25", budget=BUDGET)
+    start = datetime(2026, 12, 17, 19, 0)
+    switch = BudgetSwitch(at=start + timedelta(minutes=30), from_profile=str(path),
+                          to_profile="azure_lean", spent_sek=1.0, forecast_sek=41.0,
+                          threshold_sek=40.0)
+    records = [
+        _record(start + timedelta(seconds=2), TurnUsage(tts_characters=100_000), profile=str(path)),
+        _record(start + timedelta(minutes=30), TurnUsage(stt_seconds=3600), profile=str(path),
+                budget_switch=switch),
+    ]
+    journal = tmp_path / "evening.jsonl"
+    journal.write_text("".join(r.model_dump_json() + "\n" for r in records), encoding="utf-8")
+    assert main(["cost", str(journal)]) == 0
+    out = capsys.readouterr().out
+    assert "evening.jsonl: 2 turns, 2026-12-17 19:00 to 19:30 (0 h 30 min)" in out
+    assert "synthesis       1.50 kr" in out
+    assert "recognition     1.00 kr" in out
+    assert "total           3.12 kr" in out
+    assert "the guard switches at 40.00 kr of the ceiling 50.00 kr" in out
+    assert "switched from" in out and "to azure_lean at 19:30 (forecast 41.00 kr)" in out
+
+
+def test_galdr_cost_asks_for_a_profile_when_a_turn_names_none(tmp_path, capsys):
+    from galdr.cli import main
+
+    journal = tmp_path / "old.jsonl"
+    journal.write_text(
+        _record(datetime(2026, 12, 17, 19, 0), TurnUsage(tts_characters=10)).model_dump_json() + "\n",
+        encoding="utf-8",
+    )
+    assert main(["cost", str(journal)]) == 2
+    assert "give --profile" in capsys.readouterr().err
+    assert main(["cost", str(journal), "--profile", "mock"]) == 0
+    assert "total           0.00 kr" in capsys.readouterr().out
