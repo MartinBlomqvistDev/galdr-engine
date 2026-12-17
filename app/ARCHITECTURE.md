@@ -29,6 +29,7 @@ Three patterns keep the pipeline before narration lean and testable. In the May 
 - `TelemetryMiddleware` times every HTTP request, returns the time in `X-Process-Time-Ms` and logs a warning above 500ms.
 - Every turn runs on a clock (`galdr.runtime.metering.TurnClock`) that starts when the input is done. The engine marks steps 1 to 4 and the narrator's first token; the voice loop marks the first speech chunk, its synthesis and the start of playback. The engine logs one `[TURN]` line of JSON per turn with the timing and the usage, never the player's words, and the journal records both. `parse_benchmark.py` reads only those lines.
 - Each turn's usage counts the narrator's and the intent model's calls and tokens, cached tokens included, the speech characters and the seconds the recognizer listened. `galdr cost` prices a journal with the runtime profile each turn names, and the profile's budget guard can switch to a fallback profile during the evening.
+- `galdr eval` (`galdr.runtime.evaluation`) plays labelled intent lines, generated turns and a fixed evaluation prompt against runtime profiles. It matches each line with `GaldrEngine.match_input`, which runs a turn's matching and nothing else, and writes the accuracy, the times, the usage and the cost per profile, with the narrator's answers shuffled for a blind test.
 
 ### 3. Strict State Machines
 `GameState` is a Pydantic v2 model with `extra="forbid"` and `validate_assignment=True`. 

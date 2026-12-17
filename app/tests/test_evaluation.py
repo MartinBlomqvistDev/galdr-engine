@@ -1,0 +1,278 @@
+"""galdr eval: the set files, the fixed evaluation prompt, the runs on the mock and the blind test.
+
+Every line here is written for the tests. No test opens a network
+connection: the services are the mock's, or written fakes in their place.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+from galdr.cli import main
+from galdr.core.engine import GaldrEngine
+from galdr.pkg.bridge import load_game
+from galdr.runtime.evaluation import (
+    EvalError,
+    IntentItem,
+    TurnItem,
+    check_items,
+    evaluate_profile,
+    load_eval_prompt,
+    load_set,
+    write_results,
+)
+from galdr.runtime.profiles import RuntimeProfile, load_profile
+from galdr.runtime.providers import Services, SilentTTS
+from galdr.services.interfaces import LLMUsage, report_usage
+from galdr.services.mock_service import MockAIService
+
+ROOT = Path(__file__).resolve().parents[2]
+CALLOUSED = ROOT / "packages" / "games" / "calloused"
+FIXTURE_SHIP = ROOT / "packages" / "games" / "fixture_ship"
+PROMPT = Path(__file__).resolve().parent / "fixtures" / "eval_prompt_sv.txt"
+NO_ACTION_LINE = "Ingen handling har avgjorts. Beskriv inte att något lyckas eller misslyckas."
+
+INTENT_LINES = [
+    {"id": "t1", "node": "the_dark", "text": "go_still", "label": "go_still"},
+    {"id": "t2", "node": "the_dark", "text": "I throw my whole weight at the noise and charge",
+     "label": "charge_at_it", "uncertain": True},
+    {"id": "t3", "node": "the_dark", "text": "where am I", "label": "none"},
+    {"id": "t4", "node": "proximity_auth", "text": "1", "label": "leave", "note": "ignored"},
+]
+TURNS = [
+    {"id": "g1", "node": "the_dark", "text": "go_still"},
+    {"id": "g2", "node": "proximity_auth", "text": "where am I"},
+]
+
+
+def _jsonl(path: Path, rows: list[dict]) -> Path:
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    return path
+
+
+def _run(*args, **kwargs):
+    return asyncio.run(evaluate_profile(*args, **kwargs))
+
+
+# ----- the fixed evaluation prompt -----
+
+def test_the_evaluation_prompt_has_twenty_turns_and_at_least_four_unmatched():
+    prompt = load_eval_prompt(PROMPT)
+    assert len(prompt.turns) == 20
+    unmatched = [turn for turn in prompt.turns if not turn.matched]
+    assert len(unmatched) >= 4
+    for turn in prompt.turns:
+        assert (NO_ACTION_LINE in turn.text) is (not turn.matched), turn.id
+
+
+def test_the_evaluation_prompt_is_in_the_final_format():
+    prompt = load_eval_prompt(PROMPT)
+    assert "[narrator]" in prompt.stable and "Du avgör aldrig ett utfall." in prompt.stable
+    for turn in prompt.turns:
+        # The turn block: visible state, the company, the outcome, the player's line once, with a speaker.
+        assert turn.text.index("Synligt tillstånd:") < turn.text.index("Utfall:")
+        assert turn.text.count("Spelarens rad:") == 1
+        line = turn.text.split("Spelarens rad:", 1)[1].strip()
+        speaker, words = line.split(":", 1)
+        assert speaker in {"Ama", "Kian", "Tove"} and words.strip().startswith('"')
+        assert "Närvarande:" in prompt.scenes[turn.scene]
+    system, user = prompt.messages(prompt.turns[0])
+    assert system["role"] == "system" and system["content"].startswith(prompt.stable)
+    assert prompt.scenes["ruth_radio"] in system["content"]
+    assert user == {"role": "user", "content": prompt.turns[0].text}
+
+
+@pytest.mark.parametrize(("text", "message"), [
+    ("=== scene a\nx\n", "the first block must be '=== stable'"),
+    ("=== stable\nx\n=== turn t1 nowhere matched\ny\n", "unknown scene 'nowhere'"),
+    ("=== stable\nx\n=== scene a\ny\n=== turn t1 a maybe\nz\n", "unknown header"),
+    ("=== stable\nx\n=== scene a\ny\n=== scene a\nz\n", "written twice"),
+    ("loose text\n=== stable\nx\n", "text before the first block"),
+])
+def test_a_malformed_evaluation_prompt_stops_with_where(tmp_path, text, message):
+    path = tmp_path / "prompt.txt"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(EvalError, match=message):
+        load_eval_prompt(path)
+
+
+# ----- the set files -----
+
+def test_a_set_file_ignores_fields_it_does_not_read_and_refuses_a_repeated_id(tmp_path):
+    items = load_set(_jsonl(tmp_path / "a.jsonl", INTENT_LINES), IntentItem)
+    assert [item.id for item in items] == ["t1", "t2", "t3", "t4"]
+    assert items[1].uncertain and not items[0].uncertain
+    with pytest.raises(EvalError, match="used twice"):
+        load_set(_jsonl(tmp_path / "b.jsonl", [INTENT_LINES[0], INTENT_LINES[0]]), IntentItem)
+    (tmp_path / "c.jsonl").write_text('{"id": "x"}\nnot json\n', encoding="utf-8")
+    with pytest.raises(EvalError, match="c.jsonl:1"):
+        load_set(tmp_path / "c.jsonl", IntentItem)
+
+
+def test_a_label_that_is_not_an_available_action_is_refused_with_every_bad_row():
+    game = load_game(CALLOUSED)
+    engine = GaldrEngine(game.scenario, MockAIService(), SilentTTS(), package=game.package)
+    bad = [
+        IntentItem(id="x1", node="the_dark", text="a", label="leave"),
+        IntentItem(id="x2", node="no_such_node", text="b", label="none"),
+    ]
+    with pytest.raises(EvalError) as stopped:
+        check_items(engine, bad, [TurnItem(id="x3", node="nowhere", text="c")])
+    message = str(stopped.value)
+    assert "x1: 'leave' is not an available action in the_dark" in message
+    assert "x2: no node 'no_such_node'" in message and "x3: no node 'nowhere'" in message
+    assert engine.sessions == {}
+
+
+# ----- runs on the mock -----
+
+def test_the_mock_profile_matches_the_lines_and_plays_the_turns_without_cost():
+    intent = [IntentItem.model_validate(row) for row in INTENT_LINES]
+    turns = [TurnItem.model_validate(row) for row in TURNS]
+    result = _run("mock", load_profile("mock"), CALLOUSED, intent, turns, None)
+    rows = {row.id: row for row in result.intent}
+    assert (rows["t1"].method, rows["t1"].correct) == ("exact", True)
+    assert (rows["t3"].predicted, rows["t3"].correct) == ("none", True)
+    assert (rows["t4"].predicted, rows["t4"].method) == ("leave", "exact")
+    assert all(row.intent_calls == 0 for row in result.intent)
+    summary = result.summary
+    assert (summary.intent_lines, summary.sure_lines, summary.intent_model_calls) == (4, 3, 0)
+    assert summary.intent_correct == sum(row.correct for row in result.intent)
+    assert summary.cost_sek == 0.0 and summary.prices_as_of == "2026-11-27"
+    played = {row.id: row for row in result.narration}
+    assert played["g1"].kind == "turn" and played["g1"].matched
+    assert played["g1"].answer == "Mock AI response" and played["g1"].first_token_ms is not None
+    assert played["g2"].line == "where am I"
+
+
+def test_the_same_turn_gets_the_same_dice_on_every_run():
+    turns = [TurnItem.model_validate(TURNS[0])]
+    first = _run("mock", load_profile("mock"), CALLOUSED, [], turns, None, seed=5)
+    again = _run("mock", load_profile("mock"), CALLOUSED, [], turns, None, seed=5)
+    assert first.narration[0].model_dump(exclude={"total_ms", "first_token_ms"}) == \
+        again.narration[0].model_dump(exclude={"total_ms", "first_token_ms"})
+
+
+def test_the_prompt_turns_go_straight_to_the_narrator_with_system_and_user():
+    narrator = MockAIService()
+    prompt = load_eval_prompt(PROMPT)
+    profile = load_profile("mock")
+
+    def services(loaded: RuntimeProfile) -> Services:
+        return Services(profile=loaded, narrate=narrator, intent=None, tts=SilentTTS(), stt=None)
+
+    result = _run("mock", profile, None, [], [], prompt, services_factory=services)
+    assert len(result.narration) == 20 and len(narrator.requests) == 20
+    assert [m["role"] for m in narrator.requests[0]] == ["system", "user"]
+    assert narrator.requests[2][1]["content"] == prompt.turns[2].text
+    assert all(row.kind == "prompt" and row.answer == "Mock AI response" for row in result.narration)
+    assert [row.matched for row in result.narration] == [turn.matched for turn in prompt.turns]
+
+
+class _CountingIntent(MockAIService):
+    """A mock intent model that reports token counts, as an adapter does."""
+
+    async def generate_text(self, messages, **kwargs) -> str:
+        report_usage(LLMUsage(prompt_tokens=1000, completion_tokens=10))
+        return await super().generate_text(messages, **kwargs)
+
+
+PRICED = """\
+schema: galdr/runtime@1
+residency: any
+roles:
+  narrate: {provider: mock}
+  intent:
+    provider: openai
+    model: test-model
+    sampling: {temperature: 0, max_tokens: 40}
+    timeout_seconds: 5
+    max_retries: 0
+speech: {synthesis: null, recognition: null}
+narration: {token_floor: 80, wait_line_after_seconds: 4.0}
+ambient: {timeout_seconds: 3.0, cache_seconds: 600}
+audio: {reverb: false, chunk_min_chars: 200, first_audio_target_ms: 2000}
+prices:
+  as_of: 2026-12-01
+  currency: USD
+  sek_per_unit: 10.0
+  models:
+    test-model: {input: 1.0, cached_input: 0.5, output: 2.0}
+  speech: {}
+"""
+
+
+def test_an_intent_model_answer_is_scored_timed_and_priced_with_vat(tmp_path):
+    path = tmp_path / "priced.yaml"
+    path.write_text(PRICED, encoding="utf-8")
+    profile = load_profile(path)
+    intent_model = _CountingIntent(responses=[
+        '{"action_id": "charge_at_it", "confidence": 0.8}',
+        '{"action_id": "none", "confidence": 0.6}',
+    ])
+
+    def services(loaded: RuntimeProfile) -> Services:
+        # No client is built: the intent role is a written fake, so nothing goes out.
+        return Services(profile=loaded, narrate=MockAIService(), intent=intent_model,
+                        tts=SilentTTS(), stt=None)
+
+    intent = [IntentItem.model_validate(row) for row in INTENT_LINES[1:3]]
+    result = _run("priced", profile, CALLOUSED, intent, [], None, services_factory=services)
+    first, second = result.intent
+    assert (first.predicted, first.method, first.confidence, first.correct) == (
+        "charge_at_it", "intent", 0.8, True)
+    assert (second.predicted, second.method, second.correct) == ("none", "none", True)
+    assert first.intent_calls == 1 and first.usage.intent_prompt_tokens == 1000
+    # 1000 tokens in at 1 USD and 10 out at 2 USD per million, 10 kr per USD, 25 % VAT.
+    assert first.cost_sek == pytest.approx((1000 * 1.0 + 10 * 2.0) / 1e6 * 10 * 1.25)
+    summary = result.summary
+    assert summary.intent_model_calls == 2 and summary.intent_p50_ms is not None
+    assert summary.prices_as_of == "2026-12-01"
+    assert summary.cost_sek == pytest.approx(2 * first.cost_sek)
+
+
+# ----- the blind test and the command -----
+
+def test_the_blind_test_hides_the_profiles_and_the_key_names_them(tmp_path):
+    turns = [TurnItem.model_validate(row) for row in TURNS]
+    results = [
+        _run(name, load_profile("mock"), CALLOUSED, [], turns, None) for name in ("mock", "mock_b")
+    ]
+    results[1].summary.profile = "mock_b"
+    paths = write_results(results, tmp_path / "out", seed=4)
+    blind = paths[1].read_text(encoding="utf-8")
+    key = json.loads(paths[2].read_text(encoding="utf-8"))
+    assert "mock" not in blind and "**A.**" in blind and "**B.**" in blind
+    assert set(key) == {"turn:g1", "turn:g2"}
+    assert all(sorted(letters.values()) == ["mock", "mock_b"] for letters in key.values())
+    again = write_results(results, tmp_path / "again", seed=4)
+    assert again[2].read_text(encoding="utf-8") == paths[2].read_text(encoding="utf-8")
+    saved = json.loads(paths[0].read_text(encoding="utf-8"))
+    assert [r["summary"]["profile"] for r in saved] == ["mock", "mock_b"]
+
+
+def test_galdr_eval_runs_the_prompt_and_a_swedish_set_on_the_mock(tmp_path, capsys):
+    lines = _jsonl(tmp_path / "sv.jsonl", [
+        {"id": "s1", "node": "kajen", "text": "vi öppnar lastluckan", "label": "oppna_luckan"},
+        {"id": "s2", "node": "kajen", "text": "vad heter båten", "label": "none"},
+    ])
+    out = tmp_path / "out"
+    code = main(["eval", "--game", str(FIXTURE_SHIP), "--intent", str(lines),
+                 "--prompt", str(PROMPT), "--out", str(out)])
+    printed = capsys.readouterr().out
+    assert code == 0
+    assert "mock (prices as of 2026-11-27)" in printed and "intent: 2/2 right" in printed
+    assert "narrator: 20 answers" in printed
+    assert {p.name for p in out.iterdir()} == {"results.json", "blind.md", "blind_key.json"}
+
+
+def test_galdr_eval_needs_a_set_and_a_game_for_lines(tmp_path, capsys):
+    assert main(["eval", "--out", str(tmp_path)]) == 2
+    lines = _jsonl(tmp_path / "a.jsonl", INTENT_LINES[:1])
+    assert main(["eval", "--intent", str(lines), "--out", str(tmp_path)]) == 2
+    assert main(["eval", "--prompt", str(tmp_path / "missing.txt"), "--out", str(tmp_path)]) == 2
+    errors = capsys.readouterr().err
+    assert "give at least one of" in errors and "need --game" in errors and "no file at" in errors

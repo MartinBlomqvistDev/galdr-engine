@@ -11,6 +11,7 @@ project is installed:
     galdr migrate old.json path/to/game  # a format 1 scenario to a package folder
     galdr play path/to/game --seed 7     # play a package or a scenario as text
     galdr cost evening.jsonl             # what a journal cost, with the forecast
+    galdr eval --profile mock --prompt p.txt --out eval/  # intent and narrator runs
 
 ``validate`` prints every issue with its file and line and exits with 1 when
 there is any; otherwise it prints the package id and its content hash,
@@ -19,7 +20,9 @@ after any lint warnings (``galdr.pkg.lint``), which stop nothing.
 checks that the engine can play it; it lists every part it does not take.
 ``play`` is the text runner (``galdr.runtime.text_runner``). ``cost``
 prices every turn of a journal with the runtime profile it ran on
-(``galdr.runtime.metering``).
+(``galdr.runtime.metering``). ``eval`` plays labelled intent lines, generated
+turns and the fixed evaluation prompt against one or more profiles and writes
+the results and a blind test (``galdr.runtime.evaluation``).
 """
 
 from __future__ import annotations
@@ -43,6 +46,15 @@ from galdr.pkg.lint import lint
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.migrate_v1 import migrate, write_package
 from galdr.pkg.schemas import FILE_SCHEMAS, field_reference
+from galdr.runtime.evaluation import (
+    EvalError,
+    IntentItem,
+    TurnItem,
+    evaluate_profile,
+    load_eval_prompt,
+    load_set,
+    write_results,
+)
 from galdr.runtime.journal import read_journal
 from galdr.runtime.metering import cost_report
 from galdr.runtime.profiles import load_profile
@@ -229,6 +241,73 @@ def _cost(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ms(value: float | None) -> str:
+    return "-" if value is None else f"{value:.0f} ms"
+
+
+def _share(value: float | None) -> str:
+    return "-" if value is None else f"{value:.0%}"
+
+
+def _eval(args: argparse.Namespace) -> int:
+    for given in (args.intent, args.turns, args.prompt, args.game):
+        if given is not None and not given.exists():
+            _write(sys.stderr, f"no file at {given}\n")
+            return 2
+    if args.intent is None and args.turns is None and args.prompt is None:
+        _write(sys.stderr, "give at least one of --intent, --turns and --prompt\n")
+        return 2
+    if (args.intent or args.turns) and args.game is None:
+        _write(sys.stderr, "--intent and --turns need --game\n")
+        return 2
+    try:
+        intent = load_set(args.intent, IntentItem) if args.intent else []
+        turns = load_set(args.turns, TurnItem) if args.turns else []
+        prompt = load_eval_prompt(args.prompt) if args.prompt else None
+    except EvalError as exc:
+        _write(sys.stderr, f"{exc}\n")
+        return 2
+    names = args.profile or ["mock"]
+    results = []
+    for name in names:
+        try:
+            profile = load_profile(name)
+            results.append(asyncio.run(evaluate_profile(
+                name, profile, args.game, intent, turns, prompt, seed=args.seed,
+            )))
+        except PackageError as exc:
+            return _issues(exc.issues, "the evaluation stopped.")
+        except EvalError as exc:
+            _write(sys.stderr, f"{exc}\n")
+            return 2
+        except (MissingKeyError, SettingsError) as exc:
+            _write(sys.stderr, f"{name}: {exc}\n")
+            return 2
+    paths = write_results(results, args.out.expanduser().resolve(), args.seed)
+    out = sys.stdout
+    for result in results:
+        s = result.summary
+        _write(out, f"{s.profile} (prices as of {s.prices_as_of})\n")
+        if s.intent_lines:
+            _write(out, (
+                f"  intent: {s.intent_correct}/{s.intent_lines} right ({_share(s.intent_accuracy)}), "
+                f"sure labels {_share(s.sure_accuracy)} of {s.sure_lines}; "
+                f"{s.intent_model_calls} model calls, p50 {_ms(s.intent_p50_ms)}, "
+                f"p90 {_ms(s.intent_p90_ms)}\n"
+            ))
+        if s.narration_items:
+            _write(out, (
+                f"  narrator: {s.narration_items} answers, first token p50 "
+                f"{_ms(s.first_token_p50_ms)}, p90 {_ms(s.first_token_p90_ms)}\n"
+            ))
+        _write(out, (
+            f"  tokens {s.prompt_tokens} in, {s.completion_tokens} out; "
+            f"cost {s.cost_sek:.2f} kr with VAT\n"
+        ))
+    _write(out, "Wrote " + ", ".join(str(path) for path in paths) + "\n")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser for the ``galdr`` command."""
     parser = argparse.ArgumentParser(prog="galdr", description="GALDR package tools.")
@@ -304,6 +383,39 @@ def build_parser() -> argparse.ArgumentParser:
         help="the game's ceiling in kronor with VAT (default: the profile's budget)",
     )
     cost.set_defaults(run=_cost)
+
+    eval_ = commands.add_parser(
+        "eval",
+        help="play labelled intent lines, generated turns and the evaluation prompt "
+             "against runtime profiles, with a blind test of the answers",
+    )
+    eval_.add_argument(
+        "--profile", action="append", default=None,
+        help="a runtime profile, by name or .yaml path; repeat for each profile "
+             "(default: mock)",
+    )
+    eval_.add_argument(
+        "--game", type=Path, default=None,
+        help="the game the intent lines and turns are played in: a package folder, "
+             "its compiled.json or a format 1 scenario JSON",
+    )
+    eval_.add_argument(
+        "--intent", type=Path, default=None, help="JSONL of labelled lines (id, node, text, label)"
+    )
+    eval_.add_argument(
+        "--turns", type=Path, default=None, help="JSONL of turns to play (id, node, text)"
+    )
+    eval_.add_argument(
+        "--prompt", type=Path, default=None, help="the fixed evaluation prompt file"
+    )
+    eval_.add_argument(
+        "--out", type=Path, required=True,
+        help="folder for results.json, blind.md and blind_key.json (holds the lines in full)",
+    )
+    eval_.add_argument(
+        "--seed", type=int, default=1, help="dice seed of the first turn and of the shuffle"
+    )
+    eval_.set_defaults(run=_eval)
     return parser
 
 
