@@ -1,10 +1,11 @@
 """The runtime profile: which provider and model plays each role on this machine.
 
 A runtime profile is a YAML file under ``config/runtime/`` in the
-repository: ``mock.yaml``, ``azure.yaml``, ``local.yaml`` and ``eu.yaml``
-ship with the engine. It names the provider and model for each model role
-(``narrate`` and ``intent``), the speech services, the sampling, the time
-limits, the narration and ambient values that depend on the machine rather
+repository; the engine ships ``mock``, ``azure``, ``azure_lean``, ``eu`` and
+``local``, and ``luna``, ``terra``, ``haiku`` and ``sonnet`` for comparing
+candidate models with ``galdr eval``. It names the provider and model for
+each model role (``narrate`` and ``intent``), the speech services, the
+sampling, the time limits, the narration and ambient values that depend on the machine rather
 than on the game, and a price table with the date it was read. Keys are never
 in a profile: they stay in ``app/.env`` (``galdr.config``).
 
