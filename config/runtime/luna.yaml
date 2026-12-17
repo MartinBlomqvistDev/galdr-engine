@@ -33,6 +33,7 @@ speech:
   recognition: null
 narration:
   token_floor: 80
+  tokenizer_percent: 100   # the tokenizer the language packages' tokens_per_word assumes
   wait_line_after_seconds: 4.0
 ambient:
   timeout_seconds: 3.0

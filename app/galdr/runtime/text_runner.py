@@ -200,6 +200,7 @@ async def play(
         engine.intent_llm = rebuilt.intent
         engine.tts = rebuilt.tts
         engine.token_floor = fallback.narration.token_floor
+        engine.tokenizer_percent = fallback.narration.tokenizer_percent
         engine.wait_after_seconds = fallback.narration.wait_line_after_seconds
         out.write("[" + engine.lang.text("engine_lines.play_budget_switch", profile=name) + "]\n")
 

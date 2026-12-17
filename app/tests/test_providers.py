@@ -56,7 +56,7 @@ def test_the_mock_profile_builds_the_mock_and_nothing_else():
     assert isinstance(services.tts, SilentTTS)
     assert services.stt is None
     assert services.engine_options() == {
-        "wait_after_seconds": 4.0, "token_floor": 80,
+        "wait_after_seconds": 4.0, "token_floor": 80, "tokenizer_percent": 100,
         "ambient_timeout_seconds": 3.0, "ambient_cache_seconds": 600,
     }
 
@@ -222,6 +222,26 @@ def test_the_token_floor_comes_from_the_runtime_profile(tmp_path):
         services = build_services(load_profile(path))
         engine = GaldrEngine(scenario, services.narrate, services.tts, **services.engine_options())
         assert engine._max_tokens(node) == floor
+
+
+def test_the_token_limit_scales_with_the_tokenizer_percent_in_the_runtime_profile(tmp_path):
+    scenario = Scenario.load_from_file(CALLOUSED)
+    node = scenario.nodes["the_dark"].model_copy(update={"max_response_length": 80})
+    for path, limit in [(PROFILE_ROOT / "mock.yaml", 120),
+                        (PROFILE_ROOT / "haiku.yaml", 180),
+                        (_profile_with(tmp_path, "tokenizer_percent: 100", "tokenizer_percent: 200"),
+                         240)]:
+        profile = load_profile(path)
+        options = {**build_services(load_profile("mock")).engine_options(),
+                   "tokenizer_percent": profile.narration.tokenizer_percent}
+        engine = GaldrEngine(scenario, MockAIService(), SilentTTS(), **options)
+        assert engine._max_tokens(node) == limit
+
+
+def test_a_runtime_profile_without_a_tokenizer_percent_is_refused(tmp_path):
+    path = _profile_with(tmp_path, "  tokenizer_percent: 100", "")
+    with pytest.raises(Exception, match="tokenizer_percent"):
+        load_profile(path)
 
 
 def test_the_ambient_time_limit_and_cache_time_come_from_the_runtime_profile(tmp_path, monkeypatch):

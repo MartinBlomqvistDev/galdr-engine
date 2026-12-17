@@ -213,6 +213,7 @@ class GaldrEngine:
         ambient: AmbientSources | None = None,
         package: PackageGame | None = None,
         token_floor: int = MIN_NARRATOR_TOKENS,
+        tokenizer_percent: int = 100,
         ambient_timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         ambient_cache_seconds: float = DEFAULT_CACHE_SECONDS,
         metering: Metering | None = None,
@@ -242,6 +243,9 @@ class GaldrEngine:
                 member's ``never_reveal``.
             token_floor: The narrator's token limit is never below this
                 (the runtime profile's ``narration.token_floor``).
+            tokenizer_percent: The narrate model's tokens per word against the
+                language package's figure, in percent (the runtime profile's
+                ``narration.tokenizer_percent``).
             ambient_timeout_seconds: Seconds before a daylight or weather
                 request is given up (``ambient.timeout_seconds``); used when
                 ``ambient`` is None.
@@ -267,6 +271,7 @@ class GaldrEngine:
             cache_seconds=ambient_cache_seconds, timeout_seconds=ambient_timeout_seconds,
         )
         self.token_floor = token_floor
+        self.tokenizer_percent = tokenizer_percent
         self.sessions: dict[str, GameState] = {}
         self.llm = llm
         self.tts = tts
@@ -1463,10 +1468,14 @@ class GaldrEngine:
     def _max_tokens(self, node: NarrativeNode) -> int:
         """The narrator's token limit for a node, from its word limit.
 
-        The language package's ``tokens_per_word`` (in tenths) converts words
-        to tokens, never below ``token_floor``.
+        The language package's ``tokens_per_word`` (in tenths), scaled by the
+        model's ``tokenizer_percent``, converts words to tokens, never below
+        ``token_floor``.
         """
-        tokens = node.max_response_length * self.lang.pack.tokens_per_word // 10
+        tokens = (
+            node.max_response_length * self.lang.pack.tokens_per_word
+            * self.tokenizer_percent // 1000
+        )
         return max(self.token_floor, tokens)
 
     async def _match_action(

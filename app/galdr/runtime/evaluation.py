@@ -590,7 +590,8 @@ async def evaluate_profile(
     if prompt is not None:
         lang = load_lang("sv-SE")
         words = 60
-        max_tokens = max(profile.narration.token_floor, words * lang.pack.tokens_per_word // 10)
+        tokens = words * lang.pack.tokens_per_word * profile.narration.tokenizer_percent // 1000
+        max_tokens = max(profile.narration.token_floor, tokens)
         result.narration += await _prompt_rows(services, profile, prompt, max_tokens)
     result.summary = summarize(name, profile, result)
     return result

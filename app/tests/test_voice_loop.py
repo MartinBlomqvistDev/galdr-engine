@@ -325,7 +325,7 @@ def test_the_voice_loop_builds_its_services_from_the_profile(tmp_path, monkeypat
     assert isinstance(played["stt"], AzureSpeechSTTService)
     assert isinstance(played["tts"], AzureSpeechTTSService)
     assert played["options"] == {
-        "wait_after_seconds": 4.0, "token_floor": 80,
+        "wait_after_seconds": 4.0, "token_floor": 80, "tokenizer_percent": 100,
         "ambient_timeout_seconds": 3.0, "ambient_cache_seconds": 600,
     }
     assert played["chunk"] == 200

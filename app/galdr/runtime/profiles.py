@@ -253,11 +253,16 @@ class Narration(StrictModel):
     Attributes:
         token_floor: The narrator's token limit is never below this, however
             short the scene's word cap.
+        tokenizer_percent: The narrate model's tokens per word against the
+            language package's ``tokens_per_word``, in percent: 100 for the
+            tokenizer the packages assume, more for a model that needs more
+            tokens for the same words.
         wait_line_after_seconds: Seconds without a first narrated sentence
             before the scenario's ``wait_line`` is said; ``null`` never says it.
     """
 
     token_floor: int = Field(gt=0)
+    tokenizer_percent: int = Field(gt=0)
     wait_line_after_seconds: Seconds | None
 
 

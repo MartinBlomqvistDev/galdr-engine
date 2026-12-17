@@ -204,7 +204,7 @@ roles:
     timeout_seconds: 5
     max_retries: 0
 speech: {synthesis: null, recognition: null}
-narration: {token_floor: 80, wait_line_after_seconds: 4.0}
+narration: {token_floor: 80, tokenizer_percent: 100, wait_line_after_seconds: 4.0}
 ambient: {timeout_seconds: 3.0, cache_seconds: 600}
 audio: {reverb: false, chunk_min_chars: 200, first_audio_target_ms: 2000}
 prices:
