@@ -27,7 +27,14 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
-from galdr.services.interfaces import LLMStop, LLMUsage, ModelRefusal, StopReason, report_usage
+from galdr.services.interfaces import (
+    LLMStop,
+    LLMUsage,
+    MissingPackageError,
+    ModelRefusal,
+    StopReason,
+    report_usage,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,10 +59,6 @@ _STOP_REASONS = {
 }
 
 _CACHE = {"type": "ephemeral"}
-
-
-class MissingPackageError(RuntimeError):
-    """A runtime profile names a provider whose Python package is not installed."""
 
 
 def claude_stop(stop_reason: str | None, stop_details: Any = None) -> LLMStop:

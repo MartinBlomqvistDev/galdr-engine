@@ -58,8 +58,9 @@ from galdr.runtime.evaluation import (
 from galdr.runtime.journal import read_journal
 from galdr.runtime.metering import cost_report
 from galdr.runtime.profiles import load_profile
-from galdr.runtime.providers import MissingKeyError
+from galdr.runtime.providers import MissingKeyError, build_services
 from galdr.runtime.text_runner import play, read_stdin
+from galdr.services.interfaces import MissingPackageError
 
 SCHEMA_KINDS: dict[str, type] = {**FILE_SCHEMAS, "compiled": CompiledPackage}
 
@@ -180,7 +181,7 @@ def _play(args: argparse.Namespace) -> int:
         ))
     except PackageError as exc:
         return _issues(exc.issues, "the game was not played.")
-    except (MissingKeyError, SettingsError) as exc:
+    except (MissingKeyError, MissingPackageError, SettingsError) as exc:
         _write(sys.stderr, f"{exc}\n")
         return 2
     except KeyboardInterrupt:
@@ -267,21 +268,29 @@ def _eval(args: argparse.Namespace) -> int:
     except EvalError as exc:
         _write(sys.stderr, f"{exc}\n")
         return 2
-    names = args.profile or ["mock"]
-    results = []
-    for name in names:
+    # Every profile is loaded and its services built before the first run, so
+    # a missing key or package stops the command before any profile is paid for.
+    ready = []
+    for name in args.profile or ["mock"]:
         try:
             profile = load_profile(name)
+            ready.append((name, profile, build_services(profile)))
+        except PackageError as exc:
+            return _issues(exc.issues, "the evaluation stopped.")
+        except (MissingKeyError, MissingPackageError, SettingsError) as exc:
+            _write(sys.stderr, f"{name}: {exc}\n")
+            return 2
+    results = []
+    for name, profile, services in ready:
+        try:
             results.append(asyncio.run(evaluate_profile(
                 name, profile, args.game, intent, turns, prompt, seed=args.seed,
+                services_factory=lambda _profile, built=services: built,
             )))
         except PackageError as exc:
             return _issues(exc.issues, "the evaluation stopped.")
         except EvalError as exc:
             _write(sys.stderr, f"{exc}\n")
-            return 2
-        except (MissingKeyError, SettingsError) as exc:
-            _write(sys.stderr, f"{name}: {exc}\n")
             return 2
     paths = write_results(results, args.out.expanduser().resolve(), args.seed)
     out = sys.stdout

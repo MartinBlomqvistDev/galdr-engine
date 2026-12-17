@@ -94,6 +94,10 @@ class LLMStop(BaseModel):
         return self.reason == StopReason.END
 
 
+class MissingPackageError(RuntimeError):
+    """A runtime profile names a provider whose Python package is not installed."""
+
+
 class ModelRefusal(RuntimeError):
     """A whole answer (``generate_text``) was refused by the model or the provider's filter."""
 

@@ -325,3 +325,28 @@ def test_the_blind_test_never_shows_an_error_that_could_name_the_provider(tmp_pa
     assert "AuthenticationError" not in blind and "end_turn" not in blind
     saved = json.loads(paths[0].read_text(encoding="utf-8"))
     assert saved[1]["narration"][0]["error"] == failed.error
+
+
+def test_galdr_eval_builds_every_profile_before_the_first_run(tmp_path, capsys, monkeypatch):
+    import galdr.cli as cli
+    from galdr.services.interfaces import MissingPackageError
+
+    built, ran = [], []
+
+    def build(profile: RuntimeProfile) -> Services:
+        built.append(profile.roles.narrate.provider)
+        if len(built) == 2:
+            raise MissingPackageError("the anthropic provider needs the Python package 'anthropic'")
+        return Services(profile=profile, narrate=MockAIService(), intent=None, tts=SilentTTS(), stt=None)
+
+    async def evaluate(*args, **kwargs):
+        ran.append(args[0])
+
+    monkeypatch.setattr(cli, "build_services", build)
+    monkeypatch.setattr(cli, "evaluate_profile", evaluate)
+    out = tmp_path / "out"
+    code = main(["eval", "--profile", "mock", "--profile", "mock", "--prompt", str(PROMPT),
+                 "--out", str(out)])
+    assert code == 2 and built == ["mock", "mock"] and ran == []
+    assert "mock: the anthropic provider needs" in capsys.readouterr().err
+    assert not out.exists()
