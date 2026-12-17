@@ -41,6 +41,10 @@ itself, as the adapter reports it: ``token_cap`` (the token limit cut it),
 is the event's sentence, empty when there was none. When nothing was said
 yet, the fallback line is said instead.
 
+``intent_miss`` is no sentence: it is the intent model's answer when it
+named no available action or broke the answer's schema. The event's
+sentence is the answer as it came, and the word matcher decides the turn.
+
 The guards match word choice, not meaning, and can give false alarms: an
 overlap is caught only word for word, which is why ``never_reveal`` is kept
 out of the prompt. Guards run on generated text only, never on written
@@ -109,6 +113,7 @@ class GuardKind(StrEnum):
     TOKEN_CAP = "token_cap"
     REFUSAL = "refusal"
     MODEL_STOP = "model_stop"
+    INTENT_MISS = "intent_miss"
 
 
 class GuardSpec(BaseModel):

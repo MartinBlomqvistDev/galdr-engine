@@ -48,7 +48,7 @@ def test_the_azure_profile_holds_todays_chain():
         "azure_openai", "gpt-4o", "2025-01-01-preview"
     )
     assert (narrate.sampling.temperature, narrate.sampling.max_tokens) == (0.8, 250)
-    assert (intent.sampling.temperature, intent.sampling.max_tokens) == (0, 20)
+    assert (intent.sampling.temperature, intent.sampling.max_tokens) == (0, 40)
     assert (narrate.timeout_seconds, narrate.max_retries) == (30, 1)
     assert profile.speech.synthesis is not None and profile.speech.recognition is not None
     assert profile.speech.synthesis.region == profile.speech.recognition.region == "swedencentral"

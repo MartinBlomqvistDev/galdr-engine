@@ -320,7 +320,7 @@ def test_the_voice_loop_builds_its_services_from_the_profile(tmp_path, monkeypat
     llm, intent = played["llm"], played["intent"]
     assert isinstance(llm, AzureOpenAIService) and isinstance(intent, AzureOpenAIService)
     assert llm._client.default_query == {"api-version": "2025-01-01-preview"}
-    assert (intent.temperature, intent.max_tokens) == (0, 20)
+    assert (intent.temperature, intent.max_tokens) == (0, 40)
     assert isinstance(played["stt"], AzureSpeechSTTService)
     assert isinstance(played["tts"], AzureSpeechTTSService)
     assert played["options"] == {

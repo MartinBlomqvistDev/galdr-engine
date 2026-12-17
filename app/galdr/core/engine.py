@@ -20,13 +20,18 @@ import logging
 import secrets
 import time
 from collections.abc import AsyncIterator
-from enum import Enum
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
 from galdr.core.dice import skill_check, SkillCheckResult
-from galdr.core.intent import match_exact
+from galdr.core.intent import (
+    IntentOutcome,
+    IntentResult,
+    intent_schema,
+    match_exact,
+    parse_intent_answer,
+)
 from galdr.core.nodes import EffectEvent, NarrativeNode, NodeAction, Scenario
 from galdr.core.state import GameState
 from galdr.core.turn import (
@@ -122,23 +127,6 @@ class EngineResponse(BaseModel):
     model_config = {"arbitrary_types_allowed": True}
 
 
-# ---------------------------------------------------------------------------
-# Intent matching result
-# ---------------------------------------------------------------------------
-
-class IntentOutcome(str, Enum):
-    """What the intent model made of the player's line."""
-    MATCH = "match"  # it named one of the available actions
-    NONE = "none"    # it said explicitly that no action matches
-    ERROR = "error"  # the call failed or the answer named nothing known
-
-
-class IntentResult(BaseModel):
-    """The intent model's verdict on one line of player input."""
-    outcome: IntentOutcome
-    action: NodeAction | None = None
-
-
 class _Beat(BaseModel):
     """One planned piece of a turn's narration, before it is spoken.
 
@@ -154,11 +142,6 @@ class _Beat(BaseModel):
     node: NarrativeNode
     kind: str
     delay_seconds: float = 0.0
-
-
-# Characters stripped from both ends of the intent model's answer: whitespace,
-# Markdown code marks, quotes and sentence punctuation.
-_ANSWER_TRIM = " \t\r\n`'\".,;:!?*"
 
 
 def _content_words(text: str, matcher: Matcher) -> set[str]:
@@ -184,19 +167,6 @@ def _content_words(text: str, matcher: Matcher) -> set[str]:
         word for word in cleaned.split()
         if len(word) >= matcher.min_prefix and word not in stopwords
     }
-
-
-def normalize_intent_answer(answer: str) -> str:
-    """Reduce the intent model's raw answer to a bare, lower-case id.
-
-    Args:
-        answer: The model's text, e.g. ``"`go_still`."`` or ``"None."``.
-
-    Returns:
-        The answer without surrounding whitespace, backticks, quotes or
-        punctuation, lower-cased, e.g. ``"go_still"`` or ``"none"``.
-    """
-    return answer.strip(_ANSWER_TRIM).lower()
 
 
 # ---------------------------------------------------------------------------
@@ -1191,6 +1161,7 @@ class GaldrEngine:
         step_times = result.step_latencies
         # Step 2: Intent matching
         t0 = time.perf_counter()
+        confidence: float | None = None
         if event.kind == InputKind.CHOOSE:
             matched_action = next(
                 (a for a in node.get_available_actions(state) if a.id == event.action_id), None
@@ -1199,7 +1170,9 @@ class GaldrEngine:
         elif not event.match_input:
             matched_action, method = None, "none"
         else:
-            matched_action, method = await self._match_action(event.text, node, state)
+            matched_action, method, confidence = await self._match_action(
+                event.text, node, state, result
+            )
         step_times["intent_match"] = (time.perf_counter() - t0) * 1000
 
         # Step 3: Mechanics
@@ -1260,6 +1233,7 @@ class GaldrEngine:
         return TurnResolution(
             action=matched_action,
             method=method,
+            confidence=confidence,
             dice=dice_result,
             from_node=node.id,
             node_id=state.current_node_id,
@@ -1408,41 +1382,56 @@ class GaldrEngine:
         player_input: str,
         node: NarrativeNode,
         state: GameState,
-    ) -> tuple[NodeAction | None, str]:
+        result: TurnResult,
+    ) -> tuple[NodeAction | None, str, float | None]:
         """Match the player's line to an available action, or to none.
 
         A line that names an action exactly (a digit, an action id or one of
         the action's written examples) takes it without a model. Otherwise,
         with an intent model, its answer decides: a named action is taken, and
-        an explicit "none" leaves the turn in the node without a roll. The
-        offline word matcher runs only when the model call fails or its answer
-        names nothing known, and when no intent model was passed in.
+        an explicit "none" leaves the turn in the node without a roll. An
+        answer that names no available action, or JSON that breaks the
+        answer's schema, is a miss: it is logged as an error and journalled
+        as the guard event ``intent_miss`` with the answer as it came. The
+        offline word matcher runs only when the model call fails or misses,
+        and when no intent model was passed in.
 
         Args:
             player_input: The player's line.
             node: The node the turn starts in.
             state: The session state.
+            result: The turn result; a miss is added to its guard events.
 
         Returns:
-            The matched action or None, and the method that decided:
-            ``exact``, ``intent``, ``offline`` or ``none``.
+            The matched action or None, the method that decided (``exact``,
+            ``intent``, ``offline`` or ``none``), and the intent model's
+            confidence when it decided and gave one.
         """
         available = node.get_available_actions(state)
         if not available:
-            return None, "none"
+            return None, "none", None
         exact = match_exact(player_input, available)
         if exact is not None:
-            return exact, "exact"
+            return exact, "exact", None
 
         if self.intent_llm is not None:
-            result = await self._match_action_llm(player_input, available, state)
-            match result.outcome:
+            verdict = await self._match_action_llm(player_input, available, state)
+            match verdict.outcome:
                 case IntentOutcome.MATCH:
-                    return result.action, "intent"
+                    return verdict.action, "intent", verdict.confidence
                 case IntentOutcome.NONE:
-                    return None, "none"
+                    return None, "none", verdict.confidence
+                case IntentOutcome.MISS:
+                    logger.error(
+                        "Intent model answered %r in %s, which names no available action "
+                        "or breaks the answer's schema; the word matcher decides",
+                        verdict.raw, node.id,
+                    )
+                    result.guard_events.append(GuardEvent(
+                        kind=GuardKind.INTENT_MISS, node_id=node.id, sentence=verdict.raw,
+                    ))
         action = self._match_action_offline(player_input, available, self.lang.pack.matcher)
-        return action, "offline" if action else "none"
+        return action, "offline" if action else "none", None
 
     @staticmethod
     def _match_action_offline(
@@ -1520,9 +1509,15 @@ class GaldrEngine:
             available: The actions the player can take now.
             state: The session state, for the speaker's name.
 
+        The answer must follow ``intent_schema``: an available action's id
+        or ``none`` with a confidence. The schema goes to the adapter as
+        ``response_schema``, which sends it as structured output.
+        ``parse_intent_answer`` also reads an answer in text from a model or
+        server that ignores it.
+
         Returns:
-            A match with the action, an explicit none, or an error when the
-            call raised or the answer is neither an action id nor "none".
+            A match with the action, an explicit none, an error when the call
+            raised, or a miss when the answer names no available action.
         """
         assert self.intent_llm is not None
         lang = self.lang
@@ -1537,19 +1532,12 @@ class GaldrEngine:
         try:
             raw = await self.intent_llm.generate_text(
                 messages=[{"role": "user", "content": prompt}],
+                response_schema=intent_schema([a.id for a in available]),
             )
         except Exception as e:
             logger.error(f"Intent recognition failed: {e}")
             return IntentResult(outcome=IntentOutcome.ERROR)
-
-        intent = normalize_intent_answer(raw)
-        if intent == "none":
-            return IntentResult(outcome=IntentOutcome.NONE)
-        for action in available:
-            if action.id.lower() == intent:
-                return IntentResult(outcome=IntentOutcome.MATCH, action=action)
-        logger.warning("Intent model answered %r, which names no available action", raw)
-        return IntentResult(outcome=IntentOutcome.ERROR)
+        return parse_intent_answer(raw, available)
 
     def _generate_fallback(self) -> str:
         """The line spoken when the narrator model fails.

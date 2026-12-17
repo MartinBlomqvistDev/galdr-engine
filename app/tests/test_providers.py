@@ -113,7 +113,7 @@ def test_the_azure_profile_builds_azure_clients_with_the_profile_values():
     assert isinstance(narrate, AzureOpenAIService) and isinstance(intent, AzureOpenAIService)
     assert narrate is not intent
     assert (narrate.deployment, narrate.temperature, narrate.max_tokens) == ("gpt-4o", 0.8, 250)
-    assert (intent.deployment, intent.temperature, intent.max_tokens) == ("gpt-4o", 0, 20)
+    assert (intent.deployment, intent.temperature, intent.max_tokens) == ("gpt-4o", 0, 40)
     for client in (narrate._client, intent._client):
         assert client.default_query == {"api-version": "2025-01-01-preview"}
         assert (client.timeout, client.max_retries) == (30, 1)
@@ -144,7 +144,7 @@ def test_the_intent_call_takes_its_sampling_from_the_intent_role():
     assert result.resolution.action.id == "go_still"
     assert len(completions.calls) == 1
     call = completions.calls[0]
-    assert (call["model"], call["temperature"], call["max_tokens"]) == ("gpt-4o", 0, 20)
+    assert (call["model"], call["temperature"], call["max_tokens"]) == ("gpt-4o", 0, 40)
 
 
 def test_the_local_profile_reaches_a_server_on_this_machine_without_a_key():
@@ -269,7 +269,7 @@ def test_the_history_depth_comes_from_the_game_and_the_sampling_from_the_profile
 
 def _reasoning_profile(tmp_path: Path, intent_sampling: str) -> Path:
     text = (PROFILE_ROOT / "azure.yaml").read_text(encoding="utf-8")
-    old = "      temperature: 0\n      max_tokens: 20\n"
+    old = "      temperature: 0\n      max_tokens: 40         # the JSON answer: an action id and a confidence\n"
     assert old in text
     path = tmp_path / "reasoning.yaml"
     path.write_text(text.replace(old, intent_sampling), encoding="utf-8")
@@ -305,3 +305,21 @@ def test_a_chat_role_needs_a_temperature_or_a_reasoning_effort(tmp_path):
 
     with pytest.raises(PackageError, match="sampling.reasoning_effort for a reasoning model"):
         load_profile(_reasoning_profile(tmp_path, "      max_tokens: 20\n"))
+
+
+def test_the_azure_intent_call_sends_the_answer_schema_as_strict_structured_output():
+    services = build_services(load_profile("azure"), _keys())
+    completions = _FakeCompletions('{"action_id": "go_still", "confidence": 0.95}')
+    services.intent._client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    narrator = MockAIService()
+    engine = GaldrEngine(Scenario.load_from_file(CALLOUSED), narrator, narrator,
+                         intent_llm=services.intent)
+    state = engine.create_session(rng_seed=1)
+    state.current_node_id = "the_dark"
+    result = asyncio.run(engine.process_turn(state.session_id, InputEvent.say("I freeze")))
+    assert (result.resolution.action.id, result.resolution.confidence) == ("go_still", 0.95)
+    response_format = completions.calls[0]["response_format"]
+    assert response_format["type"] == "json_schema"
+    assert response_format["json_schema"]["strict"] is True
+    enum = response_format["json_schema"]["schema"]["properties"]["action_id"]["enum"]
+    assert enum[-1] == "none" and "go_still" in enum

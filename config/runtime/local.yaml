@@ -21,7 +21,7 @@ roles:
     base_url: http://localhost:11434/v1
     sampling:
       temperature: 0
-      max_tokens: 20
+      max_tokens: 40         # the JSON answer: an action id and a confidence
     timeout_seconds: 60
     max_retries: 0
 speech:

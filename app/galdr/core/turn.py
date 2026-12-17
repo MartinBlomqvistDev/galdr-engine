@@ -131,10 +131,13 @@ class TurnUsage(BaseModel):
 class GuardEvent(BaseModel):
     """A generated sentence the output guard replaced before it was spoken.
 
+    The kind ``intent_miss`` is the intent model's answer that named no
+    available action or broke the answer's schema; it was never spoken.
+
     Attributes:
         kind: The guard that fired, e.g. ``safety_floor`` or ``forbidden_topic``.
         node_id: The node being narrated.
-        sentence: The sentence that was replaced.
+        sentence: The sentence that was replaced, or the intent answer.
     """
     kind: str
     node_id: str
@@ -149,6 +152,8 @@ class TurnResolution(BaseModel):
         method: How the action was found: ``choose``, ``exact`` (a digit,
             an id or a written example, without a model), ``intent``,
             ``offline``, or ``none`` when nothing matched.
+        confidence: The intent model's confidence from 0 to 1, when the
+            model decided and gave one.
         dice: The skill check, when the action rolled one.
         from_node: The node the turn started in.
         node_id: The node the action led to (before any ``auto_next``).
@@ -158,6 +163,7 @@ class TurnResolution(BaseModel):
     """
     action: NodeAction | None = None
     method: str = "none"
+    confidence: float | None = None
     dice: SkillCheckResult | None = None
     from_node: str
     node_id: str

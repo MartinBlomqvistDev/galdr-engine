@@ -21,7 +21,7 @@ roles:
     api_version: 2025-01-01-preview
     sampling:
       temperature: 0
-      max_tokens: 20
+      max_tokens: 40         # the JSON answer: an action id and a confidence
     timeout_seconds: 30
     max_retries: 1
 speech:

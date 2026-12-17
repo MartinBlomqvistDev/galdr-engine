@@ -10,6 +10,7 @@ import pytest
 
 import galdr.core.engine as engine_module
 from galdr.core.engine import GaldrEngine
+from galdr.core.intent import intent_schema, normalize_intent_answer
 from galdr.core.nodes import Scenario
 from galdr.core.turn import InputEvent
 from galdr.pkg.lang import load_lang
@@ -25,9 +26,11 @@ class ScriptedLLM(MockAIService):
         super().__init__()
         self.answers = list(answers or [])
         self.calls: list[list[dict[str, str]]] = []
+        self.options: list[dict[str, Any]] = []
 
     async def generate_text(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
         self.calls.append(messages)
+        self.options.append(kwargs)
         if self.answers:
             answer = self.answers.pop(0)
             if isinstance(answer, Exception):
@@ -130,7 +133,7 @@ def test_unknown_intent_answer_counts_as_error_and_falls_back(caplog):
     [("`slip_through`", "slip_through"), ("None.", "none"), ('"none"', "none"), ("  x_y!  ", "x_y")],
 )
 def test_normalize_intent_answer(raw, expected):
-    assert engine_module.normalize_intent_answer(raw) == expected
+    assert normalize_intent_answer(raw) == expected
 
 
 @pytest.mark.parametrize("line", ["where am I", "what is this place", "I", "no"])
@@ -220,3 +223,74 @@ def test_the_word_matcher_takes_a_written_example_without_a_model():
     _with_examples(engine, {"find_the_panel": ["I feel along the wall"]})
     result = asyncio.run(engine.process_turn(state.session_id, InputEvent.say("I feel along the wall")))
     assert (result.resolution.method, result.resolution.action.id) == ("exact", "find_the_panel")
+
+
+def test_the_intent_call_asks_for_the_fixed_schema_with_the_scenes_ids():
+    intent = ScriptedLLM(['{"action_id": "go_still", "confidence": 0.8}'])
+    engine, state, _ = _engine_in_the_dark(intent)
+    result = asyncio.run(engine.process_turn(state.session_id, InputEvent.say("I freeze")))
+    ids = [a.id for a in engine.scenario.nodes["the_dark"].get_available_actions(state)]
+    schema = intent.options[0]["response_schema"]
+    assert schema == intent_schema(ids)
+    assert schema["properties"]["action_id"]["enum"] == [*ids, "none"]
+    assert schema["required"] == ["action_id", "confidence"]
+    assert schema["additionalProperties"] is False
+    assert (result.resolution.method, result.resolution.action.id) == ("intent", "go_still")
+    assert result.resolution.confidence == 0.8
+
+
+@pytest.mark.parametrize(
+    ("answer", "confidence"),
+    [
+        ('{"action_id": "go_still", "confidence": 0.9}', 0.9),
+        ('```json\n{"action_id": "go_still", "confidence": 0.9}\n```', 0.9),
+        ('Answer: {"action_id": "`go_still`.", "confidence": 1}', 1.0),
+        ('{"action_id": "go_still", "confid', None),
+        ('{"action_id": "go_still"}', None),
+        ("go_still.", None),
+        ("`go_still`", None),
+        ("```\ngo_still\n```", None),
+    ],
+)
+def test_a_structured_or_a_text_answer_is_read_right(answer, confidence):
+    intent = ScriptedLLM([answer])
+    engine, state, _ = _engine_in_the_dark(intent)
+    result = asyncio.run(engine.process_turn(state.session_id, InputEvent.say("I freeze")))
+    assert (result.resolution.method, result.resolution.action.id) == ("intent", "go_still")
+    assert result.resolution.confidence == confidence
+    assert result.guard_events == []
+
+
+@pytest.mark.parametrize("answer", ['{"action_id": "none", "confidence": 0.7}', "None."])
+def test_none_in_either_form_resolves_to_no_action(answer):
+    intent = ScriptedLLM([answer])
+    engine, state, _ = _engine_in_the_dark(intent)
+    result = asyncio.run(engine.process_turn(state.session_id, InputEvent.say("I charge at it")))
+    assert result.resolution.method == "none" and result.resolution.action is None
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"action_id": "open_the_door", "confidence": 0.9}',
+        '{"action_id": "go_still", "confidence": 1.5}',
+        '{"action_id": "go_still", "confidence": 0.5, "reason": "it fits"}',
+        '{"confidence": 0.5}',
+        "open_the_door",
+    ],
+)
+def test_a_miss_fails_loudly_and_the_word_matcher_decides(answer, caplog, tmp_path):
+    from galdr.runtime.journal import TurnJournal, read_journal
+
+    intent = ScriptedLLM([answer])
+    engine, state, _ = _engine_in_the_dark(intent)
+    engine.journal = TurnJournal(tmp_path / "j.jsonl")
+    with caplog.at_level("ERROR", logger="galdr.core.engine"):
+        result = asyncio.run(engine.process_turn(state.session_id, InputEvent.say("I charge at it")))
+    assert "names no available action" in caplog.text
+    assert [(e.kind, e.node_id, e.sentence) for e in result.guard_events] == [
+        ("intent_miss", "the_dark", answer)
+    ]
+    assert (result.resolution.method, result.resolution.action.id) == ("offline", "charge_at_it")
+    record = read_journal(tmp_path / "j.jsonl")[-1]
+    assert record.guard_events[0].kind == "intent_miss" and record.confidence is None
