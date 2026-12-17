@@ -11,7 +11,8 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - Turns can be written to a JSONL journal, one line per turn. A journal replays to the same state from the session's dice seed.
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. CALLOUSED's frozen legacy prompt keeps its English text in code. A format 1 node without a voice name also gets the English default `Narrator` as its cast name.
-- 752 tests in 42 modules. Without the game files kept outside the repository, 746 pass and 6 are skipped.
+- Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening.
+- 794 tests in 45 modules. Without the game files kept outside the repository, 788 pass and 6 are skipped.
 
 **What is being built next**
 
@@ -20,7 +21,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - A new latency measurement of the voice chain as it is now.
 - Later: rules as packages, several players at one table, and GPS triggering of scenes.
 
-**Measured latency.** Input to first audio was 2.9s at p50 over 44 generated turns in May 2026 (Azure gpt-4o and Azure AI Speech), too slow for conversational turn-taking. That profile was measured on code from before commit `74bff2f`, which made the voice loop merge streamed sentences into chunks before synthesis. It has not been measured again. See [Latency profile](#latency-profile-n44-generated-turns-benchmarks-03-09-azure-gpt-4o--azure-ai-speech).
+**Measured latency.** Input to first audio was 2.9s at p50 over 44 generated turns in May 2026 (Azure gpt-4o and Azure AI Speech), too slow for conversational turn-taking. That profile was measured on code from before commit `74bff2f`, which made the voice loop merge streamed sentences into chunks before synthesis. The voice loop has changed again since: it now speaks the first sentence alone and plays it as soon as it is synthesised. Today's chain has not been measured. See [Latency profile](#latency-profile-n44-generated-turns-benchmarks-03-09-azure-gpt-4o--azure-ai-speech).
 
 ---
 
@@ -255,7 +256,7 @@ RUNTIME_PROFILE=mock
 python -m pytest app/tests
 ```
 
-752 tests in 42 modules: 746 pass and 6 are skipped. The skipped six read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 752 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte, once with the game played from the scenario file and once from `packages/games/calloused`. Over 1000 seeded walks the package and the scenario file crystallize the same ability scores. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
+794 tests in 45 modules: 788 pass and 6 are skipped. The skipped six read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 794 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte, once with the game played from the scenario file and once from `packages/games/calloused`. Over 1000 seeded walks the package and the scenario file crystallize the same ability scores. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
 
 ---
 
@@ -287,7 +288,7 @@ GPS-triggered scenes, several players at one table and outdoor performance are p
 
 ## Latency profile (n=44 generated turns, benchmarks 03-09, Azure gpt-4o + Azure AI Speech)
 
-Benchmarks 01-09 were recorded between 19 and 22 May 2026, on code from before commit `74bff2f`. That commit and the next one, `cac92c2`, changed what comes before the first synthesis. The voice loop now merges streamed sentences into chunks of at least 200 characters (`_MIN_TTS_CHARS` in `app/voice_play.py`). It hands a chunk to synthesis when the next sentence arrives and the chunk already holds 200 characters, or when the reply ends. Every `[STREAM TTFA]` line in the logs says "to first sentence", the wording the voice loop used before the chunking. Input to first audio has not been measured again, so the figures below describe the earlier code.
+**This profile describes code that no longer runs.** Benchmarks 01-09 were recorded between 19 and 22 May 2026, on code from before commit `74bff2f`. That commit and the next one, `cac92c2`, made the voice loop merge streamed sentences into chunks of at least 200 characters before the first synthesis. The voice loop has changed again since: the first sentence of a reply now goes to synthesis alone and plays as soon as it is synthesised, and later chunks hold at least the runtime profile's `audio.chunk_min_chars`. Every `[STREAM TTFA]` line in the logs says "to first sentence", the wording the voice loop used before the chunking. Input to first audio has not been measured on either later version, so the figures below describe the May code. The figures are also a lower bound for that code: they sum three logged segments, and first audio itself was never logged. Today every turn's `[TURN]` line holds the time to playback directly.
 
 Three log lines measure three disjoint, sequential segments. The engine's `[STREAM] steps 1-4 done in` line covers pipeline steps 1-4. `[STREAM TTFA]` runs from the start of `narrate_stream()`, after the pipeline has returned, to the first sentence. The first `[TTS]` line after it is the synthesis of that sentence. `first_token_ms`, the narration model's round trip, falls inside `[STREAM TTFA]`. Because the segments do not overlap, the end-to-end figure is their sum. The clock starts when the transcript is ready; the time from end of speech to transcript is not logged.
 

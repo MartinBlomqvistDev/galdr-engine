@@ -29,7 +29,7 @@ SCENARIO_PATH=scenarios/calloused_prologue.json RUNTIME_PROFILE=mock uvicorn gal
 # Latency and usage from the [TURN] lines of a voice loop log.
 python parse_benchmark.py voice.log
 
-# Tests: 680 pass and 6 are skipped without GALDR_EXTRA_PACKAGES.
+# Tests: 788 pass and 6 are skipped without GALDR_EXTRA_PACKAGES.
 python -m pytest tests
 ```
 
