@@ -1375,6 +1375,16 @@ The compiler type-checks every expression and hole of a package against its decl
 
 ---
 
+## 2026-12-18: Declared state and the effect interpreter
+
+**Why:** a package was played by translating it into format 1 conditions and consequences, so only the clauses and effects format 1 knew could play, and a write outside a counter's bounds was clamped without a word (plan, step 5.3, decisions 18, 20 and 34).
+
+**Change:** `galdr.rules` plays a package's own rules. `StateStore` knows only what `state.yaml` declares and has one write gate: an undeclared name, a wrong type, a value outside the bounds or player text longer than its `max_words` raises, and only a counter's `overflow: clamp` on `set` and `add` clamps. `RulesContext` is what GEL and the effects read and write in a turn, and `effects.py` runs the effects through a registry, one handler each, among them `for_each`, `roll`, `check` inside effects and `line` with its fallback and guard event. The engine asks `PackageRules` what an action offers, whether a scene can be entered and what happens; the nodes it walks no longer carry conditions or consequences, and `bridge.py` is gone. Format 1's `set_flag` without a value now means true, as a condition without one always did. A new effect, `keep_line`, keeps the first words of the line a player said, up to the flag's cap and cut at a word boundary, with the speaker in an actor flag. The journal keeps the whole line. `galdr mask` empties players' words for publishing, and `galdr replay` replays a masked turn on the kept flag and speaker and says the words were skipped.
+
+**Not yet:** true-or-false and enum flags still start unset, and `pressure`, `lo_trust`, the ability weights, visits and the time of day still live on today's character and world (step 5.4). Counter and flag renderings are built but reach no prompt until step 7. Triggers, hooks, `confirm`, `direct`, `reads`, skills and advantage still stop the load. A nested `check` and a `roll` effect are not journalled as draws until keyed dice come in step 6. CALLOUSED and evening 1 of Fröväktarna match their goldens through the interpreter. 1064 tests pass and 6 skip.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)
