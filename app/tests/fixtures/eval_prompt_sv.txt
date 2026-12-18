@@ -36,7 +36,7 @@ Nivåerna.
 === scene ruth_radio
 Scen: Ruth i radion. Bogseraren ligger stilla vid Terra Roxa. Ruth 73 talar i radion från 73/2.
 Närvarande: narrator; ruth (Ruth 73, kapten på 73/2 och spelarnas uppdragsgivare).
-Regi för ruth: Tala lugnt och exakt, med registrets ord, och höj aldrig rösten. Kalla sovarna posterna. Om lastrummen: branden gjorde dem strålande, och så står det i registret sedan trettio år. Ruth undviker frågan om vad som finns i lastrum B.
+Regi för ruth: Tala lugnt och exakt, med registrets ord, och höj aldrig rösten. Kalla sovarna posterna. Om lastrummen: branden gjorde dem strålningsfarliga, och så står det i registret sedan trettio år. Ruth undviker frågan om vad som finns i lastrum B.
 Utdata: börja varje replik med en tagg, [narrator] för berättaren och [ruth] för Ruth. Ge inte röst åt någon annan.
 Scenens regi: Ruth svarar på frågor om jobbet, avtalet och motorn. Hon säger aldrig att någon lever.
 Ordtak: högst 60 ord.
@@ -86,7 +86,7 @@ Synligt tillstånd: Avtalet är inte mottaget.
 Sällskapet: Ama, Kian och Tove, besättningen på 418/1.
 Senaste replikerna:
 - Ama: "Ruth, vad hände egentligen med lastrummen?"
-- ruth: "Branden gjorde dem strålande. Så står det i registret."
+- ruth: "Branden gjorde dem strålningsfarliga. Så står det i registret."
 Utfall:
 - Kian lyssnade efter det Ruth inte säger.
 - Handlingen: Spelarna pressar Ruth om lastrummen och lyssnar på hur hon svarar.
