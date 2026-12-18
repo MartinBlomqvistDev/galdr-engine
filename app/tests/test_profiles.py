@@ -36,8 +36,8 @@ def _issue(tmp_path: Path, text: str) -> str:
 
 def test_the_shipped_profiles_load():
     assert profile_names() == [
-        "azure", "azure_lean", "claude", "eu", "haiku", "local", "luna", "mock", "mock_voice",
-        "sonnet", "terra",
+        "azure", "azure_lean", "claude", "claude_lean", "eu", "haiku", "local", "luna", "mock",
+        "mock_voice", "sonnet", "terra",
     ]
     for name in profile_names():
         assert isinstance(load_profile(name), RuntimeProfile)
@@ -55,6 +55,19 @@ def test_the_claude_profile_pairs_the_preliminary_models_with_azure_speech():
     for model, candidate in (("claude-sonnet-5-5", "sonnet"), ("claude-haiku-5-5", "haiku")):
         assert profile.prices.models[model] == load_profile(candidate).prices.models[model]
     assert profile.prices.speech == load_profile("azure").prices.speech
+    azure_budget = load_profile("azure").budget
+    assert profile.budget.model_copy(update={"fallback": "azure_lean"}) == azure_budget
+    assert profile.budget.fallback == "claude_lean"
+
+
+def test_the_claude_fallback_lets_haiku_narrate_with_the_same_speech():
+    claude, lean = load_profile("claude"), load_profile("claude_lean")
+    assert (lean.roles.narrate.provider, lean.roles.narrate.model) == ("anthropic", "claude-haiku-5-5")
+    assert lean.roles.intent == claude.roles.intent
+    assert lean.roles.narrate.sampling == claude.roles.narrate.sampling
+    assert (lean.speech, lean.narration, lean.audio) == (claude.speech, claude.narration, claude.audio)
+    assert lean.prices.models == {"claude-haiku-5-5": claude.prices.models["claude-haiku-5-5"]}
+    assert lean.prices.speech == claude.prices.speech and lean.budget is None
 
 
 @pytest.mark.parametrize(("name", "model", "price"), [
@@ -210,7 +223,7 @@ def test_residency_eu_refuses_an_azure_speech_region_outside_the_eu(tmp_path):
 def test_an_unknown_profile_name_lists_the_shipped_ones():
     with pytest.raises(PackageError) as stopped:
         load_profile("azrue")
-    assert "no runtime profile 'azrue'; the shipped profiles are azure, azure_lean, claude, eu, haiku, local, luna, mock, mock_voice, sonnet, terra" in str(
+    assert "no runtime profile 'azrue'; the shipped profiles are azure, azure_lean, claude, claude_lean, eu, haiku, local, luna, mock, mock_voice, sonnet, terra" in str(
         stopped.value
     )
 

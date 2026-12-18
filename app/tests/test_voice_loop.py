@@ -273,6 +273,17 @@ def test_scenario_argument_resolves_against_the_working_directory(tmp_path, monk
     assert started == [scenario.resolve()]
 
 
+def test_the_voice_loop_takes_the_claude_profile_and_its_fallback(tmp_path, monkeypatch):
+    started: list[str] = []
+
+    async def fake_run(path: Path, journal_path: Path | None, profile: Any, name: str) -> None:
+        started.append(name)
+
+    monkeypatch.setattr(voice_play, "_run", fake_run)
+    voice_play.main(["--scenario", str(_write_scenario(tmp_path)), "--profile", "claude"])
+    assert started == ["claude"]
+
+
 def test_missing_scenario_file_is_an_error(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit):
