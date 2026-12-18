@@ -206,6 +206,9 @@ class TurnResolution(BaseModel):
             ``offline``, or ``none`` when nothing matched.
         confidence: The intent model's confidence from 0 to 1, when the
             model decided and gave one.
+        declined: The action the intent model named at a confidence below
+            the engine's ``intent_min_confidence``, which the turn did not
+            take; empty otherwise.
         dice: The skill check, when the action rolled one.
         from_node: The node the turn started in.
         node_id: The node the action led to (before any ``auto_next``).
@@ -216,6 +219,7 @@ class TurnResolution(BaseModel):
     action: NodeAction | None = None
     method: str = "none"
     confidence: float | None = None
+    declined: str = ""
     dice: SkillCheckResult | None = None
     from_node: str
     node_id: str

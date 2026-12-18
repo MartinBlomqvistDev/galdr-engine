@@ -358,6 +358,41 @@ def test_a_miss_fails_loudly_and_the_word_matcher_decides(answer, caplog, tmp_pa
     assert record.guard_events[0].kind == "intent_miss" and record.confidence is None
 
 
+@pytest.mark.parametrize(
+    ("answer", "method", "matched", "declined"),
+    [
+        ('{"action_id": "go_still", "confidence": 0.8}', "none", "", "go_still"),
+        ('{"action_id": "go_still", "confidence": 0.85}', "intent", "go_still", ""),
+        ('{"action_id": "none", "confidence": 0.6}', "none", "", ""),
+    ],
+)
+def test_the_journal_keeps_the_action_a_low_confidence_declined(
+    answer, method, matched, declined, tmp_path
+):
+    from galdr.runtime.journal import TurnJournal, read_journal
+
+    intent = ScriptedLLM([answer])
+    engine, state, _ = _engine_in_the_dark(intent)
+    engine.intent_min_confidence = 0.85
+    engine.journal = TurnJournal(tmp_path / "j.jsonl")
+    line = InputEvent.say("I stop and hold my breath")
+    result = asyncio.run(engine.process_turn(state.session_id, line))
+    assert (result.resolution.method, result.resolution.declined) == (method, declined)
+    record = read_journal(tmp_path / "j.jsonl")[-1]
+    assert (record.method, record.matched, record.declined) == (method, matched, declined)
+
+
+def test_match_input_names_the_action_below_the_floor():
+    scenario = Scenario.load_from_file(SCENARIO_PATH)
+    intent = ScriptedLLM(['{"action_id": "go_still", "confidence": 0.7}'])
+    engine = GaldrEngine(scenario, MockAIService(), MockAIService(), intent_llm=intent,
+                         intent_min_confidence=0.85)
+    state = engine.create_session(rng_seed=3)
+    state.current_node_id, state.started = "the_dark", True
+    resolution, _ = asyncio.run(engine.match_input(state.session_id, "I stop and hold my breath"))
+    assert (resolution.action, resolution.method, resolution.confidence) == (None, "none", 0.7)
+    assert resolution.declined == "go_still"
+
 def test_match_input_takes_the_action_with_the_intent_model_and_leaves_the_session_as_it_was():
     scenario = Scenario.load_from_file(SCENARIO_PATH)
     intent = ScriptedLLM(['{"action_id": "go_still", "confidence": 0.7}'])

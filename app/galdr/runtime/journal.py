@@ -68,6 +68,8 @@ class TurnRecord(BaseModel):
         method: How it was found: ``choose``, ``exact``, ``intent``, ``offline``
             or ``none``.
         confidence: The intent model's confidence, when it decided and gave one.
+        declined: The action the intent model named below the confidence
+            floor, which the turn did not take; empty otherwise.
         draws: Every die the turn rolled.
         tier: The skill check's tier, if any.
         effects: The state changes in order.
@@ -99,6 +101,7 @@ class TurnRecord(BaseModel):
     matched: str = ""
     method: str = ""
     confidence: float | None = None
+    declined: str = ""
     draws: list[JournalDraw] = Field(default_factory=list)
     tier: str | None = None
     effects: list[str] = Field(default_factory=list)
@@ -153,6 +156,7 @@ def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRec
         matched=resolution.action.id if resolution and resolution.action else "",
         method=resolution.method if resolution else "",
         confidence=resolution.confidence if resolution else None,
+        declined=resolution.declined if resolution else "",
         draws=draws,
         tier=tier,
         effects=list(result.effects),

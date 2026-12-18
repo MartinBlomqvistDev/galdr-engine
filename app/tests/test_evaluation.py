@@ -346,6 +346,7 @@ def test_an_intent_match_below_the_profiles_floor_is_no_action(tmp_path):
     low, at_floor, without = result.intent
     # Below the floor is no action, and the word matcher is not asked instead.
     assert (low.predicted, low.method, low.confidence) == ("none", "none", 0.8)
+    assert low.declined == "charge_at_it" and at_floor.declined == ""
     assert (at_floor.predicted, at_floor.method) == ("charge_at_it", "intent")
     # A match without a confidence is not a low one.
     assert (without.predicted, without.method) == ("charge_at_it", "intent")

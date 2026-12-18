@@ -445,9 +445,11 @@ class GaldrEngine:
             raise KeyError(state.current_node_id)
         event = InputEvent.say(text).model_copy(update={"seat": seat})
         result = TurnResult(session_id=session_id, event=event)
-        action, method, confidence = await self._match_action(text, node, state, result)
+        action, method, confidence, declined = await self._match_action(
+            text, node, state, result
+        )
         resolution = TurnResolution(
-            action=action, method=method, confidence=confidence,
+            action=action, method=method, confidence=confidence, declined=declined,
             from_node=node.id, node_id=node.id,
         )
         return resolution, result.usage
@@ -1286,6 +1288,7 @@ class GaldrEngine:
         # Step 2: Intent matching
         t0 = time.perf_counter()
         confidence: float | None = None
+        declined = ""
         if event.kind == InputKind.CHOOSE:
             matched_action = next(
                 (a for a in node.get_available_actions(state) if a.id == event.action_id), None
@@ -1294,7 +1297,7 @@ class GaldrEngine:
         elif not event.match_input:
             matched_action, method = None, "none"
         else:
-            matched_action, method, confidence = await self._match_action(
+            matched_action, method, confidence, declined = await self._match_action(
                 event.text, node, state, result
             )
         step_times["intent_match"] = (time.perf_counter() - t0) * 1000
@@ -1358,6 +1361,7 @@ class GaldrEngine:
             action=matched_action,
             method=method,
             confidence=confidence,
+            declined=declined,
             dice=dice_result,
             from_node=node.id,
             node_id=state.current_node_id,
@@ -1511,7 +1515,7 @@ class GaldrEngine:
         node: NarrativeNode,
         state: GameState,
         result: TurnResult,
-    ) -> tuple[NodeAction | None, str, float | None]:
+    ) -> tuple[NodeAction | None, str, float | None, str]:
         """Match the player's line to an available action, or to none.
 
         A line that names an action exactly (a digit, an action id or one of
@@ -1534,15 +1538,16 @@ class GaldrEngine:
 
         Returns:
             The matched action or None, the method that decided (``exact``,
-            ``intent``, ``offline`` or ``none``), and the intent model's
-            confidence when it decided and gave one.
+            ``intent``, ``offline`` or ``none``), the intent model's
+            confidence when it decided and gave one, and the action it named
+            below the floor, or empty.
         """
         available = node.get_available_actions(state)
         if not available:
-            return None, "none", None
+            return None, "none", None, ""
         exact = match_exact(player_input, available)
         if exact is not None:
-            return exact, "exact", None
+            return exact, "exact", None, ""
 
         if self.intent_llm is not None:
             with collect_usage() as reported:
@@ -1568,10 +1573,11 @@ class GaldrEngine:
                             verdict.action.id if verdict.action else "?", node.id,
                             verdict.confidence, floor,
                         )
-                        return None, "none", verdict.confidence
-                    return verdict.action, "intent", verdict.confidence
+                        declined = verdict.action.id if verdict.action else ""
+                        return None, "none", verdict.confidence, declined
+                    return verdict.action, "intent", verdict.confidence, ""
                 case IntentOutcome.NONE:
-                    return None, "none", verdict.confidence
+                    return None, "none", verdict.confidence, ""
                 case IntentOutcome.ERROR:
                     usage.intent_errors += 1
                 case IntentOutcome.MISS:
@@ -1584,7 +1590,7 @@ class GaldrEngine:
                         kind=GuardKind.INTENT_MISS, node_id=node.id, sentence=verdict.raw,
                     ))
         action = self._match_action_offline(player_input, available, self.lang.pack.matcher)
-        return action, "offline" if action else "none", None
+        return action, "offline" if action else "none", None, ""
 
     @staticmethod
     def _match_action_offline(

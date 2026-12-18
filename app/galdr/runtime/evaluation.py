@@ -232,6 +232,8 @@ class IntentRow(BaseModel):
         predicted: The action the engine took, or ``none``.
         method: ``exact``, ``intent``, ``offline`` or ``none``.
         confidence: The intent model's confidence, when it decided and gave one.
+        declined: The action the intent model named below the profile's
+            ``min_confidence``, which the engine did not take; empty otherwise.
         correct: Whether ``predicted`` equals ``label``.
         latency_ms: How long the matching took.
         intent_calls: Intent model calls (0 or 1).
@@ -246,6 +248,7 @@ class IntentRow(BaseModel):
     predicted: str
     method: str
     confidence: float | None
+    declined: str = ""
     correct: bool
     latency_ms: float
     intent_calls: int
@@ -435,7 +438,8 @@ async def _intent_rows(
         rows.append(IntentRow(
             id=item.id, node=item.node, label=item.label, uncertain=item.uncertain,
             predicted=predicted, method=resolution.method, confidence=resolution.confidence,
-            correct=predicted == item.label, latency_ms=round(latency, 1),
+            declined=resolution.declined, correct=predicted == item.label,
+            latency_ms=round(latency, 1),
             intent_calls=usage.intent_calls, usage=usage, cost_sek=_cost(usage, profile),
         ))
     return rows
