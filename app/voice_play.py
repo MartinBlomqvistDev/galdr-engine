@@ -7,6 +7,8 @@ Run (the scenario path is resolved against the working directory):
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --journal turns.jsonl
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --profile eu
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --profile mock_voice
+    python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --profile claude \
+        --lines-from evening.jsonl --journal again.jsonl
 
 ``--profile`` names a runtime profile in ``config/runtime/`` or the path to
 one; the default is ``azure``. ``build_services`` builds every service from
@@ -17,6 +19,13 @@ keys are read from ``app/.env``, and a microphone is needed. With
 ``mock_voice``, the mock model narrates and the console stands in for speech:
 the loop prints what it would say and reads typed lines, with no keys, no
 network and no sound.
+
+``--lines-from`` plays an evening again without a player: the loop hears the
+player's lines from a turn journal in order, starts a new session with that
+journal's dice seed and ends after the last line. Everything else runs as on
+the evening, the intent model and the narrator included, so its turns
+measure the same span as a played evening. The save file is neither read
+nor written.
 
 Generated narration is spoken as it streams: the first sentence goes to
 synthesis alone, and later sentences are merged into chunks of at least the
@@ -45,6 +54,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 sys.path.insert(0, str(Path(__file__).parent))
 
 # Force UTF-8 on Windows so em dashes and other Unicode in authored content
@@ -66,7 +77,7 @@ from galdr.core.saves import (
 from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, Segment, SegmentKind, TurnResult
 from galdr.pkg.loader import PackageError
-from galdr.runtime.journal import TurnJournal
+from galdr.runtime.journal import TurnJournal, read_journal
 from galdr.runtime.metering import Metering, TurnClock, mark
 from galdr.runtime.profiles import RuntimeProfile, load_profile
 from galdr.runtime.providers import MicrophoneSTT, MissingKeyError, build_services, turn_options
@@ -369,15 +380,19 @@ async def narrate_sentences(tts, text: str, voice: VoiceParams, play: Player | N
     return await narrate_stream(tts, _one(text), voice, play=play)
 
 
-async def _checkpoint(tts: TTSService, state: GameState, scenario: Scenario) -> None:
+async def _checkpoint(
+    tts: TTSService, state: GameState, scenario: Scenario, save: bool = True
+) -> None:
     """Save the session and say the scenario's ``checkpoint_line``, if it has one.
 
     Args:
         tts: The speech synthesizer used for playback.
         state: The session to save.
         scenario: The scenario; its id names the save file.
+        save: False to only say the line, as when lines are heard from a journal.
     """
-    save_checkpoint(state, scenario.id)
+    if save:
+        save_checkpoint(state, scenario.id)
     if scenario.checkpoint_line:
         await speak(tts, scenario.checkpoint_line, _NARRATOR_VOICE)
 
@@ -389,6 +404,50 @@ class _Live:
     tts: TTSService
     stt: MicrophoneSTT
     chunk_min_chars: int
+
+
+def journal_lines(path: Path) -> tuple[int, list[str]]:
+    """The dice seed and the player's lines of a turn journal with one session.
+
+    Args:
+        path: The journal's JSONL file.
+
+    Returns:
+        The session's seed and its said lines, in order.
+
+    Raises:
+        ValueError: The journal holds no session or more than one.
+    """
+    records = read_journal(path)
+    seeds = {record.session_id: record.seed for record in records}
+    if len(seeds) != 1:
+        raise ValueError(f"{path} holds {len(seeds)} sessions; give a journal of one session")
+    lines = [record.text for record in records if record.kind == "say"]
+    return next(iter(seeds.values())), lines
+
+
+class JournalSTT:
+    """Hears a journal's player lines in order instead of a microphone.
+
+    Each line comes back at once, so a turn's clock starts as it would after
+    the recognizer returned the line. After the last line the evening ends
+    as when typed input ends.
+    """
+
+    def __init__(self, lines: list[str]) -> None:
+        self._lines = iter(lines)
+
+    async def listen_from_mic(self) -> str:
+        """The journal's next line.
+
+        Raises:
+            EOFError: Every line has been heard.
+        """
+        line = next(self._lines, None)
+        if line is None:
+            raise EOFError("the journal has no more lines")
+        print(f"[heard from the journal] {line}")
+        return line
 
 
 async def _listen(live: _Live) -> tuple[str, float]:
@@ -408,6 +467,8 @@ async def voice_loop(
     engine_options: dict[str, Any] | None = None,
     chunk_min_chars: int = DEFAULT_CHUNK_MIN_CHARS,
     metering: Metering | None = None,
+    rng_seed: int | None = None,
+    saves: bool = True,
 ) -> None:
     """Play a scenario by voice until an end node, a quit word or Ctrl+C.
 
@@ -431,6 +492,9 @@ async def voice_loop(
             guard. Its switch to the fallback profile rebuilds every service
             here; a fallback without speech recognition and synthesis is
             refused and the switch records why.
+        rng_seed: The dice seed of a new session, or None to draw one.
+        saves: False to start a new session without reading or writing the
+            save file, as when the lines are heard from a journal.
     """
     # Initialize Engine: NullTTS prevents double-billing on synthesize()
     scenario = Scenario.load_from_file(scenario_path)
@@ -484,7 +548,7 @@ async def voice_loop(
     # resume answer or two silent listens; the next player turn carries them.
     carried = 0.0
     saved_state = None
-    if checkpoint_exists(scenario.id):
+    if saves and checkpoint_exists(scenario.id):
         try:
             saved_state = load_checkpoint(scenario.id, node_ids=scenario.nodes)
         except CheckpointError as exc:
@@ -517,9 +581,9 @@ async def voice_loop(
             result = engine.read_turn(state.session_id)
         else:
             delete_checkpoint(scenario.id)
-            state = engine.create_session()
+            state = engine.create_session(rng_seed=rng_seed)
     else:
-        state = engine.create_session()
+        state = engine.create_session(rng_seed=rng_seed)
 
     # 4. Opening: the start signal enters the first node
     if result is None:
@@ -532,7 +596,7 @@ async def voice_loop(
             break
         if result.checkpoint:
             # Neural Sync: the engine reports entering a checkpoint node
-            await _checkpoint(live.tts, engine.get_session(state.session_id), scenario)
+            await _checkpoint(live.tts, engine.get_session(state.session_id), scenario, saves)
         if result.ended:
             break
 
@@ -581,6 +645,7 @@ async def _run(
     journal_path: Path | None,
     profile: RuntimeProfile,
     profile_name: str = "azure",
+    heard: tuple[int, list[str]] | None = None,
 ) -> None:
     """Build the services a runtime profile names and play the scenario.
 
@@ -590,20 +655,25 @@ async def _run(
         profile: The runtime profile; it has speech recognition.
         profile_name: The profile as given on the command line; the journal
             names it on every turn so that ``galdr cost`` can price it.
+        heard: A journal's dice seed and player lines to hear instead of the
+            microphone (``journal_lines``), or None to listen.
     """
     metering = Metering(profile_name, profile)
     services = build_services(profile)
     assert services.stt is not None
+    stt: MicrophoneSTT = services.stt if heard is None else JournalSTT(heard[1])
     if hasattr(services.tts, "warmup"):
         logger.info("[TTS] Pre-warming synthesizer connections...")
         await asyncio.get_event_loop().run_in_executor(None, services.tts.warmup)
     await voice_loop(
-        scenario_path, services.narrate, services.stt, services.tts,
+        scenario_path, services.narrate, stt, services.tts,
         intent_llm=services.intent,
         journal_path=journal_path,
         engine_options=services.engine_options(),
         chunk_min_chars=profile.audio.chunk_min_chars,
         metering=metering,
+        rng_seed=None if heard is None else heard[0],
+        saves=heard is None,
     )
 
 
@@ -631,6 +701,13 @@ def main(argv: list[str] | None = None) -> None:
         default="azure",
         help="runtime profile: a name in config/runtime or a .yaml path (default: azure)",
     )
+    parser.add_argument(
+        "--lines-from",
+        type=Path,
+        default=None,
+        help="Hear the player's lines from this turn journal instead of the microphone, "
+        "with its dice seed; the save file is neither read nor written",
+    )
     args = parser.parse_args(argv)
     scenario_path = args.scenario.expanduser().resolve()
     if not scenario_path.is_file():
@@ -654,9 +731,21 @@ def main(argv: list[str] | None = None) -> None:
                 "or synthesis"
             )
 
+    journal_path = args.journal.expanduser().resolve() if args.journal else None
+    heard = None
+    if args.lines_from is not None:
+        lines_path = args.lines_from.expanduser().resolve()
+        if not lines_path.is_file():
+            parser.error(f"journal file not found: {lines_path}")
+        if lines_path == journal_path:
+            parser.error("--journal must not be the journal the lines come from")
+        try:
+            heard = journal_lines(lines_path)
+        except (ValueError, ValidationError) as exc:
+            parser.error(f"cannot read the lines from {lines_path}: {exc}")
+
     try:
-        journal_path = args.journal.expanduser().resolve() if args.journal else None
-        asyncio.run(_run(scenario_path, journal_path, profile, args.profile))
+        asyncio.run(_run(scenario_path, journal_path, profile, args.profile, heard))
     except (MissingKeyError, SettingsError) as exc:
         parser.exit(2, f"{parser.prog}: error: {exc}\n")
     except KeyboardInterrupt:

@@ -138,6 +138,92 @@ def test_voice_loop_writes_a_journal_when_asked(tmp_path, spoken, saves_dir):
     ]
 
 
+def _evening(tmp_path: Path, name: str, lines: list[str], scenario: Path | None = None) -> Path:
+    """A journal of one evening on mocks, played with the given lines."""
+    journal = tmp_path / name
+    ai = MockAIService()
+    asyncio.run(voice_play.voice_loop(
+        scenario or _write_scenario(tmp_path), ai, ScriptedSTT(lines), ai, journal_path=journal
+    ))
+    return journal
+
+
+def test_journal_lines_are_the_seed_and_the_said_lines_in_order(tmp_path, spoken, saves_dir):
+    journal = _evening(tmp_path, "evening.jsonl", ["Hmm.", "go"])
+    seed = read_journal(journal)[0].seed
+    assert voice_play.journal_lines(journal) == (seed, ["Hmm.", "go"])
+
+
+def test_journal_lines_refuse_a_journal_of_two_sessions(tmp_path, spoken, saves_dir):
+    scenario = _write_scenario(tmp_path)
+    journal = _evening(tmp_path, "evening.jsonl", ["go"], scenario)
+    _evening(tmp_path, "evening.jsonl", ["go"], scenario)
+    with pytest.raises(ValueError, match="2 sessions"):
+        voice_play.journal_lines(journal)
+
+
+def test_journal_stt_hears_each_line_once_and_then_ends():
+    stt = voice_play.JournalSTT(["one", "two"])
+
+    async def hear_all() -> list[str]:
+        return [await stt.listen_from_mic(), await stt.listen_from_mic()]
+
+    assert asyncio.run(hear_all()) == ["one", "two"]
+    with pytest.raises(EOFError):
+        asyncio.run(stt.listen_from_mic())
+
+
+def test_an_evening_heard_from_a_journal_keeps_the_seed_and_leaves_the_save(
+    tmp_path, spoken, saves_dir
+):
+    saves_dir.mkdir(parents=True)
+    save = saves_dir / "loop_test.json"
+    save.write_text("the player's own save", encoding="utf-8")
+    again = tmp_path / "again.jsonl"
+    ai = MockAIService()
+    asyncio.run(voice_play.voice_loop(
+        _write_scenario(tmp_path), ai, voice_play.JournalSTT(["go"]), ai,
+        journal_path=again, rng_seed=1234, saves=False,
+    ))
+    assert save.read_text(encoding="utf-8") == "the player's own save"
+    assert BROKEN_SAVE_QUESTION not in spoken
+    assert CHECKPOINT_LINE in spoken
+    assert [(r.seed, r.text, r.to_node) for r in read_journal(again)] == [
+        (1234, "", "start"),
+        (1234, "go", "end"),
+    ]
+
+
+def test_lines_from_a_journal_reach_the_run_with_its_seed(tmp_path, monkeypatch, spoken, saves_dir):
+    journal = _evening(tmp_path, "evening.jsonl", ["go"])
+    seed = read_journal(journal)[0].seed
+    started: list[Any] = []
+
+    async def fake_run(path: Path, journal_path: Path | None, profile: Any, name: str,
+                       heard: Any = None) -> None:
+        started.append(heard)
+
+    monkeypatch.setattr(voice_play, "_run", fake_run)
+    voice_play.main(["--scenario", str(_write_scenario(tmp_path)), "--profile", "mock_voice",
+                     "--lines-from", str(journal)])
+    assert started == [(seed, ["go"])]
+
+
+def test_lines_from_refuses_the_journal_it_would_write(tmp_path, capsys, spoken, saves_dir):
+    journal = _evening(tmp_path, "evening.jsonl", ["go"])
+    with pytest.raises(SystemExit):
+        voice_play.main(["--scenario", str(_write_scenario(tmp_path)), "--profile", "mock_voice",
+                         "--lines-from", str(journal), "--journal", str(journal)])
+    assert "--journal must not be the journal the lines come from" in capsys.readouterr().err
+
+
+def test_lines_from_a_missing_journal_is_an_error(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        voice_play.main(["--scenario", str(_write_scenario(tmp_path)), "--profile", "mock_voice",
+                         "--lines-from", str(tmp_path / "none.jsonl")])
+    assert "journal file not found" in capsys.readouterr().err
+
+
 def _write_broken_save(saves_dir: Path) -> Path:
     saves_dir.mkdir(parents=True, exist_ok=True)
     path = saves_dir / "loop_test.json"
@@ -265,7 +351,8 @@ def test_scenario_argument_resolves_against_the_working_directory(tmp_path, monk
     monkeypatch.chdir(tmp_path)
     started: list[Path] = []
 
-    async def fake_run(path: Path, journal_path: Path | None, profile: Any, name: str) -> None:
+    async def fake_run(path: Path, journal_path: Path | None, profile: Any, name: str,
+                       heard: Any = None) -> None:
         started.append(path)
 
     monkeypatch.setattr(voice_play, "_run", fake_run)
@@ -276,7 +363,8 @@ def test_scenario_argument_resolves_against_the_working_directory(tmp_path, monk
 def test_the_voice_loop_takes_the_claude_profile_and_its_fallback(tmp_path, monkeypatch):
     started: list[str] = []
 
-    async def fake_run(path: Path, journal_path: Path | None, profile: Any, name: str) -> None:
+    async def fake_run(path: Path, journal_path: Path | None, profile: Any, name: str,
+                       heard: Any = None) -> None:
         started.append(name)
 
     monkeypatch.setattr(voice_play, "_run", fake_run)
@@ -329,7 +417,8 @@ def test_the_voice_loop_builds_its_services_from_the_profile(tmp_path, monkeypat
     played: dict[str, Any] = {}
 
     async def fake_loop(path, llm, stt, tts, intent_llm=None, journal_path=None,
-                        engine_options=None, chunk_min_chars=None, metering=None):
+                        engine_options=None, chunk_min_chars=None, metering=None,
+                        rng_seed=None, saves=True):
         played.update(llm=llm, stt=stt, tts=tts, intent=intent_llm, options=engine_options,
                       chunk=chunk_min_chars, metering=metering)
 

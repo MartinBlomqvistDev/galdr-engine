@@ -1345,6 +1345,12 @@ All LLM-generated nodes used em dashes ("The air -- dry, cool -- fills your lung
 
 **Change:** `AzureSpeechTTSService.synthesize_stream` yields the PCM in the pieces Azure sends. The voice loop starts a chunk once 100 ms of its audio is in (`PREBUFFER_MS`) and writes each later piece to the speaker as it arrives. The next chunk's synthesis starts when this one's ends, while it still plays. Scripted text plays the same way, as one chunk. The reverb runs on from piece to piece (`StreamingReverb`) and matches the whole-chunk reverb to within one 16-bit step. The `first_synthesis` mark is now the first chunk's first audio. Synthesizers without `synthesize_stream` play each chunk whole, as before.
 
+## 2026-12-18: An evening played again from its journal
+
+**Why:** a latency measurement needs many generated turns under the same conditions, and every one of them used to need a player at the microphone. The turn clock starts when the recognizer returns the line, so the player's voice is not part of the measured span.
+
+**Change:** `voice_play.py --lines-from JOURNAL` hears the player's lines from a turn journal in order instead of the microphone (`JournalSTT`). It starts a new session with the journal's dice seed and ends after the last line. The intent model, the narrator, synthesis and playback run as on the evening, so the new journal's turns measure the same span. The save file is neither read nor written, and `--journal` may not name the journal the lines come from.
+
 ---
 
 ## Pending / Next
