@@ -1365,6 +1365,16 @@ The compiler type-checks every expression and hole of a package against its decl
 
 ---
 
+## 2026-12-18: Templates and dice strings
+
+**Why:** a language package's texts were filled by a pattern that knew one form, `{{ slot.name }}`, and wrote every value with `str()`, so a list, an actor or an enum had no way of being said in the package's language. Nothing tried a written line with a player's words against the guards either (plan, step 5.2, gap 3 and decision 34).
+
+**Change:** `galdr.expr.templates` checks and renders a template through GEL. A hole is said by its type: text as written, a whole number in digits, an actor or cast member by name, an enum value through the language package's new `enum_words` and a list with its `list_join`. A hole that cannot be said, such as true or false, is refused with its column, and a line that renders blank gives no segment. Every language package text now renders this way and reads only `slot.<name>`. In a game package, player text is said only in a `line` effect with a written `fallback`; `render_line` tries such a line against the safety floor and the scene's `forbidden_topics`, says the fallback on a breach and returns the breach as a guard event for the journal. `galdr.expr.dice_grammar` reads `NdS` with `khK` or `klK`, and the compiler refuses a broken `roll.dice` with the column where it breaks.
+
+**Not yet:** nothing in play renders a game package's template, since the bridge still refuses templates and `line` effects; the fallback and its guard event wait for the effect interpreter (step 5.3). No language package holds `enum_words` yet, because no enum is said in a text. 1039 tests pass and 6 skip.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)
