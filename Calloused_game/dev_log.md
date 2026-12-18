@@ -1385,6 +1385,16 @@ The compiler type-checks every expression and hole of a package against its decl
 
 ---
 
+## 2026-12-18: CALLOUSED's counters, flag start values and unread fields
+
+**Why:** CALLOUSED's two counters, `pressure` and `lo_trust`, were fields on the engine's character, so every game carried them and a package could only declare them with CALLOUSED's bounds. A flag's declared `default` was never applied, and the character and world kept fields nothing read (plan, step 5.4, decision 18).
+
+**Change:** the character holds name, ability scores, hit points and inventory. `pressure` and `lo_trust` are the session's `counter.pressure` and `counter.lo_trust`, declared in a package like any counter with its own bounds; format 1 keeps the same two names with its old bounds, and an older save moves them off the character when it loads. `level`, `personality_traits`, `backstory`, a location's `discovered_secrets` and `npcs_met`, and the world's `global_flags` and `quest_log` are gone. A flag now starts at its `default`. `flag_start: legacy_unset` in `state.yaml` keeps format 1's unset start, `galdr migrate` writes it, and CALLOUSED's package keeps it: with defaults, `take_fragment` would be offered at the terminal from the start, which changes the game. `PackageRules.renderings` gives what the narrator may be told about the state, a flag only through its narrator text, `false` included.
+
+**Not yet:** the engine enforces neither the collapse at pressure 10 nor Lo's departure at trust 0; the legacy prompt still asks the narrator to play the collapse, and triggers come in step 7.4. Renderings reach no prompt until the composer reads them in step 7.4, and the legacy composer still prints the keys of the flags that are set. The ability weights and visits still live on today's character and world until the ruleset becomes a package in step 6. CALLOUSED and evening 1 of Fröväktarna match their goldens. 1068 tests pass and 6 skip.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)
