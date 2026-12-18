@@ -35,7 +35,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - **Outside sources, off by default**: a game turns on daylight, weather (Open-Meteo) and the players' position under `sources`. Answers are cached and a turn never waits for them. CALLOUSED turns on daylight from the local clock.
 - **Location**: a node can carry a GPS anchor. With `sources.geo`, a position sent over REST or WebSocket gives the narrator a proximity line and the voice its reverb. GPS triggering is planned and not built: no position activates a node or advances the story. The voice loop sends no position.
 - **Offline**: dice, flags, transitions and offline intent matching run without an API key. The mock model narrates in the text runner and in the tests. On the `mock_voice` profile the voice loop runs without keys too: it prints what it would say and reads typed lines.
-- **Backends**: Azure OpenAI and Azure AI Speech (the voice loop), ElevenLabs TTS (optional), OpenAI and servers with its API such as Ollama, Claude through the Anthropic SDK (on Vertex AI in `eu` when the profile keeps data in the EU; the SDK is not a dependency and is installed separately), mock (offline and tests).
+- **Backends**: Azure OpenAI and Azure AI Speech (the voice loop), ElevenLabs TTS (optional), OpenAI and servers with its API such as Ollama, Claude through the Anthropic SDK (on Vertex AI in `eu` when the profile keeps data in the EU; the SDK comes with the `anthropic` extra), mock (offline and tests).
 
 ---
 
@@ -164,7 +164,7 @@ Calloused_game/                    # Authoring guide, package field reference, C
 
 ## Running
 
-Requires Python 3.12 (`requires-python = ">=3.12,<3.13"` in the root `pyproject.toml`) and, for the voice loop with speech recognition, a microphone. The engine needs only the runtime dependencies. The voice loop on Azure AI Speech also needs the `azure` and `audio` extras, ElevenLabs TTS the `elevenlabs` extra, and the tests the `dev` extra. On `mock_voice` the voice loop needs no extra and no microphone. `requirements-lock.txt` holds the exact versions the test suite passed on.
+Requires Python 3.12 (`requires-python = ">=3.12,<3.13"` in the root `pyproject.toml`) and, for the voice loop with speech recognition, a microphone. The engine needs only the runtime dependencies. The voice loop on Azure AI Speech also needs the `azure` and `audio` extras, ElevenLabs TTS the `elevenlabs` extra, a Claude profile the `anthropic` extra, and the tests the `dev` extra. On `mock_voice` the voice loop needs no extra and no microphone. `requirements-lock.txt` holds the exact versions the test suite passed on.
 
 From the repository root:
 
