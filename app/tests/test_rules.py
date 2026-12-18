@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ from typing import Any
 import pytest
 from galdr.cli import main
 from galdr.core.engine import GaldrEngine
-from galdr.core.nodes import Condition, Consequence, Scenario
+from galdr.core.nodes import Condition, Consequence, Scenario, format1_counter
 from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, InputKind
 from galdr.pkg.game import Game, load_game
@@ -26,6 +27,9 @@ from galdr.runtime.journal import TurnJournal, read_journal
 from galdr.services.mock_service import MockAIService
 
 SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
+ROOT = Path(__file__).resolve().parents[2]
+CALLOUSED = ROOT / "packages" / "games" / "calloused"
+CALLOUSED_SCENARIO = ROOT / "app" / "scenarios" / "calloused_prologue.json"
 
 PARTY = """\
 schema: galdr/party@2
@@ -53,7 +57,7 @@ flags:
   repliken: {type: text, default: '', player_text: true, max_words: 20}
   talare: {type: actor, default: none}
   dorr: {type: enum, values: [oppen, stangd], default: stangd, narrator: {oppen: Dörren står öppen.}}
-  sett: {type: bool, default: false}
+  sett: {type: bool, default: false, narrator: {"false": Ingen har sett något.}}
 """
 
 START = """\
@@ -145,21 +149,32 @@ def test_a_write_outside_the_bounds_or_the_declarations_raises():
     with pytest.raises(StoreError) as excinfo:
         store.write(state, "flag.repliken", " ".join(["ord"] * 21))
     assert excinfo.value.code == "store.bounds"
-    assert (state.character.hp, state.character.pressure) == (20, 0)
+    assert state.character.hp == 20 and state.variables == {}
 
 
 def test_start_values_and_where_the_store_keeps_them():
     store, state = _store(), GameState()
     store.start(state)
     assert state.variables == {
-        "counter.hetta": 2, "counter.vakt": 0, "flag.repliken": "", "flag.talare": None,
+        "counter.pressure": 0, "counter.lo_trust": 3, "counter.hetta": 2, "counter.vakt": 0,
+        "flag.repliken": "", "flag.talare": None,
     }
-    assert (state.character.pressure, state.character.lo_trust) == (0, 3)
-    # True-or-false and enum flags start unset, as in format 1, until step 5.4.
-    assert store.read(state, "flag.sett") is UNSET and store.read(state, "flag.dorr") is UNSET
+    assert state.narrative_flags.flags == {"dorr": "stangd", "sett": False}
     store.write(state, "counter.pressure", 4)
     store.write(state, "flag.dorr", "oppen")
-    assert state.character.pressure == 4 and state.narrative_flags.flags["dorr"] == "oppen"
+    assert state.variables["counter.pressure"] == 4
+    assert state.narrative_flags.flags["dorr"] == "oppen"
+
+
+def test_under_legacy_unset_true_or_false_and_enum_flags_start_unset():
+    declared = StateFile.model_validate(
+        load_yaml_text(STATE + "flag_start: legacy_unset\n", "state.yaml").data
+    )
+    store, state = StateStore(declared), GameState()
+    store.start(state)
+    assert store.read(state, "flag.sett") is UNSET and store.read(state, "flag.dorr") is UNSET
+    assert state.narrative_flags.flags == {}
+    assert state.variables["flag.repliken"] == "" and state.variables["counter.lo_trust"] == 3
 
 
 def test_a_counters_overflow_clamps_or_refuses():
@@ -177,18 +192,13 @@ def test_renderings_give_the_flag_text_and_the_first_band_that_holds():
     def holds(when: str) -> bool:
         return state.variables["counter.hetta"] >= int(when.rsplit(" ", 1)[1])
 
-    assert store.renderings(state, holds) == ["Dörren står öppen.", "Luften är sval."]
+    # A flag that is false is said through its narrator text for false.
+    assert store.renderings(state, holds) == [
+        "Dörren står öppen.", "Ingen har sett något.", "Luften är sval.",
+    ]
     store.write(state, "counter.hetta", 4)
+    store.write(state, "flag.sett", True)
     assert store.renderings(state, holds) == ["Dörren står öppen.", "Det är kvavt."]
-
-
-def test_a_counter_today_keeps_on_the_character_must_keep_its_bounds():
-    state = StateFile.model_validate(load_yaml_text(
-        STATE.replace("pressure: {start: 0, min: 0, max: 10}", "pressure: {start: 0, min: 0, max: 9}"),
-        "state.yaml",
-    ).data)
-    with pytest.raises(StoreError, match="start 0, min 0 and max 10"):
-        StateStore(state)
 
 
 # The effects in play
@@ -371,7 +381,7 @@ def test_format_1_conditions_and_the_migrated_gel_offer_the_same_actions(tmp_pat
                     for key, value in (("sett", sett), ("dorr", dorr)):
                         if value is not UNSET:
                             state.narrative_flags.set_flag(key, value)
-                    state.character.lo_trust = trust
+                    state.variables["counter.lo_trust"] = trust
                     node = engine.scenario.nodes["hall"]
                     offered.append([a.id for a in engine.available_actions(state, node)])
                 assert offered[0] == offered[1], (sett, dorr, trust)
@@ -449,3 +459,46 @@ def test_keep_line_needs_a_player_text_flag_an_actor_flag_and_an_action(
     with pytest.raises(PackageError) as excinfo:
         load_game(_package(tmp_path, start=start))
     assert code in {issue.code for issue in excinfo.value.issues}
+
+
+# Start values, older saves and what the narrator is told
+
+
+def _offered(engine: GaldrEngine, node: str) -> list[str]:
+    state = engine.create_session(rng_seed=0)
+    return [a.id for a in engine.available_actions(state, engine.scenario.nodes[node])]
+
+
+def test_take_fragment_is_unchanged_under_legacy_unset_and_offered_with_start_values(tmp_path):
+    ai = MockAIService()
+    v1 = GaldrEngine(Scenario.load_from_file(CALLOUSED_SCENARIO), ai, ai)
+    legacy = _engine(load_game(CALLOUSED))
+    assert "take_fragment" not in _offered(v1, "terminal_resistance")
+    assert _offered(legacy, "terminal_resistance") == _offered(v1, "terminal_resistance")
+    copy = tmp_path / "calloused"
+    shutil.copytree(CALLOUSED, copy, ignore=shutil.ignore_patterns("build"))
+    state = copy / "state.yaml"
+    text = state.read_text(encoding="utf-8")
+    assert text.count("flag_start: legacy_unset\n") == 1
+    state.write_text(text.replace("flag_start: legacy_unset\n", ""), encoding="utf-8")
+    assert "take_fragment" in _offered(_engine(load_game(copy)), "terminal_resistance")
+
+
+def test_an_older_save_keeps_its_counters_in_variables():
+    old = GameState().model_dump(mode="json")
+    old["character"].update(pressure=4, lo_trust=1, level=2, backstory="Från förr.")
+    state = GameState.model_validate(old)
+    assert state.variables == {"counter.pressure": 4, "counter.lo_trust": 1}
+    assert (format1_counter(state, "pressure"), format1_counter(state, "lo_trust")) == (4, 1)
+    assert format1_counter(GameState(), "lo_trust") == 3
+
+
+def test_a_new_package_tells_the_narrator_a_flag_only_through_its_narrator_text(tmp_path):
+    engine = _engine(load_game(_package(tmp_path)))
+    state = engine.create_session(rng_seed=1)
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
+    assert engine.rules.renderings(state, "start") == ["Ingen har sett något.", "Luften är sval."]
+    _take(engine, state, "hetta")
+    assert engine.rules.renderings(state, "start") == ["Det är kvavt."]
+    prompt = engine.system_prompt(engine.scenario.nodes["start"], state)
+    assert not re.search(r"\b(sett|dorr|hetta|repliken|talare)\b", prompt)

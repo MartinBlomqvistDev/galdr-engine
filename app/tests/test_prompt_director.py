@@ -56,8 +56,8 @@ def get_prompt(node_id: str = "cryo_room", **flags) -> str:
 def state_prompt(node_id: str = "cryo_room", pressure: int = 0, lo_trust: int = 3) -> str:
     scenario = Scenario.load_from_file(SCENARIO_PATH)
     state = GameState()
-    state.character.pressure = pressure
-    state.character.lo_trust = lo_trust
+    state.variables["counter.pressure"] = pressure
+    state.variables["counter.lo_trust"] = lo_trust
     return build_system_prompt(scenario, scenario.get_node(node_id), state)
 
 

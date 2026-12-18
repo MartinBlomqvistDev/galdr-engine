@@ -70,6 +70,7 @@ from typing import Any
 import yaml
 
 from galdr.core.nodes import (
+    FORMAT1_COUNTERS,
     Condition,
     Consequence,
     NarrativeNode,
@@ -81,7 +82,6 @@ from galdr.pkg.game import RULESET, START_TIME
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.schemas import ID_PATTERN
 from galdr.rules.store import (
-    LEGACY_COUNTERS,
     TIME_FLAG,
     VISIT_PREFIX,
     WEIGHT_PREFIX,
@@ -483,7 +483,7 @@ class _Migration:
         counters: list[str] = []
         for name in ("pressure", "lo_trust"):
             if name in self.counters:
-                start, low, high = LEGACY_COUNTERS[name]
+                start, low, high = FORMAT1_COUNTERS[name]
                 counters.append(f"  {name}: {{start: {start}, min: {low}, max: {high}}}")
         for name in self.weights:
             counters.append(f"  {name}: {{start: 0, min: 0, max: {COUNTER_MAX}}}")
@@ -513,6 +513,11 @@ class _Migration:
             flags.append(f"  {TIME_FLAG}: {{type: enum, values: [{times}], default: {START_TIME}}}")
         if flags:
             lines += ["flags:", *flags]
+        lines += [
+            "# The flags start unset, as in format 1, until the dramatist approves their",
+            "# defaults (decision 18).",
+            "flag_start: legacy_unset",
+        ]
         return "\n".join(lines) + "\n"
 
     def _game(self) -> str:

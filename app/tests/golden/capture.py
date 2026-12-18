@@ -77,6 +77,7 @@ from typing import Any
 
 from galdr.core.dice import SkillCheckResult
 from galdr.core.engine import GaldrEngine
+from galdr.core.nodes import format1_counter
 from galdr.core.state import GameState, InventoryItem
 from galdr.core.turn import InputEvent, TurnResult
 from galdr.pkg.game import Game, load_game
@@ -273,8 +274,8 @@ def _snapshot(state: GameState) -> dict[str, Any]:
         "node": state.current_node_id,
         "hp": char.hp,
         "max_hp": char.max_hp,
-        "pressure": char.pressure,
-        "lo_trust": char.lo_trust,
+        "pressure": format1_counter(state, "pressure"),
+        "lo_trust": format1_counter(state, "lo_trust"),
         "inventory": [item.name for item in char.inventory],
         "time_of_day": state.world.time_of_day,
         "weather": state.world.weather,
@@ -477,17 +478,17 @@ def render_prompts(game: Game) -> dict[str, str]:
     engine = _engine(game)
     files: dict[str, str] = {}
     for node_id, node in game.scenario.nodes.items():
-        state = GameState(rng_seed=0)
-        state.character.name = CHARACTER_NAME
+        state = engine.create_session(CHARACTER_NAME, rng_seed=0)
         state.current_node_id = node_id
         files[f"prompts/{node_id}.txt"] = engine.system_prompt(node, state)
     return files
 
 
-def _variant_state(node_id: str, overrides: dict[str, Any]) -> GameState:
-    """Build a fresh session state with hand-set player context.
+def _variant_state(engine: GaldrEngine, node_id: str, overrides: dict[str, Any]) -> GameState:
+    """Start a session with hand-set player context.
 
     Args:
+        engine: The engine, which writes the game's start values.
         node_id: The node the session stands on.
         overrides: Any of ``pressure``, ``lo_trust``, ``hp``, ``inventory``
             (item names) and ``flags`` (key to value).
@@ -495,14 +496,12 @@ def _variant_state(node_id: str, overrides: dict[str, Any]) -> GameState:
     Returns:
         The prepared state.
     """
-    state = GameState(rng_seed=0)
-    state.character.name = CHARACTER_NAME
+    state = engine.create_session(CHARACTER_NAME, rng_seed=0)
     state.current_node_id = node_id
     char = state.character
-    if "pressure" in overrides:
-        char.pressure = overrides["pressure"]
-    if "lo_trust" in overrides:
-        char.lo_trust = overrides["lo_trust"]
+    for name in ("pressure", "lo_trust"):
+        if name in overrides:
+            state.variables[f"counter.{name}"] = overrides[name]
     if "hp" in overrides:
         char.hp = overrides["hp"]
     for name in overrides.get("inventory", ()):
@@ -530,7 +529,7 @@ def render_state_prompts(
     files: dict[str, str] = {}
     for node_id, name, overrides in variants:
         node = game.scenario.nodes[node_id]
-        state = _variant_state(node_id, overrides)
+        state = _variant_state(engine, node_id, overrides)
         files[f"prompts_state/{node_id}__{name}.txt"] = engine.system_prompt(node, state)
     return files
 

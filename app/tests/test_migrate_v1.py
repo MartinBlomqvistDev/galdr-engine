@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from galdr.cli import main
 from galdr.core.engine import GaldrEngine
+from galdr.core.nodes import format1_counter
 from galdr.core.turn import InputEvent
 from galdr.pkg.game import load_game
 from galdr.pkg.loader import PackageError
@@ -193,7 +194,9 @@ def test_the_migrated_package_is_the_same_scenario_for_the_engine(tmp_path):
         trace = [(t.path, t.effects, t.available_actions, t.checkpoint) for t in turns]
         char = state.character
         end = {
-            "counters": (char.pressure, char.lo_trust, char.hp),
+            "counters": (
+                format1_counter(state, "pressure"), format1_counter(state, "lo_trust"), char.hp
+            ),
             "weights": char.stat_accumulator,
             "items": [i.name for i in char.inventory],
             "flags": state.narrative_flags.flags,

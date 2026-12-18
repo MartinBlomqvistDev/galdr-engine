@@ -13,12 +13,10 @@ The gate never clamps. An effect that may go past a bound, such as ``add``,
 asks ``bounded`` first, which clamps or raises as the counter's
 ``overflow`` says, and then writes.
 
-Where a value is kept. Until the character's own counters leave it in
-step 5.4, the store keeps a few names where today's state already keeps
-them, so the frozen prompt and the goldens read the same values (decision
-18):
+Where a value is kept. Until the ruleset becomes a package (step 6), the
+store keeps a few names where today's state already keeps them, so the
+frozen prompt and the goldens read the same values (decision 18):
 
-- ``counter.pressure`` and ``counter.lo_trust`` on the character;
 - ``counter.vikt_<ability>``, an ability weight in tenths, in the
   character's weight accumulator, which holds today's floats (3 is 0.3);
 - ``counter.besok_<location>``, a visit count, in the world's locations,
@@ -27,13 +25,14 @@ them, so the frozen prompt and the goldens read the same values (decision
 - every other true-or-false and enum flag in the session's narrative flags.
 
 Every other variable, text and actor flags and every other counter, is
-kept in the session's ``variables``.
+kept in the session's ``variables``. The legacy composer reads
+``counter.pressure`` and ``counter.lo_trust`` there, the names format 1
+gives its two counters.
 
-Start values. ``start`` writes each counter's ``start`` and each text and
-actor flag's ``default``. A true-or-false or enum flag starts unset, as a
-format 1 flag does, until declared defaults are played behind a legacy
-choice in step 5.4: ``read`` gives ``UNSET`` for it, and a condition that
-reads it does not hold.
+Start values. ``start`` writes each counter's ``start`` and each flag's
+``default``. With ``flag_start: legacy_unset`` a true-or-false or enum flag
+starts unset instead, as a format 1 flag does: ``read`` gives ``UNSET`` for
+it, and a condition that reads it does not hold.
 
 Renderings. ``renderings`` gives what the narrator is told about the state:
 the text for each flag's value and the first band of each counter whose
@@ -51,7 +50,6 @@ from galdr.core.state import Ability, GameState
 from galdr.pkg.schemas import Counter, Flag, PartyFile, StateFile
 
 __all__ = [
-    "LEGACY_COUNTERS",
     "TIME_FLAG",
     "UNSET",
     "VISIT_PREFIX",
@@ -61,12 +59,6 @@ __all__ = [
     "StoreError",
 ]
 
-# The counters today's character keeps, with the start, lowest and highest
-# value its state code has. A package declares them with these bounds.
-LEGACY_COUNTERS: dict[str, tuple[int, int, int]] = {
-    "pressure": (0, 0, 10),
-    "lo_trust": (3, 0, 5),
-}
 # Counter prefixes kept where today's state keeps them: ability weights in
 # tenths, and visits.
 WEIGHT_PREFIX = "vikt_"
@@ -136,13 +128,6 @@ def _time_slot() -> _Slot:
     return _Slot(lambda state: state.world.time_of_day, write)
 
 
-def _character_slot(name: str) -> _Slot:
-    def write(state: GameState, value: Any) -> None:
-        setattr(state.character, name, value)
-
-    return _Slot(lambda state: getattr(state.character, name), write)
-
-
 def _weight_slot(ability: str) -> _Slot:
     def read(state: GameState) -> int:
         return round(state.character.stat_accumulator.get(ability, 0.0) * WEIGHT_SCALE)
@@ -185,9 +170,7 @@ class StateStore:
         party: Its ``party.yaml``, if it has one; actor flags hold its ids.
 
     Raises:
-        StoreError: A counter kept on today's character is declared with
-            other bounds than today's (``store.bounds``), or a weight names
-            no ability (``store.undeclared``).
+        StoreError: A weight names no ability (``store.undeclared``).
     """
 
     def __init__(self, state: StateFile, party: PartyFile | None = None) -> None:
@@ -206,15 +189,7 @@ class StateStore:
                 self._slots[path] = _variable_slot(path)
         for name, counter in state.counters.items():
             path = f"counter.{name}"
-            if name in LEGACY_COUNTERS:
-                start, low, high = LEGACY_COUNTERS[name]
-                if (counter.start, counter.min, counter.max) != (start, low, high):
-                    raise StoreError("store.bounds", path, (
-                        f"today's character keeps it with start {start}, min {low} and max "
-                        f"{high} until step 5.4"
-                    ))
-                self._slots[path] = _character_slot(name)
-            elif name.startswith(WEIGHT_PREFIX):
+            if name.startswith(WEIGHT_PREFIX):
                 ability = _ability(name.removeprefix(WEIGHT_PREFIX))
                 if ability is None:
                     raise StoreError("store.undeclared", path, "names no ability")
@@ -240,19 +215,21 @@ class StateStore:
     def start(self, state: GameState) -> None:
         """Write every start value into a new session.
 
-        A counter starts at its ``start``, and a text or actor flag at its
-        ``default``. A true-or-false or enum flag stays unset.
+        A counter starts at its ``start`` and a flag at its ``default``, an
+        actor flag at ``none``. Under ``flag_start: legacy_unset`` a
+        true-or-false or enum flag stays unset.
 
         Args:
             state: The new session.
         """
         for path, counter in self._counters.items():
             self.write(state, path, counter.start)
+        unset = self.declared.flag_start == "legacy_unset"
         for path, flag in self._flags.items():
-            if flag.type == "text":
-                self.write(state, path, flag.default)
-            elif flag.type == "actor":
+            if flag.type == "actor":
                 self.write(state, path, None)
+            elif flag.type == "text" or not unset:
+                self.write(state, path, flag.default)
 
     def read(self, state: GameState, name: str) -> Any:
         """The value of a declared variable, or ``UNSET`` for a flag nothing has set.

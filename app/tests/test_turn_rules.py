@@ -733,7 +733,7 @@ def test_failure_consequences_are_applied_and_clamped_through_the_engine():
     assert result.dice is not None and not result.dice.success
     assert state.current_node_id == "ledge"
     assert state.character.hp == 0
-    assert state.character.pressure == 10
+    assert state.variables["counter.pressure"] == 10
     assert state.narrative_flags.get_flag("climbed") is None
     assert result.available_actions == [{"id": "rest", "label": "Rest"}]
 

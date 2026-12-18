@@ -643,6 +643,15 @@ class StateFile(StrictModel):
     schema_: Literal["galdr/state@2"] = Field(alias="schema", description="Always `galdr/state@2`.")
     counters: dict[Id, Counter] = Field(default_factory=dict, description="Counters by id.")
     flags: dict[Id, Flag] = Field(default_factory=dict, description="Flags by id.")
+    flag_start: Literal["default", "legacy_unset"] = Field(
+        default="default",
+        description=(
+            "`default`: each true-or-false and enum flag starts at its `default`. "
+            "`legacy_unset`: they start unset, as format 1's flags did, so `flag.x` and "
+            "`not flag.x` both fail until the flag is set; a migrated game keeps this until "
+            "its dramatist approves the start values (decision 18)."
+        ),
+    )
     hooks: Hooks = Field(default_factory=Hooks, description="Effects at fixed moments.")
 
     @model_validator(mode="after")

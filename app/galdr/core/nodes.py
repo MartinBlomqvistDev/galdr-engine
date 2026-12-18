@@ -20,6 +20,46 @@ from galdr.pkg.schemas import Sources
 
 
 # ---------------------------------------------------------------------------
+# Format 1 counters
+# ---------------------------------------------------------------------------
+
+# The two counters format 1 knows by name, with their start, lowest and
+# highest values: physiological pressure and the companion's trust. They live
+# in the session's ``variables`` as ``counter.<name>``, where a game package
+# keeps its declared counters, so the legacy composer reads them the same way
+# whether the game was loaded from a scenario file or from a package.
+#
+# The engine enforces neither the collapse at pressure 10 nor the companion's
+# departure at trust 0. The legacy prompt asks the narrator to play the
+# collapse (MODELL-09); triggers in a package enforce both from step 7.4.
+FORMAT1_COUNTERS: dict[str, tuple[int, int, int]] = {
+    "pressure": (0, 0, 10),
+    "lo_trust": (3, 0, 5),
+}
+
+
+def format1_counter(state: GameState, name: str) -> int:
+    """A format 1 counter's value: the last one written, else its start.
+
+    Args:
+        state: The session state.
+        name: ``pressure`` or ``lo_trust``.
+
+    Returns:
+        The value.
+    """
+    return state.variables.get(f"counter.{name}", FORMAT1_COUNTERS[name][0])
+
+
+def _add_to_format1_counter(state: GameState, name: str, amount: int) -> int:
+    """Add to a format 1 counter, kept within its bounds, and return the new value."""
+    _, low, high = FORMAT1_COUNTERS[name]
+    value = max(low, min(high, format1_counter(state, name) + amount))
+    state.variables[f"counter.{name}"] = value
+    return value
+
+
+# ---------------------------------------------------------------------------
 # Conditions — determine if a transition or action is available
 # ---------------------------------------------------------------------------
 
@@ -86,14 +126,14 @@ class Condition(BaseModel):
                     return False
                 return True
             case "lo_trust":
-                trust = state.character.lo_trust
+                trust = format1_counter(state, "lo_trust")
                 if self.min is not None and trust < self.min:
                     return False
                 if self.max is not None and trust > self.max:
                     return False
                 return True
             case "pressure":
-                p = state.character.pressure
+                p = format1_counter(state, "pressure")
                 if self.min is not None and p < self.min:
                     return False
                 if self.max is not None and p > self.max:
@@ -213,17 +253,11 @@ class Consequence(BaseModel):
                     kind="hp_gained" if self.amount > 0 else "hp_lost",
                     slots={"amount": abs(self.amount), "now": state.character.hp},
                 )
-            case "modify_pressure":
-                state.character.pressure = max(0, min(10, state.character.pressure + self.amount))
+            case "modify_pressure" | "modify_lo_trust":
+                name = self.type.removeprefix("modify_")
                 return EffectEvent(
                     kind="counter_raised" if self.amount > 0 else "counter_lowered",
-                    slots={"name": "pressure", "now": state.character.pressure},
-                )
-            case "modify_lo_trust":
-                state.character.lo_trust = max(0, min(5, state.character.lo_trust + self.amount))
-                return EffectEvent(
-                    kind="counter_raised" if self.amount > 0 else "counter_lowered",
-                    slots={"name": "lo_trust", "now": state.character.lo_trust},
+                    slots={"name": name, "now": _add_to_format1_counter(state, name, self.amount)},
                 )
             case "set_weather":
                 state.world.weather = str(self.value)

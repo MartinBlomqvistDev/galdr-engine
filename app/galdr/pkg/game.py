@@ -20,8 +20,9 @@ only what this engine version cannot play yet:
 
 - a ruleset other than ``galdr-classic@1.0.0``, or ruleset options (the
   ruleset package comes in step 6);
-- counters kept on today's character with other bounds, and the time of day
-  with another start, until step 5.4 (``galdr.rules.store``);
+- a time of day that is not an enum, or, under ``flag_start:
+  legacy_unset``, that does not start as today's world does
+  (``galdr.rules.store``);
 - hooks and triggers (step 7.4) and ``reads`` (the save files of step 7.2);
 - an action that asks for confirmation (step 7.4);
 - a check other than ``skill_check`` with an ability and a ``dc``, skills
@@ -241,9 +242,13 @@ class _View:
         except StoreError as exc:
             self.refuse("state.yaml", str(exc))
         time_flag = state.flags.get(TIME_FLAG)
-        if time_flag is not None and (time_flag.type != "enum" or time_flag.default != START_TIME):
-            self.refuse("state.yaml", f"flag.{TIME_FLAG} is the world's time of day, an enum "
-                        f"that starts as '{START_TIME}' until step 5.4")
+        if time_flag is not None and time_flag.type != "enum":
+            self.refuse("state.yaml", f"flag.{TIME_FLAG} is the world's time of day, an enum")
+        elif (time_flag is not None and state.flag_start == "legacy_unset"
+              and time_flag.default != START_TIME):
+            self.refuse("state.yaml", f"flag.{TIME_FLAG} is the world's time of day, which "
+                        f"starts as '{START_TIME}' under flag_start: legacy_unset; give the "
+                        "flag that default")
         if state.hooks.on_session_start or state.hooks.on_scene_enter or state.hooks.after_turn:
             self.refuse("state.yaml", "hooks are played with triggers in step 7.4")
         for member_id, member in self.compiled.cast.members.items():

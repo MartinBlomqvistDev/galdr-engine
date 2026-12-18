@@ -50,3 +50,6 @@ flags:
   read_lo_face: {type: bool, default: false}
   prologue_complete: {type: bool, default: false}
   time_of_day: {type: enum, values: [morning, dawn], default: morning}
+# The flags start unset, as in format 1, until the dramatist approves their
+# defaults (decision 18).
+flag_start: legacy_unset

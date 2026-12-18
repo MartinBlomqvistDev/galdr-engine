@@ -161,6 +161,7 @@ The engine's turn rules for this game (decision 17).
 | `schema` | `galdr/state@2` | required | Always `galdr/state@2`. |
 | `counters` | map from id to [Counter] | empty | Counters by id. |
 | `flags` | map from id to [Flag] | empty | Flags by id. |
+| `flag_start` | `default` or `legacy_unset` | `default` | `default`: each true-or-false and enum flag starts at its `default`. `legacy_unset`: they start unset, as format 1's flags did, so `flag.x` and `not flag.x` both fail until the flag is set; a migrated game keeps this until its dramatist approves the start values (decision 18). |
 | `hooks` | [Hooks] | see the model | Effects at fixed moments. |
 
 ### Band

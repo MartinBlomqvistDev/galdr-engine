@@ -106,6 +106,23 @@ class PackageRules:
         }
         return [action for action in node.actions if action.id in offered]
 
+    def renderings(self, state: GameState, node_id: str) -> list[str]:
+        """What the narrator may be told about the state, for a session on a node.
+
+        A flag is said only through its narrator text, never by its key, and
+        a counter through the first band whose ``when`` holds (MODELL-17).
+        The composer reads these from step 7.4.
+
+        Args:
+            state: The session.
+            node_id: The node it stands on.
+
+        Returns:
+            The texts, in declaration order.
+        """
+        ctx = self.context(state, node_id)
+        return self.book.store.renderings(state, lambda when: ctx.holds(when, Frame(STATE)))
+
     def can_enter(self, state: GameState, node_id: str) -> bool:
         """Whether a node's scene lets the session in."""
         ctx = self.context(state, node_id)

@@ -12,7 +12,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field, ConfigDict, PrivateAttr
+from pydantic import BaseModel, Field, ConfigDict, PrivateAttr, model_validator
 
 
 # ---------------------------------------------------------------------------
@@ -52,24 +52,18 @@ class InventoryItem(BaseModel):
 
 
 class Character(BaseModel):
-    """Player character: stats, inventory, backstory."""
+    """Player character: name, ability scores, hit points and inventory.
+
+    A game's own counters are not kept here: they are the session's
+    ``variables``, as the game declares them (``galdr.core.nodes`` names the
+    two that format 1 knows).
+    """
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     name: str = "Traveler"
     stats: CharacterStats = Field(default_factory=CharacterStats)
     hp: int = Field(default=20, ge=0)
     max_hp: int = 20
-    level: int = 1
     inventory: list[InventoryItem] = Field(default_factory=list)
-    personality_traits: list[str] = Field(default_factory=list)
-    backstory: str = ""
-    # Physiological stress — tracks cumulative heat, noise, fatigue, injury shock.
-    # Range 0–10. Injected into the system prompt to shift narrator register.
-    # 0-3: normal. 4-6: narrator harsher, shorter. 7-9: disorientation.
-    # 10: forced node (blackout / collapse) — engine enforces this.
-    pressure: int = Field(default=0, ge=0, le=10)
-    # Companion trust: 0 = the companion has left or is hostile, 5 = full bond.
-    # Default 3 (neutral). Falls to 0 triggers the companion's silent departure.
-    lo_trust: int = Field(default=3, ge=0, le=5)
     # Diegetic stat accumulator: weighted by player actions during the prologue.
     # Crystallized into CharacterStats at the designated crystallization node.
     stat_accumulator: dict[str, float] = Field(default_factory=dict)
@@ -114,14 +108,10 @@ class LocationState(BaseModel):
     name: str
     visited: bool = False
     visit_count: int = 0
-    discovered_secrets: list[str] = Field(default_factory=list)
-    npcs_met: list[str] = Field(default_factory=list)
 
 
 class WorldState(BaseModel):
     locations: dict[str, LocationState] = Field(default_factory=dict)
-    global_flags: dict[str, Any] = Field(default_factory=dict)
-    quest_log: list[str] = Field(default_factory=list)
     time_of_day: str = "morning"
     weather: str = "clear"
 
@@ -180,8 +170,9 @@ class GameState(BaseModel):
     # signal only reads the scene instead of running on_enter again.
     started: bool = False
     narrative_flags: NarrativeFlags = Field(default_factory=NarrativeFlags)
-    # A game package's declared variables that today's state has no field
-    # for, by name such as ``counter.heat``; the state store writes them.
+    # A game's counters and the flags today's state has no field for, by name
+    # such as ``counter.heat``: a package's as the state store writes them,
+    # and format 1's two counters.
     variables: dict[str, Any] = Field(default_factory=dict)
     dialog_history: list[DialogEntry] = Field(default_factory=list)
 
@@ -197,6 +188,24 @@ class GameState(BaseModel):
     # Dice seed. None means an unseeded RNG (fresh entropy each session).
     rng_seed: int | None = None
     _rng: random.Random | None = PrivateAttr(default=None)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _counters_off_the_character(cls, data: Any) -> Any:
+        """Move the counters an older save keeps on the character into ``variables``.
+
+        Saves written before the counters left the character hold
+        ``pressure`` and ``lo_trust`` there; a value already in ``variables``
+        wins.
+        """
+        if not isinstance(data, dict) or not isinstance(data.get("character"), dict):
+            return data
+        character = dict(data["character"])
+        variables = dict(data.get("variables") or {})
+        for name in ("pressure", "lo_trust"):
+            if name in character:
+                variables.setdefault(f"counter.{name}", character.pop(name))
+        return {**data, "character": character, "variables": variables}
 
     @property
     def rng(self) -> random.Random:

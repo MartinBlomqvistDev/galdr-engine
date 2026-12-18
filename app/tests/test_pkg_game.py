@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from galdr.core.engine import GaldrEngine
+from galdr.core.state import Character
 from galdr.core.turn import InputEvent
 from galdr.pkg.compiler import compile_package, write_compiled
 from galdr.pkg.game import Game, load_game
@@ -33,6 +34,7 @@ flags:
   sett: {type: bool, default: false}
   dorr: {type: enum, values: [unset, oppen, stangd], default: unset}
   time_of_day: {type: enum, values: [morning, dawn], default: morning}
+flag_start: legacy_unset
 """
 
 START = """\
@@ -192,7 +194,7 @@ def test_the_engine_plays_a_package_from_start_to_checkpoint(tmp_path):
     state = engine.create_session(rng_seed=1)
     state.narrative_flags.set_flag("dorr", "stangd")
     asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
-    assert state.world.time_of_day == "dawn" and state.character.pressure == 1
+    assert state.world.time_of_day == "dawn" and state.variables["counter.pressure"] == 1
     assert state.world.locations["hallen"].visit_count == 1
     for seed in range(40):
         state.rng_seed, state._rng = seed, None
@@ -305,21 +307,38 @@ def test_what_this_version_cannot_play_is_refused_with_its_file(tmp_path, scene,
     assert issues[0].file == "scenes/kvall1/start.yaml" and message in issues[0].message
 
 
-def test_counters_on_todays_character_keep_its_bounds_and_others_are_declared_state(tmp_path):
-    state = STATE.replace("lo_trust: {start: 3,", "lo_trust: {start: 2,").replace(
-        "counters:\n", "counters:\n  forsok: {start: 0, min: 0, max: 3}\n"
+def test_every_counter_is_declared_state_with_its_own_bounds(tmp_path):
+    declared = STATE.replace(
+        "lo_trust: {start: 3, min: 0, max: 5}", "lo_trust: {start: 2, min: 1, max: 9}"
     )
     package = _package(tmp_path, {
-        "state.yaml": state,
+        "state.yaml": declared,
         "scenes/kvall1/start.yaml": "schema: galdr/scene@2\nid: start\ntitle: Hallen\n",
     })
+    game = load_game(package)
+    ai = MockAIService()
+    engine = GaldrEngine(game.scenario, ai, ai, package=game.package)
+    state = engine.create_session(rng_seed=1)
+    assert state.variables["counter.lo_trust"] == 2
+    assert "lo_trust" not in Character.model_fields and "pressure" not in Character.model_fields
+
+
+def test_the_time_of_day_starts_at_its_default_unless_the_flags_start_unset(tmp_path):
+    dawn = STATE.replace("values: [morning, dawn], default: morning", "values: [morning, dawn], default: dawn")
+    scene = {"scenes/kvall1/start.yaml": "schema: galdr/scene@2\nid: start\ntitle: Hallen\n"}
     with pytest.raises(PackageError) as excinfo:
-        load_game(package)
+        load_game(_package(tmp_path / "unset", {"state.yaml": dawn, **scene}))
     message = (
-        "counter.lo_trust: today's character keeps it with start 3, min 0 and max 5 until "
-        "step 5.4"
+        "flag.time_of_day is the world's time of day, which starts as 'morning' under "
+        "flag_start: legacy_unset; give the flag that default"
     )
     assert [(i.file, i.message) for i in excinfo.value.issues] == [("state.yaml", message)]
+    declared = dawn.replace("flag_start: legacy_unset\n", "")
+    game = load_game(_package(tmp_path / "default", {"state.yaml": declared, **scene}))
+    ai = MockAIService()
+    engine = GaldrEngine(game.scenario, ai, ai, package=game.package)
+    state = engine.create_session(rng_seed=1)
+    assert state.world.time_of_day == "dawn" and state.narrative_flags.flags["sett"] is False
 
 
 def test_text_flags_are_declared_state_and_reads_wait_for_save_files(tmp_path):
@@ -328,7 +347,7 @@ def test_text_flags_are_declared_state_and_reads_wait_for_save_files(tmp_path):
         (SKELETON / "game.yaml").read_text(encoding="utf-8").replace("id: skeleton", "id: andra"),
         encoding="utf-8",
     )
-    state = STATE + "  namn: {type: text, default: ''}\n"
+    state = STATE.replace("flag_start:", "  namn: {type: text, default: ''}\nflag_start:")
     package = _package(tmp_path, {
         "state.yaml": state,
         "scenes/kvall1/start.yaml": "schema: galdr/scene@2\nid: start\ntitle: Hallen\n",
