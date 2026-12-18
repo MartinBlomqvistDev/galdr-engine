@@ -1,0 +1,450 @@
+"""Every GEL expression in a game package, type-checked against its declarations.
+
+``declarations`` turns a package's state, party, cast and scenes, and the
+exported state of the packages it reads, into what an expression can read
+(``galdr.expr.typecheck.Declarations``):
+
+- ``flag.<id>``: ``bool``, an enum of its values, ``text`` (marked when it
+  holds player text) or an actor id; ``counter.<id>``: a whole number;
+- ``scene.id`` and ``scene.player_turns``, the scene the players are in and
+  their turns in it;
+- ``check.odds_permille`` (0 to 1000) and ``check.band`` after a check
+  (decision 33); the band ids come from the ruleset, so until rulesets are
+  packages ``check.band`` has no values;
+- ``memory.<package>.<name>`` for every exported flag and counter of a
+  package named under ``reads``, with its marks, and
+  ``memory.<package>.played`` (decision 39);
+- ``party``, the player characters; the ids of the scenes (``evening/scene``),
+  the cast and the player characters; every actor's and cast member's
+  ``name``.
+
+``check_expressions`` walks every place an expression stands and checks it
+with the names that place has and the sink its value goes to:
+
+======================================  ==========================  =========
+Where                                   Names                       Sink
+======================================  ==========================  =========
+renderings: a band's ``when``           state                       model
+``{{ }}`` in a rendering, the game's    state                       model
+direction, a cast member's
+``direction`` and ``cover``, a scene's
+``direction``, an action's ``label``,
+``examples`` and ``narration``, a
+``direct`` effect
+``{{ }}`` in an ``opening``, a          as the effect               spoken
+``line`` effect, a ``save`` line
+``enter_when``, a trigger's ``when``,   state                       branch
+``on_enter``, hooks
+``available_when``, ``advantage_when``  state, ``speaker``,          branch
+and ``disadvantage_when``, ``do``       ``actor``, ``addressee``
+an action's ``outcomes``                as ``do``, and ``check.``   branch
+======================================  ==========================  =========
+
+Inside effects, ``if`` is a condition, a ``roll``'s ``plus`` and an ``add``
+amount are whole numbers, and a ``set`` value is the variable's literal
+value (true or false, an enum value, a whole number) or else an expression
+of the variable's type. A value carries its marks into the variable only
+when the variable has them (``check_assignment``). A ``roll`` names its
+result for the effects after it in the same list, as ``name.total`` (gap
+12); the name may not take a namespace's, a collection's, a context name's
+or a name already bound.
+
+The ``{{ }}`` holes are only checked here; rendering them comes with the
+template engine (plan, step 5.2).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from galdr.expr.lexer import ExprError
+from galdr.expr.parser import template_expressions
+from galdr.expr.typecheck import (
+    BOOL,
+    INT,
+    TEXT,
+    Checked,
+    Decl,
+    Declarations,
+    GelType,
+    Scope,
+    Sink,
+    check_assignment,
+    check_expression,
+    enum_of,
+    id_of,
+    list_of,
+    record_of,
+)
+from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc
+from galdr.pkg.schemas import (
+    ID_PATTERN,
+    Action,
+    CastFile,
+    Counter,
+    Effect,
+    Flag,
+    GameFile,
+    PartyFile,
+    SceneFile,
+    StateFile,
+)
+
+__all__ = [
+    "ACTION",
+    "OUTCOME",
+    "STATE",
+    "Site",
+    "check_expressions",
+    "declarations",
+    "is_literal_value",
+    "memory_declarations",
+    "scope_for",
+]
+
+# The namespaces each place reads, and the context names it binds.
+STATE = "state"
+ACTION = "action"
+OUTCOME = "outcome"
+_GLOBAL = frozenset({"flag", "counter", "scene", "memory"})
+
+ROLL = Decl(type=record_of("roll"))
+
+_ISSUE_CODES = {
+    "expr.type": "err.type_mismatch",
+    "expr.name": "err.unknown_ref",
+    "expr.value_unknown": "err.unknown_ref",
+    "expr.secret": "err.secret",
+    "expr.player_text": "err.player_text",
+    "expr.shadow": "err.shadow",
+}
+
+
+def flag_decl(name: str, flag: Flag) -> Decl:
+    """The declaration of ``flag.<name>``."""
+    if flag.type == "bool":
+        kind = BOOL
+    elif flag.type == "enum":
+        kind = enum_of(flag.values, f"flag.{name}")
+    elif flag.type == "text":
+        kind = TEXT
+    else:
+        kind = id_of("actor")
+    return Decl(type=kind, secret=flag.secret, player_text=flag.player_text,
+                max_words=flag.max_words)
+
+
+def counter_decl(counter: Counter) -> Decl:
+    """The declaration of a counter."""
+    return Decl(type=INT, secret=counter.secret, low=counter.min, high=counter.max)
+
+
+def memory_declarations(package: str, state: StateFile) -> tuple[dict[str, Decl], tuple[str, ...]]:
+    """What a reading package may read of an exporting package (decision 39).
+
+    Args:
+        package: The exporting package's id.
+        state: Its ``state.yaml``.
+
+    Returns:
+        The declarations under ``memory.<package>.``, and the paths of what
+        it declares without exporting.
+    """
+    prefix = f"memory.{package}."
+    decls: dict[str, Decl] = {f"{prefix}played": Decl(type=BOOL)}
+    hidden: list[str] = []
+    for name, flag in state.flags.items():
+        decl = flag_decl(name, flag)
+        if decl.type.kind == "enum":
+            decl = decl.model_copy(update={"type": enum_of(flag.values, f"{prefix}{name}")})
+        if flag.export:
+            decls[f"{prefix}{name}"] = decl
+        else:
+            hidden.append(f"{prefix}{name}")
+    for name, counter in state.counters.items():
+        if counter.export:
+            decls[f"{prefix}{name}"] = counter_decl(counter)
+        else:
+            hidden.append(f"{prefix}{name}")
+    return decls, tuple(hidden)
+
+
+def declarations(
+    state: StateFile,
+    party: PartyFile | None,
+    cast: CastFile,
+    scene_refs: list[str],
+    reads: dict[str, StateFile],
+) -> Declarations:
+    """Everything an expression in this package can read.
+
+    Args:
+        state: The package's ``state.yaml``.
+        party: Its ``party.yaml``, if it has one.
+        cast: Its ``cast.yaml``.
+        scene_refs: Its scenes as ``evening/scene``.
+        reads: The ``state.yaml`` of each package it reads, by id.
+
+    Returns:
+        The declarations.
+    """
+    actor = id_of("actor")
+    variables: dict[str, Decl] = {
+        "scene.id": Decl(type=id_of("scene")),
+        "scene.player_turns": Decl(type=INT, low=0),
+        "check.odds_permille": Decl(type=INT, low=0, high=1000),
+        "check.band": Decl(type=enum_of((), "check.band")),
+        "party": Decl(type=list_of(actor)),
+    }
+    for name, flag in state.flags.items():
+        variables[f"flag.{name}"] = flag_decl(name, flag)
+    for name, counter in state.counters.items():
+        variables[f"counter.{name}"] = counter_decl(counter)
+    unexported: list[str] = []
+    for package, read in sorted(reads.items()):
+        decls, hidden = memory_declarations(package, read)
+        variables.update(decls)
+        unexported.extend(hidden)
+    pcs = tuple(party.pcs) if party is not None else ()
+    return Declarations(
+        variables=variables,
+        ids={"scene": tuple(sorted(scene_refs)), "cast": tuple(cast.members), "actor": pcs},
+        fields={
+            "actor": {"name": Decl(type=TEXT)},
+            "cast": {"name": Decl(type=TEXT)},
+            "roll": {"total": Decl(type=INT)},
+        },
+        unexported=tuple(unexported),
+    )
+
+
+def scope_for(decls: Declarations, place: str) -> Scope:
+    """The names an expression reads at a kind of place: state, action or outcome."""
+    if place == STATE:
+        return Scope(decls, _GLOBAL)
+    readable = _GLOBAL | {"check"} if place == OUTCOME else _GLOBAL
+    scope = Scope(decls, readable)
+    for name, kind in (("speaker", "actor"), ("actor", "actor"), ("addressee", "cast")):
+        scope = scope.bind_context(name, Decl(type=id_of(kind)))
+    return scope
+
+
+def is_literal_value(decl: Decl, value: Any) -> bool:
+    """Whether a ``set`` value is the variable's literal rather than an expression.
+
+    True or false, a whole number and a bare id for a bool or enum flag are
+    literals; the compiler checks them against the variable's type. Text
+    for a text or actor flag or a counter, and any other text, is an
+    expression.
+    """
+    if not isinstance(value, str):
+        return True
+    return decl.type.kind in ("bool", "enum") and re.fullmatch(ID_PATTERN, value) is not None
+
+
+@dataclass(frozen=True)
+class Site:
+    """One checked expression and where it stands.
+
+    Attributes:
+        file: The file, relative to the package.
+        path: Its position in the file.
+        line: Its line, or None.
+        source: The expression as written.
+        checked: The checked expression.
+    """
+
+    file: str
+    path: DataPath
+    line: int | None
+    source: str
+    checked: Checked
+
+
+@dataclass
+class _Walker:
+    decls: Declarations
+    sites: list[Site] = field(default_factory=list)
+    issues: list[PackageIssue] = field(default_factory=list)
+
+    def scope(self, place: str, rolls: tuple[str, ...] = ()) -> Scope:
+        scope = scope_for(self.decls, place)
+        for name in rolls:
+            scope = scope.bind_local(name, ROLL)
+        return scope
+
+    def report(self, doc: SourceDoc, path: DataPath, source: str, exc: ExprError,
+               field_name: str) -> None:
+        where = "" if exc.column is None else f"column {exc.column}: "
+        self.issues.append(PackageIssue(
+            code=_ISSUE_CODES.get(exc.code, "err.expression"),
+            file=doc.file,
+            line=doc.line_of(path),
+            message=f"{field_name} '{source.strip()}': {where}{exc.message}",
+            suggestion=exc.suggestion,
+        ))
+
+    def expression(self, doc: SourceDoc, path: DataPath, source: str, place: str,
+                   expected: GelType | None, sink: Sink, rolls: tuple[str, ...] = ()) -> None:
+        try:
+            checked = check_expression(source, self.scope(place, rolls), expected, sink)
+        except ExprError as exc:
+            self.report(doc, path, source, exc, str(path[-1]))
+            return
+        self.sites.append(Site(doc.file, path, doc.line_of(path), source, checked))
+
+    def condition(self, doc: SourceDoc, path: DataPath, source: str | None, place: str,
+                  sink: Sink = Sink.BRANCH, rolls: tuple[str, ...] = ()) -> None:
+        if source is not None:
+            self.expression(doc, path, source, place, BOOL, sink, rolls)
+
+    def templates(self, doc: SourceDoc, path: DataPath, text: str | None, place: str,
+                  sink: Sink, rolls: tuple[str, ...] = ()) -> None:
+        if not text:
+            return
+        try:
+            holes = template_expressions(text)
+        except ExprError as exc:
+            self.report(doc, path, text, exc, "the template")
+            return
+        for _, source in holes:
+            self.expression(doc, path, source, place, None, sink, rolls)
+
+    def assignment(self, doc: SourceDoc, path: DataPath, target: str, source: str,
+                   place: str, rolls: tuple[str, ...]) -> None:
+        decl = self.decls.variables.get(target)
+        if decl is None:
+            return  # the compiler reports an undeclared variable
+        try:
+            checked = check_assignment(target, decl, source, self.scope(place, rolls))
+        except ExprError as exc:
+            self.report(doc, path, source, exc, target)
+            return
+        self.sites.append(Site(doc.file, path, doc.line_of(path), source, checked))
+
+    def effects(self, doc: SourceDoc, effects: list[Effect], path: DataPath, place: str,
+                rolls: tuple[str, ...] = ()) -> None:
+        for index, effect in enumerate(effects):
+            here = (*path, index)
+            for target, value in (effect.set or {}).items():
+                decl = self.decls.variables.get(target)
+                if decl is not None and not is_literal_value(decl, value):
+                    self.assignment(doc, (*here, "set", target), target, value, place, rolls)
+            for target, amount in (effect.add or {}).items():
+                if isinstance(amount, str):
+                    self.assignment(doc, (*here, "add", target), target, amount, place, rolls)
+            if effect.if_ is not None:
+                self.condition(doc, (*here, "if"), effect.if_, place, rolls=rolls)
+                self.effects(doc, effect.then or [], (*here, "then"), place, rolls)
+                self.effects(doc, effect.else_ or [], (*here, "else"), place, rolls)
+            if effect.line is not None:
+                self.templates(doc, (*here, "line", "text"), effect.line.text, place, Sink.SPOKEN,
+                               rolls)
+            if effect.save is not None:
+                self.templates(doc, (*here, "save", "line"), effect.save.line, place, Sink.SPOKEN,
+                               rolls)
+            if effect.direct is not None:
+                self.templates(doc, (*here, "direct", "text"), effect.direct.text, place,
+                               Sink.MODEL, rolls)
+            if effect.roll is not None:
+                roll = effect.roll
+                if isinstance(roll.plus, str):
+                    self.expression(doc, (*here, "roll", "plus"), roll.plus, place, INT,
+                                    Sink.BRANCH, rolls)
+                try:
+                    self.scope(place, (*rolls, roll.name))
+                except ExprError as exc:
+                    self.report(doc, (*here, "roll", "name"), roll.name, exc, "name")
+                else:
+                    rolls = (*rolls, roll.name)
+
+    def action(self, doc: SourceDoc, action: Action, path: DataPath) -> None:
+        self.templates(doc, (*path, "label"), action.label, ACTION, Sink.MODEL)
+        for index, example in enumerate(action.examples):
+            self.templates(doc, (*path, "examples", index), example, ACTION, Sink.MODEL)
+        self.templates(doc, (*path, "narration"), action.narration, ACTION, Sink.MODEL)
+        self.condition(doc, (*path, "available_when"), action.available_when, ACTION)
+        if action.check is not None:
+            check = action.check
+            self.condition(doc, (*path, "check", "advantage_when"), check.advantage_when, ACTION)
+            self.condition(doc, (*path, "check", "disadvantage_when"), check.disadvantage_when,
+                           ACTION)
+        self.effects(doc, action.do, (*path, "do"), ACTION)
+        for tier, effects in action.outcomes.items():
+            self.effects(doc, effects, (*path, "outcomes", tier), OUTCOME)
+
+    def scene(self, doc: SourceDoc, scene: SceneFile) -> None:
+        self.templates(doc, ("direction",), scene.direction, STATE, Sink.MODEL)
+        for index, segment in enumerate(scene.opening):
+            for speaker, text in segment.items():
+                self.templates(doc, ("opening", index, speaker), text, STATE, Sink.SPOKEN)
+        self.condition(doc, ("enter_when",), scene.enter_when, STATE)
+        self.effects(doc, scene.on_enter, ("on_enter",), STATE)
+        for index, action in enumerate(scene.actions):
+            self.action(doc, action, ("actions", index))
+        for index, trigger in enumerate(scene.triggers):
+            self.condition(doc, ("triggers", index, "when"), trigger.when, STATE)
+            self.effects(doc, trigger.do, ("triggers", index, "do"), STATE)
+
+    def state(self, doc: SourceDoc, state: StateFile) -> None:
+        for name, flag in state.flags.items():
+            if isinstance(flag.narrator, dict):
+                for value, text in flag.narrator.items():
+                    path = ("flags", name, "narrator", value)
+                    self.templates(doc, path, text, STATE, Sink.MODEL)
+        for name, counter in state.counters.items():
+            if counter.narrator == "hidden":
+                continue
+            for index, band in enumerate(counter.narrator.bands):
+                path = ("counters", name, "narrator", "bands", index)
+                self.condition(doc, (*path, "when"), band.when, STATE, Sink.MODEL)
+                self.templates(doc, (*path, "text"), band.text, STATE, Sink.MODEL)
+        for hook in ("on_session_start", "on_scene_enter", "after_turn"):
+            self.effects(doc, getattr(state.hooks, hook), ("hooks", hook), STATE)
+
+    def game(self, doc: SourceDoc, game: GameFile) -> None:
+        self.templates(doc, ("direction", "identity"), game.direction.identity, STATE, Sink.MODEL)
+        for index, rule in enumerate(game.direction.rules):
+            self.templates(doc, ("direction", "rules", index), rule, STATE, Sink.MODEL)
+
+    def cast(self, doc: SourceDoc, cast: CastFile) -> None:
+        for member_id, member in cast.members.items():
+            self.templates(doc, (member_id, "direction"), member.direction, STATE, Sink.MODEL)
+            self.templates(doc, (member_id, "cover"), member.cover, STATE, Sink.MODEL)
+
+
+def check_expressions(
+    docs: dict[str, SourceDoc],
+    game: GameFile,
+    state: StateFile,
+    party: PartyFile | None,
+    cast: CastFile,
+    scenes: dict[str, tuple[str, SceneFile]],
+    reads: dict[str, StateFile],
+) -> tuple[list[Site], list[PackageIssue]]:
+    """Type-check every expression and template hole in a package.
+
+    Args:
+        docs: The package's loaded files by relative path, for lines.
+        game: Its ``game.yaml``.
+        state: Its ``state.yaml``, or an empty one.
+        party: Its ``party.yaml``, if it has one.
+        cast: Its ``cast.yaml``.
+        scenes: Its scenes by ``evening/scene``, each with its file.
+        reads: The ``state.yaml`` of each package it reads, by id.
+
+    Returns:
+        Every checked expression with its place, and one issue per
+        expression that does not check.
+    """
+    decls = declarations(state, party, cast, list(scenes), reads)
+    walker = _Walker(decls)
+    empty = SourceDoc(file="state.yaml", data=None)
+    walker.game(docs["game.yaml"], game)
+    walker.state(docs.get("state.yaml", empty), state)
+    walker.cast(docs["cast.yaml"], cast)
+    for _, (rel, scene) in sorted(scenes.items()):
+        walker.scene(docs[rel], scene)
+    return walker.sites, walker.issues

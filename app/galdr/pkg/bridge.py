@@ -37,7 +37,11 @@ What the bridge plays:
 
 Flags start unset, as in format 1: ``flag.x`` holds once it is set true and
 ``not flag.x`` once it is set false. Declared defaults are applied with
-declared state.
+declared state. A flag is true or false or an enum, and ``set`` gives it a
+literal value: text and actor flags, a value that is an expression and
+``reads`` wait for the effect interpreter and declared state, and a ``{{ }}``
+hole anywhere a model or a listener would meet it waits for the template
+engine (plan, step 5.2).
 
 The rules are today's skill check, which is ``galdr-classic@1.0.0`` without
 options; a package that names another ruleset or sets options is refused.
@@ -281,6 +285,19 @@ class _Bridge:
                         f"that starts as '{START_TIME}'")
         if state.hooks.on_session_start or state.hooks.on_scene_enter or state.hooks.after_turn:
             self.refuse("state.yaml", "hooks cannot be played before declared state")
+        for name, flag in state.flags.items():
+            if flag.type in ("text", "actor"):
+                self.refuse("state.yaml", f"flag.{name} is a {flag.type} flag, which cannot be "
+                            "played before declared state")
+        if self.game.reads:
+            self.refuse("game.yaml", "reads cannot be played before declared state")
+        if _templated(self.game.direction.identity, *self.game.direction.rules):
+            self.refuse("game.yaml", "a direction with a template cannot be played before "
+                        "templates")
+        for member_id, member in self.compiled.cast.members.items():
+            if _templated(member.direction, member.cover):
+                self.refuse("cast.yaml", f"{member_id}: a direction or cover with a template "
+                            "cannot be played before templates")
 
     def _voice(self, name: str, voice_id: str) -> VoiceParams:
         voice: Voice = self.compiled.voices.voices[voice_id]
@@ -310,6 +327,8 @@ class _Bridge:
         opening = [text for segment in scene.opening for text in segment.values()]
         if any("{{" in text for text in opening):
             raise _Refusal(file, "an opening with a template cannot be played before templates")
+        if _templated(scene.direction):
+            raise _Refusal(file, "a direction with a template cannot be played before templates")
         entered = self._effects(scene.on_enter, file, "on_enter")
         if entered.goto is not None or entered.weights:
             raise _Refusal(file, "on_enter cannot move or add ability weights; use route")
@@ -352,6 +371,9 @@ class _Bridge:
             raise _Refusal(file, f"{where}: confirm cannot be played before confirmation")
         if "{{" in action.narration:
             raise _Refusal(file, f"{where}: a narration with a template cannot be played yet")
+        if _templated(action.label, *action.examples):
+            raise _Refusal(file, f"{where}: a label or example with a template cannot be played "
+                           "before templates")
         fields: dict[str, Any] = {
             "id": action.id,
             "label": action.label,
@@ -401,7 +423,7 @@ class _Bridge:
             match name:
                 case "set":
                     for key, value in args.items():
-                        out.consequences.append(_set(key, value, file, where))
+                        out.consequences.append(self._set(key, value, file, where))
                 case "add":
                     for key, amount in args.items():
                         self._add(key, amount, out, file, where)
@@ -420,12 +442,27 @@ class _Bridge:
                     if out.goto is not None:
                         raise _Refusal(file, f"{where}: one goto per list of effects")
                     out.goto = self.node_ids[args]
-                case "save" if where == "on_enter":
+                case "save" if where == "on_enter" and not _templated(args.get("line")):
                     out.save = args.get("line", "")
                 case _:
                     raise _Refusal(file, f"{where}: the effect {name} with {json.dumps(args)} "
                                    "cannot be played before the effect interpreter")
         return out
+
+    def _set(self, key: str, value: Any, file: str, where: str) -> Consequence:
+        """Today's consequence for setting a flag to a literal value."""
+        namespace, _, name = key.partition(".")
+        if namespace != "flag":
+            raise _Refusal(file, f"{where}: set {key} cannot be played before declared state")
+        # The compiler has checked that the flag is declared.
+        flag = self.compiled.state.flags[name]
+        literal = isinstance(value, bool) if flag.type == "bool" else value in flag.values
+        if not literal:
+            raise _Refusal(file, f"{where}: set {key}: {json.dumps(value)} is an expression, "
+                           "which cannot be played before the effect interpreter")
+        if name == TIME_FLAG:
+            return Consequence(type="set_time", value=value)
+        return Consequence(type="set_flag", key=name, value=value)
 
     def _add(self, key: str, amount: Any, out: _Effects, file: str, where: str) -> None:
         if not isinstance(amount, int) or isinstance(amount, bool):
@@ -472,13 +509,9 @@ def _amount(args: dict[str, Any]) -> bool:
         and amount > 0
 
 
-def _set(key: str, value: Any, file: str, where: str) -> Consequence:
-    namespace, _, name = key.partition(".")
-    if namespace != "flag":
-        raise _Refusal(file, f"{where}: set {key} cannot be played before declared state")
-    if name == TIME_FLAG:
-        return Consequence(type="set_time", value=value)
-    return Consequence(type="set_flag", key=name, value=value)
+def _templated(*texts: str | None) -> bool:
+    """Whether any of the texts holds a ``{{ }}`` hole."""
+    return any(text is not None and "{{" in text for text in texts)
 
 
 def _conditions(expression: str | None, file: str, where: str) -> list[Condition]:

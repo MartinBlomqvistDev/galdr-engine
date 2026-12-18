@@ -264,7 +264,16 @@ def test_load_game_reads_a_folder_a_compiled_file_and_a_scenario_file(tmp_path):
         ("triggers: [{id: t, when: 'flag.sett', do: [{goto: start}]}]\n", "triggers cannot"),
         ("actions: [{id: a, label: A, do: [{direct: {text: Hej.}}]}]\n", "the effect direct"),
         ("actions: [{id: a, label: A, confirm: true}]\n", "confirm cannot"),
-        ("actions: [{id: a, label: A, available_when: 'counter.x > 1'}]\n", "'counter.x > 1'"),
+        (
+            "actions: [{id: a, label: A, available_when: 'counter.pressure > 1'}]\n",
+            "'counter.pressure > 1'",
+        ),
+        (
+            "actions: [{id: a, label: A, do: [{set: {flag.sett: 'counter.pressure >= 2'}}]}]\n",
+            "is an expression",
+        ),
+        ("actions: [{id: a, label: 'Dörren {{ flag.dorr }}'}]\n", "a label or example"),
+        ("direction: 'Dörren är {{ flag.dorr }}.'\n", "a direction with a template"),
         (
             CHECK + " outcomes: {spectacular: [], failure: []}}]\n",
             "not spectacular",
@@ -302,6 +311,27 @@ def test_the_bridge_refuses_counters_today_does_not_keep_as_declared(tmp_path):
     assert len(messages) == 2
     assert messages[0].startswith("counter.forsok cannot be played before declared state")
     assert messages[1] == "counter.lo_trust is kept by today's state with start 3, min 0 and max 5"
+
+
+def test_the_bridge_refuses_text_flags_and_reads(tmp_path):
+    (tmp_path / "andra").mkdir()
+    (tmp_path / "andra" / "game.yaml").write_text(
+        (SKELETON / "game.yaml").read_text(encoding="utf-8").replace("id: skeleton", "id: andra"),
+        encoding="utf-8",
+    )
+    state = STATE + "  namn: {type: text, default: ''}\n"
+    package = _package(tmp_path, {
+        "state.yaml": state,
+        "scenes/kvall1/start.yaml": "schema: galdr/scene@2\nid: start\ntitle: Hallen\n",
+    })
+    game = package / "game.yaml"
+    game.write_text(game.read_text(encoding="utf-8") + "reads: [andra]\n", encoding="utf-8")
+    with pytest.raises(PackageError) as excinfo:
+        load_game(package)
+    assert sorted((i.file, i.message) for i in excinfo.value.issues) == [
+        ("game.yaml", "reads cannot be played before declared state"),
+        ("state.yaml", "flag.namn is a text flag, which cannot be played before declared state"),
+    ]
 
 
 @pytest.mark.parametrize(

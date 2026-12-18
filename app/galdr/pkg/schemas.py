@@ -12,7 +12,8 @@ overrides under ``lang/`` and the engine's language packages.
 What the schemas do not check yet, and where it is checked:
 
 - Expressions (``when``, ``available_when``, ``advantage_when``, counter
-  bands) are text here; GEL parses and type-checks them (step 5).
+  bands, a ``set`` value that is not a literal) and ``{{ }}`` holes are text
+  here; the compiler type-checks them with GEL (``galdr.pkg.expressions``).
 - Ruleset names, ability, skill and check names and outcome tier names are
   ids here; they are checked against the ruleset package (step 6).
 - Effects are a closed list of names. ``set``, ``add``, ``goto``, ``direct``,
@@ -426,11 +427,21 @@ class GameFile(StrictModel):
     sources: Sources = Field(default_factory=Sources, description="Outside sources.")
     limits: Limits = Field(default_factory=Limits, description="Caps per turn.")
     budget: Budget | None = Field(default=None, description="The cost ceiling per evening.")
+    reads: list[Id] = Field(
+        default_factory=list,
+        description=(
+            "Ids of earlier packages whose exported flags and counters this one reads, as "
+            "`memory.<package>.<name>`; each lies in a folder next to this one (decision 39)."
+        ),
+    )
 
     @model_validator(mode="after")
     def _modes_and_evenings(self) -> GameFile:
         _unique(list(self.modes), "the mode")
         _unique([evening.id for evening in self.evenings], "the evening")
+        _unique(list(self.reads), "the package read")
+        if self.id in self.reads:
+            raise ValueError("a package does not read itself")
         return self
 
 
@@ -462,6 +473,13 @@ class Counter(StrictModel):
         default="clamp", description="A write outside min and max is clamped or stops the turn."
     )
     secret: bool = Field(default=False, description="A secret never reaches a model (decision 16).")
+    export: bool = Field(
+        default=False,
+        description=(
+            "Later packages that name this one under `reads` may read it as "
+            "`memory.<package>.<name>` (decision 39)."
+        ),
+    )
     narrator: Literal["hidden"] | CounterNarration = Field(
         default="hidden", description="Hidden from the narrator, or rendered through bands."
     )
@@ -477,39 +495,86 @@ class Counter(StrictModel):
     def _bounds(self) -> Counter:
         if not self.min <= self.start <= self.max:
             raise ValueError("a counter needs min <= start <= max")
+        if self.secret and self.narrator != "hidden":
+            raise ValueError("a secret counter is hidden from the narrator (decision 16)")
         return self
 
 
 class Flag(StrictModel):
-    """A declared flag, read as `flag.<id>`: a boolean or one of declared values."""
+    """A declared flag, read as `flag.<id>`: a boolean, one of declared values, text or an actor.
 
-    type: Literal["bool", "enum"] = Field(description="`bool` or `enum`.")
+    A `text` flag marked `player_text` holds words a player said, saved word
+    for word up to `max_words` (decision 34); no model ever reads it. An
+    `actor` flag names a player character, or `none`.
+    """
+
+    type: Literal["bool", "enum", "text", "actor"] = Field(
+        description="`bool`, `enum`, `text` or `actor`.",
+    )
     values: list[Id] = Field(default_factory=list, description="The values of an `enum` flag.")
-    default: bool | Id = Field(description="The value at the start.")
+    default: bool | str = Field(
+        description=(
+            "The value at the start: true or false, one of the values, text (`''` for "
+            "none) or `none` for an actor flag."
+        ),
+    )
     secret: bool = Field(default=False, description="A secret never reaches a model (decision 16).")
+    player_text: bool = Field(
+        default=False,
+        description="A `text` flag that holds a player's own words; needs `max_words`.",
+    )
+    max_words: int | None = Field(
+        default=None,
+        ge=1,
+        description="The most words a `player_text` flag keeps; there is no default.",
+    )
+    export: bool = Field(
+        default=False,
+        description=(
+            "Later packages that name this one under `reads` may read it as "
+            "`memory.<package>.<name>` (decision 39)."
+        ),
+    )
     narrator: Literal["hidden"] | dict[str, Text] = Field(
         default="hidden",
         description=(
-            'Hidden from the narrator, or a text per value: `{"true": ...}` or `{value: ...}`.'
+            'Hidden from the narrator, or a text per value: `{"true": ...}` or `{value: ...}`; '
+            "a `text` or `actor` flag is hidden."
         ),
     )
 
     @model_validator(mode="after")
     def _typed(self) -> Flag:
+        if self.type != "enum" and self.values:
+            raise ValueError(f"a {self.type} flag has no values")
+        if self.type != "text" and self.player_text:
+            raise ValueError("only a text flag holds player text")
+        if self.player_text and self.max_words is None:
+            raise ValueError("a player_text flag needs max_words, the most words it keeps")
+        if self.max_words is not None and not self.player_text:
+            raise ValueError("max_words belongs to a player_text flag")
+        allowed: set[str] = set()
         if self.type == "bool":
-            if self.values:
-                raise ValueError("a bool flag has no values")
             if not isinstance(self.default, bool):
                 raise ValueError("a bool flag's default is true or false")
             allowed = {"true", "false"}
-        else:
+        elif self.type == "enum":
             if not self.values:
                 raise ValueError("an enum flag needs values")
             _unique(self.values, "the value")
             if isinstance(self.default, bool) or self.default not in self.values:
                 raise ValueError("an enum flag's default must be one of its values")
             allowed = set(self.values)
+        elif self.type == "text":
+            if isinstance(self.default, bool):
+                raise ValueError("a text flag's default is text, such as ''")
+        elif self.default != "none":
+            raise ValueError("an actor flag's default is none")
         if isinstance(self.narrator, dict):
+            if self.type in ("text", "actor"):
+                raise ValueError(f"a {self.type} flag is hidden from the narrator")
+            if self.secret:
+                raise ValueError("a secret flag is hidden from the narrator (decision 16)")
             for key in self.narrator:
                 if key not in allowed:
                     raise ValueError(f"the narrator text for '{key}' is not a value of the flag")
@@ -535,6 +600,24 @@ class StateFile(StrictModel):
     counters: dict[Id, Counter] = Field(default_factory=dict, description="Counters by id.")
     flags: dict[Id, Flag] = Field(default_factory=dict, description="Flags by id.")
     hooks: Hooks = Field(default_factory=Hooks, description="Effects at fixed moments.")
+
+    @model_validator(mode="after")
+    def _exports(self) -> StateFile:
+        """An exported name is read as `memory.<package>.<name>`, so it names one variable."""
+        exported = [n for n, c in self.counters.items() if c.export]
+        exported += [n for n, f in self.flags.items() if f.export]
+        for name in exported:
+            if name == "played":
+                raise ValueError(
+                    "'played' cannot be exported: memory.<package>.played says whether the "
+                    "group has saved in the package"
+                )
+            if name in self.counters and name in self.flags:
+                raise ValueError(
+                    f"'{name}' is exported and is both a counter and a flag; "
+                    f"memory.<package>.{name} must name one"
+                )
+        return self
 
 
 # ---------------------------------------------------------------------------

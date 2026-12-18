@@ -28,6 +28,7 @@ Generated from the schemas in `app/galdr/pkg/schemas.py` by `galdr schema --refe
 | `sources` | [Sources] | see the model | Outside sources. |
 | `limits` | [Limits] | see the model | Caps per turn. |
 | `budget` | [Budget] | none | The cost ceiling per evening. |
+| `reads` | list of id | empty | Ids of earlier packages whose exported flags and counters this one reads, as `memory.<package>.<name>`; each lies in a folder next to this one (decision 39). |
 
 ### Budget
 
@@ -191,6 +192,7 @@ A declared whole-number variable, read as `counter.<id>`.
 | `max` | whole number | required | The highest value. |
 | `overflow` | `clamp` or `error` | `clamp` | A write outside min and max is clamped or stops the turn. |
 | `secret` | true or false | false | A secret never reaches a model (decision 16). |
+| `export` | true or false | false | Later packages that name this one under `reads` may read it as `memory.<package>.<name>` (decision 39). |
 | `narrator` | `hidden` or [CounterNarration] | `hidden` | Hidden from the narrator, or rendered through bands. |
 | `label` | text | none | The counter's name in words, where the engine names it: a visit counter `besok_<location>` names its place with it, as `location_name` did in format 1. |
 
@@ -249,15 +251,18 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 
 ### Flag
 
-A declared flag, read as `flag.<id>`: a boolean or one of declared values.
+A declared flag, read as `flag.<id>`: a boolean, one of declared values, text or an actor. A `text` flag marked `player_text` holds words a player said, saved word for word up to `max_words` (decision 34); no model ever reads it. An `actor` flag names a player character, or `none`.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `type` | `bool` or `enum` | required | `bool` or `enum`. |
+| `type` | `bool` or `enum` or `text` or `actor` | required | `bool`, `enum`, `text` or `actor`. |
 | `values` | list of id | empty | The values of an `enum` flag. |
-| `default` | true or false or id | required | The value at the start. |
+| `default` | true or false or text | required | The value at the start: true or false, one of the values, text (`''` for none) or `none` for an actor flag. |
 | `secret` | true or false | false | A secret never reaches a model (decision 16). |
-| `narrator` | `hidden` or map from key to text | `hidden` | Hidden from the narrator, or a text per value: `{"true": ...}` or `{value: ...}`. |
+| `player_text` | true or false | false | A `text` flag that holds a player's own words; needs `max_words`. |
+| `max_words` | whole number | none | The most words a `player_text` flag keeps; there is no default. |
+| `export` | true or false | false | Later packages that name this one under `reads` may read it as `memory.<package>.<name>` (decision 39). |
+| `narrator` | `hidden` or map from key to text | `hidden` | Hidden from the narrator, or a text per value: `{"true": ...}` or `{value: ...}`; a `text` or `actor` flag is hidden. |
 
 ### Hooks
 

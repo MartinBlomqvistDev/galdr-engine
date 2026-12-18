@@ -20,8 +20,16 @@ References resolved here:
   compiled package holds only the full form;
 - a scene's ``voices`` name voices in ``voices.yaml``, and a scene has a
   ``legacy`` block only when ``game.yaml`` chooses ``narrator_input: legacy``;
-- ``set`` and ``add`` name declared flags and counters, and ``set`` gives a
-  bool flag true or false and an enum flag one of its values;
+- ``set`` and ``add`` name declared flags and counters; a ``set`` literal
+  gives a bool flag true or false and an enum flag one of its values, and
+  any other value is an expression;
+- every expression and every ``{{ }}`` hole type-checks, with the names its
+  place reads, and no secret or player text reaches a model
+  (``galdr.pkg.expressions``);
+- every package named under ``reads`` lies in a folder of that name next to
+  this one; its exported flags and counters are read as
+  ``memory.<package>.<name>``, and only its ``game.yaml`` and
+  ``state.yaml`` are loaded.
 - every cast member's ``voice`` is in ``voices.yaml``, and every player
   character's ``role`` is in ``party.yaml``;
 - a language override is named after its locale, which is the game's
@@ -32,7 +40,9 @@ References resolved here:
 References to packages and files that later steps read (the ruleset,
 ``content/``, ``encounters/``) are not resolved yet. A ``start`` effect names an encounter, so until encounters are read it
 stops the compile with ``err.unsupported_effect``, whether or not the
-encounter file exists.
+encounter file exists. ``expression_sites`` lists every checked expression
+of a package with where it stands; the compiled package does not hold the
+typed trees yet.
 
 ``write_compiled`` writes ``build/compiled.json`` atomically. Its
 ``content_hash`` is the SHA-256 of the compiled content in canonical JSON
@@ -52,6 +62,7 @@ from typing import Any, Literal
 
 from pydantic import Field, ValidationError
 
+from galdr.pkg.expressions import Site, check_expressions, flag_decl, is_literal_value
 from galdr.pkg.lang import load_lang, override_issues, validate_lang_pack
 from galdr.pkg.loader import (
     DataPath,
@@ -83,6 +94,7 @@ __all__ = [
     "compile_package",
     "compiled_json",
     "content_hash",
+    "expression_sites",
     "load_compiled",
     "validate_lang_pack",
     "write_compiled",
@@ -210,6 +222,7 @@ class _Loaded:
     """The validated files of a package with their sources, for resolution."""
 
     def __init__(self) -> None:
+        self.reads: dict[str, StateFile] = {}
         self.docs: dict[str, SourceDoc] = {}
         self.game: GameFile | None = None
         self.state: StateFile | None = None
@@ -248,9 +261,60 @@ def _load(package_dir: Path) -> _Loaded:
                 setattr(loaded, kind.removesuffix(".yaml"), validate_doc(doc, _ROOT_FILES[rel]))
         except PackageError as exc:
             issues.extend(exc.issues)
+    if loaded.game is not None:
+        issues.extend(_load_reads(package_dir, loaded))
     if issues:
         raise PackageError(issues)
     return loaded
+
+
+def _load_reads(package_dir: Path, loaded: _Loaded) -> list[PackageIssue]:
+    """Load the state of every package the game reads, from the folders next to it.
+
+    Only ``game.yaml`` and ``state.yaml`` of a read package are loaded: its
+    exported flags and counters are what this package may read (decision
+    39). Its scenes and cast never come along.
+
+    Args:
+        package_dir: This package's folder.
+        loaded: This package, with its ``game.yaml`` loaded; the read
+            states are stored in ``loaded.reads``.
+
+    Returns:
+        One issue per package that cannot be found or loaded.
+    """
+    assert loaded.game is not None
+    game_doc = loaded.docs["game.yaml"]
+    issues: list[PackageIssue] = []
+    for index, package in enumerate(loaded.game.reads):
+        folder = package_dir.parent / package
+        here = ("reads", index)
+        if not (folder / "game.yaml").is_file():
+            issues.append(_issue(
+                game_doc, here, "err.unknown_ref",
+                f"the package '{package}' is not in a folder next to this one ({folder.parent}).",
+            ))
+            continue
+        try:
+            other = validate_doc(load_yaml_file(folder / "game.yaml", f"../{package}/game.yaml"),
+                                 GameFile)
+            if other.id != package:
+                issues.append(_issue(
+                    game_doc, here, "err.invalid_ref",
+                    f"the folder {package}/ holds the package '{other.id}'.",
+                ))
+                continue
+            state_path = folder / "state.yaml"
+            state = (
+                validate_doc(load_yaml_file(state_path, f"../{package}/state.yaml"), StateFile)
+                if state_path.is_file()
+                else StateFile.model_validate({"schema": "galdr/state@2"})
+            )
+        except PackageError as exc:
+            issues.extend(exc.issues)
+            continue
+        loaded.reads[package] = state
+    return issues
 
 
 def _qualify(ref: str, folder: str) -> str:
@@ -271,6 +335,7 @@ class _Resolver:
         self.cast_ids = set(loaded.cast.members)
         self.state = loaded.state or StateFile.model_validate({"schema": "galdr/state@2"})
         self.scene_ids = set(loaded.scenes)
+        self.sites: list[Site] = []
 
     def _unknown(
         self, doc: SourceDoc, path: DataPath, what: str, ref: str, known: set[str]
@@ -323,6 +388,11 @@ class _Resolver:
                     self.effects(doc, effect[branch], (*here, branch), folder)
 
     def variable(self, doc: SourceDoc, path: DataPath, ref: str, value: Any) -> None:
+        """Check that a ``set`` or ``add`` names a declared variable, and a literal's type.
+
+        A value that is an expression is type-checked with every other
+        expression (``galdr.pkg.expressions``).
+        """
         namespace, _, name = ref.partition(".")
         if namespace == "counter":
             counters = self.state.counters
@@ -337,6 +407,16 @@ class _Resolver:
             self._unknown(doc, path, "the flag", ref, {f"flag.{f}" for f in flags})
             return
         flag = flags[name]
+        if flag.type in ("text", "actor"):
+            if not isinstance(value, str):
+                message = (
+                    f"{ref} is {'text' if flag.type == 'text' else 'an actor'}; its value is an "
+                    "expression, such as \"'words'\" or speaker."
+                )
+                self.issues.append(_issue(doc, path, "err.type_mismatch", message))
+            return
+        if not is_literal_value(flag_decl(name, flag), value):
+            return
         if flag.type == "bool" and not isinstance(value, bool):
             self.issues.append(
                 _issue(doc, path, "err.type_mismatch", f"{ref} is true or false, not {value!r}.")
@@ -500,6 +580,12 @@ class _Resolver:
                 self._check_overrides(doc, override, game_pack)
             lang[override.locale] = _dump(override)
 
+        if self.issues:
+            return {}
+        self.sites, issues = check_expressions(
+            docs, self.game, self.state, loaded.party, loaded.cast, loaded.scenes, loaded.reads
+        )
+        self.issues.extend(issues)
         content: dict[str, Any] = {
             "format": COMPILED_FORMAT,
             "engine_api": ENGINE_API,
@@ -534,6 +620,26 @@ def compile_package(package_dir: Path) -> CompiledPackage:
         raise PackageError(resolver.issues)
     content["content_hash"] = content_hash(content)
     return CompiledPackage.model_validate(content)
+
+
+def expression_sites(package_dir: Path) -> list[Site]:
+    """Every expression in a package, type-checked, with where it stands.
+
+    Args:
+        package_dir: The package folder.
+
+    Returns:
+        The checked expressions, file by file.
+
+    Raises:
+        PackageError: The package does not compile.
+    """
+    loaded = _load(package_dir)
+    resolver = _Resolver(loaded)
+    resolver.run()
+    if resolver.issues:
+        raise PackageError(resolver.issues)
+    return resolver.sites
 
 
 def compiled_json(package: CompiledPackage) -> str:
