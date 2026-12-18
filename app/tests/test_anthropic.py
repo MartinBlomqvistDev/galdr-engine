@@ -246,6 +246,15 @@ def test_without_a_region_claude_runs_on_anthropics_api_with_its_key(tmp_path, f
         build_services(vertex, Settings(_env_file=None))
 
 
+def test_the_claude_profile_builds_sonnet_haiku_and_azure_speech(fake_sdk):
+    keys = Settings(_env_file=None, anthropic_api_key="a", azure_speech_key="s")
+    services = build_services(load_profile("claude"), keys, stt_language="sv-SE")
+    assert (services.narrate.model, services.intent.model) == ("claude-sonnet-5-5", "claude-haiku-5-5")
+    assert not isinstance(services.tts, SilentTTS)
+    assert (services.stt._region, services.stt._language) == ("swedencentral", "sv-SE")
+    assert services.engine_options()["intent_min_confidence"] == 0.85
+
+
 def test_residency_eu_needs_claude_on_vertex_in_eu(tmp_path):
     for region in (None, "us"):
         with pytest.raises(PackageError, match="residency eu needs region: eu"):

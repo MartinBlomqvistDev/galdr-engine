@@ -1,0 +1,58 @@
+# Runtime profile: the preliminary choices of decisions 22 and 23 with speech.
+# claude-sonnet-5-5 narrates, claude-haiku-5-5 picks the action, and Azure AI
+# Speech in swedencentral speaks and listens. Both Claude roles go through
+# Anthropic's own API, so the voice loop can play on it. It needs
+# ANTHROPIC_API_KEY and AZURE_SPEECH_KEY in app/.env and the extra anthropic:
+# pip install -e ".[anthropic]".
+# Decision 26 asks for EU residency when others play: set residency: eu, add
+# region: eu to both roles and set ANTHROPIC_VERTEX_PROJECT_ID; Vertex adds
+# 10 % to the prices below.
+# No budget guard yet: its fallback profile is still open (decision 27).
+# Every field is described in Calloused_game/SCENARIO_AUTHORING_GUIDE.md.
+schema: galdr/runtime@1
+residency: any
+roles:
+  narrate:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    sampling:
+      max_tokens: 250
+    timeout_seconds: 30
+    max_retries: 1
+  intent:
+    provider: anthropic
+    model: claude-haiku-5-5
+    sampling:
+      max_tokens: 40
+    timeout_seconds: 30
+    max_retries: 1
+    min_confidence: 0.85   # set 2026-12-17 on 109 labelled playtest lines, measured on the same lines
+speech:
+  synthesis:
+    provider: azure_speech
+    region: swedencentral
+  recognition:
+    provider: azure_speech
+    region: swedencentral
+narration:
+  token_floor: 80
+  tokenizer_percent: 180   # measured 2026-12-17 on Swedish answers: median 155, highest 181; the word cap ends the answer
+  wait_line_after_seconds: 4.0
+ambient:
+  timeout_seconds: 3.0
+  cache_seconds: 600
+audio:
+  reverb: true
+  chunk_min_chars: 200      # later chunks; the first is the first sentence
+  first_audio_target_ms: 2000
+prices:
+  # List prices read 2026-11-27 (plan appendix D). The kronor rate is the
+  # ECB reference rate of the same day.
+  as_of: 2026-11-27
+  currency: USD
+  sek_per_unit: 10.2291
+  models:
+    claude-sonnet-5-5: {input: 2.00, cached_input: 0.10, cache_write: 2.50, output: 10.00}
+    claude-haiku-5-5: {input: 0.10, cached_input: 0.01, cache_write: 0.125, output: 0.50}
+  speech:
+    azure_speech: {synthesis_per_million_chars: 15.0, recognition_per_hour: 1.00}

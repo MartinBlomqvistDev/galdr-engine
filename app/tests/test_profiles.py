@@ -36,10 +36,24 @@ def _issue(tmp_path: Path, text: str) -> str:
 
 def test_the_shipped_profiles_load():
     assert profile_names() == [
-        "azure", "azure_lean", "eu", "haiku", "local", "luna", "mock", "sonnet", "terra",
+        "azure", "azure_lean", "claude", "eu", "haiku", "local", "luna", "mock", "sonnet", "terra",
     ]
     for name in profile_names():
         assert isinstance(load_profile(name), RuntimeProfile)
+
+
+def test_the_claude_profile_pairs_the_preliminary_models_with_azure_speech():
+    profile = load_profile("claude")
+    narrate, intent = profile.roles.narrate, profile.roles.intent
+    assert (narrate.provider, narrate.model) == ("anthropic", "claude-sonnet-5-5")
+    assert (intent.provider, intent.model) == ("anthropic", "claude-haiku-5-5")
+    assert intent.min_confidence == 0.85 and narrate.min_confidence is None
+    assert profile.speech.synthesis.provider == "azure_speech"
+    assert profile.speech.recognition.provider == "azure_speech"
+    assert profile.narration.tokenizer_percent == load_profile("sonnet").narration.tokenizer_percent
+    for model, candidate in (("claude-sonnet-5-5", "sonnet"), ("claude-haiku-5-5", "haiku")):
+        assert profile.prices.models[model] == load_profile(candidate).prices.models[model]
+    assert profile.prices.speech == load_profile("azure").prices.speech
 
 
 @pytest.mark.parametrize(("name", "model", "price"), [
@@ -168,7 +182,7 @@ def test_residency_eu_refuses_an_azure_speech_region_outside_the_eu(tmp_path):
 def test_an_unknown_profile_name_lists_the_shipped_ones():
     with pytest.raises(PackageError) as stopped:
         load_profile("azrue")
-    assert "no runtime profile 'azrue'; the shipped profiles are azure, azure_lean, eu, haiku, local, luna, mock, sonnet, terra" in str(
+    assert "no runtime profile 'azrue'; the shipped profiles are azure, azure_lean, claude, eu, haiku, local, luna, mock, sonnet, terra" in str(
         stopped.value
     )
 
