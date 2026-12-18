@@ -185,8 +185,8 @@ def test_every_model_needs_a_price(tmp_path):
     text = AZURE.replace("    gpt-4o: {input", "    gpt-4.1: {input")
     assert "the price table has no model 'gpt-4o'" in _issue(tmp_path, text)
     no_speech_price = AZURE.replace(
-        "    azure_speech: {synthesis_per_million_chars: 15.0, recognition_per_hour: 1.00}\n",
-        "    azure_speech: {synthesis_per_million_chars: 15.0}\n",
+        "    azure_speech: {synthesis_per_million_chars: 22.0, recognition_per_hour: 1.00}\n",
+        "    azure_speech: {synthesis_per_million_chars: 22.0}\n",
     )
     assert "no recognition price for 'azure_speech'" in _issue(tmp_path, no_speech_price)
 

@@ -50,6 +50,11 @@ class ElevenLabsTTSService:
         self.output_format = output_format
         self.reverb = reverb
 
+    @property
+    def sample_rate(self) -> int:
+        """The PCM rate synthesize() returns, read from the output format."""
+        return _samplerate_from_format(self.output_format)
+
     def _generate_pcm(self, text: str, voice_id: str) -> bytes:
         audio_gen = self._client.text_to_speech.convert(
             voice_id=voice_id,

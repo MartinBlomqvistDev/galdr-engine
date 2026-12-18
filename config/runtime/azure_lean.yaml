@@ -50,4 +50,5 @@ prices:
   models:
     gpt-4o: {input: 2.50, cached_input: 1.25, output: 10.00}
   speech:
-    azure_speech: {synthesis_per_million_chars: 15.0, recognition_per_hour: 1.00}
+    # Azure HD: the narrator is en-GB-Ollie:DragonHDLatestNeural since 2026-12-18 (plan appendix D.6).
+    azure_speech: {synthesis_per_million_chars: 22.0, recognition_per_hour: 1.00}

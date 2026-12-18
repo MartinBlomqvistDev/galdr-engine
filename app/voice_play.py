@@ -118,7 +118,7 @@ async def speak(tts, text: str, voice: VoiceParams) -> None:
             import sounddevice as sd
             audio_array = np.frombuffer(audio, dtype=np.int16)
             mark("playback")
-            sd.play(audio_array, samplerate=16000)
+            sd.play(audio_array, samplerate=_sample_rate(tts))
             sd.wait()
 
 
@@ -127,12 +127,13 @@ Player = Callable[[bytes], None]
 
 
 def _player(tts: object, voice: VoiceParams) -> Player:
-    """Blocking playback of 16 kHz PCM on the speaker, with the voice's reverb when the profile adds it.
+    """Blocking playback of the synthesizer's PCM, with the voice's reverb when the profile adds it.
 
     The audio libraries are imported at the first playback, so a synthesizer
     that returns no audio, such as the console, plays without them.
     """
     reverb = _reverb_on(tts)
+    rate = _sample_rate(tts)
 
     def play(audio: bytes) -> None:
         import numpy as np
@@ -141,8 +142,8 @@ def _player(tts: object, voice: VoiceParams) -> Player:
 
         arr = np.frombuffer(audio, dtype=np.int16)
         if reverb and voice.reverb > 0.0:
-            arr = apply_reverb(arr, voice.reverb, 16000)
-        sd.play(arr, samplerate=16000)
+            arr = apply_reverb(arr, voice.reverb, rate)
+        sd.play(arr, samplerate=rate)
         sd.wait()
 
     return play
@@ -236,6 +237,11 @@ def _reverb_on(tts: object) -> bool:
     return bool(getattr(tts, "reverb", False))
 
 
+def _sample_rate(tts: object) -> int:
+    """The rate of the synthesizer's PCM; 16 kHz for one that does not say."""
+    return int(getattr(tts, "sample_rate", 16000))
+
+
 _MD_NOISE = re.compile(r'\*{1,3}|_{1,2}|`|^#{1,6}\s*', re.MULTILINE)
 
 
@@ -289,6 +295,7 @@ async def narrate_sentences(tts, text: str, voice: VoiceParams) -> str:
 
     loop = asyncio.get_event_loop()
     reverb = _reverb_on(tts)
+    rate = _sample_rate(tts)
 
     def _play(audio: bytes) -> None:
         import numpy as np
@@ -297,8 +304,8 @@ async def narrate_sentences(tts, text: str, voice: VoiceParams) -> str:
 
         arr = np.frombuffer(audio, dtype=np.int16)
         if reverb and voice.reverb > 0.0:
-            arr = apply_reverb(arr, voice.reverb, 16000)
-        sd.play(arr, samplerate=16000)
+            arr = apply_reverb(arr, voice.reverb, rate)
+        sd.play(arr, samplerate=rate)
         sd.wait()
 
     if hasattr(tts, "synthesize"):

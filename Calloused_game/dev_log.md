@@ -1327,6 +1327,18 @@ All LLM-generated nodes used em dashes ("The air -- dry, cool -- fills your lung
 
 ---
 
+## 2026-12-18: Voice switch to en-GB-Ollie:DragonHDLatestNeural
+
+**Listening test:** the crater opening and one generated narration from a playtest, read by today's chain (en-GB-RyanNeural at 16 kHz with reverb), the same voice at 24 kHz without reverb, three Azure HD voices and fourteen ElevenLabs voices. The final comparison, at equal loudness, set two Azure HD voices against ElevenLabs Brian. en-GB-Ollie:DragonHDLatestNeural was chosen, and en-US-Davis:DragonHDLatestNeural was also judged good enough. The old voice at 24 kHz without reverb was not.
+
+**Change:** the Azure narrator is en-GB-Ollie:DragonHDLatestNeural. Synthesis returns 24 kHz PCM instead of 16 kHz, and the voice loop plays at the synthesizer's own rate. The SSML is unchanged: Ollie accepts the `mstts:express-as` styles, and a sentence at rate 0.80 ran 6.22 s with the narration-professional style against 6.06 s without it and 4.80 s at rate 1.00 (median of three calls each), so the tempo holds. Reverb applies as before.
+
+**Latency:** one sentence at a time from the laptop, seven calls per voice. Ollie's first audio chunk arrives after 142 ms (p50), close to the old voice, but the whole sentence takes 710 ms against 113 to 242 ms for en-GB-RyanNeural over two runs. The voice loop waits for the whole first sentence before it plays, so first audio grows by roughly half a second until playback starts on the first chunk.
+
+**Cost:** Azure HD lists 22 USD per million characters against 15 for the neural voices (read 2026-11-27). The runtime profiles' price rows use 22.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

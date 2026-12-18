@@ -1,7 +1,7 @@
 """Azure-backed implementations of LLMService, TTSService, and STTService.
 
 LLM:   Azure OpenAI (AsyncAzureOpenAI)
-TTS:   Azure AI Speech (neural voice, SSML with narration-professional style)
+TTS:   Azure AI Speech (HD narrator voice, SSML, 24 kHz PCM)
 STT:   Azure AI Speech (recognize_once for normal input; PCM transcription for VAD barge-in)
 
 Barge-in flow: sounddevice VAD detects speech onset (~20ms), stops TTS immediately,
@@ -147,8 +147,12 @@ class AzureSpeechTTSService:
     """
 
     # Narrator voice candidates (swap _NARRATOR for A/B testing):
+    # Azure HD, chosen in a listening test on 2026-12-18 against en-GB-RyanNeural,
+    # two other HD voices and ElevenLabs voices
+    #   en-GB-Ollie:DragonHDLatestNeural  <- current | British male
+    #   en-US-Davis:DragonHDLatestNeural  | calm US male, also judged good enough
     # British English (male)
-    #   en-GB-RyanNeural              <- current | warm baritone, strong narrator quality
+    #   en-GB-RyanNeural              <- until 2026-12-18 | warm baritone
     #                                    styles: whispering, narration-professional, chat, newscast
     # Australian English (male)
     #   en-AU-WilliamNeural           — warm, grounded; same style set as Ryan
@@ -162,7 +166,7 @@ class AzureSpeechTTSService:
     #   en-IE-EmilyNeural             — Irish, quiet authority
     #   en-AU-NatashaNeural           — Australian, dry and grounded
     #   en-NZ-MollyNeural             — New Zealand, understated
-    _NARRATOR = "en-GB-RyanNeural"
+    _NARRATOR = "en-GB-Ollie:DragonHDLatestNeural"
 
     _VOICE_MAP = {
         "narrator":    _NARRATOR,
@@ -176,6 +180,9 @@ class AzureSpeechTTSService:
         "friendly":    "en-US-JennyNeural",
     }
     _DEFAULT_VOICE = _NARRATOR
+    # The PCM rate synthesize() returns. The voices are made at 24 kHz and up;
+    # 16 kHz audibly dulled them.
+    sample_rate = 24000
 
     def __init__(self, key: str, region: str, *, reverb: bool) -> None:
         """Create the synthesizer.
@@ -211,7 +218,7 @@ class AzureSpeechTTSService:
             cfg = self._make_base_config()
             # Raw PCM — no WAV header, directly usable as np.int16 array
             cfg.set_speech_synthesis_output_format(
-                speechsdk.SpeechSynthesisOutputFormat.Raw16Khz16BitMonoPcm
+                speechsdk.SpeechSynthesisOutputFormat.Raw24Khz16BitMonoPcm
             )
             self._bytes_synth = speechsdk.SpeechSynthesizer(speech_config=cfg, audio_config=None)
         return self._bytes_synth
@@ -228,8 +235,9 @@ class AzureSpeechTTSService:
         logger.info("[TTS WARMUP] synthesizers ready in %.0fms", (time.perf_counter() - t0) * 1000)
 
     # Maps VoiceParams.emotion to Azure SSML mstts:express-as style.
-    # Styles are voice-specific. Current voice: en-GB-RyanNeural.
+    # Styles are voice-specific and were set for en-GB-RyanNeural.
     # Ryan supports: whispering, narration-professional, chat, newscast.
+    # en-GB-Ollie:DragonHDLatestNeural accepts the tag and keeps the prosody rate.
     # Sonia supports: whispering, narration-relaxed, newscast.
     # Unmapped emotions fall through to plain prosody (no express-as tag).
     _EMOTION_STYLE: dict[str, str] = {
@@ -290,10 +298,12 @@ class AzureSpeechTTSService:
             import numpy as np
             import sounddevice as sd
             from galdr.utils.audio import apply_reverb
-            raw = await self.synthesize(text, params)  # Raw16Khz16BitMonoPcm, no header
+            raw = await self.synthesize(text, params)  # raw PCM at sample_rate, no header
             arr = np.frombuffer(raw, dtype=np.int16)
-            audio_array = apply_reverb(arr, params.reverb, 16000)
-            await loop.run_in_executor(None, lambda: (sd.play(audio_array, samplerate=16000), sd.wait()))
+            audio_array = apply_reverb(arr, params.reverb, self.sample_rate)
+            await loop.run_in_executor(
+                None, lambda: (sd.play(audio_array, samplerate=self.sample_rate), sd.wait())
+            )
         else:
             ssml = self._build_ssml(text, voice, params.emotion, params.tempo)
             await loop.run_in_executor(None, self._synth_to_speaker, ssml)
@@ -345,10 +355,10 @@ class AzureSpeechTTSService:
             import sounddevice as sd
             from galdr.utils.audio import apply_reverb, wav_bytes_to_pcm_int16
             wav = self._synth_to_bytes(ssml)
-            audio_array = apply_reverb(wav_bytes_to_pcm_int16(wav), reverb, 16000)
+            audio_array = apply_reverb(wav_bytes_to_pcm_int16(wav), reverb, self.sample_rate)
 
             def do_speak():
-                sd.play(audio_array, samplerate=16000)
+                sd.play(audio_array, samplerate=self.sample_rate)
                 sd.wait()
                 speak_done.set()
 

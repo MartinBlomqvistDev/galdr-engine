@@ -483,3 +483,20 @@ def test_the_budget_switch_gives_the_engine_every_turn_option_of_the_fallback(
     assert (engine.wait_after_seconds, engine.intent_min_confidence) == (2.5, None)
     assert engine.llm is not ai
     assert "[budget: switched to the profile fallback]" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("rate", "expected"), [(24000, 24000), (None, 16000)])
+def test_playback_runs_at_the_synthesizers_sample_rate(monkeypatch, rate, expected):
+    import types
+
+    played: list[int] = []
+    fake = types.SimpleNamespace(
+        play=lambda audio, samplerate: played.append(samplerate), wait=lambda: None
+    )
+    monkeypatch.setitem(sys.modules, "sounddevice", fake)
+    tts = types.SimpleNamespace(reverb=True)
+    if rate is not None:
+        tts.sample_rate = rate
+    voice = VoiceParams(character_name="Narrator", reverb=0.2)
+    voice_play._player(tts, voice)(b"\x00\x01" * 2400)
+    assert played == [expected]

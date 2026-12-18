@@ -133,6 +133,7 @@ def test_the_azure_profile_builds_azure_clients_with_the_profile_values():
         assert (client.timeout, client.max_retries) == (30, 1)
     assert isinstance(services.tts, AzureSpeechTTSService)
     assert (services.tts._region, services.tts.reverb) == ("swedencentral", True)
+    assert services.tts.sample_rate == 24000
     assert isinstance(services.stt, AzureSpeechSTTService)
     assert (services.stt._region, services.stt._language) == ("swedencentral", "en-US")
 
@@ -218,6 +219,15 @@ def test_an_elevenlabs_profile_builds_elevenlabs_with_its_model_and_format(tmp_p
     assert (tts.model, tts.output_format, tts._voice_id_default, tts.reverb) == (
         "eleven_multilingual_v2", "pcm_22050", "v1", True
     )
+    assert tts.sample_rate == 22050
+
+
+def test_the_narrator_is_the_hd_voice_and_its_ssml_keeps_style_and_tempo():
+    narrator = AzureSpeechTTSService._NARRATOR
+    assert narrator == AzureSpeechTTSService._DEFAULT_VOICE == "en-GB-Ollie:DragonHDLatestNeural"
+    ssml = AzureSpeechTTSService._build_ssml("The hum follows you.", narrator, "nostalgic", 0.95)
+    assert '<voice name="en-GB-Ollie:DragonHDLatestNeural">' in ssml
+    assert '<mstts:express-as style="narration-professional"><prosody rate="0.95">' in ssml
 
 
 def _profile_with(tmp_path: Path, old: str, new: str) -> Path:

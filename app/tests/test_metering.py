@@ -247,7 +247,7 @@ def test_the_forecast_spreads_the_cost_over_the_evening_after_the_warmup(tmp_pat
 
 
 def test_a_journal_whose_forecast_passes_the_threshold_switches_to_the_fallback(tmp_path):
-    expensive = AZURE.replace("synthesis_per_million_chars: 15.0", "synthesis_per_million_chars: 100000.0")
+    expensive = AZURE.replace("synthesis_per_million_chars: 22.0", "synthesis_per_million_chars: 100000.0")
     expensive = expensive.split("budget:\n", 1)[0] + BUDGET
     path = _profile(tmp_path, expensive)
     journal = tmp_path / "evening.jsonl"
