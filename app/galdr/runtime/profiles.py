@@ -31,9 +31,10 @@ PROFILE_ROOT = Path(__file__).resolve().parents[3] / "config" / "runtime"
 
 # Providers a model role can name. ``mock`` makes no network call.
 ModelProvider = Literal["mock", "azure_openai", "openai", "anthropic"]
-# Providers the speech roles can name.
-SynthesisProvider = Literal["azure_speech", "elevenlabs"]
-RecognitionProvider = Literal["azure_speech"]
+# Providers the speech roles can name. ``console`` prints what would be said
+# and reads typed lines: it makes no network call and costs nothing.
+SynthesisProvider = Literal["azure_speech", "elevenlabs", "console"]
+RecognitionProvider = Literal["azure_speech", "console"]
 
 # Hosts a server on this machine answers on; such a server keeps data local.
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -204,7 +205,8 @@ class Synthesis(StrictModel):
     """The speech synthesizer.
 
     Attributes:
-        provider: ``azure_speech`` or ``elevenlabs``.
+        provider: ``azure_speech``, ``elevenlabs`` or ``console``, which
+            prints each text instead of speaking it.
         region: The Azure Speech region. Required for ``azure_speech``.
         model: The ElevenLabs model. Required for ``elevenlabs``.
         voice: The ElevenLabs voice id. Required for ``elevenlabs``.
@@ -220,7 +222,11 @@ class Synthesis(StrictModel):
 
     @model_validator(mode="after")
     def _fields_fit_the_provider(self) -> Synthesis:
-        own = {"azure_speech": ("region",), "elevenlabs": ("model", "voice", "output_format")}
+        own = {
+            "azure_speech": ("region",),
+            "elevenlabs": ("model", "voice", "output_format"),
+            "console": (),
+        }
         needed = own[self.provider]
         missing = [name for name in needed if getattr(self, name) is None]
         if missing:
@@ -238,12 +244,21 @@ class Recognition(StrictModel):
     """The speech recognizer.
 
     Attributes:
-        provider: ``azure_speech``.
-        region: The Azure Speech region.
+        provider: ``azure_speech``, or ``console``, which reads each line
+            from the keyboard.
+        region: The Azure Speech region. Only and always for ``azure_speech``.
     """
 
     provider: RecognitionProvider
-    region: str = Field(min_length=1)
+    region: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _region_fits_the_provider(self) -> Recognition:
+        if self.provider == "azure_speech" and self.region is None:
+            raise ValueError("azure_speech needs region")
+        if self.provider == "console" and self.region is not None:
+            raise ValueError("console takes no region")
+        return self
 
 
 class Speech(StrictModel):
@@ -424,14 +439,14 @@ class RuntimeProfile(StrictModel):
             if role.model not in self.prices.models:
                 raise ValueError(f"roles.{name}: the price table has no model '{role.model}'")
         synthesis, recognition = self.speech.synthesis, self.speech.recognition
-        if synthesis is not None:
+        if synthesis is not None and synthesis.provider != "console":
             price = self.prices.speech.get(synthesis.provider)
             if price is None or price.synthesis_per_million_chars is None:
                 raise ValueError(
                     f"speech.synthesis: the price table has no synthesis price for "
                     f"'{synthesis.provider}'"
                 )
-        if recognition is not None:
+        if recognition is not None and recognition.provider != "console":
             price = self.prices.speech.get(recognition.provider)
             if price is None or price.recognition_per_hour is None:
                 raise ValueError(
@@ -454,12 +469,12 @@ class RuntimeProfile(StrictModel):
                         "residency eu needs region: eu, which runs Claude on Vertex AI"
                     )
             for name, service in (("synthesis", synthesis), ("recognition", recognition)):
-                if service is None:
+                if service is None or service.provider == "console":
                     continue
                 if service.provider not in _EU_SPEECH_PROVIDERS:
                     raise ValueError(
                         f"speech.{name}: {service.provider} has no documented EU residency; "
-                        "residency eu allows azure_speech"
+                        "residency eu allows azure_speech and console"
                     )
                 if service.region not in EU_AZURE_REGIONS:
                     raise ValueError(

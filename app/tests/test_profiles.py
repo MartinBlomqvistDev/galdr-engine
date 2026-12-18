@@ -36,7 +36,8 @@ def _issue(tmp_path: Path, text: str) -> str:
 
 def test_the_shipped_profiles_load():
     assert profile_names() == [
-        "azure", "azure_lean", "claude", "eu", "haiku", "local", "luna", "mock", "sonnet", "terra",
+        "azure", "azure_lean", "claude", "eu", "haiku", "local", "luna", "mock", "mock_voice",
+        "sonnet", "terra",
     ]
     for name in profile_names():
         assert isinstance(load_profile(name), RuntimeProfile)
@@ -112,6 +113,33 @@ def test_the_mock_profile_has_no_model_call_and_no_speech():
     assert profile.speech.synthesis is None and profile.speech.recognition is None
 
 
+def test_the_mock_voice_profile_has_no_model_call_and_speaks_on_the_console():
+    profile = load_profile("mock_voice")
+    assert profile.roles.narrate.provider == "mock" and profile.roles.intent is None
+    assert profile.speech.synthesis.provider == "console"
+    assert profile.speech.recognition.provider == "console"
+    assert profile.prices.speech == {}
+
+
+def test_console_speech_takes_no_region_and_azure_speech_needs_one(tmp_path):
+    console = (PROFILE_ROOT / "mock_voice.yaml").read_text(encoding="utf-8")
+    for part in ("synthesis", "recognition"):
+        placed = console.replace(
+            f"  {part}:\n    provider: console\n",
+            f"  {part}:\n    provider: console\n    region: swedencentral\n",
+        )
+        assert placed != console
+        assert "console takes no region" in _issue(tmp_path, placed)
+    no_region = AZURE.replace(
+        "  recognition:\n    provider: azure_speech\n    region: swedencentral\n",
+        "  recognition:\n    provider: azure_speech\n",
+    )
+    assert no_region != AZURE
+    assert "azure_speech needs region" in _issue(tmp_path, no_region)
+    eu_console = console.replace("residency: any", "residency: eu")
+    assert load_profile(_write(tmp_path, eu_console)).residency == "eu"
+
+
 def test_an_unknown_key_in_the_profile_stops_the_load(tmp_path):
     text = AZURE.replace("    max_retries: 1\n", "    max_retires: 1\n", 1)
     message = _issue(tmp_path, text)
@@ -182,7 +210,7 @@ def test_residency_eu_refuses_an_azure_speech_region_outside_the_eu(tmp_path):
 def test_an_unknown_profile_name_lists_the_shipped_ones():
     with pytest.raises(PackageError) as stopped:
         load_profile("azrue")
-    assert "no runtime profile 'azrue'; the shipped profiles are azure, azure_lean, claude, eu, haiku, local, luna, mock, sonnet, terra" in str(
+    assert "no runtime profile 'azrue'; the shipped profiles are azure, azure_lean, claude, eu, haiku, local, luna, mock, mock_voice, sonnet, terra" in str(
         stopped.value
     )
 

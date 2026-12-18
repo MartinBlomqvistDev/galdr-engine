@@ -6,13 +6,13 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 
 - Plays a game written as one JSON scenario (format 1) or as a game package (format 2, a folder of YAML files that `galdr validate` checks and compiles).
 - The repository ships the prologue of CALLOUSED, a voice-only RPG in English with 19 nodes, in both formats: `app/scenarios/calloused_prologue.json` and `packages/games/calloused`. `galdr migrate` wrote the package from the scenario file. The engine sends the narrator the same prompts, byte for byte, from the package as from the scenario file. The repository also ships `packages/games/fixture_ship`, a small Swedish package with two scenes.
-- Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional), the text runner `galdr play`, which needs no API keys, and a local FastAPI server with REST, WebSocket and a browser client. `galdr play` takes a package or a scenario file. The voice loop and the server load scenario files only.
+- Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional, or the console with no keys), the text runner `galdr play`, which needs no API keys, and a local FastAPI server with REST, WebSocket and a browser client. `galdr play` takes a package or a scenario file. The voice loop and the server load scenario files only.
 - A package is played through a bridge onto the state code that plays format 1. Anything in a package that this code cannot play exactly stops the load. Each refusal names the file it is in; a refusal inside an action also names the action.
 - Turns can be written to a JSONL journal, one line per turn. A journal replays to the same state from the session's dice seed.
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. CALLOUSED's frozen legacy prompt keeps its English text in code. A format 1 node without a voice name also gets the English default `Narrator` as its cast name.
 - Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening. `galdr eval` measures candidate models on labelled intent lines and played turns and writes their answers for a blind test.
-- 833 tests in 46 modules. Without the game files kept outside the repository, 827 pass and 6 are skipped.
+- 839 tests in 46 modules. Without the game files kept outside the repository, 833 pass and 6 are skipped.
 
 **What is being built next**
 
@@ -34,7 +34,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - **Narrator tonality**: each node carries authored `VoiceParams` (emotion, tempo, reverb) for the speech synthesiser. In CALLOUSED's legacy prompt, game state (pressure, Lo's trust, flags) also shapes the narrator's register.
 - **Outside sources, off by default**: a game turns on daylight, weather (Open-Meteo) and the players' position under `sources`. Answers are cached and a turn never waits for them. CALLOUSED turns on daylight from the local clock.
 - **Location**: a node can carry a GPS anchor. With `sources.geo`, a position sent over REST or WebSocket gives the narrator a proximity line and the voice its reverb. GPS triggering is planned and not built: no position activates a node or advances the story. The voice loop sends no position.
-- **Offline**: dice, flags, transitions and offline intent matching run without an API key. The mock model narrates in the text runner and in the tests.
+- **Offline**: dice, flags, transitions and offline intent matching run without an API key. The mock model narrates in the text runner and in the tests. On the `mock_voice` profile the voice loop runs without keys too: it prints what it would say and reads typed lines.
 - **Backends**: Azure OpenAI and Azure AI Speech (the voice loop), ElevenLabs TTS (optional), OpenAI and servers with its API such as Ollama, Claude through the Anthropic SDK (on Vertex AI in `eu` when the profile keeps data in the EU; the SDK is not a dependency and is installed separately), mock (offline and tests).
 
 ---
@@ -150,7 +150,7 @@ app/
 ├── benchmark_01.log ... 09.log    # The logs behind the May 2026 latency profile
 └── tests/                         # The pytest suite, goldens in tests/golden
 config/
-└── runtime/                       # Runtime profiles: mock, azure, azure_lean, eu, claude, local, and the candidates luna, terra, haiku, sonnet
+└── runtime/                       # Runtime profiles: mock, mock_voice, azure, azure_lean, eu, claude, local, and the candidates luna, terra, haiku, sonnet
 packages/
 ├── lang/en-GB, lang/sv-SE         # Engine language packages
 └── games/
@@ -164,7 +164,7 @@ Calloused_game/                    # Authoring guide, package field reference, C
 
 ## Running
 
-Requires Python 3.12 (`requires-python = ">=3.12,<3.13"` in the root `pyproject.toml`) and, for the voice loop, a microphone. The engine needs only the runtime dependencies. The voice loop also needs the `azure` and `audio` extras, ElevenLabs TTS the `elevenlabs` extra, and the tests the `dev` extra. `requirements-lock.txt` holds the exact versions the test suite passed on.
+Requires Python 3.12 (`requires-python = ">=3.12,<3.13"` in the root `pyproject.toml`) and, for the voice loop with speech recognition, a microphone. The engine needs only the runtime dependencies. The voice loop on Azure AI Speech also needs the `azure` and `audio` extras, ElevenLabs TTS the `elevenlabs` extra, and the tests the `dev` extra. On `mock_voice` the voice loop needs no extra and no microphone. `requirements-lock.txt` holds the exact versions the test suite passed on.
 
 From the repository root:
 
@@ -189,6 +189,9 @@ galdr play app/scenarios/calloused_prologue.json --seed 7
 # Voice loop: runs on the azure runtime profile unless --profile names another with
 # speech recognition and synthesis. Needs the profile's keys in app/.env and a microphone.
 python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
+# The same loop with no keys, no network and no sound: the mock narrates, the console
+# prints what would be said and reads typed lines.
+python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --profile mock_voice
 
 # Game packages (format 2): check a package and write its build/compiled.json,
 # check an engine language package, or print the JSON Schema of a file kind.
@@ -260,7 +263,7 @@ RUNTIME_PROFILE=mock
 python -m pytest app/tests
 ```
 
-833 tests in 46 modules: 827 pass and 6 are skipped. The skipped six read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 833 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte, once with the game played from the scenario file and once from `packages/games/calloused`. Over 1000 seeded walks the package and the scenario file crystallize the same ability scores. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
+839 tests in 46 modules: 833 pass and 6 are skipped. The skipped six read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 839 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte, once with the game played from the scenario file and once from `packages/games/calloused`. Over 1000 seeded walks the package and the scenario file crystallize the same ability scores. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
 
 ---
 

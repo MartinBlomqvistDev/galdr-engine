@@ -16,6 +16,8 @@ python -m galdr.cli play scenarios/calloused_prologue.json --show-direction --mo
 
 # Voice loop: the azure profile (or --profile) with its keys in .env, and a microphone.
 python voice_play.py --scenario scenarios/calloused_prologue.json
+# The same on the console with no keys: it prints what it would say and reads typed lines.
+python voice_play.py --scenario scenarios/calloused_prologue.json --profile mock_voice
 
 # Game and language packages.
 python -m galdr.cli validate ../packages/games/fixture_ship

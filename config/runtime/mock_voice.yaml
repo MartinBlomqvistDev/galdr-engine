@@ -1,0 +1,34 @@
+# Runtime profile: the mock for the voice loop. No keys, no network, no cost.
+# The narrator is the mock model and the offline word matcher resolves player
+# input, as in the mock profile. Speech is the console: the voice loop prints
+# what it would say and reads each player line from the keyboard, so it plays
+# without a microphone, a speaker or the audio extra.
+# Every field is described in Calloused_game/SCENARIO_AUTHORING_GUIDE.md.
+schema: galdr/runtime@1
+residency: any
+roles:
+  narrate:
+    provider: mock
+  intent: null
+speech:
+  synthesis:
+    provider: console
+  recognition:
+    provider: console
+narration:
+  token_floor: 80
+  tokenizer_percent: 100   # the tokenizer the language packages' tokens_per_word assumes
+  wait_line_after_seconds: 4.0
+ambient:
+  timeout_seconds: 3.0
+  cache_seconds: 600
+audio:
+  reverb: false
+  chunk_min_chars: 200      # later chunks; the first is the first sentence
+  first_audio_target_ms: 2000
+prices:
+  as_of: 2026-11-27
+  currency: USD
+  sek_per_unit: 10.2291
+  models: {}
+  speech: {}

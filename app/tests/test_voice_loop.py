@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -13,11 +16,14 @@ import voice_play
 from galdr.core import saves
 from galdr.pkg.lang import load_lang
 from galdr.runtime.journal import read_journal
+from galdr.services.console_service import ConsoleSTT, ConsoleTTS
+from galdr.services.interfaces import VoiceParams
 from galdr.services.mock_service import MockAIService
 
 
 BROKEN_SAVE_QUESTION = load_lang("en-GB").text("engine_lines.broken_save_question")
 CHECKPOINT_LINE = "Biometrics stabilizing. Neural backup synchronized."
+APP = Path(voice_play.__file__).resolve().parent
 
 
 class ScriptedSTT:
@@ -346,3 +352,79 @@ def test_an_unknown_key_in_app_env_stops_the_voice_loop_without_a_traceback(
         voice_play.main(["--scenario", str(_write_scenario(tmp_path)), "--profile", "azure"])
     assert stopped.value.code == 2
     assert "unknown key AZURE_OPENAI_KEY" in capsys.readouterr().err
+
+
+def test_console_speech_prints_each_line_with_its_voice_and_reads_typed_lines():
+    out = io.StringIO()
+    tts = ConsoleTTS(out)
+    assert asyncio.run(tts.synthesize("Hold still.", VoiceParams(character_name="Lo"))) == b""
+    asyncio.run(tts.speak("What do you do?", VoiceParams(character_name="Narrator")))
+    assert out.getvalue() == "Lo: Hold still.\nNarrator: What do you do?\n"
+    typed = iter(["  survey the crater \n"])
+
+    def read() -> str:
+        line = next(typed, "")
+        if not line:
+            raise EOFError("standard input ended")
+        return line
+
+    stt = ConsoleSTT(read, out=io.StringIO())
+    assert asyncio.run(stt.listen_from_mic()) == "survey the crater"
+    with pytest.raises(EOFError):
+        asyncio.run(stt.listen_from_mic())
+
+
+def test_the_voice_loop_plays_on_the_console_without_keys_network_or_sound(tmp_path):
+    scenario = _write_scenario(tmp_path)
+    script = f"""
+import socket, sys
+from pathlib import Path
+
+LOCAL = ("127.0.0.1", "::1", "localhost")
+connect, getaddrinfo = socket.socket.connect, socket.getaddrinfo
+
+def guarded_connect(self, address):
+    # The event loop's own self-pipe connects on loopback; nothing else may connect.
+    if isinstance(address, tuple) and address[0] not in LOCAL:
+        raise AssertionError(f"a network connection was opened to {{address}}")
+    return connect(self, address)
+
+def guarded_getaddrinfo(host, *args, **kwargs):
+    if host not in LOCAL:
+        raise AssertionError(f"a host was looked up: {{host}}")
+    return getaddrinfo(host, *args, **kwargs)
+
+socket.socket.connect = guarded_connect
+socket.getaddrinfo = guarded_getaddrinfo
+sys.modules["sounddevice"] = None  # any playback would now fail to import it
+
+from galdr.core import saves
+saves._SAVES_DIR = Path({str(tmp_path / "saves")!r})
+import voice_play
+
+voice_play.main(["--scenario", {str(scenario)!r}, "--profile", "mock_voice"])
+loaded = [name for name in sys.modules
+          if name.split(".")[0] in ("azure", "openai", "anthropic", "elevenlabs")
+          or name in ("galdr.services.azure_service", "galdr.services.openai_service",
+                      "galdr.services.anthropic_service", "galdr.services.elevenlabs_service")]
+print("LOADED", loaded)
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", script], cwd=APP, input="go\n", capture_output=True, check=False,
+        text=True, encoding="utf-8", timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "Narrator: You stand at the start." in done.stdout
+    assert "Narrator: The end." in done.stdout
+    assert f"Narrator: {CHECKPOINT_LINE}" in done.stdout
+    assert "LOADED []" in done.stdout
+    assert (tmp_path / "saves" / "loop_test.json").exists()
+
+
+def test_the_voice_loop_stops_when_typed_input_ends(tmp_path, saves_dir, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    voice_play.main(["--scenario", str(_write_scenario(tmp_path)), "--profile", "mock_voice"])
+    out = capsys.readouterr().out
+    assert "Narrator: You stand at the start." in out
+    assert out.rstrip().endswith("[input ended]")
+    assert not (saves_dir / "loop_test.json").exists()

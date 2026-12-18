@@ -4,7 +4,9 @@
 The voice loop, the server and the text runner call it and never build a
 model or speech client themselves. A provider's module is imported only when
 the profile names it, so the mock profile imports no Azure, OpenAI,
-Anthropic or ElevenLabs code and opens no network connection.
+Anthropic or ElevenLabs code and opens no network connection. The
+``mock_voice`` profile is the same for the voice loop: its speech is the
+console, which prints what would be said and reads typed lines.
 
 Keys are read from ``app/.env`` through ``galdr.config.Settings``; a profile
 that needs a key which is not there stops with the name of the key.
@@ -86,10 +88,9 @@ class Services:
 def _needs_keys(profile: RuntimeProfile) -> bool:
     """Whether any service the profile names calls out, and so may need a key."""
     roles = (profile.roles.narrate, profile.roles.intent)
-    return (
-        any(role is not None and role.provider != "mock" for role in roles)
-        or profile.speech.synthesis is not None
-        or profile.speech.recognition is not None
+    speech = (profile.speech.synthesis, profile.speech.recognition)
+    return any(role is not None and role.provider != "mock" for role in roles) or any(
+        service is not None and service.provider != "console" for service in speech
     )
 
 
@@ -159,6 +160,10 @@ def _synthesis(
     """Build the speech synthesizer, or a silent one."""
     if synthesis is None:
         return SilentTTS()
+    if synthesis.provider == "console":
+        from galdr.services.console_service import ConsoleTTS
+
+        return ConsoleTTS()
     assert settings is not None
     what = f"speech synthesis ({synthesis.provider})"
     if synthesis.provider == "azure_speech":
@@ -210,11 +215,16 @@ def build_services(
     tts = _synthesis(profile.speech.synthesis, profile.audio.reverb, settings)
     stt: MicrophoneSTT | None = None
     recognition = profile.speech.recognition
-    if recognition is not None:
+    if recognition is not None and recognition.provider == "console":
+        from galdr.services.console_service import ConsoleSTT
+
+        stt = ConsoleSTT()
+    elif recognition is not None:
         assert settings is not None
         _require(settings, ("azure_speech_key",), f"speech recognition ({recognition.provider})")
         from galdr.services.azure_service import AzureSpeechSTTService
 
+        assert recognition.region is not None
         stt = AzureSpeechSTTService(
             key=settings.azure_speech_key, region=recognition.region, language=stt_language
         )

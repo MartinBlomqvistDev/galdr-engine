@@ -6,13 +6,17 @@ Run (the scenario path is resolved against the working directory):
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --journal turns.jsonl
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --profile eu
+    python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --profile mock_voice
 
 ``--profile`` names a runtime profile in ``config/runtime/`` or the path to
 one; the default is ``azure``. ``build_services`` builds every service from
 it, and the profile must have speech recognition and synthesis. With
 ``azure``, Azure OpenAI is the narrator and the intent model, and Azure AI Speech recognises
 the player in en-US and speaks with the narrator voice en-GB-RyanNeural. The
-keys are read from ``app/.env``, and a microphone is needed.
+keys are read from ``app/.env``, and a microphone is needed. With
+``mock_voice``, the mock model narrates and the console stands in for speech:
+the loop prints what it would say and reads typed lines, with no keys, no
+network and no sound.
 
 Generated narration is spoken as it streams: the first sentence goes to
 synthesis alone and plays as soon as it is synthesised, and later sentences
@@ -123,15 +127,18 @@ Player = Callable[[bytes], None]
 
 
 def _player(tts: object, voice: VoiceParams) -> Player:
-    """Blocking playback of 16 kHz PCM on the speaker, with the voice's reverb when the profile adds it."""
-    import numpy as np
-    import sounddevice as sd
+    """Blocking playback of 16 kHz PCM on the speaker, with the voice's reverb when the profile adds it.
 
-    from galdr.utils.audio import apply_reverb
-
+    The audio libraries are imported at the first playback, so a synthesizer
+    that returns no audio, such as the console, plays without them.
+    """
     reverb = _reverb_on(tts)
 
     def play(audio: bytes) -> None:
+        import numpy as np
+        import sounddevice as sd
+        from galdr.utils.audio import apply_reverb
+
         arr = np.frombuffer(audio, dtype=np.int16)
         if reverb and voice.reverb > 0.0:
             arr = apply_reverb(arr, voice.reverb, 16000)
@@ -280,15 +287,14 @@ async def narrate_sentences(tts, text: str, voice: VoiceParams) -> str:
         return ""
     logger.info("[NARRATOR] %s", text)
 
-    import numpy as np
-    import sounddevice as sd
     loop = asyncio.get_event_loop()
-
-    from galdr.utils.audio import apply_reverb
-
     reverb = _reverb_on(tts)
 
     def _play(audio: bytes) -> None:
+        import numpy as np
+        import sounddevice as sd
+        from galdr.utils.audio import apply_reverb
+
         arr = np.frombuffer(audio, dtype=np.int16)
         if reverb and voice.reverb > 0.0:
             arr = apply_reverb(arr, voice.reverb, 16000)
@@ -604,6 +610,9 @@ def main(argv: list[str] | None = None) -> None:
         parser.exit(2, f"{parser.prog}: error: {exc}\n")
     except KeyboardInterrupt:
         print("\n[interrupted]")
+    except EOFError:
+        # The console's typed input ended; the last checkpoint is kept.
+        print("\n[input ended]")
 
 
 if __name__ == "__main__":

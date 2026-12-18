@@ -62,6 +62,19 @@ def test_the_mock_profile_builds_the_mock_and_nothing_else():
     }
 
 
+def test_the_mock_voice_profile_builds_console_speech_without_keys(monkeypatch):
+    from galdr import config
+    from galdr.services.console_service import ConsoleSTT, ConsoleTTS
+
+    def no_settings() -> None:
+        raise AssertionError("the mock_voice profile read app/.env")
+
+    monkeypatch.setattr(config, "load_settings", no_settings)
+    services = build_services(load_profile("mock_voice"))
+    assert isinstance(services.narrate, MockAIService) and services.intent is None
+    assert isinstance(services.tts, ConsoleTTS) and isinstance(services.stt, ConsoleSTT)
+
+
 def test_the_mock_profile_imports_no_provider_and_opens_no_connection():
     script = f"""
 import asyncio, socket, sys
