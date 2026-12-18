@@ -1353,6 +1353,18 @@ All LLM-generated nodes used em dashes ("The air -- dry, cool -- fills your lung
 
 ---
 
+## 2026-12-18: The expression language
+
+**Why:** conditions and `{{ }}` holes in a package were plain text that only the bridge's clause patterns understood, and nothing checked what a hole would let reach the narrator (plan, step 5.1).
+
+**Change:** `galdr.expr` holds GEL: a lexer, a Pratt parser, a type checker and an evaluator. It has whole numbers, true and false, text, enums, ids and `none`, the operators, `if then else`, `all`, `any` and `count`, and a closed list of functions. A rule's parameters, quantifier variables, `self` and named roll results are bare names that may not shadow a namespace; there is no `local.`. Derived values such as an actor's `bloodied` are folded into the typed tree, so the evaluator never looks a definition up. Every failure is an `ExprError` with a code and a column, and 10 000 random strings raise nothing else.
+
+The compiler type-checks every expression and hole of a package against its declarations, with the names its place reads: `speaker`, `actor` and `addressee` in an action, and `check.odds_permille` and `check.band` only in its outcomes. A flag can now be `text` or `actor`, and a text flag marked `player_text` must have `max_words`. A secret never goes where a model reads. Player text never goes there either, and it is set only in a variable with the same mark. `export` in `state.yaml` and `reads` in `game.yaml` let a later package read an earlier one's state as `memory.<package>.<name>`, marks included.
+
+**Not yet:** the engine does not evaluate expressions in play, and holes are not filled in. The bridge plays the same clauses as before and refuses text and actor flags, `reads`, a `set` value that is an expression and a hole anywhere a model or a listener would meet it. `fixture_ship` holds no expression yet; CALLOUSED's four type-check and evaluate on the start values. 995 tests pass and 6 skip.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)
