@@ -272,8 +272,8 @@ def test_load_game_reads_a_folder_a_compiled_file_and_a_scenario_file(tmp_path):
             "actions: [{id: a, label: A, do: [{set: {flag.sett: 'counter.pressure >= 2'}}]}]\n",
             "is an expression",
         ),
-        ("actions: [{id: a, label: 'Dörren {{ flag.dorr }}'}]\n", "a label or example"),
-        ("direction: 'Dörren är {{ flag.dorr }}.'\n", "a direction with a template"),
+        ("actions: [{id: a, label: 'Tryck {{ counter.pressure }}'}]\n", "a label or example"),
+        ("direction: 'Trycket är {{ counter.pressure }}.'\n", "a direction with a template"),
         (
             CHECK + " outcomes: {spectacular: [], failure: []}}]\n",
             "not spectacular",

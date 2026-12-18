@@ -108,6 +108,13 @@ class LineArgs(StrictModel):
 
     cast: Id = Field(description="The cast member who speaks; any declared member.")
     text: Text = Field(description="The words, spoken verbatim. May hold `{{ }}` templates.")
+    fallback: Text | None = Field(
+        default=None,
+        description=(
+            "Written words said instead when `text` inserts player text and the rendered line "
+            "breaks the safety floor or a forbidden topic; needed exactly then (decision 34)."
+        ),
+    )
 
 
 class SaveArgs(StrictModel):
@@ -1174,6 +1181,13 @@ class LangPackFile(StrictModel):
     list_join: ListJoin = Field(description="How lists are spoken.")
     numbers: dict[int, Text] = Field(default_factory=dict, description="Numbers as words.")
     ordinals: dict[int, Text] = Field(default_factory=dict, description="Ordinals as words.")
+    enum_words: dict[Id, dict[Id, Text]] = Field(
+        default_factory=dict,
+        description=(
+            "A word per value of an enum, by the enum's name, such as `hp_band`; a template "
+            "says an enum value through it."
+        ),
+    )
     engine_lines: dict[Id, Text] = Field(description="Every line the engine says.")
     meta: dict[Id, list[Text]] = Field(
         default_factory=dict, description="Phrases for meta questions.",

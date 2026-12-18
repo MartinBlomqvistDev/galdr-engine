@@ -282,6 +282,7 @@ Written words for one cast member, spoken as written.
 | --- | --- | --- | --- |
 | `cast` | id | required | The cast member who speaks; any declared member. |
 | `text` | text | required | The words, spoken verbatim. May hold `{{ }}` templates. |
+| `fallback` | text | none | Written words said instead when `text` inserts player text and the rendered line breaks the safety floor or a forbidden topic; needed exactly then (decision 34). |
 
 ### RollArgs
 
@@ -540,6 +541,7 @@ Effects that run when a condition holds after a turn.
 | `list_join` | [ListJoin] | required | How lists are spoken. |
 | `numbers` | map from key to text | empty | Numbers as words. |
 | `ordinals` | map from key to text | empty | Ordinals as words. |
+| `enum_words` | map from id to map from id to text | empty | A word per value of an enum, by the enum's name, such as `hp_band`; a template says an enum value through it. |
 | `engine_lines` | map from id to text | required | Every line the engine says. |
 | `meta` | map from id to list of text | empty | Phrases for meta questions. |
 | `yes_words` | list of text | required | Words that confirm. |

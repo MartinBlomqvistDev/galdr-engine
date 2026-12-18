@@ -10,22 +10,24 @@ Loading a package checks both:
 - a key in one of the free sections (``engine_lines``, ``effects``,
   ``prompt.outcome`` and the others in ``FREE_SECTIONS``) that the registry
   does not know stops the load as an unknown field, with the closest key;
-- a template may only use the slots its key declares, written as
-  ``{{ slot.<name> }}``; any other ``{{`` stops the load (``err.template``).
+- a template may only use the slots its key declares, read as
+  ``slot.<name>`` inside a ``{{ }}`` hole; a hole that does not parse or
+  reads any other name stops the load (``err.template``).
 
 A game overrides texts in its ``lang/<locale>.yaml``. Only registered text
 keys can be overridden, never ``prompt.invariants.*``, and the result is
 validated again, so an override of ``stt.locale`` must still be a locale.
 
 ``Lang`` is what the engine holds at run time: ``text`` renders a key with
-its slots, ``phrases`` returns a list of phrases, and ``is_yes`` and
+its slots through the template engine (``galdr.expr.templates``), which says
+a list with the package's ``list_join`` and an enum value through its
+``enum_words``; ``phrases`` returns a list of phrases, and ``is_yes`` and
 ``is_phrase`` compare a spoken or typed line with the package's words after
 normalizing it (lower case, punctuation removed).
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from functools import cache
 from pathlib import Path
@@ -33,6 +35,9 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from galdr.expr.lexer import ExprError
+from galdr.expr.templates import TemplateWords, render_slots
+from galdr.expr.templates import template_slots as _template_slots
 from galdr.pkg.loader import (
     DataPath,
     PackageError,
@@ -197,8 +202,6 @@ OVERRIDABLE: frozenset[str] = frozenset(
     key for key in REGISTRY if not key.startswith("prompt.invariants.")
 )
 
-_TEMPLATE = re.compile(r"\{\{\s*slot\.([a-z][a-z0-9_]*)\s*\}\}")
-
 
 def normalize_phrase(text: str) -> str:
     """Reduce a spoken or typed line to lower-case words separated by single spaces.
@@ -217,34 +220,45 @@ def template_slots(text: str) -> set[str]:
     """Return the slot names a template uses.
 
     Args:
-        text: A template with ``{{ slot.<name> }}`` placeholders.
+        text: A template with ``{{ slot.<name> }}`` holes.
 
     Returns:
         The names used.
 
     Raises:
-        ValueError: The text has a ``{{`` or ``}}`` that is not a slot.
+        ValueError: A hole does not parse or reads a name that is not a slot.
     """
-    rest = _TEMPLATE.sub("", text)
-    if "{{" in rest or "}}" in rest:
-        raise ValueError("a template holds only {{ slot.<name> }} placeholders")
-    return set(_TEMPLATE.findall(text))
+    try:
+        return _template_slots(text)
+    except ExprError as exc:
+        raise ValueError(exc.render().rstrip(".")) from None
 
 
-def render(template: str, slots: Mapping[str, Any]) -> str:
-    """Fill a template's slots.
+def template_words(pack: LangPackFile) -> TemplateWords:
+    """The words a language package gives the template engine."""
+    join = pack.list_join
+    return TemplateWords(
+        sep=join.sep, and_=join.and_, or_=join.or_,
+        enum_words={name: dict(words) for name, words in pack.enum_words.items()},
+    )
+
+
+def render(template: str, slots: Mapping[str, Any], words: TemplateWords | None = None) -> str:
+    """Fill a template's slots through the template engine.
 
     Args:
-        template: A text with ``{{ slot.<name> }}`` placeholders.
-        slots: A value per slot name; each is written with ``str``.
+        template: A text with ``{{ slot.<name> }}`` holes.
+        slots: A value per slot name (``galdr.expr.templates.render_slots``).
+        words: The language package's words; English joining words when
+            None.
 
     Returns:
-        The text with every placeholder replaced.
+        The text with every hole said.
 
     Raises:
-        KeyError: A placeholder has no value.
+        KeyError: A slot the template reads has no value.
     """
-    return _TEMPLATE.sub(lambda match: str(slots[match.group(1)]), template)
+    return render_slots(template, slots, words or TemplateWords())
 
 
 def _get(data: Any, key: str) -> Any:
@@ -447,6 +461,7 @@ class Lang:
 
     def __init__(self, pack: LangPackFile) -> None:
         self.pack = pack
+        self.words = template_words(pack)
         data = pack.model_dump(mode="json", by_alias=True)
         self._texts: dict[str, str] = {key: _get(data, key) for key in REGISTRY}
         self._phrases: dict[str, list[str]] = {key: _get(data, key) for key in PHRASE_KEYS}
@@ -469,7 +484,7 @@ class Lang:
         Raises:
             KeyError: The key is not registered, or a slot has no value.
         """
-        return render(self._texts[key], slots)
+        return render(self._texts[key], slots, self.words)
 
     def phrases(self, key: str) -> list[str]:
         """Return a registered phrase list, such as ``meta.quit``."""

@@ -186,6 +186,9 @@ class GuardEvent(BaseModel):
 
     The kind ``intent_miss`` is the intent model's answer that named no
     available action or broke the answer's schema; it was never spoken.
+    A written line whose inserted player text broke the safety floor or a
+    forbidden topic is journalled the same way, with the rendered line as
+    the sentence; its fallback was said instead.
 
     Attributes:
         kind: The guard that fired, e.g. ``safety_floor`` or ``forbidden_topic``.
@@ -247,8 +250,9 @@ class TurnResult(BaseModel):
         effects: Every state change of the turn, in order: the action's
             consequences and the ``on_enter`` effects of each entered node.
         blocked: Nodes whose entry conditions refused the player this turn.
-        guard_events: Generated sentences the output guard replaced, and an
-            intent answer that missed (``intent_miss``).
+        guard_events: Generated sentences the output guard replaced, written
+            lines whose player text broke a guard, and an intent answer
+            that missed (``intent_miss``).
         available_actions: The actions the player can take next, as id and label.
         checkpoint: True when the turn entered a checkpoint node.
         ended: True when the session stands on an end node.

@@ -49,8 +49,14 @@ result for the effects after it in the same list, as ``name.total`` (gap
 12); the name may not take a namespace's, a collection's, a context name's
 or a name already bound.
 
-The ``{{ }}`` holes are only checked here; rendering them comes with the
-template engine (plan, step 5.2).
+A template is checked with ``galdr.expr.templates.check_template``, so each
+hole must also be a value that can be said: text, a whole number, an actor
+or cast member, a list of those, or an enum with a word for each value in
+the language package's ``enum_words``. Player text is said only in a
+``line`` effect with a written ``fallback``, which is said instead when the
+rendered line breaks the safety floor or a forbidden topic (decision 34);
+an opening or a save line has no fallback and cannot insert it. A
+``roll``'s ``dice`` is a dice string (``galdr.expr.dice_grammar``).
 """
 
 from __future__ import annotations
@@ -59,8 +65,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from galdr.expr.dice_grammar import parse_dice
 from galdr.expr.lexer import ExprError
-from galdr.expr.parser import template_expressions
+from galdr.expr.templates import CheckedHole, CheckedTemplate, TemplateWords, check_template
 from galdr.expr.typecheck import (
     BOOL,
     INT,
@@ -266,6 +273,7 @@ class Site:
 @dataclass
 class _Walker:
     decls: Declarations
+    words: TemplateWords | None = None
     sites: list[Site] = field(default_factory=list)
     issues: list[PackageIssue] = field(default_factory=list)
 
@@ -301,16 +309,55 @@ class _Walker:
             self.expression(doc, path, source, place, BOOL, sink, rolls)
 
     def templates(self, doc: SourceDoc, path: DataPath, text: str | None, place: str,
-                  sink: Sink, rolls: tuple[str, ...] = ()) -> None:
+                  sink: Sink, rolls: tuple[str, ...] = ()) -> CheckedTemplate | None:
         if not text:
-            return
+            return None
         try:
-            holes = template_expressions(text)
+            template = check_template(text, self.scope(place, rolls), sink, self.words)
         except ExprError as exc:
             self.report(doc, path, text, exc, "the template")
+            return None
+        for part in template.parts:
+            if isinstance(part, CheckedHole):
+                source = part.hole.source
+                self.sites.append(Site(doc.file, path, doc.line_of(path), source, part.checked))
+        return template
+
+    def issue(self, doc: SourceDoc, path: DataPath, code: str, message: str) -> None:
+        self.issues.append(PackageIssue(code=code, file=doc.file, line=doc.line_of(path),
+                                        message=message))
+
+    def unguarded(self, doc: SourceDoc, path: DataPath, text: str | None, place: str,
+                  rolls: tuple[str, ...] = ()) -> None:
+        """A written line without a fallback: an opening or a save line."""
+        template = self.templates(doc, path, text, place, Sink.SPOKEN, rolls)
+        if template is not None and template.player_text:
+            self.issue(doc, path, "err.player_text", (
+                f"the template '{template.text.strip()}' inserts player text, which is said only "
+                "in a line effect with a fallback, said instead when the rendered line breaks "
+                "the safety floor or a forbidden topic (decision 34)."
+            ))
+
+    def line(self, doc: SourceDoc, path: DataPath, text: str, fallback: str | None,
+             place: str, rolls: tuple[str, ...]) -> None:
+        """A line effect: player text needs a fallback, and the fallback inserts none."""
+        template = self.templates(doc, (*path, "text"), text, place, Sink.SPOKEN, rolls)
+        if template is not None and template.player_text and fallback is None:
+            self.issue(doc, (*path, "text"), "err.player_text", (
+                f"the line '{text.strip()}' inserts player text and needs a fallback: written "
+                "words said instead when the rendered line breaks the safety floor or a "
+                "forbidden topic (decision 34)."
+            ))
+        if fallback is None:
             return
-        for _, source in holes:
-            self.expression(doc, path, source, place, None, sink, rolls)
+        if template is not None and not template.player_text:
+            self.issue(doc, (*path, "fallback"), "err.invalid",
+                       "a fallback belongs to a line that inserts player text.")
+        said = self.templates(doc, (*path, "fallback"), fallback, place, Sink.SPOKEN, rolls)
+        if said is not None and said.player_text:
+            self.issue(doc, (*path, "fallback"), "err.player_text",
+                       "a fallback is said when the player's words broke a guard, so it "
+                       "inserts no player text.")
 
     def assignment(self, doc: SourceDoc, path: DataPath, target: str, source: str,
                    place: str, rolls: tuple[str, ...]) -> None:
@@ -340,16 +387,19 @@ class _Walker:
                 self.effects(doc, effect.then or [], (*here, "then"), place, rolls)
                 self.effects(doc, effect.else_ or [], (*here, "else"), place, rolls)
             if effect.line is not None:
-                self.templates(doc, (*here, "line", "text"), effect.line.text, place, Sink.SPOKEN,
-                               rolls)
+                self.line(doc, (*here, "line"), effect.line.text, effect.line.fallback, place,
+                          rolls)
             if effect.save is not None:
-                self.templates(doc, (*here, "save", "line"), effect.save.line, place, Sink.SPOKEN,
-                               rolls)
+                self.unguarded(doc, (*here, "save", "line"), effect.save.line, place, rolls)
             if effect.direct is not None:
                 self.templates(doc, (*here, "direct", "text"), effect.direct.text, place,
                                Sink.MODEL, rolls)
             if effect.roll is not None:
                 roll = effect.roll
+                try:
+                    parse_dice(roll.dice)
+                except ExprError as exc:
+                    self.report(doc, (*here, "roll", "dice"), roll.dice, exc, "dice")
                 if isinstance(roll.plus, str):
                     self.expression(doc, (*here, "roll", "plus"), roll.plus, place, INT,
                                     Sink.BRANCH, rolls)
@@ -379,7 +429,7 @@ class _Walker:
         self.templates(doc, ("direction",), scene.direction, STATE, Sink.MODEL)
         for index, segment in enumerate(scene.opening):
             for speaker, text in segment.items():
-                self.templates(doc, ("opening", index, speaker), text, STATE, Sink.SPOKEN)
+                self.unguarded(doc, ("opening", index, speaker), text, STATE)
         self.condition(doc, ("enter_when",), scene.enter_when, STATE)
         self.effects(doc, scene.on_enter, ("on_enter",), STATE)
         for index, action in enumerate(scene.actions):
@@ -423,6 +473,7 @@ def check_expressions(
     cast: CastFile,
     scenes: dict[str, tuple[str, SceneFile]],
     reads: dict[str, StateFile],
+    words: TemplateWords | None = None,
 ) -> tuple[list[Site], list[PackageIssue]]:
     """Type-check every expression and template hole in a package.
 
@@ -434,13 +485,15 @@ def check_expressions(
         cast: Its ``cast.yaml``.
         scenes: Its scenes by ``evening/scene``, each with its file.
         reads: The ``state.yaml`` of each package it reads, by id.
+        words: The game's language package's words, which an enum hole
+            needs; without them an enum hole is not checked for words.
 
     Returns:
         Every checked expression with its place, and one issue per
         expression that does not check.
     """
     decls = declarations(state, party, cast, list(scenes), reads)
-    walker = _Walker(decls)
+    walker = _Walker(decls, words)
     empty = SourceDoc(file="state.yaml", data=None)
     walker.game(docs["game.yaml"], game)
     walker.state(docs.get("state.yaml", empty), state)

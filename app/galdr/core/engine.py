@@ -637,8 +637,16 @@ class GaldrEngine:
         return self.scenario.narrate_outcome_on_entry
 
     def _describe(self, event: EffectEvent) -> str:
-        """A state change in words, from the language package's ``effects.<kind>``."""
-        return self.lang.text(f"effects.{event.kind}", **event.slots)
+        """A state change in words, from the language package's ``effects.<kind>``.
+
+        A template cannot say true or false, so a flag set to one is
+        reported as Python writes it, as before templates.
+        """
+        slots = {
+            name: str(value) if isinstance(value, bool) else value
+            for name, value in event.slots.items()
+        }
+        return self.lang.text(f"effects.{event.kind}", **slots)
 
     def _player_line(self, event: InputEvent, node: NarrativeNode) -> str:
         """The words recorded and narrated for a player input.

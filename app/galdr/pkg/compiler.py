@@ -63,7 +63,7 @@ from typing import Any, Literal
 from pydantic import Field, ValidationError
 
 from galdr.pkg.expressions import Site, check_expressions, flag_decl, is_literal_value
-from galdr.pkg.lang import load_lang, override_issues, validate_lang_pack
+from galdr.pkg.lang import load_lang, override_issues, template_words, validate_lang_pack
 from galdr.pkg.loader import (
     DataPath,
     PackageError,
@@ -583,7 +583,8 @@ class _Resolver:
         if self.issues:
             return {}
         self.sites, issues = check_expressions(
-            docs, self.game, self.state, loaded.party, loaded.cast, loaded.scenes, loaded.reads
+            docs, self.game, self.state, loaded.party, loaded.cast, loaded.scenes, loaded.reads,
+            template_words(game_pack) if game_pack is not None else None,
         )
         self.issues.extend(issues)
         content: dict[str, Any] = {

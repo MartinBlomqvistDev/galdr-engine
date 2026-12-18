@@ -48,7 +48,10 @@ sentence is the answer as it came, and the word matcher decides the turn.
 The guards match word choice, not meaning, and can give false alarms: an
 overlap is caught only word for word, which is why ``never_reveal`` is kept
 out of the prompt. Guards run on generated text only, never on written
-openings or lines.
+openings or lines. The one exception is a written line whose template
+inserts player text: the safety floor and the forbidden topics try the
+rendered line, and a breach says the line's written fallback instead
+(``galdr.expr.templates.render_line``, decision 34).
 """
 
 from __future__ import annotations

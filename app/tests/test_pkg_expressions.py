@@ -36,7 +36,7 @@ counters:
     narrator:
       bands:
         - {when: "counter.tillit >= 3", text: "Märta litar på er."}
-        - {when: "counter.tillit < 3", text: "Märta tvekar, {{ flag.dorr }}."}
+        - {when: "counter.tillit < 3", text: "Märta tvekar, {{ counter.tillit }}."}
   skuld: {start: 0, min: 0, max: 99, secret: true}
 flags:
   tand: {type: bool, default: false, narrator: {"true": "Lampan lyser.", "false": "Mörkt."}}
@@ -53,9 +53,9 @@ SCENE = """\
 schema: galdr/scene@2
 id: start
 title: Kajen
-direction: "Dörren är {{ flag.dorr }}."
+direction: "Märta ser på {{ flag.guide }}."
 opening:
-  - narrator: "Välkommen. Ni lovade: {{ flag.ed }}."
+  - narrator: "Välkommen. {{ flag.anteckning }}"
 enter_when: "scene.player_turns >= 0"
 on_enter:
   - set: {flag.guide: "none"}
@@ -78,6 +78,7 @@ actions:
         - set: {flag.anteckning: "'öppnad'"}
         - add: {counter.tillit: "if check.odds_permille < 500 then 2 else 1"}
         - line: {cast: narrator, text: "Bra, {{ speaker.name }}."}
+        - line: {cast: narrator, text: "Ni lovade: {{ flag.ed }}.", fallback: "Ni lovade något."}
       failure:
         - roll: {name: skada, dice: "1d4", plus: "counter.tillit"}
         - add: {counter.skuld: "skada.total"}
@@ -170,9 +171,11 @@ def test_an_expression_in_every_place_checks_and_evaluates(tmp_path):
         "scenes/kvall1/start.yaml": SCENE,
     })
     results = dict(_evaluate_all(package))
-    assert len(expression_sites(package)) == 19
+    assert len(expression_sites(package)) == 20
     assert results["counter.tillit >= 3"] is False
-    assert results[" flag.dorr "] == "stangd"
+    assert results[" counter.tillit "] == 2
+    assert results[" flag.guide "] is None
+    assert results[" flag.anteckning "] == ""
     assert results[" flag.ed "] == ""
     assert results["flag.dorr == 'stangd' and speaker in party"] is True
     assert results["speaker"] == "ada"
@@ -269,13 +272,39 @@ def test_player_text_in_a_rendering_or_in_direction_stops_validation(tmp_path, s
     assert all("decision 34" in i.message for i in issues)
 
 
-def test_player_text_may_be_spoken_in_a_written_line(tmp_path):
-    scene = "opening:\n  - narrator: 'Ni lovade {{ flag.ed }}.'\n"
+def _line(text: str, fallback: str | None = None) -> str:
+    extra = "" if fallback is None else f", fallback: '{fallback}'"
+    return f"actions: [{{id: a, label: A, do: [{{line: {{cast: narrator, text: '{text}'{extra}}}}}]}}]\n"
+
+
+def test_player_text_is_said_only_in_a_line_with_a_fallback(tmp_path):
     state = PLAYER_TEXT.replace("De lovade {{ flag.ed }}.", "Lugnt.")
+    scene = _line("Ni lovade {{ flag.ed }}.", "Ni lovade något.")
     sites = expression_sites(_with_state(tmp_path, state, scene))
     assert [(site.source, site.checked.player_text) for site in sites] == [
         ("true", False), (" flag.ed ", True),
     ]
+
+
+@pytest.mark.parametrize(
+    ("scene", "code", "message"),
+    [
+        ("opening:\n  - narrator: 'Ni lovade {{ flag.ed }}.'\n", "err.player_text",
+         "only in a line effect with a fallback"),
+        ("on_enter: [{save: {slot: a, line: 'Sparat: {{ flag.ed }}.'}}]\n", "err.player_text",
+         "only in a line effect with a fallback"),
+        (_line("{{ flag.ed }}"), "err.player_text", "needs a fallback"),
+        (_line("{{ flag.ed }}", "Ni sa {{ flag.ed }}"), "err.player_text",
+         "inserts no player text"),
+        (_line("Hej.", "Hej igen."), "err.invalid", "belongs to a line that inserts player text"),
+    ],
+)
+def test_a_written_line_with_player_text_needs_a_fallback_without_it(tmp_path, scene, code,
+                                                                     message):
+    state = PLAYER_TEXT.replace("De lovade {{ flag.ed }}.", "Lugnt.")
+    issues = _issues(_with_state(tmp_path, state, scene))
+    assert [(i.code, i.file) for i in issues] == [(code, "scenes/kvall1/start.yaml")]
+    assert message in issues[0].message
 
 
 def test_player_text_needs_a_word_cap_and_a_text_flag(tmp_path):
