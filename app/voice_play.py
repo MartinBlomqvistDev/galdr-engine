@@ -65,7 +65,7 @@ from galdr.pkg.loader import PackageError
 from galdr.runtime.journal import TurnJournal
 from galdr.runtime.metering import Metering, TurnClock, mark
 from galdr.runtime.profiles import RuntimeProfile, load_profile
-from galdr.runtime.providers import MicrophoneSTT, MissingKeyError, build_services
+from galdr.runtime.providers import MicrophoneSTT, MissingKeyError, build_services, turn_options
 from galdr.services.interfaces import LLMService, TTSService, VoiceParams
 
 logging.basicConfig(
@@ -397,12 +397,7 @@ async def voice_loop(
         assert services.stt is not None
         engine.llm = services.narrate
         engine.intent_llm = services.intent
-        engine.token_floor = profile.narration.token_floor
-        engine.tokenizer_percent = profile.narration.tokenizer_percent
-        engine.intent_min_confidence = (
-            profile.roles.intent.min_confidence if profile.roles.intent else None
-        )
-        engine.wait_after_seconds = profile.narration.wait_line_after_seconds
+        engine.set_turn_options(**turn_options(profile))
         live.tts, live.stt = services.tts, services.stt
         live.chunk_min_chars = profile.audio.chunk_min_chars
         print(f"\n[budget: switched to the profile {name}]")

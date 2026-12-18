@@ -16,7 +16,7 @@ from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
 from galdr.core.turn import InputEvent
 from galdr.runtime.profiles import PROFILE_ROOT, load_profile
-from galdr.runtime.providers import MissingKeyError, SilentTTS, build_services
+from galdr.runtime.providers import MissingKeyError, SilentTTS, build_services, turn_options
 from galdr.services.azure_service import (
     AzureOpenAIService,
     AzureSpeechSTTService,
@@ -357,3 +357,16 @@ def test_the_azure_intent_call_sends_the_answer_schema_as_strict_structured_outp
     assert response_format["json_schema"]["strict"] is True
     enum = response_format["json_schema"]["schema"]["properties"]["action_id"]["enum"]
     assert enum[-1] == "none" and "go_still" in enum
+
+
+def test_the_turn_options_are_every_value_the_engine_takes_on_a_budget_switch():
+    import inspect
+
+    options = turn_options(load_profile("haiku"))
+    taken = set(inspect.signature(GaldrEngine.set_turn_options).parameters) - {"self"}
+    assert set(options) == taken
+    assert options["tokenizer_percent"] == 180 and options["intent_min_confidence"] == 0.85
+    engine_options = build_services(load_profile("mock")).engine_options()
+    assert engine_options.keys() - options.keys() == {
+        "ambient_timeout_seconds", "ambient_cache_seconds",
+    }

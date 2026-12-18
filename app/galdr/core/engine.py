@@ -275,18 +275,38 @@ class GaldrEngine:
             scenario.sources, lang,
             cache_seconds=ambient_cache_seconds, timeout_seconds=ambient_timeout_seconds,
         )
-        self.token_floor = token_floor
-        self.tokenizer_percent = tokenizer_percent
-        self.intent_min_confidence = intent_min_confidence
+        self.set_turn_options(
+            wait_after_seconds=wait_after_seconds, token_floor=token_floor,
+            tokenizer_percent=tokenizer_percent, intent_min_confidence=intent_min_confidence,
+        )
         self.sessions: dict[str, GameState] = {}
         self.llm = llm
         self.tts = tts
         self.intent_llm = intent_llm
         self.journal = journal
         self.metering = metering
-        self.wait_after_seconds = wait_after_seconds
         # One lock per session: turns of a session run one after the other.
         self._locks: dict[str, asyncio.Lock] = {}
+
+    def set_turn_options(
+        self,
+        *,
+        wait_after_seconds: float | None,
+        token_floor: int,
+        tokenizer_percent: int,
+        intent_min_confidence: float | None,
+    ) -> None:
+        """Take the runtime profile's values that every turn reads.
+
+        The constructor sets them, and the budget guard's switch sets them
+        again from the fallback profile (``galdr.runtime.providers.turn_options``),
+        so they change together with the models. Each is described under
+        ``__init__``.
+        """
+        self.wait_after_seconds = wait_after_seconds
+        self.token_floor = token_floor
+        self.tokenizer_percent = tokenizer_percent
+        self.intent_min_confidence = intent_min_confidence
 
     # ----- Session management -----
 

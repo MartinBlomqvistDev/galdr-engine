@@ -72,24 +72,33 @@ def test_seats_and_the_journal(tmp_path):
     ]
 
 
+def _priced_mock(tmp_path: Path, fallback: str) -> Path:
+    """The mock with a budget and a priced synthesizer: the first turn passes
+    the threshold and the runner switches to ``fallback``."""
+    from galdr.runtime.profiles import PROFILE_ROOT
+
+    mock = (PROFILE_ROOT / "mock.yaml").read_text(encoding="utf-8")
+    azure = (PROFILE_ROOT / "azure.yaml").read_text(encoding="utf-8")
+    priced = mock.replace("  synthesis: null\n", "  synthesis: {provider: azure_speech, region: swedencentral}\n")
+    priced = priced.replace("  speech: {}\n", "  speech:\n    azure_speech: {synthesis_per_million_chars: 100000.0}\n")
+    priced += azure.split("budget:\n", 1)[1].join(["budget:\n", ""]).replace(
+        "fallback: azure_lean", f"fallback: {fallback}"
+    )
+    path = tmp_path / "priced.yaml"
+    path.write_text(priced, encoding="utf-8")
+    return path
+
+
 def test_each_journalled_turn_names_its_profile_and_a_budget_switch_is_written(
     tmp_path, monkeypatch
 ):
-    from galdr.runtime.profiles import PROFILE_ROOT, load_profile
+    from galdr.runtime.profiles import load_profile
 
     journal = tmp_path / "text.jsonl"
     _play(["survey_the_crater"], journal_path=journal)
     assert {r.profile for r in read_journal(journal)} == {"mock"}
 
-    # The mock with a budget and a priced synthesizer: the first turn passes
-    # the threshold and the runner switches to the fallback, the mock itself.
-    mock = (PROFILE_ROOT / "mock.yaml").read_text(encoding="utf-8")
-    azure = (PROFILE_ROOT / "azure.yaml").read_text(encoding="utf-8")
-    priced = mock.replace("  synthesis: null\n", "  synthesis: {provider: azure_speech, region: swedencentral}\n")
-    priced = priced.replace("  speech: {}\n", "  speech:\n    azure_speech: {synthesis_per_million_chars: 100000.0}\n")
-    priced += azure.split("budget:\n", 1)[1].join(["budget:\n", ""]).replace("fallback: azure_lean", "fallback: mock")
-    path = tmp_path / "priced.yaml"
-    path.write_text(priced, encoding="utf-8")
+    path = _priced_mock(tmp_path, "mock")
     # The services stay the mock's: no key, no network.
     build = text_runner.build_services
     monkeypatch.setattr(text_runner, "build_services", lambda profile: build(load_profile("mock")))
@@ -168,3 +177,33 @@ def test_an_unknown_key_in_app_env_stops_galdr_play_without_a_traceback(
     assert "unknown key AZURE_OPENAI_KEY. Did you mean AZURE_OPENAI_API_KEY?" in (
         capsys.readouterr().err
     )
+
+
+def test_the_budget_switch_gives_the_engine_every_turn_option_of_the_fallback(
+    tmp_path, monkeypatch
+):
+    from galdr.runtime.profiles import PROFILE_ROOT, load_profile
+
+    values = (PROFILE_ROOT / "mock.yaml").read_text(encoding="utf-8")
+    for old, new in [("token_floor: 80", "token_floor: 90"),
+                     ("tokenizer_percent: 100", "tokenizer_percent: 170"),
+                     ("wait_line_after_seconds: 4.0", "wait_line_after_seconds: 2.5")]:
+        assert old in values
+        values = values.replace(old, new)
+    fallback = tmp_path / "fallback.yaml"
+    fallback.write_text(values, encoding="utf-8")
+    path = _priced_mock(tmp_path, fallback.as_posix())
+    build = text_runner.build_services
+    monkeypatch.setattr(text_runner, "build_services", lambda profile: build(load_profile("mock")))
+    engines: list[object] = []
+
+    class Recorded(text_runner.GaldrEngine):
+        def __init__(self, *args, **kwargs) -> None:
+            super().__init__(*args, **kwargs)
+            engines.append(self)
+
+    monkeypatch.setattr(text_runner, "GaldrEngine", Recorded)
+    text, _ = _play(["survey_the_crater"], profile=path)
+    assert "[budget: switched to the profile" in text
+    engine = engines[0]
+    assert (engine.token_floor, engine.tokenizer_percent, engine.wait_after_seconds) == (90, 170, 2.5)

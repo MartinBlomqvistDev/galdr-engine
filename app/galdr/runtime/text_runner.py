@@ -36,7 +36,7 @@ from galdr.pkg.lang import Lang
 from galdr.runtime.journal import TurnJournal
 from galdr.runtime.metering import Metering
 from galdr.runtime.profiles import RuntimeProfile, load_profile
-from galdr.runtime.providers import Services, build_services
+from galdr.runtime.providers import Services, build_services, turn_options
 from galdr.services.interfaces import LLMService
 from galdr.services.mock_service import MockAIService
 
@@ -199,12 +199,7 @@ async def play(
         engine.llm = narrator_for(rebuilt, show_direction, out, None)
         engine.intent_llm = rebuilt.intent
         engine.tts = rebuilt.tts
-        engine.token_floor = fallback.narration.token_floor
-        engine.tokenizer_percent = fallback.narration.tokenizer_percent
-        engine.intent_min_confidence = (
-            fallback.roles.intent.min_confidence if fallback.roles.intent else None
-        )
-        engine.wait_after_seconds = fallback.narration.wait_line_after_seconds
+        engine.set_turn_options(**turn_options(fallback))
         out.write("[" + engine.lang.text("engine_lines.play_budget_switch", profile=name) + "]\n")
 
     metering.on_switch = switch

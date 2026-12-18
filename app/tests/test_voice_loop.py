@@ -428,3 +428,47 @@ def test_the_voice_loop_stops_when_typed_input_ends(tmp_path, saves_dir, monkeyp
     assert "Narrator: You stand at the start." in out
     assert out.rstrip().endswith("[input ended]")
     assert not (saves_dir / "loop_test.json").exists()
+
+
+def test_the_budget_switch_gives_the_engine_every_turn_option_of_the_fallback(
+    tmp_path, saves_dir, monkeypatch, capsys
+):
+    from galdr.runtime.metering import Metering
+    from galdr.runtime.profiles import PROFILE_ROOT, load_profile
+
+    text = (PROFILE_ROOT / "mock_voice.yaml").read_text(encoding="utf-8")
+    for old, new in [("token_floor: 80", "token_floor: 90"),
+                     ("tokenizer_percent: 100", "tokenizer_percent: 170"),
+                     ("wait_line_after_seconds: 4.0", "wait_line_after_seconds: 2.5")]:
+        assert old in text
+        text = text.replace(old, new)
+    path = tmp_path / "fallback.yaml"
+    path.write_text(text, encoding="utf-8")
+    fallback = load_profile(path)
+    engines: list[Any] = []
+
+    class Recorded(voice_play.GaldrEngine):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            engines.append(self)
+
+    monkeypatch.setattr(voice_play, "GaldrEngine", Recorded)
+    metering = Metering("mock_voice", load_profile("mock_voice"))
+
+    class SwitchingSTT:
+        async def listen_from_mic(self) -> str:
+            metering.on_switch("fallback", fallback)
+            return "quit"
+
+    ai = MockAIService()
+    options = {"token_floor": 80, "tokenizer_percent": 180, "intent_min_confidence": 0.85,
+               "wait_after_seconds": 4.0}
+    asyncio.run(voice_play.voice_loop(
+        _write_scenario(tmp_path), ai, SwitchingSTT(), ConsoleTTS(io.StringIO()),
+        engine_options=options, metering=metering,
+    ))
+    engine = engines[0]
+    assert (engine.token_floor, engine.tokenizer_percent) == (90, 170)
+    assert (engine.wait_after_seconds, engine.intent_min_confidence) == (2.5, None)
+    assert engine.llm is not ai
+    assert "[budget: switched to the profile fallback]" in capsys.readouterr().out

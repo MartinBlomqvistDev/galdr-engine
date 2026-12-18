@@ -70,19 +70,36 @@ class Services:
         """The profile's values for ``GaldrEngine``, other than the services.
 
         Returns:
-            Keyword arguments for ``GaldrEngine``.
+            Keyword arguments for ``GaldrEngine``: the turn options and the
+            outside services' timeout and cache.
         """
         profile = self.profile
         return {
-            "wait_after_seconds": profile.narration.wait_line_after_seconds,
-            "token_floor": profile.narration.token_floor,
-            "tokenizer_percent": profile.narration.tokenizer_percent,
-            "intent_min_confidence": (
-                profile.roles.intent.min_confidence if profile.roles.intent else None
-            ),
+            **turn_options(profile),
             "ambient_timeout_seconds": profile.ambient.timeout_seconds,
             "ambient_cache_seconds": profile.ambient.cache_seconds,
         }
+
+
+def turn_options(profile: RuntimeProfile) -> dict[str, Any]:
+    """The profile's values that every turn reads, for ``GaldrEngine.set_turn_options``.
+
+    The budget guard's switch hands the fallback profile's values to the
+    engine with this, so no client copies them one by one.
+
+    Args:
+        profile: The runtime profile.
+
+    Returns:
+        Keyword arguments for ``GaldrEngine.set_turn_options``.
+    """
+    intent = profile.roles.intent
+    return {
+        "wait_after_seconds": profile.narration.wait_line_after_seconds,
+        "token_floor": profile.narration.token_floor,
+        "tokenizer_percent": profile.narration.tokenizer_percent,
+        "intent_min_confidence": intent.min_confidence if intent else None,
+    }
 
 
 def _needs_keys(profile: RuntimeProfile) -> bool:
