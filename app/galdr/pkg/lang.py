@@ -171,6 +171,8 @@ REGISTRY: dict[str, frozenset[str]] = {
     "effects.location_visited": _slots("location"),
     "effects.stats_crystallized": _NONE,
     "effects.stats_already_crystallized": _NONE,
+    "effects.line_kept": _slots("key", "speaker"),
+    "effects.line_kept_no_speaker": _slots("key"),
     # Errors a client shows.
     "errors.transcription_failed": _NONE,
     "errors.audio_failed": _NONE,

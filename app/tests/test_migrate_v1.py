@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 from pathlib import Path
@@ -10,7 +11,8 @@ from typing import Any
 import pytest
 from galdr.cli import main
 from galdr.core.engine import GaldrEngine
-from galdr.pkg.bridge import load_game
+from galdr.core.turn import InputEvent
+from galdr.pkg.game import load_game
 from galdr.pkg.loader import PackageError
 from galdr.pkg.migrate_v1 import migrate, write_package
 from galdr.services.mock_service import MockAIService
@@ -173,16 +175,36 @@ def test_the_migrated_package_is_the_same_scenario_for_the_engine(tmp_path):
 
     v1 = Scenario.model_validate(V1)
     write_package(migrate(_write(tmp_path, V1)), tmp_path / "pkg")
-    bridged = load_game(tmp_path / "pkg").scenario
+    game = load_game(tmp_path / "pkg")
+    viewed = game.scenario
     for node_id, node in v1.nodes.items():
-        other = bridged.nodes[node_id]
-        assert [a.stat_weights for a in other.actions] == [a.stat_weights for a in node.actions]
-        assert other.voice == node.voice and other.on_enter == node.on_enter
-        assert (other.auto_next, other.is_checkpoint) == (node.auto_next, node.is_checkpoint)
-    assert bridged.checkpoint_line == "Saved." and bridged.listen_line is None
+        other = viewed.nodes[node_id]
+        assert [a.id for a in other.actions] == [a.id for a in node.actions]
+        assert other.voice == node.voice and other.auto_next == node.auto_next
+    assert viewed.checkpoint_line == "Saved." and viewed.listen_line is None
     ai = MockAIService()
-    engine = GaldrEngine(bridged, ai, ai)
-    assert engine.listen_line == "Speak."
+    assert GaldrEngine(viewed, ai, ai).listen_line == "Speak."
+
+    async def play(engine: GaldrEngine) -> tuple[list[Any], dict[str, Any]]:
+        state = engine.create_session(rng_seed=7)
+        turns = [await engine.process_turn(state.session_id, InputEvent.start())]
+        for _ in range(3):
+            turns.append(await engine.process_turn(state.session_id, InputEvent.choose("wait")))
+        trace = [(t.path, t.effects, t.available_actions, t.checkpoint) for t in turns]
+        char = state.character
+        end = {
+            "counters": (char.pressure, char.lo_trust, char.hp),
+            "weights": char.stat_accumulator,
+            "items": [i.name for i in char.inventory],
+            "flags": state.narrative_flags.flags,
+            "time": state.world.time_of_day,
+            "visits": {k: (v.name, v.visit_count) for k, v in state.world.locations.items()},
+        }
+        return trace, end
+
+    v1_engine = GaldrEngine(v1, ai, ai)
+    package_engine = GaldrEngine(viewed, ai, ai, package=game.package)
+    assert asyncio.run(play(package_engine)) == asyncio.run(play(v1_engine))
 
 
 def test_a_v1_type_outside_the_list_is_rejected_with_its_name(tmp_path):
@@ -282,7 +304,7 @@ def test_galdr_migrate_writes_a_package_that_plays(tmp_path, capsys):
     assert not (tmp_path / "other").exists()
 
 
-def test_an_actions_examples_survive_the_migration_and_the_bridge(tmp_path):
+def test_an_actions_examples_survive_the_migration_and_reach_the_node(tmp_path):
     data = copy.deepcopy(V1)
     data["nodes"]["hall"]["actions"][1]["examples"] = ["I wait", "let us wait"]
     write_package(migrate(_write(tmp_path, data)), tmp_path / "pkg")

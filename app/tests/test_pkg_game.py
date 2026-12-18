@@ -1,4 +1,4 @@
-"""The bridge: a compiled game package played through today's state code."""
+"""A compiled game package as the engine plays it: its scenes as nodes, its rules as data."""
 
 from __future__ import annotations
 
@@ -8,10 +8,9 @@ from pathlib import Path
 
 import pytest
 from galdr.core.engine import GaldrEngine
-from galdr.core.state import Ability
 from galdr.core.turn import InputEvent
-from galdr.pkg.bridge import Game, load_game
 from galdr.pkg.compiler import compile_package, write_compiled
+from galdr.pkg.game import Game, load_game
 from galdr.pkg.loader import PackageError
 from galdr.runtime.journal import TurnJournal, read_journal
 from galdr.services.mock_service import MockAIService
@@ -140,7 +139,7 @@ def _engine(
     return GaldrEngine(game.scenario, ai, ai, package=game.package, **kwargs), ai
 
 
-def test_every_part_of_a_package_bridges_to_the_format_1_model(tmp_path):
+def test_every_scene_becomes_a_node_without_conditions_or_consequences(tmp_path):
     game = load_game(_legacy_game(tmp_path))
     scenario = game.scenario
     assert (scenario.start_node, scenario.end_nodes) == ("start", ["slutet"])
@@ -151,29 +150,41 @@ def test_every_part_of_a_package_bridges_to_the_format_1_model(tmp_path):
     )
     assert start.biome is not None
     assert (start.biome.name, start.biome.pressure_base) == ("Hallen", 2)
-    assert [(c.type, c.value, c.location) for c in start.on_enter] == [
-        ("set_time", "dawn", ""), ("visit_location", None, "hallen"), ("modify_pressure", None, ""),
-    ]
     titta, bryt = start.actions
-    assert [(c.type, c.key, c.value, c.min) for c in titta.conditions] == [
-        ("flag", "sett", False, None), ("lo_trust", "", True, 1),
-    ]
-    assert titta.stat_weights == {Ability.WISDOM: 0.3, Ability.STRENGTH: 1.5}
-    assert [c.type for c in titta.consequences] == ["set_flag", "add_item"]
-    assert (bryt.skill_check, bryt.dc, bryt.target_node, bryt.failure_node) == (
-        Ability.STRENGTH, 12, "gangen", "",
-    )
-    assert bryt.conditions[0].value == "stangd" and bryt.stat_weights == {Ability.STRENGTH: 2.0}
-    assert [(c.type, c.amount) for c in bryt.failure_consequences] == [("modify_hp", -3)]
+    assert (titta.label, titta.description) == ("Titta runt", "Någon tittar runt.")
+    assert bryt.label == "Bryt upp dörren"
+    for node in (start, gangen, slutet):
+        assert node.on_enter == [] and node.entry_conditions == [] and not node.is_checkpoint
+        for action in node.actions:
+            assert action.conditions == [] and action.consequences == []
+            assert action.failure_consequences == [] and action.stat_weights == {}
+            assert action.skill_check is None and action.target_node == ""
     assert (gangen.auto_next, gangen.auto_delay_seconds) == ("slutet", 2.0)
     assert (gangen.voice.emotion, gangen.voice.tempo, gangen.voice.character_name) == (
         "whisper", 0.85, "Berättaren",
     )
     assert (gangen.unmatched_input, gangen.narrate_outcome_on_entry) == ("listen", False)
-    assert [(c.type, c.max) for c in gangen.entry_conditions] == [("pressure", 9)]
-    assert [(c.type, c.amount) for c in gangen.on_enter] == [("modify_hp", 2)]
-    assert slutet.is_checkpoint and [c.type for c in slutet.on_enter] == ["crystallize_stats"]
     assert game.package is not None and game.package.scene_refs["gangen"] == "kvall1/gangen"
+
+
+def test_the_packages_rules_decide_what_is_offered_and_what_happens(tmp_path):
+    engine, _ = _engine(load_game(_legacy_game(tmp_path)))
+    state = engine.create_session(rng_seed=1)
+    result = asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
+    assert result.effects == [
+        "The time is now dawn", "You visited hallen", "pressure rose to 1",
+    ]
+    # Flags start unset, as in format 1: neither `not flag.sett` nor
+    # `flag.dorr == 'stangd'` holds yet.
+    assert result.available_actions == []
+    state.narrative_flags.set_flag("sett", False)
+    offered = engine.read_turn(state.session_id).available_actions
+    assert [a["id"] for a in offered] == ["titta"]
+    result = asyncio.run(engine.process_turn(state.session_id, InputEvent.choose("titta")))
+    assert result.effects == ["Flag 'sett' set to True", "You got: Nyckel"]
+    assert state.character.stat_accumulator == {"wisdom": 0.3, "strength": 1.5}
+    assert [i.name for i in state.character.inventory] == ["Nyckel"]
+    assert result.available_actions == []
 
 
 def test_the_engine_plays_a_package_from_start_to_checkpoint(tmp_path):
@@ -261,30 +272,27 @@ def test_load_game_reads_a_folder_a_compiled_file_and_a_scenario_file(tmp_path):
 @pytest.mark.parametrize(
     ("scene", "message"),
     [
-        ("triggers: [{id: t, when: 'flag.sett', do: [{goto: start}]}]\n", "triggers cannot"),
+        ("triggers: [{id: t, when: 'flag.sett', do: [{goto: start}]}]\n", "triggers are played"),
         ("actions: [{id: a, label: A, do: [{direct: {text: Hej.}}]}]\n", "the effect direct"),
         ("actions: [{id: a, label: A, confirm: true}]\n", "confirm cannot"),
+        ("on_enter: [{goto: start}]\n", "on_enter cannot move the scene on; use route"),
         (
-            "actions: [{id: a, label: A, available_when: 'counter.pressure > 1'}]\n",
-            "'counter.pressure > 1'",
+            "actions: [{id: a, label: A, do: [{grant: {name: Nyckel, count: 2}}]}]\n",
+            "grant takes an item's name and description",
         ),
-        (
-            "actions: [{id: a, label: A, do: [{set: {flag.sett: 'counter.pressure >= 2'}}]}]\n",
-            "is an expression",
-        ),
-        ("actions: [{id: a, label: 'Tryck {{ counter.pressure }}'}]\n", "a label or example"),
+        ("actions: [{id: a, label: 'Tryck {{ counter.pressure }}'}]\n", "a label, narration"),
         ("direction: 'Trycket är {{ counter.pressure }}.'\n", "a direction with a template"),
+        (CHECK + " outcomes: {great: [], failure: []}}]\n", "or success and failure, not great"),
         (
-            CHECK + " outcomes: {spectacular: [], failure: []}}]\n",
-            "not spectacular",
-        ),
-        (
-            CHECK + " outcomes: {success: [{add: {counter.vikt_wisdom: 5}}], failure: []}}]\n",
-            "success and failure add the same",
+            (
+                "actions: [{id: a, label: A, check: {use: skill_check, ability: strength},"
+                " outcomes: {success: []}}]\n"
+            ),
+            "a check is skill_check with an ability and a dc",
         ),
     ],
 )
-def test_the_bridge_refuses_what_todays_state_cannot_play(tmp_path, scene, message):
+def test_what_this_version_cannot_play_is_refused_with_its_file(tmp_path, scene, message):
     head = "schema: galdr/scene@2\nid: start\ntitle: Hallen\n"
     package = _package(tmp_path, {
         "state.yaml": STATE,
@@ -297,7 +305,7 @@ def test_the_bridge_refuses_what_todays_state_cannot_play(tmp_path, scene, messa
     assert issues[0].file == "scenes/kvall1/start.yaml" and message in issues[0].message
 
 
-def test_the_bridge_refuses_counters_today_does_not_keep_as_declared(tmp_path):
+def test_counters_on_todays_character_keep_its_bounds_and_others_are_declared_state(tmp_path):
     state = STATE.replace("lo_trust: {start: 3,", "lo_trust: {start: 2,").replace(
         "counters:\n", "counters:\n  forsok: {start: 0, min: 0, max: 3}\n"
     )
@@ -307,13 +315,14 @@ def test_the_bridge_refuses_counters_today_does_not_keep_as_declared(tmp_path):
     })
     with pytest.raises(PackageError) as excinfo:
         load_game(package)
-    messages = sorted(i.message for i in excinfo.value.issues)
-    assert len(messages) == 2
-    assert messages[0].startswith("counter.forsok cannot be played before declared state")
-    assert messages[1] == "counter.lo_trust is kept by today's state with start 3, min 0 and max 5"
+    message = (
+        "counter.lo_trust: today's character keeps it with start 3, min 0 and max 5 until "
+        "step 5.4"
+    )
+    assert [(i.file, i.message) for i in excinfo.value.issues] == [("state.yaml", message)]
 
 
-def test_the_bridge_refuses_text_flags_and_reads(tmp_path):
+def test_text_flags_are_declared_state_and_reads_wait_for_save_files(tmp_path):
     (tmp_path / "andra").mkdir()
     (tmp_path / "andra" / "game.yaml").write_text(
         (SKELETON / "game.yaml").read_text(encoding="utf-8").replace("id: skeleton", "id: andra"),
@@ -329,8 +338,7 @@ def test_the_bridge_refuses_text_flags_and_reads(tmp_path):
     with pytest.raises(PackageError) as excinfo:
         load_game(package)
     assert sorted((i.file, i.message) for i in excinfo.value.issues) == [
-        ("game.yaml", "reads cannot be played before declared state"),
-        ("state.yaml", "flag.namn is a text flag, which cannot be played before declared state"),
+        ("game.yaml", "reads are played with the save files of step 7.2"),
     ]
 
 
@@ -345,7 +353,7 @@ def test_the_bridge_refuses_text_flags_and_reads(tmp_path):
          "ruleset options cannot be played before the ruleset package is read"),
     ],
 )
-def test_the_bridge_refuses_a_ruleset_other_than_todays_skill_check(tmp_path, ruleset, message):
+def test_a_ruleset_other_than_todays_skill_check_is_refused(tmp_path, ruleset, message):
     package = _package(tmp_path, {
         "state.yaml": STATE,
         "scenes/kvall1/start.yaml": "schema: galdr/scene@2\nid: start\ntitle: Hallen\n",
@@ -361,7 +369,7 @@ def test_the_bridge_refuses_a_ruleset_other_than_todays_skill_check(tmp_path, ru
     ]
 
 
-def test_a_package_compiled_twice_bridges_the_same(tmp_path):
+def test_a_package_compiled_twice_is_played_the_same(tmp_path):
     first = load_game(_legacy_game(tmp_path))
     second = load_game(tmp_path / "pkg")
     assert first.model_dump(mode="json") == second.model_dump(mode="json")

@@ -8,8 +8,8 @@ end with the same state, the names of the visited places and the
 crystallized ability scores included.
 
 The package writes the ability weights in tenths, as whole numbers. The
-bridge still runs them through today's state code, which adds the format 1
-floats (0.3 is 3 / 10), so the engine plays the same numbers. Each walk
+state store adds them to today's character as the format 1 floats (0.3 is
+3 / 10), so the engine plays the same numbers. Each walk
 also ranks the whole-number sums the package declares, the way
 ``galdr-classic`` ranks them, so that any sequence where whole numbers and
 floats give other scores shows up here before declared state adds whole
@@ -29,8 +29,9 @@ from typing import Any
 import pytest
 from galdr.core.engine import GaldrEngine
 from galdr.core.turn import InputEvent
-from galdr.pkg.bridge import WEIGHT_PREFIX, Game, load_game
+from galdr.pkg.game import Game, load_game
 from galdr.pkg.migrate_v1 import migrate, write_package
+from galdr.rules.store import WEIGHT_PREFIX
 from galdr.services.mock_service import MockAIService
 
 from tests.golden.capture import CALLOUSED_PACKAGE, CALLOUSED_SCENARIO, KVALL1_FILE, _snapshot

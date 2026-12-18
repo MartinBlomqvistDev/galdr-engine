@@ -31,7 +31,7 @@ from typing import TextIO
 
 from galdr.core.engine import GaldrEngine
 from galdr.core.turn import InputEvent, Segment, TurnResult
-from galdr.pkg.bridge import load_game
+from galdr.pkg.game import load_game
 from galdr.pkg.lang import Lang
 from galdr.runtime.journal import TurnJournal
 from galdr.runtime.metering import Metering

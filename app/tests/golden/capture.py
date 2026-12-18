@@ -79,7 +79,7 @@ from galdr.core.dice import SkillCheckResult
 from galdr.core.engine import GaldrEngine
 from galdr.core.state import GameState, InventoryItem
 from galdr.core.turn import InputEvent, TurnResult
-from galdr.pkg.bridge import Game, load_game
+from galdr.pkg.game import Game, load_game
 from galdr.services.mock_service import MockAIService
 
 APP_DIR = Path(__file__).resolve().parents[2]
@@ -579,7 +579,7 @@ def render_goldens(
 
     Args:
         scenario_path: Path to the scenario JSON, or to a game package folder,
-            which is played from its compiled form through the bridge.
+            which is played from its compiled form through its rules.
         seeds: The seeds to play.
         variants: Hand-built states to render prompts against, see
             ``render_state_prompts``.

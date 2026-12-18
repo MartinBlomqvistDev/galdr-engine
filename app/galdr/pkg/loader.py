@@ -170,7 +170,7 @@ class _Composer(
     def compose_node(self, parent: yaml.Node | None, index: Any) -> yaml.Node:
         """Compose one node, refusing an anchor or an alias where it is written."""
         event = self.peek_event()
-        if isinstance(event, yaml.AliasEvent) or getattr(event, "anchor", None) is not None:
+        if isinstance(event, yaml.NodeEvent) and event.anchor is not None:
             raise _LoadFailed(
                 event.start_mark.line + 1,
                 "anchors and aliases (&name, *name) are not supported; write the value out",

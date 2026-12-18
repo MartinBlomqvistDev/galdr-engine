@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
 from galdr.config import Settings
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
@@ -295,7 +294,7 @@ def test_the_ambient_time_limit_and_cache_time_come_from_the_runtime_profile(tmp
 def test_the_history_depth_comes_from_the_game_and_the_sampling_from_the_profile(tmp_path):
     import shutil
 
-    from galdr.pkg.bridge import load_game
+    from galdr.pkg.game import load_game
 
     package = tmp_path / "ship"
     shutil.copytree(APP.parent / "packages" / "games" / "fixture_ship", package,

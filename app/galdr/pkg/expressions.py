@@ -93,7 +93,9 @@ from galdr.pkg.schemas import (
     Counter,
     Effect,
     Flag,
+    ForEachArgs,
     GameFile,
+    KeepLineArgs,
     PartyFile,
     SceneFile,
     StateFile,
@@ -238,6 +240,32 @@ def scope_for(decls: Declarations, place: str) -> Scope:
     return scope
 
 
+# A name bound inside a rule: a roll's name, which reads as a roll result, or
+# a name with its own declaration, such as the item a ``for_each`` names.
+Local = str | tuple[str, Decl]
+
+
+def local_scope(decls: Declarations, place: str, locals_: tuple[Local, ...] = ()) -> Scope:
+    """The names an expression reads at a place, with the names bound before it.
+
+    Args:
+        decls: The package's declarations.
+        place: ``STATE``, ``ACTION`` or ``OUTCOME``.
+        locals_: Names bound earlier in the rule, in order.
+
+    Returns:
+        The scope.
+
+    Raises:
+        ExprError: A bound name takes a namespace's or an earlier name.
+    """
+    scope = scope_for(decls, place)
+    for local in locals_:
+        name, decl = (local, ROLL) if isinstance(local, str) else local
+        scope = scope.bind_local(name, decl)
+    return scope
+
+
 def is_literal_value(decl: Decl, value: Any) -> bool:
     """Whether a ``set`` value is the variable's literal rather than an expression.
 
@@ -277,11 +305,8 @@ class _Walker:
     sites: list[Site] = field(default_factory=list)
     issues: list[PackageIssue] = field(default_factory=list)
 
-    def scope(self, place: str, rolls: tuple[str, ...] = ()) -> Scope:
-        scope = scope_for(self.decls, place)
-        for name in rolls:
-            scope = scope.bind_local(name, ROLL)
-        return scope
+    def scope(self, place: str, rolls: tuple[Local, ...] = ()) -> Scope:
+        return local_scope(self.decls, place, rolls)
 
     def report(self, doc: SourceDoc, path: DataPath, source: str, exc: ExprError,
                field_name: str) -> None:
@@ -409,6 +434,55 @@ class _Walker:
                     self.report(doc, (*here, "roll", "name"), roll.name, exc, "name")
                 else:
                     rolls = (*rolls, roll.name)
+            if effect.for_each is not None:
+                self.for_each(doc, (*here, "for_each"), effect.for_each, place, rolls)
+            if effect.check is not None:
+                for tier, listed in effect.check.outcomes.items():
+                    self.effects(doc, listed, (*here, "check", "outcomes", tier), OUTCOME, rolls)
+            if effect.keep_line is not None:
+                self.keep_line(doc, (*here, "keep_line"), effect.keep_line, place)
+
+    def for_each(self, doc: SourceDoc, path: DataPath, args: ForEachArgs, place: str,
+                 rolls: tuple[Local, ...]) -> None:
+        """A ``for_each``: its list checks, and ``do`` sees the item under ``as``."""
+        try:
+            checked = check_expression(args.in_, self.scope(place, rolls), None, Sink.BRANCH)
+        except ExprError as exc:
+            self.report(doc, (*path, "in"), args.in_, exc, "in")
+            return
+        if checked.type.kind != "list" or checked.type.of is None:
+            self.issue(doc, (*path, "in"), "err.type_mismatch",
+                       f"for_each runs over a list, not {checked.type.describe()}.")
+            return
+        self.sites.append(Site(doc.file, (*path, "in"), doc.line_of((*path, "in")), args.in_,
+                               checked))
+        item = (args.as_, Decl(type=checked.type.of, secret=checked.secret,
+                               player_text=checked.player_text))
+        try:
+            self.scope(place, (*rolls, item))
+        except ExprError as exc:
+            self.report(doc, (*path, "as"), args.as_, exc, "as")
+            return
+        self.effects(doc, args.do, (*path, "do"), place, (*rolls, item))
+
+    def keep_line(self, doc: SourceDoc, path: DataPath, args: KeepLineArgs, place: str) -> None:
+        """A ``keep_line``: in an action, into a player text flag and an actor flag."""
+        if place == STATE:
+            self.issue(doc, path, "err.invalid", (
+                "keep_line keeps the line that triggered an action, so it stands in an "
+                "action's do or outcomes."
+            ))
+        text = self.decls.variables.get(args.text)
+        if text is not None and not text.player_text:
+            self.issue(doc, (*path, "text"), "err.player_text", (
+                f"{args.text} keeps a player's words, so it is a text flag marked "
+                "player_text, with max_words (decision 34)."
+            ))
+        speaker = self.decls.variables.get(args.speaker)
+        if speaker is not None and not (speaker.type.kind == "id"
+                                        and speaker.type.name == "actor"):
+            self.issue(doc, (*path, "speaker"), "err.type_mismatch",
+                       f"{args.speaker} keeps who said the line, so it is an actor flag.")
 
     def action(self, doc: SourceDoc, action: Action, path: DataPath) -> None:
         self.templates(doc, (*path, "label"), action.label, ACTION, Sink.MODEL)

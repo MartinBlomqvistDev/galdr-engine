@@ -130,6 +130,7 @@ EffectKind = Literal[
     "flag_set", "item_gained", "item_lost", "hp_gained", "hp_lost",
     "counter_raised", "counter_lowered", "weather_changed", "time_changed",
     "location_visited", "stats_crystallized", "stats_already_crystallized",
+    "line_kept", "line_kept_no_speaker",
 ]
 
 
@@ -160,7 +161,9 @@ class Consequence(BaseModel):
     - crystallize_stats: fix ability scores from accumulated stat weights
 
     An unknown type fails validation, so a typo in a scenario file raises
-    at load time instead of silently doing nothing.
+    at load time instead of silently doing nothing. A ``set_flag`` without a
+    ``value`` sets the flag true, as a ``flag`` condition without one checks
+    for true.
     """
     model_config = ConfigDict(extra="forbid")
 
@@ -172,6 +175,12 @@ class Consequence(BaseModel):
     item_description: str = ""
     location: str = ""
     location_name: str = ""
+
+    @model_validator(mode="after")
+    def _flag_true_by_default(self) -> Consequence:
+        if self.type == "set_flag" and "value" not in self.model_fields_set:
+            self.value = True
+        return self
 
     def apply(self, state: GameState) -> EffectEvent:
         """Apply the consequence and report what changed as a structured event.

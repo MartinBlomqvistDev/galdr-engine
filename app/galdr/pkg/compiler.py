@@ -361,7 +361,7 @@ class _Resolver:
             self._unknown(doc, path, "the cast member", ref, self.cast_ids)
 
     def effects(self, doc: SourceDoc, effects: list[Any], path: DataPath, folder: str) -> None:
-        """Resolve a list of dumped effects in place, including `then` and `else`."""
+        """Resolve a list of dumped effects in place, with the lists nested in them."""
         for index, effect in enumerate(effects):
             here = (*path, index)
             if "goto" in effect:
@@ -383,9 +383,21 @@ class _Resolver:
                 self.issues.append(
                     _issue(doc, (*here, "start", "encounter"), "err.unsupported_effect", message)
                 )
+            if "keep_line" in effect:
+                flags = self.state.flags
+                for key in ("text", "speaker"):
+                    ref = effect["keep_line"][key]
+                    if ref.partition(".")[2] not in flags:
+                        self._unknown(doc, (*here, "keep_line", key), "the flag", ref,
+                                      {f"flag.{f}" for f in flags})
             for branch in ("then", "else"):
                 if branch in effect:
                     self.effects(doc, effect[branch], (*here, branch), folder)
+            if "for_each" in effect:
+                self.effects(doc, effect["for_each"]["do"], (*here, "for_each", "do"), folder)
+            if "check" in effect:
+                for tier, listed in effect["check"]["outcomes"].items():
+                    self.effects(doc, listed, (*here, "check", "outcomes", tier), folder)
 
     def variable(self, doc: SourceDoc, path: DataPath, ref: str, value: Any) -> None:
         """Check that a ``set`` or ``add`` names a declared variable, and a literal's type.

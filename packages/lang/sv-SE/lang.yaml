@@ -171,6 +171,8 @@ effects:
   location_visited: "Du besökte {{ slot.location }}"
   stats_crystallized: "Förmågorna kristalliserades ur handlingarna"
   stats_already_crystallized: "Förmågorna var redan kristalliserade"
+  line_kept: "Repliken som {{ slot.speaker }} sa sparades i '{{ slot.key }}'"
+  line_kept_no_speaker: "Repliken sparades i '{{ slot.key }}'"
 errors:
   transcription_failed: "Kunde inte transkribera ljudet."
   audio_failed: "Ljudbearbetningen misslyckades."

@@ -16,7 +16,7 @@ Every other scenario and every game package is composed by
 from __future__ import annotations
 
 from galdr.core.dice import SkillCheckResult
-from galdr.core.nodes import NarrativeNode, Scenario
+from galdr.core.nodes import NarrativeNode, NodeAction, Scenario
 from galdr.core.state import GameState
 
 # The narrator's direction when the player arrives in a node without scripted
@@ -31,8 +31,12 @@ def build_system_prompt(
     scenario: Scenario,
     node: NarrativeNode,
     state: GameState,
+    available: list[NodeAction] | None = None,
 ) -> str:
     """Stack all instruction layers into one system prompt.
+
+    ``available`` is the node's actions on offer, as the engine decides them
+    for a game package; without it the node's format 1 conditions decide.
 
     Order matters, since it is a funnel:
     1. Global character identity (who GALDR is, what it never does)
@@ -129,7 +133,8 @@ def build_system_prompt(
         parts.append(f"\n## Narrative State\n{flag_lines}")
 
     # Layer 6: available actions as stage directions (not a menu)
-    available = node.get_available_actions(state)
+    if available is None:
+        available = node.get_available_actions(state)
     if available:
         action_list = "\n".join(f"- {a.label}: {a.description}" for a in available)
         parts.append(
@@ -237,6 +242,7 @@ def legacy_messages(
     player_input: str,
     dice_result: SkillCheckResult | None,
     context: str,
+    available: list[NodeAction] | None = None,
 ) -> list[dict[str, str]]:
     """The message list for one narrator call, as CALLOUSED has always had it.
 
@@ -251,11 +257,12 @@ def legacy_messages(
         player_input: The player's line, or ``ARRIVAL_DIRECTION`` on entry.
         dice_result: The turn's skill check, if any.
         context: The geofence and ambient lines, or an empty string.
+        available: The node's actions on offer, for a game package.
 
     Returns:
         The messages, system first and user last.
     """
-    system_prompt = build_system_prompt(scenario, node, state)
+    system_prompt = build_system_prompt(scenario, node, state, available)
     messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
     messages.extend(build_context_messages(state, max_history=8))
 

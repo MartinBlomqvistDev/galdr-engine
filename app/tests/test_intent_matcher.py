@@ -30,6 +30,7 @@ def load_dark_actions():
             self.id = d["id"]
             self.label = d.get("label", "")
             self.description = d.get("description", "")
+            self.examples = d.get("examples", [])
     return [_Action(a) for a in node["actions"]]
 
 

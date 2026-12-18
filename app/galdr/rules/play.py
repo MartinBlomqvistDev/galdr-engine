@@ -1,0 +1,169 @@
+"""A game package's turn mechanics, as the engine runs them.
+
+``PackageRules`` answers the engine's four questions about a package
+through the state store, GEL and the effect interpreter:
+
+- ``available``: the scene's actions whose ``available_when`` holds;
+- ``can_enter``: whether a scene's ``enter_when`` holds;
+- ``enter``: run a scene's ``on_enter``;
+- ``resolve``: make an action's check, run its ``do`` or the outcome's
+  effects, and say which scene the turn moves to.
+
+A format 1 scenario file keeps its own conditions and consequences; the
+engine plays it without this module.
+
+The order of a resolution follows format 1, so a migrated game plays the
+same: the check is rolled, then the scene the outcome's ``goto`` names is
+tried with its ``enter_when``, and only then do the effects run. When the
+scene refuses, the turn stays and none of the outcome's effects run, the
+ability weights among them (format 1 added its stat weights even then). A
+``goto`` inside an ``if`` is only known once the effects have run, so its
+scene is tried after them, and a refusal there keeps the effects.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from galdr.core.dice import SkillCheckResult
+from galdr.core.state import GameState
+from galdr.pkg.expressions import ACTION, OUTCOME, STATE
+from galdr.pkg.schemas import Action, Effect, SceneFile
+from galdr.rules.context import Frame, LiveContext, RuleBook, TurnOutput, odds_permille
+from galdr.rules.effects import effect_name, outcome_effects, run
+
+if TYPE_CHECKING:
+    from galdr.core.nodes import NarrativeNode, NodeAction
+    from galdr.pkg.compiler import CompiledPackage
+    from galdr.pkg.lang import Lang
+
+__all__ = ["PackageRules", "Resolution"]
+
+
+@dataclass
+class Resolution:
+    """What an action decided.
+
+    Attributes:
+        dice: The action's check, when it has one.
+        output: What the effects left besides state changes.
+        node_id: The node the turn moves to; the current one when it stays.
+        blocked: The node whose ``enter_when`` refused the turn, or empty.
+    """
+
+    dice: SkillCheckResult | None
+    node_id: str
+    output: TurnOutput = field(default_factory=TurnOutput)
+    blocked: str = ""
+
+
+class PackageRules:
+    """The turn mechanics of one compiled package.
+
+    Args:
+        compiled: The compiled package.
+        lang: The language package the game is played in.
+        scene_refs: The scene, as ``evening/scene``, of every node id.
+    """
+
+    def __init__(self, compiled: CompiledPackage, lang: Lang, scene_refs: dict[str, str]) -> None:
+        self.book = RuleBook(compiled, lang)
+        self.scene_refs = scene_refs
+        self.node_ids = {ref: node_id for node_id, ref in scene_refs.items()}
+
+    def start(self, state: GameState) -> None:
+        """Write the declared start values into a new session."""
+        self.book.store.start(state)
+
+    def context(self, state: GameState, node_id: str, *, speaker: str | None = None,
+                line: str = "") -> LiveContext:
+        """A rules context for a session standing on a node."""
+        return LiveContext(self.book, state, self.scene_refs[node_id], run,
+                           speaker=speaker, line=line)
+
+    def speaker(self, seat: str) -> str | None:
+        """The player character who spoke from a seat.
+
+        The character whose id is the seat; with no such seat, the party's
+        only character; otherwise none.
+        """
+        actors = self.book.store.actors
+        if seat in actors:
+            return seat
+        return actors[0] if len(actors) == 1 else None
+
+    def scene(self, node_id: str) -> SceneFile:
+        """The scene of a node."""
+        return self.book.compiled.scenes[self.scene_refs[node_id]]
+
+    def available(self, state: GameState, node: NarrativeNode, seat: str = "") -> list[NodeAction]:
+        """The node's actions whose ``available_when`` holds, in the scene's order."""
+        ctx = self.context(state, node.id, speaker=self.speaker(seat))
+        offered = {
+            action.id for action in self.scene(node.id).actions
+            if ctx.holds(action.available_when, Frame(ACTION))
+        }
+        return [action for action in node.actions if action.id in offered]
+
+    def can_enter(self, state: GameState, node_id: str) -> bool:
+        """Whether a node's scene lets the session in."""
+        ctx = self.context(state, node_id)
+        return ctx.holds(self.scene(node_id).enter_when, Frame(STATE))
+
+    def enter(self, state: GameState, node_id: str) -> TurnOutput:
+        """Run a scene's ``on_enter``; the session already stands on it."""
+        ctx = self.context(state, node_id)
+        run(self.scene(node_id).on_enter, ctx, Frame(STATE))
+        return ctx.output
+
+    def resolve(self, state: GameState, node_id: str, action_id: str, *, line: str,
+                seat: str) -> Resolution:
+        """Resolve an action the player took.
+
+        Args:
+            state: The session; it is changed in place.
+            node_id: The node the turn starts in.
+            action_id: The action taken.
+            line: The words that triggered it, as heard; empty for a choice
+                without words.
+            seat: Who spoke.
+
+        Returns:
+            The check, what the effects left and where the turn goes.
+        """
+        action = self._action(node_id, action_id)
+        ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line)
+        dice = None
+        listed = action.do
+        frame = Frame(ACTION)
+        check = action.check
+        if check is not None:
+            assert check.ability is not None and check.dc is not None
+            ctx.odds_permille = odds_permille(state, check.ability, check.dc)
+            dice = ctx.check(check.ability, check.dc)
+            listed = outcome_effects(action.outcomes, dice.narrative_quality, dice.success)
+            frame = Frame(OUTCOME)
+        target = self._top_goto(listed)
+        if target is not None and target != node_id and not self.can_enter(state, target):
+            return Resolution(dice=dice, node_id=node_id, output=ctx.output, blocked=target)
+        run(listed, ctx, frame)
+        target = self.node_ids[ctx.output.goto] if ctx.output.goto is not None else node_id
+        if target != node_id and not self.can_enter(state, target):
+            return Resolution(dice=dice, node_id=node_id, output=ctx.output, blocked=target)
+        return Resolution(dice=dice, node_id=target, output=ctx.output)
+
+    def _action(self, node_id: str, action_id: str) -> Action:
+        for action in self.scene(node_id).actions:
+            if action.id == action_id:
+                return action
+        raise KeyError(f"the scene {self.scene_refs[node_id]} has no action {action_id}")
+
+    def _top_goto(self, effects: list[Effect]) -> str | None:
+        """The node the last ``goto`` at the top of a list names, or None."""
+        target = None
+        for effect in effects:
+            if effect_name(effect) == "goto":
+                assert effect.goto is not None
+                target = self.node_ids[effect.goto]
+        return target

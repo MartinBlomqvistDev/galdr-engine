@@ -172,6 +172,8 @@ effects:
   location_visited: "You visited {{ slot.location }}"
   stats_crystallized: "Ability scores crystallized from the actions taken"
   stats_already_crystallized: "Ability scores were already crystallized"
+  line_kept: "The line {{ slot.speaker }} said was kept in '{{ slot.key }}'"
+  line_kept_no_speaker: "The line was kept in '{{ slot.key }}'"
 errors:
   transcription_failed: "The audio could not be transcribed."
   audio_failed: "Audio processing failed."

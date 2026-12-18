@@ -7,13 +7,22 @@ spoken segments. Player lines are kept in full (decision 20), so journals
 belong outside the repository and must be masked before anything from them
 is published.
 
+``mask_journal`` empties the players' words for publishing: each line a
+player said, unless it is exactly one of the language package's phrases (a
+meta phrase, a yes or a no word), the written lines that inserted a
+player's words and the guard events that quote such a line.
+
 ``replay_journal`` plays a journal again on a fresh session with the same
-seed and stops at the first turn whose dice, effects or nodes differ.
+seed and stops at the first turn whose dice, effects or nodes differ. A
+masked line is replayed without its words: an effect that keeps the line is
+compared on the flag it writes and the speaker, which its reported change
+names, and the replay notes that the words were skipped.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path
 
@@ -44,11 +53,15 @@ class JournalDraw(BaseModel):
 
 
 class JournalSegment(BaseModel):
-    """One spoken segment, as source, kind, node and words."""
+    """One spoken segment, as source, kind, node and words.
+
+    ``player_text`` marks a written line that inserted a player's words.
+    """
     source: str
     kind: str
     node_id: str
     text: str
+    player_text: bool = False
 
 
 class TurnRecord(BaseModel):
@@ -88,6 +101,7 @@ class TurnRecord(BaseModel):
             it; ``galdr cost`` prices the turn with it. Empty without metering.
         budget_switch: The budget guard's switch to the fallback profile,
             on the turn after which it happened.
+        masked: The player's line was emptied for publishing.
     """
     at: datetime = Field(default_factory=datetime.now)
     session_id: str
@@ -117,6 +131,7 @@ class TurnRecord(BaseModel):
     timing: TurnTiming | None = None
     profile: str = ""
     budget_switch: BudgetSwitch | None = None
+    masked: bool = False
 
 
 def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRecord:
@@ -166,7 +181,10 @@ def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRec
         blocked=list(result.blocked),
         guard_events=list(result.guard_events),
         segments=[
-            JournalSegment(source=s.source.value, kind=s.kind.value, node_id=s.node_id, text=s.text)
+            JournalSegment(
+                source=s.source.value, kind=s.kind.value, node_id=s.node_id, text=s.text,
+                player_text=s.player_text,
+            )
             for s in result.segments
         ],
         checkpoint=result.checkpoint,
@@ -209,6 +227,43 @@ def read_journal(path: Path) -> list[TurnRecord]:
     return [TurnRecord.model_validate_json(line) for line in lines if line.strip()]
 
 
+def mask_journal(records: list[TurnRecord], phrases: Collection[str]) -> list[TurnRecord]:
+    """The records with the players' words emptied, for publishing (decision 20).
+
+    Args:
+        records: The records.
+        phrases: Lines left as they are when a player said exactly one of
+            them, punctuation and case aside: the language package's meta
+            phrases and yes and no words.
+
+    Returns:
+        New records. A masked line is empty and its record ``masked``; the
+        written lines that inserted a player's words and the guard events
+        that quote them are emptied too.
+    """
+    from galdr.pkg.lang import normalize_phrase
+
+    kept = {normalize_phrase(phrase) for phrase in phrases}
+    masked: list[TurnRecord] = []
+    for record in records:
+        if not record.text or normalize_phrase(record.text) in kept:
+            masked.append(record)
+            continue
+        masked.append(record.model_copy(update={
+            "text": "",
+            "masked": True,
+            "segments": [
+                s.model_copy(update={"text": ""}) if s.player_text else s
+                for s in record.segments
+            ],
+            "guard_events": [
+                e.model_copy(update={"sentence": ""}) if e.player_text else e
+                for e in record.guard_events
+            ],
+        }))
+    return masked
+
+
 class ReplayMismatch(Exception):
     """A replayed turn came out differently from its journal record."""
 
@@ -225,7 +280,8 @@ def _replay_event(record: TurnRecord) -> InputEvent:
     if record.matched:
         return InputEvent(
             kind=InputKind.CHOOSE, action_id=record.matched,
-            text=record.text or record.matched, seat=record.seat,
+            text=record.text if record.masked else record.text or record.matched,
+            seat=record.seat,
         )
     if record.kind == InputKind.CHOOSE.value:
         # An id that named no available action resolves to nothing again.
@@ -235,13 +291,17 @@ def _replay_event(record: TurnRecord) -> InputEvent:
     return InputEvent(kind=InputKind.SAY, text=record.text, seat=record.seat, match_input=False)
 
 
-async def replay_journal(engine, records: list[TurnRecord]) -> GameState:
+async def replay_journal(
+    engine, records: list[TurnRecord], notes: list[str] | None = None
+) -> GameState:
     """Play a journal again and check each turn against its record.
 
     Args:
         engine: A ``GaldrEngine`` for the same scenario, without a journal of
             its own.
         records: The records of one session, in order.
+        notes: Receives a line for each masked turn: what was compared and
+            that the words were skipped.
 
     Returns:
         The replayed session's final state.
@@ -266,4 +326,14 @@ async def replay_journal(engine, records: list[TurnRecord]) -> GameState:
                     f"turn {number} ({record.kind} {record.text!r}): {field} was "
                     f"{getattr(record, field)!r}, replay gave {getattr(again, field)!r}"
                 )
+        if record.masked and notes is not None:
+            kept = result.resolution.kept if result.resolution is not None else []
+            if kept:
+                notes.append(
+                    f"turn {number}: the player's line is masked; the kept line "
+                    f"({', '.join(kept)}) was compared on its flag and speaker and its words "
+                    "were skipped"
+                )
+            else:
+                notes.append(f"turn {number}: the player's line is masked; its words were skipped")
     return state

@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from galdr.cli import main
 from galdr.core.engine import GaldrEngine
-from galdr.pkg.bridge import load_game
+from galdr.pkg.game import load_game
 from galdr.runtime.evaluation import (
     EvalError,
     IntentItem,

@@ -77,17 +77,16 @@ from galdr.core.nodes import (
     Scenario,
     VoiceParams,
 )
-from galdr.pkg.bridge import (
-    RULESET,
-    START_TIME,
-    STATE_COUNTERS,
+from galdr.pkg.game import RULESET, START_TIME
+from galdr.pkg.loader import PackageError, PackageIssue
+from galdr.pkg.schemas import ID_PATTERN
+from galdr.rules.store import (
+    LEGACY_COUNTERS,
     TIME_FLAG,
     VISIT_PREFIX,
     WEIGHT_PREFIX,
     WEIGHT_SCALE,
 )
-from galdr.pkg.loader import PackageError, PackageIssue
-from galdr.pkg.schemas import ID_PATTERN
 
 # The format 1 types this migration takes; the two format 1 games use exactly these.
 CONDITION_TYPES: tuple[str, ...] = ("flag", "lo_trust")
@@ -484,7 +483,7 @@ class _Migration:
         counters: list[str] = []
         for name in ("pressure", "lo_trust"):
             if name in self.counters:
-                start, low, high = STATE_COUNTERS[name]
+                start, low, high = LEGACY_COUNTERS[name]
                 counters.append(f"  {name}: {{start: {start}, min: {low}, max: {high}}}")
         for name in self.weights:
             counters.append(f"  {name}: {{start: 0, min: 0, max: {COUNTER_MAX}}}")

@@ -45,6 +45,7 @@ class MatchableAction(Protocol):
     id: str
     label: str
     description: str
+    examples: list[str]
 
 
 class IntentOutcome(str, Enum):
@@ -157,7 +158,7 @@ def match_exact(player_input: str, available: list[MatchableAction]) -> Matchabl
         return None
     named = [
         action for action in available
-        if any(_normalize_line(example) == line for example in getattr(action, "examples", []))
+        if any(_normalize_line(example) == line for example in action.examples)
     ]
     return named[0] if len(named) == 1 else None
 

@@ -43,7 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from galdr.core.engine import GaldrEngine
 from galdr.core.intent import NO_ACTION
 from galdr.core.turn import InputEvent, SegmentSource, TurnUsage
-from galdr.pkg.bridge import load_game
+from galdr.pkg.game import load_game
 from galdr.pkg.lang import load_lang
 from galdr.runtime.metering import turn_cost
 from galdr.runtime.profiles import RuntimeProfile
@@ -405,7 +405,7 @@ def check_items(engine: GaldrEngine, intent: list[IntentItem], turns: list[TurnI
             continue
         if isinstance(item, IntentItem) and item.label != NO_ACTION:
             state = engine.create_session(rng_seed=0)
-            available = [a.id for a in node.get_available_actions(state)]
+            available = [a.id for a in engine.available_actions(state, node)]
             engine.sessions.pop(state.session_id)
             if item.label not in available:
                 problems.append(

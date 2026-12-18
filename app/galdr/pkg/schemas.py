@@ -63,6 +63,7 @@ Text = Annotated[str, StringConstraints(min_length=1)]
 Expr = Annotated[str, StringConstraints(min_length=1)]
 VarRef = Annotated[str, StringConstraints(pattern=r"^(?:flag|counter)\.[a-z][a-z0-9_]*$")]
 CounterRef = Annotated[str, StringConstraints(pattern=r"^counter\.[a-z][a-z0-9_]*$")]
+FlagRef = Annotated[str, StringConstraints(pattern=r"^flag\.[a-z][a-z0-9_]*$")]
 LangKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$")]
 
 # The closed list of effects (plan, section 4.4). A missing mechanic becomes a
@@ -71,7 +72,7 @@ EFFECT_NAMES: tuple[str, ...] = (
     "set", "add", "grant", "take", "apply", "remove", "damage", "heal", "spend",
     "restore", "roll", "check", "if", "for_each", "call", "goto", "start", "exit",
     "schedule", "line", "direct", "announce", "cue", "place", "engage", "save",
-    "crystallize", "level_up",
+    "crystallize", "level_up", "keep_line",
 )
 
 HOOK_NAMES: tuple[str, ...] = ("on_session_start", "on_scene_enter", "after_turn")
@@ -142,6 +143,38 @@ class CallArgs(StrictModel):
     )
 
 
+class KeepLineArgs(StrictModel):
+    """Keep the line that triggered the action, word for word, and who said it (decision 34)."""
+
+    text: FlagRef = Field(
+        description=(
+            "A `player_text` flag; it keeps the line's first words up to its `max_words`, "
+            "cut at a word boundary."
+        ),
+    )
+    speaker: FlagRef = Field(description="An `actor` flag; it keeps who said the line.")
+
+
+class ForEachArgs(StrictModel):
+    """Run effects once for each item of a list, with the item named by `as`."""
+
+    in_: Expr = Field(alias="in", description="A list, such as `party`.")
+    as_: Id = Field(alias="as", description="The name each item is known by in `do`.")
+    do: list[Effect] = Field(min_length=1, description="The effects, run once per item.")
+
+
+class CheckArgs(StrictModel):
+    """A check inside a list of effects, with its own outcomes."""
+
+    use: Id = Field(description="The check kind from the ruleset, such as `skill_check`.")
+    ability: Id | None = Field(default=None, description="The ability rolled.")
+    skill: Id | None = Field(default=None, description="The skill, when the ruleset has skills.")
+    dc: int | None = Field(default=None, ge=1, description="The difficulty.")
+    outcomes: dict[Id, list[Effect]] = Field(
+        min_length=1, description="Effects per outcome tier or group (`success`, `failure`).",
+    )
+
+
 class RollArgs(StrictModel):
     """Roll dice and name the result for the effects that follow."""
 
@@ -179,16 +212,16 @@ class Effect(StrictModel):
     )
     restore: dict[str, JsonValue] | None = Field(default=None, description="Restore a resource.")
     roll: RollArgs | None = Field(default=None, description="Roll dice and name the result.")
-    check: dict[str, JsonValue] | None = Field(
-        default=None, description="Make a check inside an effect.",
+    check: CheckArgs | None = Field(
+        default=None, description="Make a check inside an effect, with its own outcomes.",
     )
     if_: Expr | None = Field(default=None, alias="if", description="A condition; needs `then`.")
     then: list[Effect] | None = Field(default=None, description="Effects when `if` holds.")
     else_: list[Effect] | None = Field(
         default=None, alias="else", description="Effects when `if` does not hold."
     )
-    for_each: dict[str, JsonValue] | None = Field(
-        default=None, description="Repeat effects over a collection.",
+    for_each: ForEachArgs | None = Field(
+        default=None, description="Repeat effects over a list, such as `party`.",
     )
     call: CallArgs | None = Field(default=None, description="Run a named rule.")
     goto: SceneRef | None = Field(
@@ -214,6 +247,10 @@ class Effect(StrictModel):
     )
     level_up: dict[str, JsonValue] | None = Field(
         default=None, description="Raise a character's level.",
+    )
+    keep_line: KeepLineArgs | None = Field(
+        default=None,
+        description="Keep the line that triggered the action word for word, and its speaker.",
     )
 
     @model_validator(mode="after")

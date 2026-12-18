@@ -181,6 +181,18 @@ Run a named rule from the ruleset or the game's `rules.yaml`.
 | `rule` | id | required | The rule's name. |
 | `with` | map from id to any value | empty | The rule's parameters. |
 
+### CheckArgs
+
+A check inside a list of effects, with its own outcomes.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `use` | id | required | The check kind from the ruleset, such as `skill_check`. |
+| `ability` | id | none | The ability rolled. |
+| `skill` | id | none | The skill, when the ruleset has skills. |
+| `dc` | whole number | none | The difficulty. |
+| `outcomes` | map from id to list of [Effect] | required | Effects per outcome tier or group (`success`, `failure`). |
+
 ### Counter
 
 A declared whole-number variable, read as `counter.<id>`.
@@ -229,11 +241,11 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 | `spend` | map from key to any value | none | Spend a charge or resource. |
 | `restore` | map from key to any value | none | Restore a resource. |
 | `roll` | [RollArgs] | none | Roll dice and name the result. |
-| `check` | map from key to any value | none | Make a check inside an effect. |
+| `check` | [CheckArgs] | none | Make a check inside an effect, with its own outcomes. |
 | `if` | text | none | A condition; needs `then`. |
 | `then` | list of [Effect] | none | Effects when `if` holds. |
 | `else` | list of [Effect] | none | Effects when `if` does not hold. |
-| `for_each` | map from key to any value | none | Repeat effects over a collection. |
+| `for_each` | [ForEachArgs] | none | Repeat effects over a list, such as `party`. |
 | `call` | [CallArgs] | none | Run a named rule. |
 | `goto` | text | none | Go to a scene: `name` in the same folder or `evening/name` from `scenes/`. |
 | `start` | [StartArgs] | none | Start an encounter. |
@@ -248,6 +260,7 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 | `save` | [SaveArgs] | none | Save the session. |
 | `crystallize` | map from key to any value | none | Crystallize ability scores. |
 | `level_up` | map from key to any value | none | Raise a character's level. |
+| `keep_line` | [KeepLineArgs] | none | Keep the line that triggered the action word for word, and its speaker. |
 
 ### Flag
 
@@ -264,6 +277,16 @@ A declared flag, read as `flag.<id>`: a boolean, one of declared values, text or
 | `export` | true or false | false | Later packages that name this one under `reads` may read it as `memory.<package>.<name>` (decision 39). |
 | `narrator` | `hidden` or map from key to text | `hidden` | Hidden from the narrator, or a text per value: `{"true": ...}` or `{value: ...}`; a `text` or `actor` flag is hidden. |
 
+### ForEachArgs
+
+Run effects once for each item of a list, with the item named by `as`.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `in` | text | required | A list, such as `party`. |
+| `as` | id | required | The name each item is known by in `do`. |
+| `do` | list of [Effect] | required | The effects, run once per item. |
+
 ### Hooks
 
 Effects the engine runs at fixed moments.
@@ -273,6 +296,15 @@ Effects the engine runs at fixed moments.
 | `on_session_start` | list of [Effect] | empty | When a session starts. |
 | `on_scene_enter` | list of [Effect] | empty | Each time a scene is entered. |
 | `after_turn` | list of [Effect] | empty | After each resolved turn. |
+
+### KeepLineArgs
+
+Keep the line that triggered the action, word for word, and who said it (decision 34).
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `text` | text | required | A `player_text` flag; it keeps the line's first words up to its `max_words`, cut at a word boundary. |
+| `speaker` | text | required | An `actor` flag; it keeps who said the line. |
 
 ### LineArgs
 

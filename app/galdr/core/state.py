@@ -180,6 +180,9 @@ class GameState(BaseModel):
     # signal only reads the scene instead of running on_enter again.
     started: bool = False
     narrative_flags: NarrativeFlags = Field(default_factory=NarrativeFlags)
+    # A game package's declared variables that today's state has no field
+    # for, by name such as ``counter.heat``; the state store writes them.
+    variables: dict[str, Any] = Field(default_factory=dict)
     dialog_history: list[DialogEntry] = Field(default_factory=list)
 
     # GPS — only set when the player is physically on location

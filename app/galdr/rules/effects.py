@@ -1,0 +1,395 @@
+"""The effect interpreter: runs a package's effects on a session through the state store.
+
+``run`` takes a list of effects, the session's ``LiveContext`` and the
+``Frame`` the effects stand in, and runs each effect with the handler the
+registry names for it. Values that are expressions are evaluated with GEL,
+every write goes through the store's gate, and what a run leaves besides
+state changes (the reported changes, written lines, guard events and the
+scene a ``goto`` names) is collected in the context's ``TurnOutput``.
+
+The effect forms of the plan's section 4.11, point 6:
+
+- ``if`` with ``then`` and ``else``: a condition that reads a flag nothing
+  has set does not hold, as format 1 decides;
+- ``for_each`` with ``in`` and ``as``: ``do`` runs once for each item, with
+  the item bound under ``as``;
+- ``roll``: dice from the session's dice stream, with ``plus``, named for the
+  effects after it as ``<name>.total``;
+- ``check``: today's skill check (d20 plus the ability's modifier against
+  ``dc``), whose outcomes run in an outcome frame where
+  ``check.odds_permille`` is the chance the check had; an action's own check
+  is resolved by ``galdr.rules.play``.
+
+The other handlers: ``set`` and ``add`` (a counter's ``overflow`` decides a
+value past its bounds), ``grant`` with an item's ``name`` and
+``description``, ``damage`` and ``heal`` with an ``amount``, ``crystallize``,
+``goto``, ``save`` (a checkpoint; save slots come with the save files of
+step 7.2), ``line`` (written words through the template engine, with the
+player text guard and its fallback) and ``keep_line``. ``direct`` waits for
+the composer that reads it (step 7).
+
+``keep_line`` keeps the words that triggered the action, as heard: the
+first words up to the player text flag's ``max_words``, cut at a word
+boundary, and the player character who said them in an actor flag
+(decision 34). Its reported change names the flag and the speaker and never
+the words, so the journal's list of changes holds no player text; the
+journal keeps the whole line with the input (decision 20).
+
+The changes are reported as format 1 reports them, so a migrated game says
+the same: a flag set, the time of day changed, a counter raised or lowered
+(by an ``add`` whose amount is above 0, or a ``set`` above the old value),
+a visit, an item, hit points and crystallized ability scores. An ability
+weight and a secret variable report nothing.
+
+An effect the interpreter has no handler for raises ``EffectError``;
+``unplayable`` lists them for a package before it is played.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator, Sequence
+from typing import Any
+
+from galdr.core.nodes import EffectEvent
+from galdr.core.state import InventoryItem
+from galdr.expr.dice_grammar import parse_dice
+from galdr.expr.evaluator import evaluate
+from galdr.expr.templates import render_line
+from galdr.expr.typecheck import INT
+from galdr.pkg.expressions import OUTCOME, is_literal_value
+from galdr.pkg.schemas import EFFECT_NAMES, Effect
+from galdr.rules.context import Frame, LiveContext, SpokenLine, odds_permille
+from galdr.rules.store import TIME_FLAG, VISIT_PREFIX, WEIGHT_PREFIX
+
+__all__ = [
+    "GROUPS",
+    "REGISTRY",
+    "TIERS",
+    "EffectError",
+    "effect_name",
+    "first_words",
+    "outcome_effects",
+    "run",
+    "unplayable",
+]
+
+# Today's skill check: its quality tiers, and the groups they fall in.
+TIERS = ("spectacular", "solid", "narrow", "failure", "disaster")
+GROUPS = ("success", "failure")
+
+
+class EffectError(Exception):
+    """An effect the interpreter cannot run."""
+
+
+Handler = Callable[[Effect, LiveContext, Frame], Frame]
+
+
+def effect_name(effect: Effect) -> str:
+    """The one effect name an effect has."""
+    return next(
+        name for name in EFFECT_NAMES
+        if getattr(effect, "if_" if name == "if" else name) is not None
+    )
+
+
+def run(effects: Sequence[Effect], ctx: LiveContext, frame: Frame) -> None:
+    """Run effects in order; a ``roll`` binds its name for the effects after it.
+
+    Args:
+        effects: The effects.
+        ctx: The session's rules context.
+        frame: Where the effects stand.
+
+    Raises:
+        EffectError: An effect has no handler.
+        StoreError: A write the store's gate refuses.
+        ExprError: An expression cannot be evaluated.
+    """
+    for effect in effects:
+        name = effect_name(effect)
+        handler = REGISTRY.get(name)
+        if handler is None:
+            raise EffectError(f"the effect {name} cannot be played yet")
+        frame = handler(effect, ctx, frame)
+
+
+def outcome_effects(outcomes: dict[str, list[Effect]], quality: str,
+                    success: bool) -> list[Effect]:
+    """The effects of a check's outcome: its tier's list, else its group's."""
+    if quality in outcomes:
+        return outcomes[quality]
+    return outcomes.get("success" if success else "failure", [])
+
+
+def _report(ctx: LiveContext, kind: str, **slots: Any) -> None:
+    ctx.output.events.append(EffectEvent(kind=kind, slots=slots))
+
+
+def _value(ctx: LiveContext, target: str, value: Any, frame: Frame) -> Any:
+    decl = ctx.book.decls.variables[target]
+    if is_literal_value(decl, value):
+        return value
+    return evaluate(ctx.book.assignment(target, value, frame).tree, ctx, frame.names)
+
+
+def _write_counter(ctx: LiveContext, path: str, new: int, raised: bool) -> None:
+    store = ctx.book.store
+    new = store.bounded(path, new)
+    store.write(ctx.state, path, new)
+    name = path.removeprefix("counter.")
+    counter = store.counter(path)
+    assert counter is not None
+    if name.startswith(WEIGHT_PREFIX) or counter.secret:
+        return
+    if name.startswith(VISIT_PREFIX):
+        place = ctx.state.world.locations[name.removeprefix(VISIT_PREFIX)]
+        _report(ctx, "location_visited", location=place.name)
+        return
+    _report(ctx, "counter_raised" if raised else "counter_lowered", name=name, now=new)
+
+
+def _set(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    store = ctx.book.store
+    for path, source in (effect.set or {}).items():
+        value = _value(ctx, path, source, frame)
+        if path.startswith("counter."):
+            old = store.read(ctx.state, path)
+            _write_counter(ctx, path, value, value > old)
+            continue
+        flag = store.flag(path)
+        assert flag is not None
+        store.write(ctx.state, path, value)
+        name = path.removeprefix("flag.")
+        if flag.secret or flag.player_text:
+            continue
+        if name == TIME_FLAG and flag.type == "enum":
+            _report(ctx, "time_changed", value=value)
+        else:
+            shown = ctx.book.actor_name(value) if flag.type == "actor" else value
+            _report(ctx, "flag_set", key=name, value=shown)
+    return frame
+
+
+def _add(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    store = ctx.book.store
+    for path, source in (effect.add or {}).items():
+        amount = source if isinstance(source, int) else _value(ctx, path, source, frame)
+        old = store.read(ctx.state, path)
+        _write_counter(ctx, path, old + amount, amount > 0)
+    return frame
+
+
+def _grant(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    args = effect.grant or {}
+    name = str(args["name"])
+    description = str(args.get("description", ""))
+    ctx.state.character.inventory.append(InventoryItem(name=name, description=description))
+    _report(ctx, "item_gained", item=name)
+    return frame
+
+
+def _hp(sign: int) -> Handler:
+    def handle(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+        args = (effect.damage if sign < 0 else effect.heal) or {}
+        amount = sign * int(args["amount"])  # type: ignore[call-overload]
+        character = ctx.state.character
+        now = max(0, min(character.max_hp, character.hp + amount))
+        ctx.book.store.write_hp(ctx.state, now)
+        _report(ctx, "hp_gained" if amount > 0 else "hp_lost", amount=abs(amount), now=now)
+        return frame
+
+    return handle
+
+
+def _crystallize(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    if ctx.state.character.crystallize_stats():
+        _report(ctx, "stats_crystallized")
+    else:
+        _report(ctx, "stats_already_crystallized")
+    return frame
+
+
+def _goto(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    ctx.output.goto = effect.goto
+    return frame
+
+
+def _save(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    ctx.output.saved = True
+    return frame
+
+
+def _line(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    args = effect.line
+    assert args is not None
+    template = ctx.book.template(args.text, frame)
+    fallback = ctx.book.template(args.fallback, frame) if args.fallback is not None else None
+    guard = ctx.book.guard(ctx.scene) if template.player_text else None
+    rendered = render_line(template, ctx, ctx.book.words, guard=guard, fallback=fallback,
+                           names=frame.names)
+    if rendered.breach is not None:
+        ctx.output.guards.append((rendered.breach, rendered.breached))
+    if rendered.text:
+        ctx.output.lines.append(SpokenLine(
+            cast=args.cast, text=rendered.text,
+            player_text=template.player_text and rendered.breach is None,
+        ))
+    return frame
+
+
+def _if(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    branch = effect.then if ctx.holds(effect.if_, frame) else effect.else_
+    run(branch or [], ctx, frame)
+    return frame
+
+
+def _for_each(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    args = effect.for_each
+    assert args is not None
+    checked = ctx.book.expression(args.in_, frame, None)
+    items = evaluate(checked.tree, ctx, frame.names)
+    assert isinstance(items, tuple) and checked.type.of is not None
+    local = (args.as_, ctx.book.item_decl(checked))
+    for item in items:
+        run(args.do, ctx, frame.bind(local, item))
+    return frame
+
+
+def _roll(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    args = effect.roll
+    assert args is not None
+    dice = parse_dice(args.dice)
+    total, _ = ctx.roll(dice, args.name)
+    if isinstance(args.plus, int):
+        total += args.plus
+    elif args.plus is not None:
+        plus = ctx.evaluate(args.plus, frame, INT)
+        assert isinstance(plus, int)
+        total += plus
+    return frame.bind(args.name, {"total": total})
+
+
+def _check(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    args = effect.check
+    assert args is not None and args.ability is not None and args.dc is not None
+    odds = odds_permille(ctx.state, args.ability, args.dc)
+    result = ctx.check(args.ability, args.dc)
+    outer = ctx.odds_permille
+    ctx.odds_permille = odds
+    try:
+        listed = outcome_effects(args.outcomes, result.narrative_quality, result.success)
+        run(listed, ctx, Frame(OUTCOME, frame.locals_, frame.names))
+    finally:
+        ctx.odds_permille = outer
+    return frame
+
+
+def _keep_line(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    args = effect.keep_line
+    assert args is not None
+    store = ctx.book.store
+    flag = store.flag(args.text)
+    assert flag is not None and flag.max_words is not None
+    kept = first_words(ctx.line, flag.max_words)
+    store.write(ctx.state, args.text, kept)
+    store.write(ctx.state, args.speaker, ctx.speaker)
+    ctx.output.kept.append(args.text)
+    key = args.text.removeprefix("flag.")
+    if ctx.speaker is None:
+        _report(ctx, "line_kept_no_speaker", key=key)
+    else:
+        _report(ctx, "line_kept", key=key, speaker=ctx.book.actor_name(ctx.speaker))
+    return frame
+
+
+def first_words(line: str, cap: int) -> str:
+    """The first ``cap`` words of a line, cut at a word boundary.
+
+    Words are what whitespace separates; the line keeps its own spacing and
+    punctuation up to the end of the last word kept.
+    """
+    ends = [match_end for _, match_end in _words(line)]
+    if len(ends) <= cap:
+        return line.strip()
+    return line[:ends[cap - 1]].strip()
+
+
+def _words(line: str) -> Iterator[tuple[int, int]]:
+    start: int | None = None
+    for index, char in enumerate(line):
+        if char.isspace():
+            if start is not None:
+                yield start, index
+                start = None
+        elif start is None:
+            start = index
+    if start is not None:
+        yield start, len(line)
+
+
+REGISTRY: dict[str, Handler] = {
+    "set": _set,
+    "add": _add,
+    "grant": _grant,
+    "damage": _hp(-1),
+    "heal": _hp(1),
+    "crystallize": _crystallize,
+    "goto": _goto,
+    "save": _save,
+    "line": _line,
+    "if": _if,
+    "for_each": _for_each,
+    "roll": _roll,
+    "check": _check,
+    "keep_line": _keep_line,
+}
+
+
+def unplayable(effects: Sequence[Effect]) -> Iterator[str]:
+    """Why each effect in a list, nested lists included, cannot be played yet.
+
+    Args:
+        effects: The effects.
+
+    Yields:
+        One reason per effect the interpreter cannot run as written.
+    """
+    for effect in effects:
+        name = effect_name(effect)
+        if name not in REGISTRY:
+            yield f"the effect {name} cannot be played yet"
+            continue
+        if name == "grant":
+            args = effect.grant or {}
+            if "name" not in args or not set(args) <= {"name", "description"}:
+                yield "grant takes an item's name and description until items are content"
+        elif name in ("damage", "heal"):
+            args = (effect.damage if name == "damage" else effect.heal) or {}
+            amount = args.get("amount")
+            if set(args) != {"amount"} or not isinstance(amount, int) \
+                    or isinstance(amount, bool) or amount <= 0:
+                yield f"{name} takes an amount, a whole number above 0"
+        elif name == "crystallize" and effect.crystallize:
+            yield "crystallize takes no arguments"
+        elif name == "check":
+            args_check = effect.check
+            assert args_check is not None
+            if args_check.use != "skill_check" or args_check.ability is None \
+                    or args_check.dc is None:
+                yield "a check is skill_check with an ability and a dc"
+            elif args_check.skill is not None:
+                yield "skills come with the ruleset"
+            bad = set(args_check.outcomes) - set(TIERS) - set(GROUPS)
+            if bad:
+                yield (f"the outcomes are today's tiers ({', '.join(TIERS)}) or success and "
+                       f"failure, not {', '.join(sorted(bad))}")
+            for listed in args_check.outcomes.values():
+                yield from unplayable(listed)
+        elif name == "if":
+            yield from unplayable(effect.then or [])
+            yield from unplayable(effect.else_ or [])
+        elif name == "for_each":
+            assert effect.for_each is not None
+            yield from unplayable(effect.for_each.do)
+

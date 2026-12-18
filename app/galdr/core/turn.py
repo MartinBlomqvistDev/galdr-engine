@@ -15,7 +15,7 @@ from enum import Enum
 from pydantic import BaseModel, Field, model_validator
 
 from galdr.core.dice import SkillCheckResult
-from galdr.core.nodes import NodeAction
+from galdr.core.nodes import NodeAction, VoiceParams
 
 
 class InputKind(str, Enum):
@@ -104,6 +104,8 @@ class Segment(BaseModel):
             speaks that segment.
         text: The words. A generated segment is filled in as it is spoken.
         delay_seconds: Pause before the segment, from an ``auto_delay_seconds``.
+        player_text: A written line that inserts a player's words; masking a
+            journal empties it.
     """
     source: SegmentSource
     kind: SegmentKind = SegmentKind.NARRATION
@@ -111,6 +113,7 @@ class Segment(BaseModel):
     speaker: str = ""
     text: str = ""
     delay_seconds: float = 0.0
+    player_text: bool = False
 
 
 class TurnUsage(BaseModel):
@@ -194,10 +197,29 @@ class GuardEvent(BaseModel):
         kind: The guard that fired, e.g. ``safety_floor`` or ``forbidden_topic``.
         node_id: The node being narrated.
         sentence: The sentence that was replaced, or the intent answer.
+        player_text: The sentence is a written line with a player's words in
+            it; masking a journal empties it.
     """
     kind: str
     node_id: str
     sentence: str
+    player_text: bool = False
+
+
+class WrittenLine(BaseModel):
+    """A written line a game package's ``line`` effect says, verbatim.
+
+    Attributes:
+        node_id: The node it is said in.
+        voice: The cast member's voice in that node, in the member's name.
+        text: The words.
+        player_text: The line inserts a player's words. It stays out of the
+            dialog history until the history marks player text (step 7.2).
+    """
+    node_id: str
+    voice: VoiceParams
+    text: str
+    player_text: bool = False
 
 
 class TurnResolution(BaseModel):
@@ -219,6 +241,10 @@ class TurnResolution(BaseModel):
         effects: Descriptions of the state changes, in the order applied.
         blocked: The node the action would have led to when its entry
             conditions refused the player; empty otherwise.
+        lines: The written lines the action's effects said, in order.
+        entry_lines: The written lines the entered node's ``on_enter`` said.
+        kept: The flags a game package's ``keep_line`` wrote the player's
+            line into.
     """
     action: NodeAction | None = None
     method: str = "none"
@@ -229,6 +255,9 @@ class TurnResolution(BaseModel):
     node_id: str
     effects: list[str] = Field(default_factory=list)
     blocked: str = ""
+    lines: list[WrittenLine] = Field(default_factory=list)
+    entry_lines: list[WrittenLine] = Field(default_factory=list)
+    kept: list[str] = Field(default_factory=list)
 
     @property
     def moved(self) -> bool:

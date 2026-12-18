@@ -11,6 +11,8 @@ project is installed:
     galdr migrate old.json path/to/game  # a format 1 scenario to a package folder
     galdr play path/to/game --seed 7     # play a package or a scenario as text
     galdr cost evening.jsonl             # what a journal cost, with the forecast
+    galdr replay path/to/game evening.jsonl          # play a journal again and check it
+    galdr mask evening.jsonl public.jsonl --language sv-SE  # empty the players' words
     galdr eval --profile mock --prompt p.txt --out eval/  # intent and narrator runs
 
 ``validate`` prints every issue with its file and line and exits with 1 when
@@ -20,7 +22,10 @@ after any lint warnings (``galdr.pkg.lint``), which stop nothing.
 checks that the engine can play it; it lists every part it does not take.
 ``play`` is the text runner (``galdr.runtime.text_runner``). ``cost``
 prices every turn of a journal with the runtime profile it ran on
-(``galdr.runtime.metering``). ``eval`` plays labelled intent lines, generated
+(``galdr.runtime.metering``). ``replay`` plays each session of a journal
+again on the mock services and stops at the first turn that differs;
+``mask`` writes a copy without the players' words, for publishing
+(``galdr.runtime.journal``). ``eval`` plays labelled intent lines, generated
 turns and the fixed evaluation prompt against one or more profiles and writes
 the results and a blind test (``galdr.runtime.evaluation``).
 """
@@ -29,19 +34,20 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import json
 import sys
 from pathlib import Path
 from typing import TextIO
 
 from galdr.config import SettingsError
-from galdr.pkg.bridge import load_game
 from galdr.pkg.compiler import (
     CompiledPackage,
     compile_package,
     validate_lang_pack,
     write_compiled,
 )
+from galdr.pkg.game import load_game
 from galdr.pkg.lint import lint
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.migrate_v1 import migrate, write_package
@@ -55,7 +61,13 @@ from galdr.runtime.evaluation import (
     load_set,
     write_results,
 )
-from galdr.runtime.journal import read_journal
+from galdr.runtime.journal import (
+    ReplayMismatch,
+    TurnRecord,
+    mask_journal,
+    read_journal,
+    replay_journal,
+)
 from galdr.runtime.metering import cost_report
 from galdr.runtime.profiles import load_profile
 from galdr.runtime.providers import MissingKeyError, build_services
@@ -67,11 +79,10 @@ SCHEMA_KINDS: dict[str, type] = {**FILE_SCHEMAS, "compiled": CompiledPackage}
 
 def _write(stream: TextIO, text: str) -> None:
     """Write UTF-8 text even where the console's code page cannot hold it."""
-    buffer = getattr(stream, "buffer", None)
-    if buffer is not None:
+    if isinstance(stream, io.TextIOWrapper):
         stream.flush()
-        buffer.write(text.encode("utf-8"))
-        buffer.flush()
+        stream.buffer.write(text.encode("utf-8"))
+        stream.buffer.flush()
     else:
         stream.write(text)
 
@@ -186,6 +197,66 @@ def _play(args: argparse.Namespace) -> int:
         return 2
     except KeyboardInterrupt:
         _write(sys.stdout, "\n")
+    return 0
+
+
+def _replay(args: argparse.Namespace) -> int:
+    from galdr.core.engine import GaldrEngine
+    from galdr.services.mock_service import MockAIService
+
+    path: Path = args.journal.expanduser().resolve()
+    if not path.is_file():
+        _write(sys.stderr, f"no journal at {path}\n")
+        return 2
+    try:
+        game = load_game(args.game.expanduser().resolve())
+        records = read_journal(path)
+    except PackageError as exc:
+        return _issues(exc.issues, "the journal was not replayed.")
+    except ValueError as exc:
+        _write(sys.stderr, f"{path.name} is not a turn journal: {exc}\n")
+        return 2
+    sessions: dict[str, list[TurnRecord]] = {}
+    for record in records:
+        sessions.setdefault(record.session_id, []).append(record)
+    failed = 0
+    for session_id, turns in sessions.items():
+        ai = MockAIService()
+        engine = GaldrEngine(game.scenario, ai, ai, package=game.package)
+        notes: list[str] = []
+        try:
+            asyncio.run(replay_journal(engine, turns, notes))
+        except ReplayMismatch as exc:
+            failed += 1
+            _write(sys.stdout, f"{session_id}: differs at {exc}\n")
+            continue
+        _write(sys.stdout, f"{session_id}: {len(turns)} turns replayed the same\n")
+        for note in notes:
+            _write(sys.stdout, f"  {note}\n")
+    return 1 if failed else 0
+
+
+def _mask(args: argparse.Namespace) -> int:
+    from galdr.pkg.lang import load_lang
+
+    path: Path = args.journal.expanduser().resolve()
+    if not path.is_file():
+        _write(sys.stderr, f"no journal at {path}\n")
+        return 2
+    try:
+        lang = load_lang(args.language)
+        records = read_journal(path)
+    except PackageError as exc:
+        return _issues(exc.issues, "the journal was not masked.")
+    except ValueError as exc:
+        _write(sys.stderr, f"{path.name} is not a turn journal: {exc}\n")
+        return 2
+    phrases = [*lang.phrases("meta.quit"), *lang.pack.yes_words, *lang.pack.no_words]
+    masked = mask_journal(records, phrases)
+    out: Path = args.out.expanduser().resolve()
+    out.write_text("".join(r.model_dump_json() + "\n" for r in masked), encoding="utf-8")
+    count = sum(r.masked for r in masked)
+    _write(sys.stdout, f"Masked {count} of {len(masked)} turns into {out}\n")
     return 0
 
 
@@ -412,6 +483,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="the game's ceiling in kronor with VAT (default: the profile's budget)",
     )
     cost.set_defaults(run=_cost)
+
+    replay = commands.add_parser(
+        "replay", help="play a turn journal again and check its dice, effects and scenes"
+    )
+    replay.add_argument(
+        "game", type=Path, help="a package folder, its compiled.json or a format 1 scenario JSON"
+    )
+    replay.add_argument("journal", type=Path, help="the JSONL turn journal, masked or not")
+    replay.set_defaults(run=_replay)
+
+    mask = commands.add_parser(
+        "mask", help="copy a turn journal without the players' words, for publishing"
+    )
+    mask.add_argument("journal", type=Path, help="the JSONL turn journal")
+    mask.add_argument("out", type=Path, help="where to write the masked copy")
+    mask.add_argument(
+        "--language", required=True,
+        help="the game's language; a line that is exactly one of its phrases is kept",
+    )
+    mask.set_defaults(run=_mask)
 
     eval_ = commands.add_parser(
         "eval",
