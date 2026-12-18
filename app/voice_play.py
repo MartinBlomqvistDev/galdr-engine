@@ -12,16 +12,19 @@ Run (the scenario path is resolved against the working directory):
 one; the default is ``azure``. ``build_services`` builds every service from
 it, and the profile must have speech recognition and synthesis. With
 ``azure``, Azure OpenAI is the narrator and the intent model, and Azure AI Speech recognises
-the player in en-US and speaks with the narrator voice en-GB-RyanNeural. The
+the player in en-US and speaks with the narrator voice en-GB-Ollie:DragonHDLatestNeural. The
 keys are read from ``app/.env``, and a microphone is needed. With
 ``mock_voice``, the mock model narrates and the console stands in for speech:
 the loop prints what it would say and reads typed lines, with no keys, no
 network and no sound.
 
 Generated narration is spoken as it streams: the first sentence goes to
-synthesis alone and plays as soon as it is synthesised, and later sentences
-are merged into chunks of at least the profile's ``audio.chunk_min_chars``,
-each synthesised while the one before it plays. Every turn runs on a clock
+synthesis alone, and later sentences are merged into chunks of at least the
+profile's ``audio.chunk_min_chars``, each synthesised while the one before
+it plays. Azure sends each chunk's audio in pieces while it synthesises, and
+a chunk starts playing once its first ``PREBUFFER_MS`` of audio is in, long
+before its synthesis is done. Scripted text plays the same way, as one
+chunk. Every turn runs on a clock
 that starts when the speech recognizer returns; the loop marks the first
 chunk, its synthesis and the start of playback, and the engine logs the
 turn's ``[TURN]`` line and journals it. The profile's budget guard may
@@ -33,10 +36,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import queue
 import re
 import sys
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -123,28 +127,40 @@ async def speak(tts, text: str, voice: VoiceParams) -> None:
 
 
 
-Player = Callable[[bytes], None]
+Player = Callable[[Iterable[bytes]], None]
+
+# A chunk starts playing once this much of its audio is in. Azure HD sent its
+# pieces about 4.5 times faster than they play, and a 32-second opening never
+# needed more than 27 ms in hand to play without a gap (measured 2026-12-18).
+PREBUFFER_MS = 100
 
 
 def _player(tts: object, voice: VoiceParams) -> Player:
-    """Blocking playback of the synthesizer's PCM, with the voice's reverb when the profile adds it.
+    """Blocking playback of one chunk's PCM pieces on the speaker, each as it arrives.
 
-    The audio libraries are imported at the first playback, so a synthesizer
-    that returns no audio, such as the console, plays without them.
+    The voice's reverb, when the profile adds it, runs on from piece to
+    piece, so the chunk sounds as if it had been played whole. The audio
+    libraries are imported at the first playback, so a synthesizer that
+    returns no audio, such as the console, plays without them.
     """
-    reverb = _reverb_on(tts)
+    reverb = voice.reverb if _reverb_on(tts) else 0.0
     rate = _sample_rate(tts)
 
-    def play(audio: bytes) -> None:
+    def play(pieces: Iterable[bytes]) -> None:
         import numpy as np
         import sounddevice as sd
-        from galdr.utils.audio import apply_reverb
+        from galdr.utils.audio import StreamingReverb
 
-        arr = np.frombuffer(audio, dtype=np.int16)
-        if reverb and voice.reverb > 0.0:
-            arr = apply_reverb(arr, voice.reverb, rate)
-        sd.play(arr, samplerate=rate)
-        sd.wait()
+        room = StreamingReverb(reverb, rate)
+        odd = b""
+        # Closing the stream waits until everything written has played.
+        with sd.OutputStream(samplerate=rate, channels=1, dtype="int16") as out:
+            for piece in pieces:
+                data = odd + piece
+                end = len(data) - len(data) % 2
+                odd = data[end:]
+                if end:
+                    out.write(room.process(np.frombuffer(data[:end], dtype=np.int16)))
 
     return play
 
@@ -159,13 +175,16 @@ async def narrate_stream(
     """Speak a generated reply as it streams, sentence by sentence.
 
     The first sentence is the first chunk: it goes to synthesis as soon as it
-    arrives, and its playback starts as soon as its synthesis is done. Later
-    sentences are merged into chunks of at least ``min_chars``; each chunk is
-    synthesised as soon as it is complete and the synthesis before it is
-    done, while earlier chunks play, and the chunks play in order. One
-    synthesis runs at a time, so the synthesizer and the provider never get
-    parallel requests. The turn's clock gets ``first_chunk``,
-    ``first_synthesis`` and ``playback``.
+    arrives. Later sentences are merged into chunks of at least
+    ``min_chars``; each chunk is synthesised as soon as it is complete and
+    the synthesis before it is done, while earlier chunks play, and the
+    chunks play in order. A synthesizer with ``synthesize_stream`` hands over
+    a chunk's audio in pieces, and the chunk starts playing once
+    ``PREBUFFER_MS`` of it is in, long before its synthesis is done. Any
+    other synthesizer hands over the whole audio when the synthesis is done.
+    One synthesis runs at a time, so the synthesizer and the provider never
+    get parallel requests. The turn's clock gets ``first_chunk``,
+    ``first_synthesis`` (the first chunk's first audio) and ``playback``.
 
     Args:
         tts: The speech synthesizer.
@@ -173,8 +192,9 @@ async def narrate_stream(
         voice: The voice to speak in.
         min_chars: The least characters of every chunk after the first
             (the profile's ``audio.chunk_min_chars``).
-        play: Blocking playback of one chunk's audio; None plays on the
-            speaker. It runs off the event loop.
+        play: Blocking playback of one chunk's audio pieces, which it gets
+            as they arrive; None plays on the speaker. It runs off the
+            event loop.
 
     Returns:
         '' always.
@@ -190,25 +210,53 @@ async def narrate_stream(
         return ""
 
     play = play or _player(tts, voice)
+    prebuffer = _sample_rate(tts) * 2 * PREBUFFER_MS // 1000
     loop = asyncio.get_running_loop()
-    queue: asyncio.Queue[asyncio.Task[bytes] | None] = asyncio.Queue()
-    pending: list[asyncio.Task[bytes]] = []
+    Audio = asyncio.Queue[bytes | None]
+    chunks: asyncio.Queue[tuple[asyncio.Task[None], Audio] | None] = asyncio.Queue()
+    pending: list[asyncio.Task[None]] = []
     # Waiters get the lock in the order they asked, so chunks are synthesised in order.
     one_at_a_time = asyncio.Lock()
 
-    async def synthesize(text: str, first: bool) -> bytes:
-        async with one_at_a_time:
-            audio = await tts.synthesize(text, voice)
-        if first:
-            mark("first_synthesis")
-        return audio
+    async def synthesize(text: str, first: bool, audio: Audio) -> None:
+        try:
+            async with one_at_a_time:
+                async for piece in _audio_pieces(tts, text, voice):
+                    if piece:
+                        if first:
+                            mark("first_synthesis")
+                        audio.put_nowait(piece)
+            if first:
+                mark("first_synthesis")
+        finally:
+            audio.put_nowait(None)
+
+    async def play_chunk(audio: Audio) -> None:
+        held: list[bytes] = []
+        size = 0
+        piece: bytes | None = b""
+        while size < prebuffer and (piece := await audio.get()) is not None:
+            held.append(piece)
+            size += len(piece)
+        if not held:
+            return
+        mark("playback")
+        feed: queue.SimpleQueue[bytes | None] = queue.SimpleQueue()
+        feed.put(b"".join(held))
+        playing = loop.run_in_executor(None, play, iter(feed.get, None))
+        try:
+            if piece is not None:
+                while (piece := await audio.get()) is not None:
+                    feed.put(piece)
+        finally:
+            feed.put(None)
+        await playing
 
     async def player() -> None:
-        while (task := await queue.get()) is not None:
-            audio = await task
-            if audio:
-                mark("playback")
-                await loop.run_in_executor(None, play, audio)
+        while (item := await chunks.get()) is not None:
+            task, audio = item
+            await play_chunk(audio)
+            await task  # a failed synthesis reaches the caller here
 
     player_task = asyncio.create_task(player())
     try:
@@ -216,11 +264,12 @@ async def narrate_stream(
             if player_task.done():
                 break
             mark("first_chunk")
-            task = asyncio.create_task(synthesize(chunk, not spoken))
+            audio: Audio = asyncio.Queue()
+            task = asyncio.create_task(synthesize(chunk, not spoken, audio))
             spoken.append(chunk)
             pending.append(task)
-            queue.put_nowait(task)
-        queue.put_nowait(None)
+            chunks.put_nowait((task, audio))
+        chunks.put_nowait(None)
         await player_task
     finally:
         for task in [player_task, *pending]:
@@ -230,6 +279,20 @@ async def narrate_stream(
     if spoken:
         logger.info("[NARRATOR] %s", " ".join(spoken))
     return ""
+
+
+async def _audio_pieces(tts: TTSService, text: str, voice: VoiceParams) -> AsyncIterator[bytes]:
+    """One synthesis's audio: in pieces from a synthesizer that streams, otherwise whole."""
+    stream = getattr(tts, "synthesize_stream", None)
+    if stream is None:
+        yield await tts.synthesize(text, voice)
+        return
+    async for piece in stream(text, voice):
+        yield piece
+
+
+async def _one(text: str) -> AsyncIterator[str]:
+    yield text
 
 
 def _reverb_on(tts: object) -> bool:
@@ -282,42 +345,28 @@ async def _chunked_stream(
         yield buf
 
 
-async def narrate_sentences(tts, text: str, voice: VoiceParams) -> str:
-    """Single-block synthesis for scripted text.
+async def narrate_sentences(tts, text: str, voice: VoiceParams, play: Player | None = None) -> str:
+    """Speak scripted text, known in full, as one chunk.
 
-    Text is known upfront; one TTS call covers the full block. No pipelining
-    needed since there is no LLM latency to overlap with.
+    One synthesis covers the whole block, since there is no model latency
+    to overlap with. It plays like the first chunk of a generated reply:
+    from its first audio pieces when the synthesizer streams, which an
+    opening of a few hundred characters needs, since its whole synthesis
+    can take several seconds.
+
+    Args:
+        tts: The speech synthesizer.
+        text: The scripted text.
+        voice: The voice to speak in.
+        play: As for ``narrate_stream``.
+
+    Returns:
+        '' always.
     """
     text = _clean_text(text)
     if not text:
         return ""
-    logger.info("[NARRATOR] %s", text)
-
-    loop = asyncio.get_event_loop()
-    reverb = _reverb_on(tts)
-    rate = _sample_rate(tts)
-
-    def _play(audio: bytes) -> None:
-        import numpy as np
-        import sounddevice as sd
-        from galdr.utils.audio import apply_reverb
-
-        arr = np.frombuffer(audio, dtype=np.int16)
-        if reverb and voice.reverb > 0.0:
-            arr = apply_reverb(arr, voice.reverb, rate)
-        sd.play(arr, samplerate=rate)
-        sd.wait()
-
-    if hasattr(tts, "synthesize"):
-        mark("first_chunk")
-        audio = await tts.synthesize(text, voice)
-        mark("first_synthesis")
-        if audio:
-            mark("playback")
-            await loop.run_in_executor(None, _play, audio)
-    else:
-        await speak(tts, text, voice)
-    return ""
+    return await narrate_stream(tts, _one(text), voice, play=play)
 
 
 async def _checkpoint(tts: TTSService, state: GameState, scenario: Scenario) -> None:

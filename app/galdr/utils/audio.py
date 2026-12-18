@@ -32,7 +32,60 @@ def apply_reverb(
     from scipy.signal import fftconvolve
 
     t0 = time.perf_counter()
+    rir = _room_response(reverb, sample_rate)
+    audio_f = pcm_int16.astype(np.float32) / 32767.0
+    wet = fftconvolve(audio_f, rir)[: len(audio_f)]
+    mixed = _mix(audio_f, wet, reverb)
 
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    logger.debug(
+        "[REVERB] reverb=%.2f rir_len=%d samples=%d proc_ms=%.1f",
+        reverb, len(rir), len(pcm_int16), elapsed_ms,
+    )
+    return mixed
+
+
+class StreamingReverb:
+    """The reverb of ``apply_reverb``, added piece by piece to one stream of PCM.
+
+    Each piece's echo runs on into the pieces after it, so the pieces of a
+    stream come out as ``apply_reverb`` gives the whole stream at once, and
+    the echo past the stream's last sample is dropped in the same way.
+
+    Args:
+        reverb: 0.0 (dry) to 1.0 (heavy echo); 0.0 or less passes the audio through.
+        sample_rate: The PCM rate.
+    """
+
+    def __init__(self, reverb: float, sample_rate: int) -> None:
+        self.reverb = reverb
+        self._rir = _room_response(reverb, sample_rate) if reverb > 0.0 else None
+        # The echo of the pieces so far that falls on the pieces still to come.
+        self._carry = np.zeros(0, dtype=np.float32)
+
+    def process(self, pcm_int16: np.ndarray) -> np.ndarray:
+        """Add the reverb to the next piece of the stream.
+
+        Args:
+            pcm_int16: The next samples of the stream.
+
+        Returns:
+            The same number of samples, with the reverb.
+        """
+        if self._rir is None or len(pcm_int16) == 0:
+            return pcm_int16
+        from scipy.signal import fftconvolve
+
+        audio_f = pcm_int16.astype(np.float32) / 32767.0
+        wet = fftconvolve(audio_f, self._rir)
+        wet[: len(self._carry)] += self._carry
+        n = len(audio_f)
+        self._carry = wet[n:]
+        return _mix(audio_f, wet[:n], self.reverb)
+
+
+def _room_response(reverb: float, sample_rate: int) -> np.ndarray:
+    """The synthetic room: an exponential decay whose length grows with ``reverb``."""
     # RIR length scales with reverb level: 50ms (subtle) to 750ms (heavy)
     rir_ms = 50 + int(reverb * 700)
     rir_len = int(sample_rate * rir_ms / 1000)
@@ -40,21 +93,15 @@ def apply_reverb(
     t = np.arange(rir_len, dtype=np.float32) / sample_rate
     rir = np.exp(-decay * t)
     rir[0] = 1.0  # preserve the direct (dry) sound
+    return rir
 
-    audio_f = pcm_int16.astype(np.float32) / 32767.0
-    wet = fftconvolve(audio_f, rir)[: len(audio_f)]
 
+def _mix(dry: np.ndarray, wet: np.ndarray, reverb: float) -> np.ndarray:
+    """Mix the dry and the wet signal and return int16 PCM."""
     # Wet/dry mix: reverb=1.0 gives 45% wet, reverb=0.1 gives ~4.5% wet
     wet_gain = reverb * 0.45
     dry_gain = 1.0 - wet_gain * 0.3
-    mixed = dry_gain * audio_f + wet_gain * wet
-
-    elapsed_ms = (time.perf_counter() - t0) * 1000
-    logger.debug(
-        "[REVERB] reverb=%.2f rir_ms=%d samples=%d proc_ms=%.1f",
-        reverb, rir_ms, len(pcm_int16), elapsed_ms,
-    )
-
+    mixed = dry_gain * dry + wet_gain * wet
     return (np.clip(mixed, -1.0, 1.0) * 32767).astype(np.int16)
 
 

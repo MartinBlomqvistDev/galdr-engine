@@ -38,10 +38,10 @@ METRICS: list[tuple[str, str]] = [
     ("steps_ms", "Steps 1-4 done"),
     ("first_token_ms", "Narrator first token"),
     ("first_chunk_ms", "First chunk to synthesis"),
-    ("first_synthesis_ms", "First synthesis done"),
+    ("first_synthesis_ms", "First synthesis audio"),
     ("playback_ms", "First audio (playback started)"),
 ]
-SYNTHESIS = "First chunk synthesis time"
+SYNTHESIS = "First chunk wait for audio"
 
 
 def parse_lines(lines: list[str]) -> list[TurnLine]:

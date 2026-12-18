@@ -169,7 +169,8 @@ class TurnTiming(BaseModel):
             the state changed and the transition taken.
         first_token_ms: The narrator's first text chunk arrived.
         first_chunk_ms: The first speech chunk went to synthesis.
-        first_synthesis_ms: The first chunk's synthesis was done.
+        first_synthesis_ms: The first chunk's first audio arrived: its first
+            piece from a synthesizer that streams, otherwise its whole synthesis.
         playback_ms: The first audio started playing.
     """
     input_done: datetime

@@ -8,7 +8,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar, Self
 
 import pytest
 
@@ -485,18 +485,73 @@ def test_the_budget_switch_gives_the_engine_every_turn_option_of_the_fallback(
     assert "[budget: switched to the profile fallback]" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(("rate", "expected"), [(24000, 24000), (None, 16000)])
-def test_playback_runs_at_the_synthesizers_sample_rate(monkeypatch, rate, expected):
+class _Speaker:
+    """A stand-in for ``sounddevice.OutputStream`` that keeps what was written."""
+
+    opened: ClassVar[list[int]] = []
+    written: ClassVar[list[Any]] = []
+
+    def __init__(self, samplerate: int, channels: int, dtype: str) -> None:
+        assert (channels, dtype) == (1, "int16")
+        _Speaker.opened.append(samplerate)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def write(self, samples: Any) -> None:
+        _Speaker.written.append(samples)
+
+
+@pytest.fixture
+def speaker(monkeypatch):
     import types
 
-    played: list[int] = []
-    fake = types.SimpleNamespace(
-        play=lambda audio, samplerate: played.append(samplerate), wait=lambda: None
-    )
-    monkeypatch.setitem(sys.modules, "sounddevice", fake)
+    _Speaker.opened, _Speaker.written = [], []
+    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(OutputStream=_Speaker))
+    return _Speaker
+
+
+@pytest.mark.parametrize(("rate", "expected"), [(24000, 24000), (None, 16000)])
+def test_playback_runs_at_the_synthesizers_sample_rate(speaker, rate, expected):
+    import types
+
     tts = types.SimpleNamespace(reverb=True)
     if rate is not None:
         tts.sample_rate = rate
     voice = VoiceParams(character_name="Narrator", reverb=0.2)
-    voice_play._player(tts, voice)(b"\x00\x01" * 2400)
-    assert played == [expected]
+    voice_play._player(tts, voice)([b"\x00\x01" * 2400])
+    assert speaker.opened == [expected]
+
+
+def test_pieces_play_as_the_whole_chunk_would_with_its_reverb(speaker):
+    import types
+
+    pytest.importorskip("scipy.signal")
+    import numpy as np
+    from galdr.utils.audio import apply_reverb
+
+    pcm = (np.random.default_rng(3).standard_normal(24000) * 5000).astype(np.int16)
+    raw = pcm.tobytes()
+    # Uneven pieces, one of them cut inside a sample.
+    pieces = [raw[:1001], raw[1001:9000], raw[9000:30001], raw[30001:]]
+    voice = VoiceParams(character_name="Narrator", reverb=0.45)
+    voice_play._player(types.SimpleNamespace(reverb=True, sample_rate=24000), voice)(pieces)
+    played = np.concatenate(speaker.written)
+    whole = apply_reverb(pcm, 0.45, 24000)
+    assert len(played) == len(pcm)
+    assert int(np.abs(played.astype(int) - whole.astype(int)).max()) <= 1
+
+
+def test_a_profile_without_reverb_plays_the_pieces_as_they_are(speaker):
+    import types
+
+    import numpy as np
+
+    pcm = np.arange(-500, 500, dtype=np.int16)
+    voice = VoiceParams(character_name="Narrator", reverb=0.45)
+    play = voice_play._player(types.SimpleNamespace(reverb=False), voice)
+    play([pcm[:300].tobytes(), pcm[300:].tobytes()])
+    assert np.array_equal(np.concatenate(speaker.written), pcm)

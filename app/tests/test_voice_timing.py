@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from pathlib import Path
 from typing import Any
 
+import pytest
 import voice_play
+from galdr.runtime import metering
 from galdr.runtime.journal import read_journal
 from galdr.runtime.metering import Metering, TurnClock, running
 from galdr.runtime.profiles import PROFILE_ROOT, load_profile
@@ -69,14 +71,14 @@ def test_playback_of_the_first_chunk_starts_when_its_synthesis_is_done():
     events: list[str] = []
     gate = asyncio.Event()
 
-    def play(audio: bytes) -> None:
-        events.append(f"play {audio.decode()[:12]}")
+    def play(pieces: Iterable[bytes]) -> None:
+        events.append(f"play {b''.join(pieces).decode()[:12]}")
 
     async def run() -> None:
         loop = asyncio.get_running_loop()
 
-        def play_and_open(audio: bytes) -> None:
-            play(audio)
+        def play_and_open(pieces: Iterable[bytes]) -> None:
+            play(pieces)
             loop.call_soon_threadsafe(gate.set)
 
         await voice_play.narrate_stream(
@@ -95,7 +97,8 @@ def test_a_later_chunk_is_synthesised_while_the_one_before_plays():
     events: list[str] = []
     playing = []
 
-    def play(audio: bytes) -> None:
+    def play(pieces: Iterable[bytes]) -> None:
+        audio = b"".join(pieces)
         playing.append(audio)
         events.append(f"play {audio.decode()[:12]}")
         import time
@@ -120,7 +123,7 @@ def test_one_synthesis_runs_at_a_time_and_the_chunks_are_synthesised_in_order():
     async def run() -> None:
         await voice_play.narrate_stream(
             _RecordingTTS(events, delay=0.02), _sentences([FIRST, *LATER]), VOICE,
-            min_chars=100, play=lambda audio: None,
+            min_chars=100, play=lambda pieces: None,
         )
 
     asyncio.run(run())
@@ -138,7 +141,7 @@ def test_the_turn_clock_gets_first_chunk_synthesis_and_playback_in_order():
         with running(clock):
             await voice_play.narrate_stream(
                 _RecordingTTS([], delay=0.05), _sentences([FIRST, *LATER]), VOICE,
-                min_chars=100, play=lambda audio: None,
+                min_chars=100, play=lambda pieces: None,
             )
 
     asyncio.run(run())
@@ -155,7 +158,7 @@ def test_a_failed_synthesis_stops_the_chunk_and_reaches_the_caller():
 
     async def run() -> None:
         await voice_play.narrate_stream(
-            Broken(), _sentences([FIRST, *LATER]), VOICE, min_chars=100, play=lambda audio: None,
+            Broken(), _sentences([FIRST, *LATER]), VOICE, min_chars=100, play=lambda pieces: None,
         )
 
     try:
@@ -164,6 +167,72 @@ def test_a_failed_synthesis_stops_the_chunk_and_reaches_the_caller():
         assert str(exc) == "speech service down"
     else:
         raise AssertionError("the failure was swallowed")
+
+
+class _StreamingTTS:
+    """A synthesizer that hands over its audio in pieces, as Azure does."""
+
+    def __init__(self, events: list[str], pieces: int = 5, size: int = 2000) -> None:
+        self.events = events
+        self.pieces = pieces
+        self.size = size
+        self.playback_before_done: list[bool] = []
+
+    async def synthesize(self, text: str, params: VoiceParams) -> bytes:
+        raise AssertionError("a streaming synthesizer is read in pieces")
+
+    async def synthesize_stream(self, text: str, params: VoiceParams) -> AsyncIterator[bytes]:
+        clock = metering._CLOCK.get()
+        for index in range(self.pieces):
+            await asyncio.sleep(0.02)
+            yield bytes([index]) * self.size
+        if clock is not None:
+            self.playback_before_done.append(clock.timing().playback_ms is not None)
+        self.events.append("synth done")
+
+
+@pytest.mark.parametrize("scripted", [False, True])
+def test_a_streaming_synthesis_starts_playing_before_it_is_done(scripted):
+    events: list[str] = []
+    played: list[bytes] = []
+    tts = _StreamingTTS(events)
+    clock = TurnClock()
+
+    def play(pieces: Iterable[bytes]) -> None:
+        for index, piece in enumerate(pieces):
+            if index == 0:
+                events.append("play starts")
+            played.append(piece)
+
+    async def run() -> None:
+        with running(clock):
+            if scripted:
+                await voice_play.narrate_sentences(tts, FIRST, VOICE, play=play)
+            else:
+                await voice_play.narrate_stream(tts, _sentences([FIRST]), VOICE, play=play)
+
+    asyncio.run(run())
+    assert events.index("play starts") < events.index("synth done")
+    assert tts.playback_before_done == [True]
+    assert b"".join(played) == b"".join(bytes([i]) * 2000 for i in range(5))
+    # Playback waits for PREBUFFER_MS of audio: 3200 bytes at 16 kHz, so two pieces.
+    assert len(played[0]) == 4000
+    timing = clock.timing()
+    assert timing.first_chunk_ms <= timing.first_synthesis_ms <= timing.playback_ms
+
+
+def test_a_streamed_reply_plays_every_chunk_in_order():
+    played: list[bytes] = []
+    tts = _StreamingTTS([], pieces=2, size=10)
+
+    def play(pieces: Iterable[bytes]) -> None:
+        played.append(b"".join(pieces))
+
+    asyncio.run(voice_play.narrate_stream(
+        tts, _sentences([FIRST, *LATER]), VOICE, min_chars=100, play=play,
+    ))
+    # Three chunks; each is shorter than the prebuffer and plays when its synthesis ends.
+    assert played == [b"\x00" * 10 + b"\x01" * 10] * 3
 
 
 # ----- the loop: seconds listened and the budget guard -----

@@ -1,7 +1,7 @@
 """Azure-backed implementations of LLMService, TTSService, and STTService.
 
 LLM:   Azure OpenAI (AsyncAzureOpenAI)
-TTS:   Azure AI Speech (HD narrator voice, SSML, 24 kHz PCM)
+TTS:   Azure AI Speech (HD narrator voice, SSML, 24 kHz PCM, streamed in pieces)
 STT:   Azure AI Speech (recognize_once for normal input; PCM transcription for VAD barge-in)
 
 Barge-in flow: sounddevice VAD detects speech onset (~20ms), stops TTS immediately,
@@ -18,6 +18,7 @@ import asyncio
 import logging
 import threading
 import time
+from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
 from openai import AsyncAzureOpenAI
@@ -198,6 +199,8 @@ class AzureSpeechTTSService:
         # Cached synthesizers — avoids WebSocket reconnect overhead (~3-5s) on each call.
         self._speaker_synth = None
         self._bytes_synth = None
+        # synthesize() and synthesize_stream() share the bytes synthesizer, one call at a time.
+        self._bytes_lock = asyncio.Lock()
 
     def _make_base_config(self):
         import azure.cognitiveservices.speech as speechsdk
@@ -274,10 +277,75 @@ class AzureSpeechTTSService:
         ssml = self._build_ssml(text, voice, params.emotion, params.tempo)
         t0 = time.perf_counter()
         loop = asyncio.get_event_loop()
-        audio = await loop.run_in_executor(None, self._synth_to_bytes, ssml)
+        async with self._bytes_lock:
+            audio = await loop.run_in_executor(None, self._synth_to_bytes, ssml)
         logger.info("[TTS] voice=%s emotion=%s tempo=%.2f chars=%d latency_ms=%.0f",
                     voice, params.emotion, params.tempo, len(text), (time.perf_counter() - t0) * 1000)
         return audio
+
+    async def synthesize_stream(self, text: str, params: VoiceParams) -> AsyncIterator[bytes]:
+        """Yield the PCM of one synthesis in pieces, as Azure sends them.
+
+        Azure sends the audio in pieces of about 90 ms while it synthesises,
+        faster than it plays, so playback can start on the first piece. An
+        HD voice took 6.5 to 7.5 s to synthesise a 461-character opening and
+        sent its first piece after 160 to 210 ms (measured 2026-12-18). The
+        pieces add up to the whole result; if the result holds more than
+        the pieces did, the rest comes last.
+
+        Args:
+            text: The text to speak.
+            params: The voice.
+
+        Yields:
+            Raw PCM at ``sample_rate``, in order. A failed synthesis is
+            logged and ends the stream early.
+        """
+        import azure.cognitiveservices.speech as speechsdk
+
+        voice = self._VOICE_MAP.get(params.style, self._DEFAULT_VOICE)
+        ssml = self._build_ssml(text, voice, params.emotion, params.tempo)
+        loop = asyncio.get_running_loop()
+        pieces: asyncio.Queue[bytes | None] = asyncio.Queue()
+
+        def on_piece(evt: Any) -> None:
+            loop.call_soon_threadsafe(pieces.put_nowait, evt.result.audio_data)
+
+        async with self._bytes_lock:
+            synth = self._get_bytes_synth()
+            synth.synthesizing.connect(on_piece)
+            t0 = time.perf_counter()
+            first_ms = None
+            sent = 0
+            done = loop.run_in_executor(None, lambda: synth.speak_ssml_async(ssml).get())
+            done.add_done_callback(lambda _: pieces.put_nowait(None))
+            try:
+                while (piece := await pieces.get()) is not None:
+                    if not piece:
+                        continue
+                    if first_ms is None:
+                        first_ms = (time.perf_counter() - t0) * 1000
+                    sent += len(piece)
+                    yield piece
+                result = await done
+                completed = speechsdk.ResultReason.SynthesizingAudioCompleted
+                if result is None or result.reason != completed:
+                    logger.error("TTS (stream) failed: %s", getattr(result, "reason", "no result"))
+                    return
+                if len(result.audio_data) > sent:
+                    yield result.audio_data[sent:]
+                logger.info(
+                    "[TTS] voice=%s emotion=%s tempo=%.2f chars=%d latency_ms=%.0f"
+                    " first_piece_ms=%.0f",
+                    voice, params.emotion, params.tempo, len(text),
+                    (time.perf_counter() - t0) * 1000, first_ms or 0.0,
+                )
+            finally:
+                synth.synthesizing.disconnect_all()
+                if not done.done():
+                    # The caller stopped listening: stop the synthesis, so its
+                    # pieces never reach the next call on this synthesizer.
+                    synth.stop_speaking_async()
 
     def _synth_to_bytes(self, ssml: str) -> bytes:
         import azure.cognitiveservices.speech as speechsdk

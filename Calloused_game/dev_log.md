@@ -1339,6 +1339,14 @@ All LLM-generated nodes used em dashes ("The air -- dry, cool -- fills your lung
 
 ---
 
+## 2026-12-18: Playback starts on the first audio piece
+
+**Why:** with en-GB-Ollie:DragonHDLatestNeural the voice loop waited for each chunk's whole synthesis before it played. A 461-character opening took 6.5 to 7.5 s to synthesise, and a short first sentence 0.76 to 0.92 s. Azure sent the first piece after 126 to 208 ms, in pieces of about 90 ms of audio, about 4.5 times faster than they play; to play without a gap, no run needed more than 27 ms of audio in hand.
+
+**Change:** `AzureSpeechTTSService.synthesize_stream` yields the PCM in the pieces Azure sends. The voice loop starts a chunk once 100 ms of its audio is in (`PREBUFFER_MS`) and writes each later piece to the speaker as it arrives. The next chunk's synthesis starts when this one's ends, while it still plays. Scripted text plays the same way, as one chunk. The reverb runs on from piece to piece (`StreamingReverb`) and matches the whole-chunk reverb to within one 16-bit step. The `first_synthesis` mark is now the first chunk's first audio. Synthesizers without `synthesize_stream` play each chunk whole, as before.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

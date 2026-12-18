@@ -22,6 +22,7 @@ from galdr.services.azure_service import (
     AzureSpeechSTTService,
     AzureSpeechTTSService,
 )
+from galdr.services.interfaces import VoiceParams
 from galdr.services.mock_service import MockAIService
 from galdr.services.openai_service import OpenAIService
 
@@ -380,3 +381,66 @@ def test_the_turn_options_are_every_value_the_engine_takes_on_a_budget_switch():
     assert engine_options.keys() - options.keys() == {
         "ambient_timeout_seconds", "ambient_cache_seconds",
     }
+
+
+class _Signal:
+    def __init__(self) -> None:
+        self.handlers: list[Any] = []
+
+    def connect(self, handler: Any) -> None:
+        self.handlers.append(handler)
+
+    def disconnect_all(self) -> None:
+        self.handlers.clear()
+
+
+class _Synthesizer:
+    """A stand-in for the Speech SDK's synthesizer: it sends its pieces, then the result."""
+
+    def __init__(self, pieces: list[bytes], audio: bytes, reason: Any) -> None:
+        import types
+
+        self.synthesizing = _Signal()
+        self._pieces, self._result = pieces, types.SimpleNamespace(reason=reason, audio_data=audio)
+
+    def speak_ssml_async(self, ssml: str) -> Any:
+        import types
+
+        def get() -> Any:
+            for piece in self._pieces:
+                for handler in list(self.synthesizing.handlers):
+                    handler(types.SimpleNamespace(result=types.SimpleNamespace(audio_data=piece)))
+            return self._result
+
+        return types.SimpleNamespace(get=get)
+
+    def stop_speaking_async(self) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    ("audio", "completed", "expected"),
+    [
+        (b"abcd", True, [b"ab", b"cd"]),
+        # The result holds more than the pieces did: the rest comes last.
+        (b"abcdef", True, [b"ab", b"cd", b"ef"]),
+        # A failed synthesis ends the stream after the pieces that came.
+        (b"", False, [b"ab", b"cd"]),
+    ],
+)
+def test_azure_streams_a_synthesis_in_the_pieces_it_sends(audio, completed, expected, caplog):
+    speechsdk = pytest.importorskip("azure.cognitiveservices.speech")
+    reason = (
+        speechsdk.ResultReason.SynthesizingAudioCompleted if completed
+        else speechsdk.ResultReason.Canceled
+    )
+    tts = AzureSpeechTTSService("key", "swedencentral", reverb=False)
+    tts._bytes_synth = synth = _Synthesizer([b"ab", b"", b"cd"], audio, reason)
+
+    async def run() -> list[bytes]:
+        voice = VoiceParams(character_name="Narrator")
+        return [piece async for piece in tts.synthesize_stream("The hum follows you.", voice)]
+
+    assert asyncio.run(run()) == expected
+    assert synth.synthesizing.handlers == []
+    assert ("TTS (stream) failed" in caplog.text) is not completed
