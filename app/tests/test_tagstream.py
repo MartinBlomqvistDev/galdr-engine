@@ -1,0 +1,117 @@
+"""Speaker tags in a generated answer and cast members outside `present` (gap 8, decision 35)."""
+
+import asyncio
+import io
+import shutil
+from pathlib import Path
+
+import pytest
+from galdr.pkg.game import load_game
+from galdr.pkg.loader import PackageError
+from galdr.regi.guards import GuardKind
+from galdr.regi.tagstream import Piece, TagStream
+from galdr.runtime import text_runner
+
+SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
+
+CAST = """\
+schema: galdr/cast@2
+narrator: {name: Berättaren, voice: narrator}
+torga: {name: Torga, voice: torga}
+ileja: {name: Ileja, voice: narrator}
+"""
+
+VOICES = """\
+schema: galdr/voices@2
+voices:
+  narrator:
+    bind:
+      mock: {voice: narrator}
+  torga:
+    min_delay_ms: 300
+    bind:
+      mock: {voice: torga}
+"""
+
+
+def _scene(present: str, actions: str = "") -> str:
+    return (f"schema: galdr/scene@2\nid: start\ntitle: Kajen\npresent: {present}\n"
+            "direction: En kaj i dimma.\n" + actions)
+
+
+def _package(tmp_path: Path, scene: str, cast: str = CAST) -> Path:
+    target = tmp_path / "pkg"
+    shutil.copytree(SKELETON, target)
+    (target / "cast.yaml").write_text(cast, encoding="utf-8")
+    (target / "voices.yaml").write_text(VOICES, encoding="utf-8")
+    (target / "scenes" / "kvall1" / "start.yaml").write_text(scene, encoding="utf-8")
+    return target
+
+
+def _play(target: Path, lines: list[str], replies: list[str]):
+    pending = list(lines)
+
+    async def read() -> str | None:
+        return pending.pop(0) if pending else None
+
+    out = io.StringIO()
+    result = asyncio.run(text_runner.play(target, read, out, seed=1, mock_replies=replies))
+    return out.getvalue(), result
+
+
+def test_a_tag_split_between_pieces_is_read():
+    tags = TagStream(present=["narrator", "torga"], cast=["narrator", "torga"])
+    pieces = tags.feed("Dimman tätnar. [to") + tags.feed("rga] Ni kom sent.") + tags.flush()
+    assert pieces == [Piece("narrator", "Dimman tätnar. "), Piece("torga", " Ni kom sent.")]
+
+
+def test_untagged_text_and_an_unknown_tag_go_to_the_first_present_without_the_narrator():
+    tags = TagStream(present=["torga", "ileja"], cast=["narrator", "torga", "ileja"])
+    pieces = tags.feed("Hon ler. [ileja] Ja. [vakten] Nej.") + tags.flush()
+    assert [(p.member, p.text.strip()) for p in pieces] == [
+        ("torga", "Hon ler."), ("ileja", "Ja."), ("torga", "Nej."),
+    ]
+
+
+def test_a_tag_for_a_member_who_is_not_present_is_not_said():
+    tags = TagStream(present=["torga"], cast=["narrator", "torga", "ileja"])
+    pieces = tags.feed("[narrator] Mörkt. [ileja] Hemligt. [torga] Hej.") + tags.flush()
+    assert [(p.member, p.tag) for p in pieces] == [(None, "narrator"), (None, "ileja"),
+                                                   ("torga", "")]
+    assert tags.breaches == ["narrator", "ileja"]
+
+
+def test_an_answer_with_two_speakers_gives_two_segments_with_their_own_voices(tmp_path):
+    target = _package(tmp_path, _scene("[narrator, torga]"))
+    replies = ["Kajen ligger tyst.", "Dimman tätnar. [torga] Ni kom sent."]
+    text, result = _play(target, ["hallå där"], replies)
+    assert "Berättaren: Dimman tätnar." in text
+    assert "Torga: Ni kom sent." in text
+    speakers = [s.speaker for s in result.segments]
+    assert speakers == ["Berättaren", "Torga"]
+
+
+def test_a_tag_outside_present_is_journalled_as_a_direction_breach(tmp_path):
+    target = _package(tmp_path, _scene("[torga]"))
+    replies = ["Kajen ligger tyst.", "[narrator] Mörkt. [torga] Ni kom sent."]
+    _, result = _play(target, ["hallå där"], replies)
+    assert [s.speaker for s in result.segments] == ["Torga"]
+    assert [e.kind for e in result.guard_events] == [GuardKind.OFF_STAGE]
+
+
+def test_a_written_line_for_a_member_outside_present_has_that_members_voice(tmp_path):
+    actions = ("actions:\n  - id: ropa\n    label: Ropa\n    examples: [ropa]\n"
+               "    do: [{line: {cast: torga, text: Jag hör er.}}]\n")
+    target = _package(tmp_path, _scene("[narrator]", actions))
+    game = load_game(target)
+    assert game.package is not None
+    assert game.package.voice("start", "torga").character_name == "Torga"
+    text, _ = _play(target, ["ropa"], ["Dimman tätnar."])
+    assert "Torga: Jag hör er." in text
+
+
+def test_two_present_members_whose_names_begin_with_the_same_word_stop_the_load(tmp_path):
+    cast = CAST.replace("name: Ileja", "name: Torga Lind")
+    with pytest.raises(PackageError) as excinfo:
+        load_game(_package(tmp_path, _scene("[narrator, torga, ileja]"), cast))
+    assert any("begins with 'torga'" in i.message for i in excinfo.value.issues)

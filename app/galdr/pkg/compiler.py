@@ -75,6 +75,7 @@ from pydantic import Field, ValidationError
 from galdr.pkg.expressions import Site, check_expressions, flag_decl, is_literal_value
 from galdr.pkg.lang import (
     load_lang,
+    normalize_phrase,
     override_issues,
     ruleset_word_issues,
     template_words,
@@ -391,6 +392,23 @@ class _Resolver:
         for message in ruleset_word_issues(lang, self.ruleset):
             self.issues.append(_issue(doc, ("language",), "err.missing_lang_key", f"{message}."))
 
+    def spoken_names(self, doc: SourceDoc, present: list[str], cast: CastFile) -> None:
+        """Stop two present cast members whose spoken names begin with the same word (decision 32)."""
+        first: dict[str, str] = {}
+        for member in present:
+            if member not in cast.members:
+                continue
+            spoken = (cast.members[member].name, *cast.members[member].spoken_aliases)
+            for name in spoken:
+                word = normalize_phrase(name).split(" ")[0]
+                other = first.setdefault(word, member)
+                if word and other != member:
+                    self.issues.append(_issue(
+                        doc, ("present",), "err.invalid_name",
+                        f"{other} and {member} are both present, and a spoken name of each "
+                        f"begins with '{word}'; a player could not tell them apart.",
+                    ))
+
     def party_scores(self, doc: SourceDoc, party: PartyFile) -> None:
         """Check ``party.yaml`` against the ruleset: its creation method and every score."""
         ruleset = self.ruleset
@@ -635,6 +653,7 @@ class _Resolver:
             data = _dump(scene)
             for index, member in enumerate(data["present"]):
                 self.cast_ref(doc, ("present", index), member)
+            self.spoken_names(doc, scene.present, loaded.cast)
             for member, voice in data["voices"].items():
                 if voice not in voice_ids:
                     self._unknown(doc, ("voices", member), "the voice", voice, voice_ids)

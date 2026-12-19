@@ -850,6 +850,13 @@ class Voice(StrictModel):
     tempo: float = Field(default=1.0, gt=0, description="Speed, 1.0 is normal.")
     pitch: float = Field(default=0.0, ge=-1, le=1, description="Pitch shift, 0.0 is none.")
     reverb: float = Field(default=0.0, ge=0, le=1, description="Reverb, 0.0 is dry.")
+    min_delay_ms: int = Field(
+        default=0, ge=0,
+        description=(
+            "The least pause before this voice speaks, in milliseconds (decision 31); "
+            "playback honours it from step 10."
+        ),
+    )
     emotion: Id = Field(
         default="neutral",
         description=(

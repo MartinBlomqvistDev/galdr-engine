@@ -117,6 +117,8 @@ class GuardKind(StrEnum):
     REFUSAL = "refusal"
     MODEL_STOP = "model_stop"
     PLAYER_TEXT_MARKER = "player_text_marker"
+    # A speaker tag for a cast member who is not present: a direction breach.
+    OFF_STAGE = "off_stage"
     INTENT_MISS = "intent_miss"
 
 

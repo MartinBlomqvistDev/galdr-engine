@@ -443,6 +443,7 @@ An abstract voice, bound per provider.
 | `tempo` | number | `1.0` | Speed, 1.0 is normal. |
 | `pitch` | number | `0.0` | Pitch shift, 0.0 is none. |
 | `reverb` | number | `0.0` | Reverb, 0.0 is dry. |
+| `min_delay_ms` | whole number | `0` | The least pause before this voice speaks, in milliseconds (decision 31); playback honours it from step 10. |
 | `emotion` | id | `neutral` | The speech service's emotion, such as `whisper`; a speech setting, not direction. |
 | `style` | id | `narrator` | The speech service's style, such as `narrator`. |
 | `bind` | map from id to [Binding] | empty | The voice per provider. |

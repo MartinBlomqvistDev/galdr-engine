@@ -75,6 +75,7 @@ from galdr.regi.guards import (
     package_guard_spec,
 )
 from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
+from galdr.regi.tagstream import Piece, TagStream
 from galdr.rules.checks import CheckResult, Roller, resolve_check
 from galdr.rules.context import TurnOutput
 from galdr.rules.play import PackageRules
@@ -1046,12 +1047,69 @@ class GaldrEngine:
             stream = self._sentences(node, messages, spoken, result, unresolved)
             if sink is not None and self._wait_line_due(result):
                 stream = self._wait_line_first(stream, node, result)
+            if self.package is not None and self.scenario.narrator_input == "outcome":
+                await self._narrate_tagged(state, node, stream, beat.delay_seconds, result, sink)
+                return
             await self._emit(segment, stream, sink)
             segment.text = " ".join(spoken)
             if segment.text:
                 state.record_dialog(voice.character_name, segment.text, node_id=node.id, emotion=voice.emotion)
         if segment.text:
             result.segments.append(segment)
+
+    async def _narrate_tagged(
+        self, state: GameState, node: NarrativeNode, sentences: AsyncIterator[str],
+        delay: float, result: TurnResult, sink: SegmentSink | None,
+    ) -> None:
+        """Say a generated answer as one segment per run of a speaker's tag (gap 8).
+
+        Untagged text and an unknown tag are said by the first cast member in
+        the scene's ``present`` (decision 35). Text under a tag for a member
+        who is not present is not said, and the breach is journalled.
+        """
+        assert self.package is not None
+        compiled = self.package.compiled
+        scene = compiled.scenes[self.package.scene_refs[node.id]]
+        tags = TagStream(present=list(scene.present), cast=list(compiled.cast.members))
+
+        async def pieces() -> AsyncIterator[Piece]:
+            async for sentence in sentences:
+                for piece in tags.feed(sentence + " "):
+                    yield piece
+            for piece in tags.flush():
+                yield piece
+
+        stream = pieces()
+        pending = await anext(stream, None)
+        while pending is not None:
+            member = pending.member
+            if member is None:
+                result.guard_events.append(GuardEvent(
+                    kind=GuardKind.OFF_STAGE, node_id=node.id, sentence=pending.text.strip(),
+                ))
+                pending = await anext(stream, None)
+                continue
+            voice = self.package.voice(node.id, member)
+            words: list[str] = []
+
+            async def run(member: str = member, words: list[str] = words) -> AsyncIterator[str]:
+                nonlocal pending
+                while pending is not None and pending.member == member:
+                    words.append(pending.text.strip())
+                    yield pending.text.strip()
+                    pending = await anext(stream, None)
+
+            segment = Segment(source=SegmentSource.GENERATED, node_id=node.id,
+                              speaker=voice.character_name, delay_seconds=delay)
+            delay = 0.0
+            await self._emit(segment, run(), sink)
+            if not words:
+                pending = await anext(stream, None)
+            segment.text = " ".join(words)
+            if segment.text:
+                state.record_dialog(voice.character_name, segment.text, node_id=node.id,
+                                    emotion=voice.emotion)
+                result.segments.append(segment)
 
     def _opening_lines(self, node: NarrativeNode) -> list[tuple[VoiceParams, str]]:
         """A node's written opening as it is read: each segment with its speaker's voice.

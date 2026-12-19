@@ -198,7 +198,6 @@ class _View:
         game = self.game
         policy = game.turn_policy
         override = self.compiled.lang.get(game.language)
-        narrator = self.compiled.cast.members["narrator"]
         scenario = Scenario(
             id=game.id,
             title=game.title,
@@ -214,7 +213,6 @@ class _View:
             unmatched_input=_UNMATCHED[policy.unmatched_input],
             narrate_outcome_on_entry=_NARRATE_FIRST[policy.outcome_on_scripted_entry],
             narrator_input=game.narrator_input,
-            default_voice=_voice(self.compiled, narrator.name, narrator.voice),
             sources=game.sources,
         )
         package = PackageGame(compiled=self.compiled, scene_refs=refs, openings=openings)
