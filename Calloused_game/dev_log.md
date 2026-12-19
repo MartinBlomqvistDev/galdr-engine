@@ -1429,6 +1429,16 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** CALLOUSED is composed by the legacy prompt and keeps one segment per answer. The composer does not yet tell the model which tags it may use; that comes with the turn slots in step 7.4.
 
+## 2026-12-19: Triggers, hooks, confirmation and the narrator's turn
+
+**Why:** a package could declare triggers, hooks and actions that ask for a yes, but the bridge refused them, and the narrator was told what happened without the visible state, the party or whom a line was for (plan, step 7.4, decisions 32 and 39, REGI-12).
+
+**Change:** after each turn the engine runs the `after_turn` hook and then the triggers of the scene the turn ended in, in order. A trigger that moves the session on enters the next scene as an action does, and that scene's triggers are read in turn, up to `limits.trigger_chain`; a scene can thus choose its way on without input. A trigger with `once` fires once for the group in the whole save: its key, the package's id, the scene's full id and the trigger's id, is kept in the session and saved with it, so neither a new visit nor a resumption fires it again. `on_session_start` runs when a session starts and `on_scene_enter` before each scene's `on_enter`. An action with `confirm` is read back with `engine_lines.confirm` and runs on a yes from the seat that took it; a no or "vänta" leaves it undone, and the line stays said. An action with `addressees` must be said to one of them: when the rules of decision 32 name none and two or more are present, the engine asks whom with `engine_lines.which_addressee`. The narrator's turn now starts with the visible state as `state.yaml` renders it and each player character with a hurt band in words, and the outcome names whom the line was said to. In a scene where more than one cast member is present, the scene lists its speaker tags and each line in the history carries its speaker's name.
+
+**Checks:** CALLOUSED's goldens, the migrated evening 1 goldens, the mock replay of a recorded evening and the scenario save are unchanged. Evening 1 has one voice per scene, so the tag list and the named history stay out of its prompt.
+
+**Not yet:** what `on_session_start` says is not said. A scene a trigger passes through on its way says no opening; only the last scene entered does. CALLOUSED's collapse at pressure 10 and Lo's departure at lo_trust 0 are not written as triggers.
+
 ---
 
 ## Pending / Next
