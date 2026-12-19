@@ -216,8 +216,10 @@ def test_the_line_is_kept_verbatim_up_to_the_cap_with_its_speaker(tmp_path):
     assert result.resolution is not None and result.resolution.kept == ["flag.repliken"]
     said = [s for s in result.segments if s.text.startswith("Du sa")]
     assert [(s.text, s.player_text) for s in said] == [(f"Du sa: {line}", True)]
-    # A line with a player's words stays out of the history until it marks them.
-    assert all(not d.text.startswith("Du sa") for d in state.dialog_history)
+    # The history holds the marker in place of the player's words (decision 34).
+    assert [d.text for d in state.dialog_history if d.text.startswith("Du sa")] == [
+        "Du sa: [spelarens ord]",
+    ]
 
 
 def test_a_line_over_a_cap_of_20_words_keeps_its_first_20_words(tmp_path):

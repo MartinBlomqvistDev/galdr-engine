@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from collections.abc import Collection
 from pathlib import Path
+from typing import Any
 
 from galdr.core.state import GameState
 
@@ -88,3 +90,85 @@ def delete_checkpoint(scenario_id: str) -> None:
 
 def checkpoint_exists(scenario_id: str) -> bool:
     return _save_path(scenario_id).exists()
+
+
+# Group saves (decision 34 and 39): the player characters bound to a group,
+# not to a scenario, with a common part for the party and a part per package.
+# A group save holds no dialogue history; format 1's scenario save above keeps
+# writing its own, as it always has.
+
+
+def _group_path(group: str) -> Path:
+    return _SAVES_DIR / "groups" / f"{group}.json"
+
+
+def _read_group(group: str) -> dict[str, Any]:
+    path = _group_path(group)
+    if not path.exists():
+        return {"party": {}, "packages": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise CheckpointError(f"the group save {path.name} cannot be read: {exc}") from exc
+    if not isinstance(data, dict):
+        raise CheckpointError(f"the group save {path.name} is not an object")
+    return {"party": data.get("party") or {}, "packages": data.get("packages") or {}}
+
+
+def save_group(state: GameState, group: str, package: str) -> None:
+    """Write a session into its group's save, atomically.
+
+    The party goes into the common part, which every package of the group
+    shares; the rest of the session goes into the package's part under its
+    id. The dialogue history is left out and stays in memory untouched.
+
+    Args:
+        state: The session.
+        group: The group's id.
+        package: The package's id.
+    """
+    data = _read_group(group)
+    state.capture_rng()
+    session = state.model_dump(mode="json", exclude={"party", "dialog_history"})
+    data["party"] = {actor: pc.model_dump(mode="json") for actor, pc in state.party.items()}
+    data["packages"][package] = session
+    path = _group_path(group)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    logger.info("[CHECKPOINT] Saved group %s, package %s", group, package)
+
+
+def load_group(group: str, package: str) -> GameState | None:
+    """A group's session in one package, with the shared party and an empty history.
+
+    Args:
+        group: The group's id.
+        package: The package's id.
+
+    Returns:
+        The session, or None when the group has not saved in the package.
+
+    Raises:
+        CheckpointError: The save cannot be read or is out of date.
+    """
+    data = _read_group(group)
+    part = data["packages"].get(package)
+    if part is None:
+        return None
+    try:
+        state = GameState.model_validate({**part, "party": data["party"]})
+    except ValueError as exc:
+        raise CheckpointError(f"the group save of {group} cannot be resumed: {exc}") from exc
+    state.dialog_history = []
+    return state
+
+
+def saved_part(group: str, package: str) -> dict[str, Any] | None:
+    """A package's last saved part of a group's save, for another package that reads it."""
+    return _read_group(group)["packages"].get(package)

@@ -114,6 +114,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "matcher.intent_no_history": _NONE,
     # The narrator prompt's fixed text.
     "prompt.language_rule": _NONE,
+    "prompt.player_text": _NONE,
     "prompt.invariants.no_outcomes": _NONE,
     "prompt.invariants.no_numbers": _NONE,
     "prompt.invariants.no_events": _NONE,

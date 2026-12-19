@@ -456,7 +456,7 @@ class GaldrEngine:
             result.checkpoint = True
         lines = [
             WrittenLine(node_id=node_id, voice=self.package.voice(node_id, line.cast),
-                        text=line.text, player_text=line.player_text)
+                        text=line.text, player_text=line.player_text, inserted=line.inserted)
             for line in output.lines
         ]
         return [self._describe(event) for event in output.events], lines
@@ -958,7 +958,8 @@ class GaldrEngine:
         """Speak one beat, then its written lines, and record what was spoken.
 
         Each written line is an authored segment in its speaker's voice. It
-        goes into the dialog history unless it inserts player text.
+        goes into the dialog history with the marker ``prompt.player_text``
+        in place of each player's words it inserts.
 
         Args are those of ``_narrate_own``.
         """
@@ -969,11 +970,14 @@ class GaldrEngine:
                 source=SegmentSource.AUTHORED, node_id=line.node_id,
                 speaker=line.voice.character_name, text=line.text, player_text=line.player_text,
             )
-            if not line.player_text:
-                state.record_dialog(
-                    line.voice.character_name, line.text, node_id=line.node_id,
-                    emotion=line.voice.emotion,
-                )
+            # A player's words enter the history only as the marker (decision 34).
+            said = line.text
+            for words in line.inserted:
+                said = said.replace(words, self.lang.text("prompt.player_text"))
+            state.record_dialog(
+                line.voice.character_name, said, node_id=line.node_id,
+                emotion=line.voice.emotion,
+            )
             await self._emit(segment, None, sink)
             result.segments.append(segment)
 
@@ -1203,9 +1207,11 @@ class GaldrEngine:
         direction = [messages[0]["content"]] if messages else []
         package = self.package
         if package is not None and self.scenario.narrator_input == "outcome":
-            return package_guard_spec(
+            spec = package_guard_spec(
                 package.compiled, package.scene_refs[node.id], direction, unresolved
             )
+            spec.marker = self.lang.text("prompt.player_text")
+            return spec
         spec = GuardSpec(
             max_words=node.max_response_length,
             forbidden_topics=node.forbidden_topics,

@@ -83,13 +83,15 @@ class SpokenLine:
     Attributes:
         cast: The cast member who says it.
         text: The words, rendered, or the fallback variant.
-        player_text: The words insert player text; they stay out of the
-            dialog history until history marks player text (step 7.2).
+        player_text: The words insert player text.
+        inserted: The player's words the line holds, which the dialog
+            history replaces with its marker.
     """
 
     cast: str
     text: str
     player_text: bool = False
+    inserted: list[str] = field(default_factory=list)
 
 
 @dataclass

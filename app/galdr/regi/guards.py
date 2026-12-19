@@ -116,6 +116,7 @@ class GuardKind(StrEnum):
     TOKEN_CAP = "token_cap"
     REFUSAL = "refusal"
     MODEL_STOP = "model_stop"
+    PLAYER_TEXT_MARKER = "player_text_marker"
     INTENT_MISS = "intent_miss"
 
 
@@ -126,6 +127,8 @@ class GuardSpec(BaseModel):
         max_words: The scene's word cap.
         forbidden_topics: The scene's forbidden topics.
         never_reveal: Secret texts that must not be said.
+        marker: The history's marker for a player's words; a generated
+            sentence that repeats it is stopped (decision 34).
         direction: Texts the narrator was given and must not read out,
             such as its system message.
         numbers_aloud: Whether the game lets the narrator say numbers.
@@ -141,6 +144,7 @@ class GuardSpec(BaseModel):
     max_words: int = Field(ge=1)
     forbidden_topics: list[str] = Field(default_factory=list)
     never_reveal: list[str] = Field(default_factory=list)
+    marker: str = ""
     direction: list[str] = Field(default_factory=list)
     numbers_aloud: bool = False
     allowed_numbers: list[str] = Field(default_factory=list)
@@ -226,6 +230,9 @@ class ReplyGuard:
         if not filtered.passed:
             return GuardKind(filtered.reason)
         words = words_of(sentence)
+        marker = words_of(self.spec.marker)
+        if marker and _grams(marker, len(marker)) & _grams(words, len(marker)):
+            return GuardKind.PLAYER_TEXT_MARKER
         if any(grams & _grams(words, run) for run, grams in self._secrets):
             return GuardKind.NEVER_REVEAL
         if self._direction_grams & _grams(words, self._overlap_size):

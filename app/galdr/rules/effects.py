@@ -233,11 +233,23 @@ def _line(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     if rendered.breach is not None:
         ctx.output.guards.append((rendered.breach, rendered.breached))
     if rendered.text:
+        player_text = template.player_text and rendered.breach is None
         ctx.output.lines.append(SpokenLine(
-            cast=args.cast, text=rendered.text,
-            player_text=template.player_text and rendered.breach is None,
+            cast=args.cast, text=rendered.text, player_text=player_text,
+            inserted=_inserted(ctx, rendered.text) if player_text else [],
         ))
     return frame
+
+
+def _inserted(ctx: LiveContext, text: str) -> list[str]:
+    """The kept player's words a rendered line holds, longest first."""
+    kept = []
+    for name, flag in ctx.book.compiled.state.flags.items():
+        if flag.player_text:
+            value = ctx.get(f"flag.{name}")
+            if isinstance(value, str) and value and value in text:
+                kept.append(value)
+    return sorted(kept, key=len, reverse=True)
 
 
 def _if(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
