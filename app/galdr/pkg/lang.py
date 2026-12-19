@@ -93,6 +93,9 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.repeat": _NONE,
     "engine_lines.menu": _slots("actions"),
     "engine_lines.menu_more": _NONE,
+    "engine_lines.confirm": _slots("action"),
+    "engine_lines.confirm_no": _NONE,
+    "engine_lines.which_addressee": _slots("names"),
     # Lines the text runner (galdr play) writes around the game.
     "engine_lines.play_title": _slots("title", "seed"),
     "engine_lines.play_options": _slots("options"),

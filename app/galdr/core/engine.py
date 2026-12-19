@@ -313,6 +313,8 @@ class GaldrEngine:
         # meta.repeat, and how far meta.menu has named the actions.
         self._last_spoken: dict[str, list[Segment]] = {}
         self._menu_shown: dict[str, int] = {}
+        # The action each session waits for a yes on: seat, action id and line.
+        self._pending: dict[str, tuple[str, str, str]] = {}
         # Per session, in memory only: who each seat last talked to and who
         # last talked to the table (decision 32); a loaded session starts empty.
         self._seats: dict[str, Seats] = {}
@@ -661,19 +663,38 @@ class GaldrEngine:
             step_times["mechanics"] = (time.perf_counter() - t0) * 1000
             mark("steps")
         else:
-            meta = self._meta_command(event)
+            answer = ""
+            pending = self._pending.get(state.session_id)
+            if (pending is not None and event.kind == InputKind.SAY
+                    and event.seat == pending[0]):
+                del self._pending[state.session_id]
+                if self.lang.is_yes(event.text):
+                    answer = event.text
+                    event = InputEvent(kind=InputKind.CHOOSE, action_id=pending[1],
+                                       text=pending[2], seat=event.seat, confirmed=True)
+                    result.event = event
+                elif self.lang.is_no(event.text) or self.lang.is_phrase(event.text,
+                                                                         "meta.retract"):
+                    state.record_dialog("player", event.text, node_id=node.id)
+                    await self._say_engine_line(node, self.lang.text("engine_lines.confirm_no"),
+                                                result, sink)
+                    return self._finish(state, result, start_time)
+            meta = None if answer else self._meta_command(event)
             if meta in ANSWERED_META:
                 await self._answer_meta(state, node, meta, result, sink)
                 return self._finish(state, result, start_time, remember=False)
             if meta in UNMATCHED_META:
                 event = event.model_copy(update={"match_input": False})
                 result.event = event
-            player_line = self._player_line(event, node)
+            player_line = answer or self._player_line(event, node)
             player_index = len(state.dialog_history)
             state.record_dialog("player", player_line, node_id=node.id)
             resolution = await self._resolve_turn(state, node, event, result)
             mark("steps")
             result.resolution = resolution
+            if resolution.asked:
+                await self._say_engine_line(node, resolution.asked, result, sink)
+                return self._finish(state, result, start_time)
             beats = self._turn_beats(state, node, resolution, result)
             t0 = time.perf_counter()
             ambient = self.ambient.line(state.player_lat, state.player_lon)
@@ -741,6 +762,46 @@ class GaldrEngine:
         segment = self._engine_segment(node, text)
         await self._emit(segment, None, sink)
         result.segments.append(segment)
+
+    async def _say_engine_line(self, node: NarrativeNode, text: str, result: TurnResult,
+                               sink: SegmentSink | None) -> None:
+        """Say one engine line in the node's voice."""
+        segment = self._engine_segment(node, text)
+        await self._emit(segment, None, sink)
+        result.segments.append(segment)
+
+    def _ask_first(self, state: GameState, node: NarrativeNode, event: InputEvent,
+                   action: NodeAction, addressee: str | None) -> tuple[str, str | None]:
+        """The question to ask before an action runs, and whom the line is for.
+
+        An action limited to certain cast members needs the line to talk to
+        one of those present: when the rules of decision 32 name none of them
+        and more than one is present, the engine asks whom; one present is
+        taken. An action with ``confirm`` is read back once, and the seat's
+        yes runs it.
+
+        Returns:
+            The question, or empty when the action runs now, and the addressee.
+        """
+        assert self.rules is not None
+        confirm, wanted = self.rules.asks(node.id, action.id)
+        if wanted:
+            present = self.rules.addressees(node.id)
+            candidates = [member for member in wanted if member in present]
+            if addressee not in candidates:
+                if len(candidates) == 1:
+                    addressee = candidates[0]
+                    self._seats.setdefault(state.session_id, Seats()).talked_to(
+                        event.seat, addressee)
+                elif candidates:
+                    names = [present[member][0] for member in candidates]
+                    join = self.lang.pack.list_join
+                    said = f"{join.sep.join(names[:-1])} {join.or_} {names[-1]}"
+                    return self.lang.text("engine_lines.which_addressee", names=said), None
+        if confirm and not event.confirmed:
+            self._pending[state.session_id] = (event.seat, action.id, event.text)
+            return self.lang.text("engine_lines.confirm", action=action.label), addressee
+        return "", addressee
 
     @staticmethod
     def _engine_segment(node: NarrativeNode, text: str) -> Segment:
@@ -1695,6 +1756,12 @@ class GaldrEngine:
 
         if matched_action and self.rules is not None:
             addressee = self._addressee(state, node, event)
+            asked, addressee = self._ask_first(state, node, event, matched_action, addressee)
+            if asked:
+                return TurnResolution(
+                    action=matched_action, method=method, confidence=confidence,
+                    from_node=node.id, node_id=node.id, asked=asked,
+                )
             resolved = self.rules.resolve(
                 state, node.id, matched_action.id, line=event.text, seat=event.seat,
                 addressee=addressee,

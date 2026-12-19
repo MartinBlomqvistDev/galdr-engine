@@ -43,6 +43,9 @@ class InputEvent(BaseModel):
             matching it. A journal replay sends a line that matched nothing
             this way, so the replay does not depend on the intent model the
             line was first matched with.
+        confirmed: True for the action a seat confirmed with a yes after
+            the engine read it back; ``text`` is then the line that asked
+            for it.
         lat: Player latitude when on location, else None.
         lon: Player longitude when on location, else None.
     """
@@ -52,6 +55,7 @@ class InputEvent(BaseModel):
     signal: Signal | None = None
     seat: str = ""
     match_input: bool = True
+    confirmed: bool = False
     lat: float | None = None
     lon: float | None = None
 
@@ -247,6 +251,9 @@ class TurnResolution(BaseModel):
         entry_lines: The written lines the entered node's ``on_enter`` said.
         kept: The flags a game package's ``keep_line`` wrote the player's
             line into.
+        asked: The question the engine asked before the action could run,
+            the read-back of a ``confirm`` or whom a line is for; the
+            action did not run and the turn did not count.
     """
     action: NodeAction | None = None
     method: str = "none"
@@ -260,6 +267,7 @@ class TurnResolution(BaseModel):
     lines: list[WrittenLine] = Field(default_factory=list)
     entry_lines: list[WrittenLine] = Field(default_factory=list)
     kept: list[str] = Field(default_factory=list)
+    asked: str = ""
 
     @property
     def moved(self) -> bool:

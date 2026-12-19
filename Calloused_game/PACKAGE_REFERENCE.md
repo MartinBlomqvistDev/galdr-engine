@@ -488,6 +488,7 @@ Something the players can do in a scene.
 | `by` | `speaker` or `party` | `speaker` | Who acts: the speaking seat or the whole party. |
 | `available_when` | text | none | The action is offered while this holds. |
 | `confirm` | true or false | false | Read the action back and wait for a yes. |
+| `addressees` | list of id | empty | The cast members the action is said to; with any, the line must talk to one of them, and the engine asks whom when no rule decides (decision 32). |
 | `check` | [Check] | none | A check; needs `outcomes`. |
 | `outcomes` | map from id to list of [Effect] | empty | Effects per tier or per group `success` and `failure`; the most specific wins. |
 | `do` | list of [Effect] | empty | Effects of an action without a check. |

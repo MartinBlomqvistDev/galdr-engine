@@ -18,6 +18,9 @@ engine_lines:
   repeat: "I haven't said anything yet."
   menu: "You can: {{ slot.actions }}."
   menu_more: "Say more for more options."
+  confirm: "{{ slot.action }}, is that right?"
+  confirm_no: "Then we leave it."
+  which_addressee: "To whom, {{ slot.names }}?"
   # Written by the text runner (galdr play) around the game.
   play_title: "{{ slot.title }} (seed {{ slot.seed }})"
   play_options: "options: {{ slot.options }}"

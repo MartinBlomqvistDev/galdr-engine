@@ -921,6 +921,13 @@ class Action(StrictModel):
         default=None, description="The action is offered while this holds.",
     )
     confirm: bool = Field(default=False, description="Read the action back and wait for a yes.")
+    addressees: list[Id] = Field(
+        default_factory=list,
+        description=(
+            "The cast members the action is said to; with any, the line must talk to one of "
+            "them, and the engine asks whom when no rule decides (decision 32)."
+        ),
+    )
     check: Check | None = Field(default=None, description="A check; needs `outcomes`.")
     outcomes: dict[Id, list[Effect]] = Field(
         default_factory=dict,

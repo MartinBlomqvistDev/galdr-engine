@@ -185,6 +185,11 @@ class PackageRules:
         }
         return [action for action in node.actions if action.id in offered]
 
+    def asks(self, node_id: str, action_id: str) -> tuple[bool, list[str]]:
+        """Whether an action asks for a yes, and the cast members it must be said to."""
+        action = self._action(node_id, action_id)
+        return action.confirm, list(action.addressees)
+
     def matches_any(self, node_id: str, action_id: str) -> bool:
         """True when an action of a node's scene has ``match: any``."""
         return any(action.id == action_id and action.match == "any"

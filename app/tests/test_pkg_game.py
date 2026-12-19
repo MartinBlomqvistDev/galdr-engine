@@ -280,7 +280,6 @@ def test_load_game_reads_a_folder_a_compiled_file_and_a_scenario_file(tmp_path):
     ("scene", "message"),
     [
         ("actions: [{id: a, label: A, do: [{direct: {text: Hej.}}]}]\n", "the effect direct"),
-        ("actions: [{id: a, label: A, confirm: true}]\n", "confirm cannot"),
         ("on_enter: [{goto: start}]\n", "on_enter cannot move the scene on; use route"),
         (
             "actions: [{id: a, label: A, do: [{grant: {name: Nyckel, count: 2}}]}]\n",

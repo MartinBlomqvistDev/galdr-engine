@@ -22,7 +22,6 @@ only what this engine version cannot play yet:
   legacy_unset``, that does not start as today's world does
   (``galdr.rules.store``);
 - a hook that moves the scene on, and ``reads`` (the save files of step 7.2);
-- an action that asks for confirmation (step 7.4);
 - a contest and a group check, which roll with or against actors (step
   7); the compiler has typed every check against the ruleset;
 - an effect the interpreter has no handler for, among them ``direct``
@@ -324,8 +323,6 @@ class _View:
         from galdr.rules.effects import unplayable_check
 
         where = f"action '{action.id}'"
-        if action.confirm:
-            self.refuse(file, f"{where}: confirm cannot be played before confirmation")
         if _templated(action.narration, action.label, *action.examples):
             self.refuse(file, f"{where}: a label, narration or example with a template cannot "
                         "be played before the composer renders it")

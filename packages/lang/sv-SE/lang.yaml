@@ -18,6 +18,9 @@ engine_lines:
   repeat: "Jag har inte sagt något än."
   menu: "Ni kan: {{ slot.actions }}."
   menu_more: "Säg fler för fler val."
+  confirm: "{{ slot.action }}, stämmer det?"
+  confirm_no: "Då låter vi bli."
+  which_addressee: "Till vem, {{ slot.names }}?"
   # Skrivs av textköraren (galdr play) runt spelet.
   play_title: "{{ slot.title }} (frö {{ slot.seed }})"
   play_options: "val: {{ slot.options }}"

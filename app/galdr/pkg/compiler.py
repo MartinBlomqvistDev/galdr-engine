@@ -679,6 +679,8 @@ class _Resolver:
                     self.check(doc, action["check"], ("actions", a_index, "check"),
                                action["outcomes"], ("actions", a_index, "outcomes"))
                 self.effects(doc, action["do"], ("actions", a_index, "do"), folder)
+                for m_index, member in enumerate(action["addressees"]):
+                    self.cast_ref(doc, ("actions", a_index, "addressees", m_index), member)
                 for tier, effects in action["outcomes"].items():
                     self.effects(doc, effects, ("actions", a_index, "outcomes", tier), folder)
             for t_index, trigger in enumerate(data["triggers"]):
