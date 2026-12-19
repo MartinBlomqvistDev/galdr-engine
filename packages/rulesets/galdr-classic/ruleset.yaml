@@ -1,0 +1,7 @@
+schema: galdr/ruleset@1
+id: galdr-classic
+version: 1.0.0
+title: GALDR classic
+# The engine's own rules since its first version: a d20 plus an ability
+# modifier against a difficulty, five tiers by margin, and a natural 20 and
+# natural 1 that decide every roll. No source work, so no attribution.

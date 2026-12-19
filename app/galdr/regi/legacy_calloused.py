@@ -15,9 +15,9 @@ Every other scenario and every game package is composed by
 
 from __future__ import annotations
 
-from galdr.core.dice import SkillCheckResult
 from galdr.core.nodes import NarrativeNode, NodeAction, Scenario, format1_counter
 from galdr.core.state import GameState
+from galdr.rules.checks import CheckResult
 
 # The narrator's direction when the player arrives in a node without scripted
 # opening text. Kept word for word: CALLOUSED's narrator messages stay
@@ -166,18 +166,18 @@ def build_system_prompt(
     return "\n".join(parts)
 
 
-def build_dice_narrative(result: SkillCheckResult) -> str:
+def build_dice_narrative(result: CheckResult) -> str:
     """Translate a mechanical dice result into directorial language for the LLM.
 
     The AI receives quality tiers, not raw numbers. "You barely made it"
     is more useful than "you rolled a 12 against DC 11". The prompt still
     includes the numbers for grounding, but the tier carries the dramatic weight.
     """
-    ability_name = result.ability.value  # already English: strength, dexterity, etc.
+    ability_name = result.ability  # galdr-classic's ability ids are English words
 
-    match result.narrative_quality:
+    match result.tier:
         case "spectacular":
-            if result.critical_success:
+            if result.natural == "highest":
                 return (
                     f"[CRITICAL SUCCESS! Nat 20 on {ability_name} check against DC {result.dc}. "
                     f"Total: {result.total}. Describe an OUTSTANDING result — "
@@ -209,7 +209,7 @@ def build_dice_narrative(result: SkillCheckResult) -> str:
                 f"but the task was too difficult right now.]"
             )
         case "disaster":
-            if result.critical_failure:
+            if result.natural == "lowest":
                 return (
                     f"[CRITICAL FAILURE! Nat 1 on {ability_name} check. "
                     f"Describe a dramatic, almost comic failure. "
@@ -240,7 +240,7 @@ def legacy_messages(
     node: NarrativeNode,
     state: GameState,
     player_input: str,
-    dice_result: SkillCheckResult | None,
+    dice_result: CheckResult | None,
     context: str,
     available: list[NodeAction] | None = None,
 ) -> list[dict[str, str]]:

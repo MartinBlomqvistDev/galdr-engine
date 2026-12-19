@@ -42,11 +42,11 @@ them once the prompt is composed from data (step 7).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from galdr.core.state import Ability, GameState
+from galdr.core.state import GameState
 from galdr.pkg.schemas import Counter, Flag, PartyFile, StateFile
 
 __all__ = [
@@ -155,25 +155,24 @@ def _visit_slot(location: str, label: str) -> _Slot:
     return _Slot(read, write)
 
 
-def _ability(name: str) -> str | None:
-    try:
-        return Ability(name).value
-    except ValueError:
-        return None
-
-
 class StateStore:
     """The declared variables of one package; methods take the session they act on.
 
     Args:
         state: The package's ``state.yaml``.
         party: Its ``party.yaml``, if it has one; actor flags hold its ids.
+        abilities: The ruleset's abilities, which a weight must name;
+            ``galdr-classic``'s when None.
 
     Raises:
         StoreError: A weight names no ability (``store.undeclared``).
     """
 
-    def __init__(self, state: StateFile, party: PartyFile | None = None) -> None:
+    def __init__(self, state: StateFile, party: PartyFile | None = None,
+                 abilities: Sequence[str] | None = None) -> None:
+        if abilities is None:
+            from galdr.rules.rulesets import CLASSIC, load_ruleset
+            abilities = load_ruleset(CLASSIC).abilities
         self.declared = state
         self.actors: tuple[str, ...] = tuple(party.pcs) if party is not None else ()
         self._flags: dict[str, Flag] = {f"flag.{n}": f for n, f in state.flags.items()}
@@ -190,9 +189,9 @@ class StateStore:
         for name, counter in state.counters.items():
             path = f"counter.{name}"
             if name.startswith(WEIGHT_PREFIX):
-                ability = _ability(name.removeprefix(WEIGHT_PREFIX))
-                if ability is None:
-                    raise StoreError("store.undeclared", path, "names no ability")
+                ability = name.removeprefix(WEIGHT_PREFIX)
+                if ability not in abilities:
+                    raise StoreError("store.undeclared", path, "names no ability of the ruleset")
                 self._slots[path] = _weight_slot(ability)
             elif name.startswith(VISIT_PREFIX):
                 location = name.removeprefix(VISIT_PREFIX)

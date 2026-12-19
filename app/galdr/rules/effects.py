@@ -13,12 +13,13 @@ The effect forms of the plan's section 4.11, point 6:
   has set does not hold, as format 1 decides;
 - ``for_each`` with ``in`` and ``as``: ``do`` runs once for each item, with
   the item bound under ``as``;
-- ``roll``: dice from the session's dice stream, with ``plus``, named for the
-  effects after it as ``<name>.total``;
-- ``check``: today's skill check (d20 plus the ability's modifier against
-  ``dc``), whose outcomes run in an outcome frame where
-  ``check.odds_permille`` is the chance the check had; an action's own check
-  is resolved by ``galdr.rules.play``.
+- ``roll``: dice from the game's random number port, with ``plus``, named
+  for the effects after it as ``<name>.total``;
+- ``check``: a check the ruleset resolves (``galdr.rules.checks``), whose
+  outcomes run in an outcome frame where ``check.odds_permille`` is the
+  chance the check had and ``check.band`` its odds band; the outcome is the
+  tier's list, else its group's. An action's own check is resolved by
+  ``galdr.rules.play``.
 
 The other handlers: ``set`` and ``add`` (a counter's ``overflow`` decides a
 value past its bounds), ``grant`` with an item's ``name`` and
@@ -58,13 +59,12 @@ from galdr.expr.templates import render_line
 from galdr.expr.typecheck import INT
 from galdr.pkg.expressions import OUTCOME, is_literal_value
 from galdr.pkg.schemas import EFFECT_NAMES, Effect
-from galdr.rules.context import Frame, LiveContext, SpokenLine, odds_permille
+from galdr.rules.context import Frame, LiveContext, SpokenLine
+from galdr.rules.rulesets import Ruleset
 from galdr.rules.store import TIME_FLAG, VISIT_PREFIX, WEIGHT_PREFIX
 
 __all__ = [
-    "GROUPS",
     "REGISTRY",
-    "TIERS",
     "EffectError",
     "effect_name",
     "first_words",
@@ -74,8 +74,6 @@ __all__ = [
 ]
 
 # Today's skill check: its quality tiers, and the groups they fall in.
-TIERS = ("spectacular", "solid", "narrow", "failure", "disaster")
-GROUPS = ("success", "failure")
 
 
 class EffectError(Exception):
@@ -203,7 +201,7 @@ def _hp(sign: int) -> Handler:
 
 
 def _crystallize(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
-    if ctx.state.character.crystallize_stats():
+    if ctx.state.character.crystallize_stats(ctx.book.ruleset):
         _report(ctx, "stats_crystallized")
     else:
         _report(ctx, "stats_already_crystallized")
@@ -272,16 +270,15 @@ def _roll(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
 
 def _check(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     args = effect.check
-    assert args is not None and args.ability is not None and args.dc is not None
-    odds = odds_permille(ctx.state, args.ability, args.dc)
-    result = ctx.check(args.ability, args.dc)
-    outer = ctx.odds_permille
-    ctx.odds_permille = odds
+    assert args is not None
+    result = ctx.check(args, frame)
+    outer = (ctx.odds_permille, ctx.band)
+    ctx.odds_permille, ctx.band = result.odds_permille, result.band
     try:
-        listed = outcome_effects(args.outcomes, result.narrative_quality, result.success)
+        listed = outcome_effects(args.outcomes, result.tier, result.success)
         run(listed, ctx, Frame(OUTCOME, frame.locals_, frame.names))
     finally:
-        ctx.odds_permille = outer
+        ctx.odds_permille, ctx.band = outer
     return frame
 
 
@@ -346,11 +343,26 @@ REGISTRY: dict[str, Handler] = {
 }
 
 
-def unplayable(effects: Sequence[Effect]) -> Iterator[str]:
+def unplayable_check(ruleset: Ruleset, use: str) -> Iterator[str]:
+    """Why a check the compiler typed cannot be played yet.
+
+    Args:
+        ruleset: The game's ruleset.
+        use: The check kind.
+
+    Yields:
+        A reason when the kind rolls with or against actors (step 7).
+    """
+    if use in ruleset.checks.kinds and ruleset.kind(use).versus != "dc":
+        yield f"a {use} needs actors to roll with or against, which come in step 7"
+
+
+def unplayable(effects: Sequence[Effect], ruleset: Ruleset) -> Iterator[str]:
     """Why each effect in a list, nested lists included, cannot be played yet.
 
     Args:
         effects: The effects.
+        ruleset: The game's ruleset, which its checks are played under.
 
     Yields:
         One reason per effect the interpreter cannot run as written.
@@ -375,21 +387,13 @@ def unplayable(effects: Sequence[Effect]) -> Iterator[str]:
         elif name == "check":
             args_check = effect.check
             assert args_check is not None
-            if args_check.use != "skill_check" or args_check.ability is None \
-                    or args_check.dc is None:
-                yield "a check is skill_check with an ability and a dc"
-            elif args_check.skill is not None:
-                yield "skills come with the ruleset"
-            bad = set(args_check.outcomes) - set(TIERS) - set(GROUPS)
-            if bad:
-                yield (f"the outcomes are today's tiers ({', '.join(TIERS)}) or success and "
-                       f"failure, not {', '.join(sorted(bad))}")
+            yield from unplayable_check(ruleset, args_check.use)
             for listed in args_check.outcomes.values():
-                yield from unplayable(listed)
+                yield from unplayable(listed, ruleset)
         elif name == "if":
-            yield from unplayable(effect.then or [])
-            yield from unplayable(effect.else_ or [])
+            yield from unplayable(effect.then or [], ruleset)
+            yield from unplayable(effect.else_ or [], ruleset)
         elif name == "for_each":
             assert effect.for_each is not None
-            yield from unplayable(effect.for_each.do)
+            yield from unplayable(effect.for_each.do, ruleset)
 

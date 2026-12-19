@@ -37,8 +37,18 @@ References resolved here:
   overridden key is one the engine reads, with only the template slots that
   key allows (``galdr.pkg.lang``).
 
-References to packages and files that later steps read (the ruleset,
-``content/``, ``encounters/``) are not resolved yet. A ``start`` effect names an encounter, so until encounters are read it
+The ruleset (``game.yaml: ruleset``) is a package in ``packages/rulesets``
+(``galdr.rules.rulesets``): it must load, every option the game sets must
+be one it declares, with one of its values, and every check, an action's
+or an effect's, is typed against it (MODELL-16): its kind, ability and
+skill are the ruleset's, a check against a difficulty has a ``dc``,
+advantage needs a ruleset with advantage, and each outcome key is a tier of
+the kind or ``success`` or ``failure``. The game's language must have a
+word for each of the ruleset's abilities, tiers and odds bands, in the
+engine's package or the game's override (``galdr.pkg.lang``).
+
+References to files that later steps read (``content/``, ``encounters/``)
+are not resolved yet. A ``start`` effect names an encounter, so until encounters are read it
 stops the compile with ``err.unsupported_effect``, whether or not the
 encounter file exists. ``expression_sites`` lists every checked expression
 of a package with where it stands; the compiled package does not hold the
@@ -63,7 +73,13 @@ from typing import Any, Literal
 from pydantic import Field, ValidationError
 
 from galdr.pkg.expressions import Site, check_expressions, flag_decl, is_literal_value
-from galdr.pkg.lang import load_lang, override_issues, template_words, validate_lang_pack
+from galdr.pkg.lang import (
+    load_lang,
+    override_issues,
+    ruleset_word_issues,
+    template_words,
+    validate_lang_pack,
+)
 from galdr.pkg.loader import (
     DataPath,
     PackageError,
@@ -88,6 +104,7 @@ from galdr.pkg.schemas import (
     StrictModel,
     VoicesFile,
 )
+from galdr.rules.rulesets import Ruleset, load_ruleset
 
 __all__ = [
     "CompiledPackage",
@@ -336,6 +353,81 @@ class _Resolver:
         self.state = loaded.state or StateFile.model_validate({"schema": "galdr/state@2"})
         self.scene_ids = set(loaded.scenes)
         self.sites: list[Site] = []
+        self.ruleset: Ruleset | None = None
+
+    def resolve_ruleset(self, doc: SourceDoc) -> None:
+        """Load the game's ruleset and check the options the game sets."""
+        use = self.game.ruleset
+        try:
+            self.ruleset = load_ruleset(use.use)
+        except PackageError as exc:
+            for issue in exc.issues:
+                if issue.line is None:
+                    self.issues.append(_issue(doc, ("ruleset", "use"), issue.code,
+                                              f"the ruleset {use.use}: {issue.message}."))
+                else:
+                    self.issues.append(issue)
+            return
+        declared = self.ruleset.info.options
+        for name, value in use.options.items():
+            option = declared.get(name)
+            if option is None:
+                self._unknown(doc, ("ruleset", "options", name), f"the option of {use.use}",
+                              name, set(declared))
+            elif value not in option.values:
+                self.issues.append(_issue(
+                    doc, ("ruleset", "options", name), "err.invalid_ref",
+                    f"the option {name} is one of {', '.join(option.values)}, not {value}.",
+                ))
+
+    def ruleset_words(self, doc: SourceDoc, override: LangOverrideFile | None) -> None:
+        """Check that the game's language has a word for each of the ruleset's names."""
+        if self.ruleset is None:
+            return
+        try:
+            lang = load_lang(self.game.language, override.override if override else None)
+        except PackageError:
+            return  # the issues on the language and its override say why
+        for message in ruleset_word_issues(lang, self.ruleset):
+            self.issues.append(_issue(doc, ("language",), "err.missing_lang_key", f"{message}."))
+
+    def check(self, doc: SourceDoc, check: dict[str, Any], path: DataPath,
+              outcomes: dict[str, Any], outcomes_path: DataPath) -> None:
+        """Type one check against the ruleset: its kind, ability, skill, dc and outcomes."""
+        ruleset = self.ruleset
+        if ruleset is None:
+            return
+        name = ruleset.ref
+        use = check["use"]
+        if use not in ruleset.checks.kinds:
+            self._unknown(doc, (*path, "use"), f"the check kind of {name}", use,
+                          set(ruleset.checks.kinds))
+            return
+        kind = ruleset.kind(use)
+        ability = check.get("ability")
+        if ability is None:
+            self.issues.append(_issue(doc, path, "err.invalid_ref", f"a {use} names an ability."))
+        elif ability not in ruleset.abilities:
+            self._unknown(doc, (*path, "ability"), f"the ability of {name}", ability,
+                          set(ruleset.abilities))
+        skill = check.get("skill")
+        if skill is not None:
+            if kind.skill == "none":
+                self.issues.append(_issue(doc, (*path, "skill"), "err.invalid_ref",
+                                          f"a {use} names no skill."))
+            elif skill not in ruleset.skills:
+                self._unknown(doc, (*path, "skill"), f"the skill of {name}", skill,
+                              set(ruleset.skills))
+        if kind.versus in ("dc", "group") and check.get("dc") is None:
+            self.issues.append(_issue(doc, path, "err.invalid_ref", f"a {use} needs a dc."))
+        for key in ("advantage_when", "disadvantage_when"):
+            if check.get(key) is not None and not ruleset.checks.advantage:
+                self.issues.append(_issue(doc, (*path, key), "err.invalid_ref",
+                                          f"{name} has no advantage or disadvantage."))
+        keys = set(ruleset.outcome_keys(use))
+        for key in outcomes:
+            if key not in keys:
+                self._unknown(doc, (*outcomes_path, key), f"the outcome of a {use}", key, keys)
 
     def _unknown(
         self, doc: SourceDoc, path: DataPath, what: str, ref: str, known: set[str]
@@ -396,7 +488,10 @@ class _Resolver:
             if "for_each" in effect:
                 self.effects(doc, effect["for_each"]["do"], (*here, "for_each", "do"), folder)
             if "check" in effect:
-                for tier, listed in effect["check"]["outcomes"].items():
+                outcomes = effect["check"]["outcomes"]
+                self.check(doc, effect["check"], (*here, "check"), outcomes,
+                           (*here, "check", "outcomes"))
+                for tier, listed in outcomes.items():
                     self.effects(doc, listed, (*here, "check", "outcomes", tier), folder)
 
     def variable(self, doc: SourceDoc, path: DataPath, ref: str, value: Any) -> None:
@@ -486,6 +581,7 @@ class _Resolver:
         game = _dump(self.game)
         game_doc = docs["game.yaml"]
         game_pack = self._game_pack(game_doc)
+        self.resolve_ruleset(game_doc)
         game["start"] = self.scene_ref(game_doc, ("start",), game["start"], "")
         for index, evening in enumerate(game["evenings"]):
             path = ("evenings", index, "start")
@@ -539,6 +635,9 @@ class _Resolver:
                     self.cast_ref(doc, ("opening", index, speaker), speaker)
             self.effects(doc, data["on_enter"], ("on_enter",), folder)
             for a_index, action in enumerate(data["actions"]):
+                if action.get("check") is not None:
+                    self.check(doc, action["check"], ("actions", a_index, "check"),
+                               action["outcomes"], ("actions", a_index, "outcomes"))
                 self.effects(doc, action["do"], ("actions", a_index, "do"), folder)
                 for tier, effects in action["outcomes"].items():
                     self.effects(doc, effects, ("actions", a_index, "outcomes", tier), folder)
@@ -592,11 +691,14 @@ class _Resolver:
                 self._check_overrides(doc, override, game_pack)
             lang[override.locale] = _dump(override)
 
+        if not self.issues and game_pack is not None:
+            own = next((o for _, o in loaded.lang.values() if o.locale == self.game.language), None)
+            self.ruleset_words(game_doc, own)
         if self.issues:
             return {}
         self.sites, issues = check_expressions(
             docs, self.game, self.state, loaded.party, loaded.cast, loaded.scenes, loaded.reads,
-            template_words(game_pack) if game_pack is not None else None,
+            template_words(game_pack) if game_pack is not None else None, self.ruleset,
         )
         self.issues.extend(issues)
         content: dict[str, Any] = {

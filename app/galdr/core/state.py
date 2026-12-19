@@ -9,38 +9,12 @@ from __future__ import annotations
 import random
 import uuid
 from datetime import datetime
-from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, Field, ConfigDict, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
-
-# ---------------------------------------------------------------------------
-# Ability scores (D&D 5e-inspired)
-# ---------------------------------------------------------------------------
-
-class Ability(str, Enum):
-    STRENGTH = "strength"
-    DEXTERITY = "dexterity"
-    CONSTITUTION = "constitution"
-    INTELLIGENCE = "intelligence"
-    WISDOM = "wisdom"
-    CHARISMA = "charisma"
-
-
-class CharacterStats(BaseModel):
-    """D&D 5e ability scores, capped at 1–20."""
-    strength: int = Field(default=10, ge=1, le=20)
-    dexterity: int = Field(default=10, ge=1, le=20)
-    constitution: int = Field(default=10, ge=1, le=20)
-    intelligence: int = Field(default=10, ge=1, le=20)
-    wisdom: int = Field(default=10, ge=1, le=20)
-    charisma: int = Field(default=10, ge=1, le=20)
-
-    def modifier(self, ability: Ability) -> int:
-        """Standard D&D modifier formula: (score - 10) // 2."""
-        value = getattr(self, ability.value)
-        return (value - 10) // 2
+if TYPE_CHECKING:
+    from galdr.rules.rulesets import Ruleset
 
 
 class InventoryItem(BaseModel):
@@ -54,32 +28,38 @@ class InventoryItem(BaseModel):
 class Character(BaseModel):
     """Player character: name, ability scores, hit points and inventory.
 
+    The abilities, their scores' bounds and how weights crystallize into
+    scores come from the ruleset (``galdr.rules.rulesets``); ``stats`` holds
+    the scores by ability, and an ability without one has the ruleset's
+    default.
+
     A game's own counters are not kept here: they are the session's
     ``variables``, as the game declares them (``galdr.core.nodes`` names the
     two that format 1 knows).
     """
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     name: str = "Traveler"
-    stats: CharacterStats = Field(default_factory=CharacterStats)
+    stats: dict[str, int] = Field(default_factory=dict)
     hp: int = Field(default=20, ge=0)
     max_hp: int = 20
     inventory: list[InventoryItem] = Field(default_factory=list)
     # Diegetic stat accumulator: weighted by player actions during the prologue.
-    # Crystallized into CharacterStats at the designated crystallization node.
+    # Crystallized into ``stats`` at the designated crystallization node.
     stat_accumulator: dict[str, float] = Field(default_factory=dict)
     # Set by crystallize_stats; a crystallized character keeps its scores.
     stats_crystallized: bool = False
 
-    def crystallize_stats(self) -> bool:
-        """Map accumulated action weights to final CharacterStats via standard array.
+    def crystallize_stats(self, ruleset: Ruleset | None = None) -> bool:
+        """Fix the ability scores from the accumulated weights, once.
 
-        Ranks all six abilities by accumulated weight, then assigns the D&D 5e
-        standard array (15, 14, 13, 12, 10, 8) in rank order. Equal weights
-        rank by first letter, earlier first, then by the order of ``all_stats``, so
-        constitution ranks before charisma. Clears the accumulator.
+        The ruleset ranks the abilities by weight and gives them its creation
+        array (``Ruleset.crystallize``); format 1 plays under ``galdr-classic``.
+        Clears the accumulator. Does nothing when the scores are already
+        crystallized, so a second crystallization cannot overwrite them from
+        an empty accumulator.
 
-        Does nothing when the scores are already crystallized, so a second
-        crystallization cannot overwrite them from an empty accumulator.
+        Args:
+            ruleset: The game's ruleset; ``galdr-classic`` when None.
 
         Returns:
             True if the scores were crystallized now, False if they already were.
@@ -87,13 +67,14 @@ class Character(BaseModel):
         if self.stats_crystallized:
             return False
         import logging
-        _log = logging.getLogger(__name__)
-        standard = [15, 14, 13, 12, 10, 8]
-        all_stats = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]
-        ranked = sorted(all_stats, key=lambda s: (self.stat_accumulator.get(s, 0.0), -ord(s[0])), reverse=True)
-        result = {stat: standard[i] for i, stat in enumerate(ranked)}
-        _log.info("[CRYSTALLIZE] accumulator=%s -> stats=%s", self.stat_accumulator, result)
-        self.stats = CharacterStats(**result)
+
+        from galdr.rules.rulesets import CLASSIC, load_ruleset
+        ruleset = ruleset or load_ruleset(CLASSIC)
+        result = ruleset.crystallize(self.stat_accumulator)
+        logging.getLogger(__name__).info(
+            "[CRYSTALLIZE] accumulator=%s -> stats=%s", self.stat_accumulator, result,
+        )
+        self.stats = result
         self.stat_accumulator = {}
         self.stats_crystallized = True
         return True
@@ -185,8 +166,14 @@ class GameState(BaseModel):
     player_turns: int = Field(default=0, ge=0)
     turns_in_node: int = Field(default=0, ge=0)
 
-    # Dice seed. None means an unseeded RNG (fresh entropy each session).
+    # Dice seed. None means an unseeded RNG (fresh entropy each session); a
+    # keyed session gets a seed at its first draw.
     rng_seed: int | None = None
+    # The key index of the next draw (``galdr.rules.rng``): the dice drawn so far.
+    draw_index: int = Field(default=0, ge=0)
+    # The stream generator's state when the session was saved, so a resumed
+    # stream session goes on instead of rolling its first dice again.
+    rng_state: list[int] | None = None
     _rng: random.Random | None = PrivateAttr(default=None)
 
     @model_validator(mode="before")
@@ -209,18 +196,26 @@ class GameState(BaseModel):
 
     @property
     def rng(self) -> random.Random:
-        """The session's dice RNG, created from ``rng_seed`` on first use.
+        """The session's stream generator, created on first use.
 
-        The RNG itself is not serialised. A session reloaded from JSON
-        restarts the sequence from ``rng_seed``, so a seeded session is
-        reproducible by replaying it from the start.
+        It starts from ``rng_state`` when a save holds one, else from
+        ``rng_seed``. ``capture_rng`` writes the state before a save.
 
         Returns:
-            The ``random.Random`` instance all rolls for this session use.
+            The ``random.Random`` instance a stream session draws from.
         """
         if self._rng is None:
             self._rng = random.Random(self.rng_seed)
+            if self.rng_state is not None:
+                version, *internal = self.rng_state
+                self._rng.setstate((version, tuple(internal), None))
         return self._rng
+
+    def capture_rng(self) -> None:
+        """Keep the stream generator's state in ``rng_state``, for a save."""
+        if self._rng is not None:
+            version, internal, _ = self._rng.getstate()
+            self.rng_state = [version, *internal]
 
     def record_dialog(self, speaker: str, text: str, node_id: str = "", emotion: str = "neutral"):
         """Append one line to the dialog history. It does not count as a turn."""

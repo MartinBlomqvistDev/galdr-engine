@@ -14,8 +14,8 @@ from enum import Enum
 
 from pydantic import BaseModel, Field, model_validator
 
-from galdr.core.dice import SkillCheckResult
 from galdr.core.nodes import NodeAction, VoiceParams
+from galdr.rules.checks import CheckResult
 
 
 class InputKind(str, Enum):
@@ -250,7 +250,7 @@ class TurnResolution(BaseModel):
     method: str = "none"
     confidence: float | None = None
     declined: str = ""
-    dice: SkillCheckResult | None = None
+    dice: CheckResult | None = None
     from_node: str
     node_id: str
     effects: list[str] = Field(default_factory=list)
@@ -317,7 +317,7 @@ class TurnResult(BaseModel):
         return "\n\n".join(s.text for s in self.segments if s.text)
 
     @property
-    def dice(self) -> SkillCheckResult | None:
+    def dice(self) -> CheckResult | None:
         """The turn's skill check, if any."""
         return self.resolution.dice if self.resolution else None
 

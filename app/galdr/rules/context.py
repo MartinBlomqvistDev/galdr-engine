@@ -14,12 +14,16 @@ A ``LiveContext`` is also the GEL ``World``: ``flag.``, ``counter.``,
 ``scene.id``, ``scene.player_turns`` (the player turns in the current scene,
 as format 1 counts them), ``party``, ``speaker`` and ``actor`` (the player
 character who spoke, or ``none``), ``addressee`` (``none`` until decision 32
-is played) and ``check.odds_permille`` inside a check's outcomes. A flag
-that nothing has set raises an ``ExprError`` with the code ``expr.unset``;
-``holds`` treats it as a condition that does not hold, as format 1 does.
-``check.band`` and ``memory.`` come with the ruleset (step 6) and the save
-files (step 7.2) and raise until then, and so do the world functions other
-than ``visited``.
+is played), and ``check.odds_permille`` and ``check.band`` inside a check's
+outcomes: the chance the check had before its draw and the ruleset's band
+for it (decision 33). A flag that nothing has set raises an ``ExprError``
+with the code ``expr.unset``; ``holds`` treats it as a condition that does
+not hold, as format 1 does. ``memory.`` comes with the save files (step
+7.2) and raises until then, and so do the world functions other than
+``visited``.
+
+Checks are resolved by ``galdr.rules.checks.resolve_check`` under the
+game's ruleset, with dice from the port ``game.yaml``'s ``dice`` names.
 
 What a run of effects does that is not a state change is collected in
 ``TurnOutput``: the reported changes, the written lines to say, the guard
@@ -33,9 +37,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
-from galdr.core.dice import SkillCheckResult, skill_check
 from galdr.core.nodes import EffectEvent
-from galdr.core.state import Ability, GameState
+from galdr.core.state import GameState
 from galdr.expr.dice_grammar import Dice
 from galdr.expr.evaluator import Value, evaluate
 from galdr.expr.lexer import ExprError
@@ -51,6 +54,10 @@ from galdr.expr.typecheck import (
 )
 from galdr.guardrails.filter import ContentFilter
 from galdr.pkg.expressions import Local, declarations, local_scope
+from galdr.pkg.schemas import Check, CheckArgs
+from galdr.rules.checks import CheckResult, Roller, resolve_check
+from galdr.rules.rng import session_rng
+from galdr.rules.rulesets import load_ruleset
 from galdr.rules.store import UNSET, StateStore
 
 if TYPE_CHECKING:
@@ -65,7 +72,6 @@ __all__ = [
     "RulesContext",
     "SpokenLine",
     "TurnOutput",
-    "odds_permille",
 ]
 
 
@@ -107,7 +113,7 @@ class TurnOutput:
     goto: str | None = None
     directions: list[str] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
-    checks: list[SkillCheckResult] = field(default_factory=list)
+    checks: list[CheckResult] = field(default_factory=list)
     saved: bool = False
 
 
@@ -142,7 +148,7 @@ class RulesContext(Protocol):
         """Roll dice for a named purpose: the total and the faces."""
         ...
 
-    def check(self, ability: str, dc: int) -> SkillCheckResult:
+    def check(self, args: CheckArgs | Check, frame: Frame) -> CheckResult:
         """Make a check."""
         ...
 
@@ -170,9 +176,11 @@ class RuleBook:
     def __init__(self, compiled: CompiledPackage, lang: Lang) -> None:
         self.compiled = compiled
         self.lang = lang
-        self.store = StateStore(compiled.state, compiled.party)
+        self.ruleset = load_ruleset(compiled.game.ruleset.use)
+        self.store = StateStore(compiled.state, compiled.party, self.ruleset.abilities)
+        self.options = dict(compiled.game.ruleset.options)
         self.decls = declarations(
-            compiled.state, compiled.party, compiled.cast, list(compiled.scenes), {}
+            compiled.state, compiled.party, compiled.cast, list(compiled.scenes), {}, self.ruleset,
         )
         self.words: TemplateWords = lang.words
         self._expressions: dict[tuple[object, ...], Checked] = {}
@@ -250,6 +258,7 @@ class LiveContext:
         output: What the effects leave besides state changes.
         odds_permille: The chance of the check whose outcomes run, in
             thousandths; None outside a check's outcomes.
+        band: That check's odds band, by id; None outside its outcomes.
         run: The effect interpreter; ``galdr.rules.effects.run``.
     """
 
@@ -261,6 +270,7 @@ class LiveContext:
     line: str = ""
     output: TurnOutput = field(default_factory=TurnOutput)
     odds_permille: int | None = None
+    band: str | None = None
 
     @property
     def scene(self) -> SceneFile:
@@ -289,6 +299,8 @@ class LiveContext:
             return None
         if path == "check.odds_permille" and self.odds_permille is not None:
             return self.odds_permille
+        if path == "check.band" and self.band is not None:
+            return self.band
         raise ExprError("expr.value", f"{path} cannot be read in play yet.")
 
     def field(self, kind: str, ident: str, name: str) -> Value:
@@ -332,14 +344,38 @@ class LiveContext:
         return self.book.store.read(self.state, name)
 
     def roll(self, dice: Dice, key: str) -> tuple[int, list[int]]:
-        """Roll dice from the session's dice stream; ``key`` names the purpose."""
-        del key  # the keyed random number port comes in step 6
-        faces = [self.state.rng.randint(1, dice.sides) for _ in range(dice.count)]
+        """Roll dice through the game's random number port; ``key`` names the purpose."""
+        del key  # the port keys a draw by its index in the session
+        rng = session_rng(self.state, self.book.compiled.game.dice)
+        faces = [rng.draw(dice.sides) for _ in range(dice.count)]
         return dice.total(faces), faces
 
-    def check(self, ability: str, dc: int) -> SkillCheckResult:
-        """Today's skill check: d20 plus the ability's modifier against ``dc``."""
-        result = skill_check(self.state, Ability(ability), dc)
+    def check(self, args: CheckArgs | Check, frame: Frame) -> CheckResult:
+        """Resolve a check under the game's ruleset.
+
+        The player character's score in the ability rolls; ``advantage_when``
+        and ``disadvantage_when`` are read where the check stands.
+
+        Args:
+            args: The check, as an action or an effect writes it.
+            frame: Where it stands.
+
+        Returns:
+            The result, which ``output.checks`` also keeps.
+        """
+        book = self.book
+        assert args.ability is not None
+        advantage = isinstance(args, Check) and args.advantage_when is not None \
+            and self.holds(args.advantage_when, frame)
+        disadvantage = isinstance(args, Check) and args.disadvantage_when is not None \
+            and self.holds(args.disadvantage_when, frame)
+        roller = Roller(score=book.ruleset.score(self.state.character.stats, args.ability))
+        result = resolve_check(
+            book.ruleset, args.use, args.ability, [roller],
+            session_rng(self.state, book.compiled.game.dice),
+            skill=args.skill, dc=args.dc, advantage=advantage, disadvantage=disadvantage,
+            options=book.options,
+        )
         self.output.checks.append(result)
         return result
 
@@ -350,17 +386,3 @@ class LiveContext:
     def direct(self, text: str) -> None:
         """Add direction for the narrator this turn."""
         self.output.directions.append(text)
-
-
-def odds_permille(state: GameState, ability: str, dc: int) -> int:
-    """The chance of today's skill check, in thousandths, over the 20 faces.
-
-    A natural 20 always succeeds and a natural 1 always fails, as
-    ``galdr.core.dice.skill_check`` decides.
-    """
-    modifier = state.character.stats.modifier(Ability(ability))
-    wins = sum(
-        1 for face in range(1, 21)
-        if face == 20 or (face != 1 and face + modifier >= dc)
-    )
-    return wins * 1000 // 20

@@ -18,16 +18,13 @@ through the state store, GEL and the effect interpreter.
 ``scene_view`` refuses, naming the file and inside an action the action,
 only what this engine version cannot play yet:
 
-- a ruleset other than ``galdr-classic@1.0.0``, or ruleset options (the
-  ruleset package comes in step 6);
 - a time of day that is not an enum, or, under ``flag_start:
   legacy_unset``, that does not start as today's world does
   (``galdr.rules.store``);
 - hooks and triggers (step 7.4) and ``reads`` (the save files of step 7.2);
 - an action that asks for confirmation (step 7.4);
-- a check other than ``skill_check`` with an ability and a ``dc``, skills
-  and advantage, and outcomes other than today's tiers or success and
-  failure;
+- a contest and a group check, which roll with or against actors (step
+  7); the compiler has typed every check against the ruleset;
 - an effect the interpreter has no handler for, among them ``direct``
   (step 7), and a ``goto`` in ``on_enter`` (a scene moves on by ``route``);
 - a ``{{ }}`` hole where the narration, the opening or the matcher would
@@ -57,12 +54,13 @@ from galdr.pkg.compiler import (
 )
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.schemas import Action, Effect, SceneFile, Voice
+from galdr.rules.rulesets import CLASSIC, load_ruleset
 
 __all__ = ["RULESET", "START_TIME", "Game", "OpeningLine", "PackageGame", "load_game",
            "scene_view"]
 
-# The ruleset today's skill check is.
-RULESET = "galdr-classic@1.0.0"
+# The ruleset format 1 plays under, which galdr migrate writes.
+RULESET = CLASSIC
 # The time of day a session starts with in today's state.
 START_TIME = "morning"
 
@@ -167,6 +165,8 @@ class _View:
     def __init__(self, compiled: CompiledPackage) -> None:
         self.compiled = compiled
         self.game = compiled.game
+        # The compiler has loaded the ruleset and typed every check against it.
+        self.ruleset = load_ruleset(compiled.game.ruleset.use)
         self.issues: list[PackageIssue] = []
         self.node_ids = {ref: ref.rpartition("/")[2] for ref in compiled.scenes}
         self.save_lines: set[str] = set()
@@ -224,13 +224,6 @@ class _View:
         """Refuse what of game.yaml, state.yaml and cast.yaml this version cannot play."""
         from galdr.rules.store import TIME_FLAG, StateStore, StoreError
 
-        ruleset = self.game.ruleset
-        if ruleset.use != RULESET:
-            self.refuse("game.yaml", f"the ruleset {ruleset.use} cannot be played; today's "
-                        f"skill check is {RULESET}")
-        if ruleset.options:
-            self.refuse("game.yaml", "ruleset options cannot be played before the ruleset "
-                        "package is read")
         if self.game.reads:
             self.refuse("game.yaml", "reads are played with the save files of step 7.2")
         if _templated(self.game.direction.identity, *self.game.direction.rules):
@@ -238,7 +231,7 @@ class _View:
                         "the composer renders it")
         state = self.compiled.state
         try:
-            StateStore(state, self.compiled.party)
+            StateStore(state, self.compiled.party, self.ruleset.abilities)
         except StoreError as exc:
             self.refuse("state.yaml", str(exc))
         time_flag = state.flags.get(TIME_FLAG)
@@ -260,7 +253,7 @@ class _View:
         """Refuse what of a list of effects the interpreter cannot run, and note save lines."""
         from galdr.rules.effects import unplayable
 
-        for reason in dict.fromkeys(unplayable(effects)):
+        for reason in dict.fromkeys(unplayable(effects, self.ruleset)):
             self.refuse(file, f"{where}: {reason}")
         for effect in _nested(effects):
             if effect.save is not None:
@@ -326,7 +319,7 @@ class _View:
 
     def _action(self, action: Action, file: str) -> NodeAction:
         """The node action of one scene action: what the narration and the matcher read."""
-        from galdr.rules.effects import GROUPS, TIERS
+        from galdr.rules.effects import unplayable_check
 
         where = f"action '{action.id}'"
         if action.confirm:
@@ -336,14 +329,8 @@ class _View:
                         "be played before the composer renders it")
         check = action.check
         if check is not None:
-            if check.use != "skill_check" or check.ability is None or check.dc is None:
-                self.refuse(file, f"{where}: a check is skill_check with an ability and a dc")
-            if check.skill or check.advantage_when or check.disadvantage_when:
-                self.refuse(file, f"{where}: skills and advantage come with the ruleset")
-            bad = set(action.outcomes) - set(TIERS) - set(GROUPS)
-            if bad:
-                self.refuse(file, f"{where}: the outcomes are today's tiers ({', '.join(TIERS)}) "
-                            f"or success and failure, not {', '.join(sorted(bad))}")
+            for reason in unplayable_check(self.ruleset, check.use):
+                self.refuse(file, f"{where}: {reason}")
         self._effects(action.do, file, where)
         for tier, listed in action.outcomes.items():
             self._effects(listed, file, f"{where}, {tier}")

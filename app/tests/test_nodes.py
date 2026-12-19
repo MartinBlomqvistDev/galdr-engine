@@ -14,7 +14,7 @@ from galdr.core.nodes import (
     Scenario,
     VoiceParams,
 )
-from galdr.core.state import Ability, GameState, InventoryItem
+from galdr.core.state import GameState, InventoryItem
 
 
 def test_condition_flag():
@@ -30,7 +30,7 @@ def test_condition_flag():
 
 def test_condition_stat():
     state = GameState()
-    state.character.stats.charisma = 14
+    state.character.stats["charisma"] = 14
 
     cond = Condition(type="stat", ability="charisma", min=12)
     assert cond.evaluate(state) is True

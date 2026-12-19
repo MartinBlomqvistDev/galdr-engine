@@ -20,8 +20,9 @@ from galdr.pkg.game import Game, load_game
 from galdr.pkg.loader import PackageError, load_yaml_text
 from galdr.pkg.migrate_v1 import migrate, write_package
 from galdr.pkg.schemas import PartyFile, StateFile
-from galdr.rules.context import odds_permille
+from galdr.rules.checks import Roller, check_odds
 from galdr.rules.effects import first_words
+from galdr.rules.rulesets import CLASSIC, load_ruleset
 from galdr.rules.store import UNSET, StateStore, StoreError
 from galdr.runtime.journal import TurnJournal, read_journal
 from galdr.services.mock_service import MockAIService
@@ -316,17 +317,17 @@ def test_an_actions_check_runs_the_effects_of_its_outcome(tmp_path):
         state = engine.create_session(rng_seed=seed)
         result = _take(engine, state, "lyssna")
         dice = result.resolution.dice
-        assert dice is not None and (dice.ability.value, dice.dc) == ("wisdom", 10)
+        assert dice is not None and (dice.ability, dice.dc) == ("wisdom", 10)
         assert state.narrative_flags.flags["sett"] is dice.success
         seen.add(dice.success)
     assert seen == {True, False}
 
 
-def test_the_odds_of_todays_check_count_the_natural_rolls():
-    state = GameState()
-    assert odds_permille(state, "wisdom", 10) == 550
-    assert odds_permille(state, "wisdom", 25) == 50  # a natural 20 still succeeds
-    assert odds_permille(state, "wisdom", 1) == 950  # a natural 1 still fails
+def test_the_odds_of_galdr_classic_count_the_natural_rolls():
+    classic, roller = load_ruleset(CLASSIC), [Roller(score=10)]
+    assert check_odds(classic, "skill_check", "wisdom", roller, dc=10) == 550
+    assert check_odds(classic, "skill_check", "wisdom", roller, dc=25) == 50  # a natural 20
+    assert check_odds(classic, "skill_check", "wisdom", roller, dc=1) == 950  # a natural 1
 
 
 # Format 1 conditions and the GEL they migrate to

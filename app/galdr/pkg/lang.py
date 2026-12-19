@@ -24,14 +24,21 @@ a list with the package's ``list_join`` and an enum value through its
 ``enum_words``; ``phrases`` returns a list of phrases, and ``is_yes`` and
 ``is_phrase`` compare a spoken or typed line with the package's words after
 normalizing it (lower case, punctuation removed).
+
+The words for a ruleset's names are not in the registry, since the engine
+holds no ability, tier or band name of its own: ``prompt.abilities``,
+``prompt.tiers``, ``engine_lines.play_tier_<tier>`` and ``odds_bands`` are
+keyed by the ruleset's ids. ``ruleset_word_issues`` lists the words a
+ruleset needs that a package lacks, and loading a game stops on any.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
@@ -47,7 +54,10 @@ from galdr.pkg.loader import (
     suggest,
     validate_doc,
 )
-from galdr.pkg.schemas import LangOverrideFile, LangPackFile
+from galdr.pkg.schemas import ID_PATTERN, LangOverrideFile, LangPackFile
+
+if TYPE_CHECKING:
+    from galdr.rules.rulesets import Ruleset
 
 # packages/lang in the repository root: app/galdr/pkg/lang.py is three levels down.
 LANG_ROOT = Path(__file__).resolve().parents[3] / "packages" / "lang"
@@ -85,11 +95,6 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.play_action": _slots("label"),
     "engine_lines.play_no_action": _NONE,
     "engine_lines.play_check": _slots("ability", "tier"),
-    "engine_lines.play_tier_spectacular": _NONE,
-    "engine_lines.play_tier_solid": _NONE,
-    "engine_lines.play_tier_narrow": _NONE,
-    "engine_lines.play_tier_failure": _NONE,
-    "engine_lines.play_tier_disaster": _NONE,
     "engine_lines.play_path": _slots("path"),
     "engine_lines.play_blocked": _slots("scene"),
     "engine_lines.play_checkpoint": _NONE,
@@ -133,17 +138,6 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.outcome.blocked": _NONE,
     "prompt.outcome.entry_note": _NONE,
     "prompt.outcome.arrival": _slots("actor"),
-    "prompt.tiers.spectacular": _NONE,
-    "prompt.tiers.solid": _NONE,
-    "prompt.tiers.narrow": _NONE,
-    "prompt.tiers.failure": _NONE,
-    "prompt.tiers.disaster": _NONE,
-    "prompt.abilities.strength": _NONE,
-    "prompt.abilities.dexterity": _NONE,
-    "prompt.abilities.constitution": _NONE,
-    "prompt.abilities.intelligence": _NONE,
-    "prompt.abilities.wisdom": _NONE,
-    "prompt.abilities.charisma": _NONE,
     "prompt.geo.arrived": _slots("distance"),
     "prompt.geo.approaching": _slots("distance"),
     # The ambient line, when a game turns on daylight or weather.
@@ -181,6 +175,9 @@ REGISTRY: dict[str, frozenset[str]] = {
 # Phrase lists the engine reads from the free ``meta`` section.
 PHRASE_KEYS: frozenset[str] = frozenset({"meta.quit"})
 
+# The text runner's word for a tier is ``engine_lines.play_tier_<tier>``.
+PLAY_TIER = "play_tier_"
+
 # Sections whose keys are free in the schema; the registry says which exist.
 FREE_SECTIONS: tuple[DataPath, ...] = (
     ("engine_lines",),
@@ -193,8 +190,6 @@ FREE_SECTIONS: tuple[DataPath, ...] = (
     ("prompt", "invariants"),
     ("prompt", "headings"),
     ("prompt", "outcome"),
-    ("prompt", "tiers"),
-    ("prompt", "abilities"),
     ("prompt", "geo"),
     ("prompt", "ambient"),
 )
@@ -203,6 +198,19 @@ FREE_SECTIONS: tuple[DataPath, ...] = (
 OVERRIDABLE: frozenset[str] = frozenset(
     key for key in REGISTRY if not key.startswith("prompt.invariants.")
 )
+
+# The prefixes of a ruleset's words, keyed by its ids; a game may override
+# or add them, for a ruleset the engine's package has no words for.
+RULESET_WORD_PREFIXES = ("prompt.abilities.", "prompt.tiers.", f"engine_lines.{PLAY_TIER}",
+                         "odds_bands.")
+
+
+def is_ruleset_word(key: str) -> bool:
+    """Whether a dotted key is a ruleset's word: a known prefix and an id after it."""
+    for prefix in RULESET_WORD_PREFIXES:
+        if key.startswith(prefix):
+            return re.fullmatch(ID_PATTERN, key.removeprefix(prefix)) is not None
+    return False
 
 
 def normalize_phrase(text: str) -> str:
@@ -283,7 +291,7 @@ def _template_issues(key: str, text: str, file: str, line: int | None) -> list[P
     Returns:
         One issue per unknown slot, or one for a stray ``{{``.
     """
-    allowed = REGISTRY[key]
+    allowed = REGISTRY.get(key, frozenset())
     try:
         used = template_slots(text)
     except ValueError as exc:
@@ -342,6 +350,8 @@ def _registry_issues(data: dict[str, Any], doc: SourceDoc | None, file: str) -> 
             key.removeprefix(prefix + ".") for key in known_keys if key.startswith(prefix + ".")
         }
         for name in values:
+            if prefix == "engine_lines" and str(name).startswith(PLAY_TIER):
+                continue  # a ruleset's word, checked by ruleset_word_issues
             if f"{prefix}.{name}" not in known_keys:
                 issues.append(PackageIssue(
                     code="err.unknown_field", file=file, line=line((*section, name)),
@@ -426,7 +436,7 @@ def override_issues(
                 message=f"'{key}' is an engine invariant and cannot be overridden.",
             ))
             continue
-        if key not in OVERRIDABLE:
+        if key not in OVERRIDABLE and not is_ruleset_word(key):
             issues.append(PackageIssue(
                 code="err.unknown_field", file=file, line=line(key),
                 message=f"unknown language key '{key}'.",
@@ -465,6 +475,7 @@ class Lang:
         self.pack = pack
         self.words = template_words(pack)
         data = pack.model_dump(mode="json", by_alias=True)
+        self._data = data
         self._texts: dict[str, str] = {key: _get(data, key) for key in REGISTRY}
         self._phrases: dict[str, list[str]] = {key: _get(data, key) for key in PHRASE_KEYS}
 
@@ -487,6 +498,23 @@ class Lang:
             KeyError: The key is not registered, or a slot has no value.
         """
         return render(self._texts[key], slots, self.words)
+
+    def ruleset_word(self, key: str) -> str:
+        """A ruleset name's word, such as ``prompt.abilities.<ability>``.
+
+        Args:
+            key: One of the keys ``ruleset_word_keys`` gives.
+
+        Returns:
+            The rendered text.
+
+        Raises:
+            KeyError: The package has no such word.
+        """
+        text = _get(self._data, key)
+        if not isinstance(text, str):
+            raise KeyError(key)
+        return render(text, {}, self.words)
 
     def phrases(self, key: str) -> list[str]:
         """Return a registered phrase list, such as ``meta.quit``."""
@@ -626,3 +654,42 @@ def load_lang(
             raise PackageError(issues)
         pack = merged
     return Lang(with_floor_stems(pack, floor_stems))
+
+
+def ruleset_word_keys(ruleset: Ruleset) -> list[str]:
+    """The keys of the words a language package needs for a ruleset.
+
+    Args:
+        ruleset: The ruleset.
+
+    Returns:
+        One key per ability, per tier (for the prompt and the text runner)
+        and per odds band.
+    """
+    keys = [f"prompt.abilities.{ability}" for ability in ruleset.abilities]
+    for tier in ruleset.tier_ids:
+        keys += [f"prompt.tiers.{tier}", f"engine_lines.{PLAY_TIER}{tier}"]
+    keys += [f"odds_bands.{band}" for band in ruleset.band_ids]
+    return keys
+
+
+def ruleset_word_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
+    """The words a ruleset needs that a language package lacks or cannot render.
+
+    Args:
+        lang: The language package.
+        ruleset: The ruleset.
+
+    Returns:
+        One message per missing or broken word.
+    """
+    issues = []
+    for key in ruleset_word_keys(ruleset):
+        try:
+            lang.ruleset_word(key)
+        except KeyError:
+            issues.append(f"the language package {lang.locale} has no word for {key}, which "
+                          f"the ruleset {ruleset.ref} needs")
+        except ExprError as exc:
+            issues.append(f"{lang.locale}: {key}: {exc}")
+    return issues

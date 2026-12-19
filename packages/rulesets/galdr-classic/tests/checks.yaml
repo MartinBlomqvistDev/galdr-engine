@@ -1,0 +1,16 @@
+schema: galdr/ruleset-tests@1
+# Fixed faces give the expected total and tier. Every tier boundary is here,
+# margin -10 among them.
+cases:
+  - {kind: skill_check, ability: wisdom, score: 10, dc: 10, faces: [20], expect: {total: 20, tier: spectacular}}
+  - {kind: skill_check, ability: wisdom, score: 10, dc: 10, faces: [19], expect: {total: 19, tier: solid}}
+  - {kind: skill_check, ability: wisdom, score: 10, dc: 10, faces: [15], expect: {total: 15, tier: solid}}
+  - {kind: skill_check, ability: wisdom, score: 10, dc: 10, faces: [14], expect: {total: 14, tier: narrow}}
+  - {kind: skill_check, ability: wisdom, score: 10, dc: 10, faces: [10], expect: {total: 10, tier: narrow}}
+  - {kind: skill_check, ability: wisdom, score: 10, dc: 10, faces: [9], expect: {total: 9, tier: failure}}
+  - {kind: skill_check, ability: wisdom, score: 10, dc: 12, faces: [2], expect: {total: 2, tier: failure}}
+  - {kind: skill_check, ability: wisdom, score: 10, dc: 13, faces: [2], expect: {total: 2, tier: disaster}}
+  - {kind: skill_check, ability: wisdom, score: 10, dc: 10, faces: [1], expect: {total: 1, tier: disaster}}
+  - {kind: skill_check, ability: strength, score: 20, dc: 5, faces: [1], expect: {total: 6, tier: disaster}}
+  - {kind: skill_check, ability: charisma, score: 4, dc: 30, faces: [20], expect: {total: 17, tier: spectacular}}
+  - {kind: skill_check, ability: dexterity, score: 16, dc: 14, faces: [18], expect: {total: 21, tier: solid}}

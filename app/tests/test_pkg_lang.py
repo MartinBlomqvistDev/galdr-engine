@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from galdr.core.state import Ability
 from galdr.pkg.compiler import compile_package
 from galdr.pkg.lang import (
     LANG_ROOT,
@@ -17,6 +16,7 @@ from galdr.pkg.lang import (
     validate_lang_pack,
 )
 from galdr.pkg.loader import PackageError
+from galdr.rules.rulesets import CLASSIC, load_ruleset
 
 from tests.test_pkg_compiler import SKELETON, _issues, _package
 
@@ -49,9 +49,9 @@ def test_the_shipped_language_packages_hold_every_registered_key(locale):
 
 def test_every_ability_has_a_name_in_each_language():
     english, swedish = load_lang("en-GB"), load_lang("sv-SE")
-    for ability in Ability:
-        assert english.text(f"prompt.abilities.{ability.value}") == ability.value
-        assert swedish.text(f"prompt.abilities.{ability.value}") != ability.value
+    for ability in load_ruleset(CLASSIC).abilities:
+        assert english.ruleset_word(f"prompt.abilities.{ability}") == ability
+        assert swedish.ruleset_word(f"prompt.abilities.{ability}") != ability
 
 
 def test_a_missing_language_key_stops_the_load(tmp_path):

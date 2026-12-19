@@ -37,6 +37,7 @@ def save_checkpoint(state: GameState, scenario_id: str) -> None:
     path = _save_path(scenario_id)
     tmp = path.with_name(path.name + ".tmp")
     try:
+        state.capture_rng()
         tmp.write_text(state.model_dump_json(), encoding="utf-8")
         os.replace(tmp, path)
     finally:

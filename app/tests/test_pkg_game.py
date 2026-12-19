@@ -8,11 +8,16 @@ from pathlib import Path
 
 import pytest
 from galdr.core.engine import GaldrEngine
-from galdr.core.state import Character
+from galdr.core.state import Character, GameState
 from galdr.core.turn import InputEvent
 from galdr.pkg.compiler import compile_package, write_compiled
 from galdr.pkg.game import Game, load_game
+from galdr.pkg.lang import load_lang, ruleset_word_issues
 from galdr.pkg.loader import PackageError
+from galdr.rules import context, rulesets
+from galdr.rules.play import PackageRules
+from galdr.rules.rng import ForcedRng
+from galdr.rules.rulesets import CLASSIC, RULESET_ROOT, load_ruleset
 from galdr.runtime.journal import TurnJournal, read_journal
 from galdr.services.mock_service import MockAIService
 
@@ -284,14 +289,6 @@ def test_load_game_reads_a_folder_a_compiled_file_and_a_scenario_file(tmp_path):
         ),
         ("actions: [{id: a, label: 'Tryck {{ counter.pressure }}'}]\n", "a label, narration"),
         ("direction: 'Trycket är {{ counter.pressure }}.'\n", "a direction with a template"),
-        (CHECK + " outcomes: {great: [], failure: []}}]\n", "or success and failure, not great"),
-        (
-            (
-                "actions: [{id: a, label: A, check: {use: skill_check, ability: strength},"
-                " outcomes: {success: []}}]\n"
-            ),
-            "a check is skill_check with an ability and a dc",
-        ),
     ],
 )
 def test_what_this_version_cannot_play_is_refused_with_its_file(tmp_path, scene, message):
@@ -361,31 +358,169 @@ def test_text_flags_are_declared_state_and_reads_wait_for_save_files(tmp_path):
     ]
 
 
-@pytest.mark.parametrize(
-    ("ruleset", "message"),
-    [
-        ("  use: srd521@1.0.0\n", (
-            "the ruleset srd521@1.0.0 cannot be played; today's skill check is "
-            "galdr-classic@1.0.0"
-        )),
-        ("  use: galdr-classic@1.0.0\n  options: {naturals: none}\n",
-         "ruleset options cannot be played before the ruleset package is read"),
-    ],
-)
-def test_a_ruleset_other_than_todays_skill_check_is_refused(tmp_path, ruleset, message):
+def _with_ruleset(tmp_path: Path, ruleset: str, scene: str = "") -> Path:
     package = _package(tmp_path, {
         "state.yaml": STATE,
-        "scenes/kvall1/start.yaml": "schema: galdr/scene@2\nid: start\ntitle: Hallen\n",
+        "scenes/kvall1/start.yaml": "schema: galdr/scene@2\nid: start\ntitle: Hallen\n" + scene,
     })
     game = package / "game.yaml"
     text = game.read_text(encoding="utf-8")
     game.write_text(text.replace("  use: galdr-classic@1.0.0\n", ruleset), encoding="utf-8")
+    return package
+
+
+def _compile_issues(package: Path) -> list[tuple[str, str, str]]:
     with pytest.raises(PackageError) as excinfo:
-        load_game(package)
-    issues = excinfo.value.issues
-    assert [(i.code, i.file, i.message) for i in issues] == [
-        ("err.not_playable", "game.yaml", message)
-    ]
+        compile_package(package)
+    return [(i.code, i.file, i.message) for i in excinfo.value.issues]
+
+
+@pytest.mark.parametrize(
+    ("ruleset", "issue"),
+    [
+        ("  use: nosuch@1.0.0\n",
+         ("err.ruleset", "the ruleset nosuch@1.0.0: there is no ruleset nosuch.")),
+        ("  use: srd521@2.0.0\n", (
+            "err.ruleset",
+            "the ruleset srd521@2.0.0: the ruleset is srd521@1.0.0, not srd521@2.0.0.",
+        )),
+        ("  use: galdr-classic@1.0.0\n  options: {naturals: none}\n",
+         ("err.unknown_ref", "the option of galdr-classic@1.0.0 'naturals' does not exist.")),
+        ("  use: srd521@1.0.0\n  options: {naturals_on_checks: sometimes}\n", (
+            "err.invalid_ref",
+            "the option naturals_on_checks is one of none, crit_tiers, not sometimes.",
+        )),
+    ],
+)
+def test_the_ruleset_and_its_options_are_the_packages(tmp_path, ruleset, issue):
+    package = _with_ruleset(tmp_path, ruleset)
+    assert _compile_issues(package) == [(issue[0], "game.yaml", issue[1])]
+
+
+@pytest.mark.parametrize(
+    ("check", "issue"),
+    [
+        ("{use: skill_check, ability: luck, dc: 9}",
+         "the ability of galdr-classic@1.0.0 'luck' does not exist."),
+        ("{use: saving_throw, ability: wisdom, dc: 9}",
+         "the check kind of galdr-classic@1.0.0 'saving_throw' does not exist."),
+        ("{use: skill_check, ability: wisdom}", "a skill_check needs a dc."),
+        ("{use: skill_check, ability: wisdom, skill: perception, dc: 9}",
+         "a skill_check names no skill."),
+        ("{use: skill_check, ability: wisdom, dc: 9, advantage_when: 'flag.sett'}",
+         "galdr-classic@1.0.0 has no advantage or disadvantage."),
+    ],
+)
+def test_a_check_is_typed_against_the_ruleset(tmp_path, check, issue):
+    scene = f"actions: [{{id: a, label: A, check: {check}, outcomes: {{success: []}}}}]\n"
+    package = _with_ruleset(tmp_path, "  use: galdr-classic@1.0.0\n", scene)
+    assert [m for _, _, m in _compile_issues(package)] == [issue]
+
+
+def test_an_outcome_is_a_tier_of_the_kind_or_a_group(tmp_path):
+    scene = CHECK + " outcomes: {great: [], failure: []}}]\n"
+    package = _with_ruleset(tmp_path, "  use: galdr-classic@1.0.0\n", scene)
+    assert _compile_issues(package) == [(
+        "err.unknown_ref", "scenes/kvall1/start.yaml",
+        "the outcome of a skill_check 'great' does not exist.",
+    )]
+
+
+FIVE = ["spectacular", "solid", "narrow", "failure", "disaster"]
+
+
+def test_an_action_with_five_tiers_goes_to_five_targets(tmp_path, monkeypatch):
+    outcomes = ", ".join(f"{tier}: [{{goto: {tier}}}]" for tier in FIVE)
+    files = {
+        "state.yaml": STATE,
+        "scenes/kvall1/start.yaml": (
+            "schema: galdr/scene@2\nid: start\ntitle: Hallen\n"
+            f"actions: [{{id: a, label: A, check: {{use: skill_check, ability: wisdom, dc: 12}},"
+            f" outcomes: {{{outcomes}}}}}]\n"
+        ),
+    }
+    for tier in FIVE:
+        files[f"scenes/kvall1/{tier}.yaml"] = f"schema: galdr/scene@2\nid: {tier}\ntitle: {tier}\n"
+    game = load_game(_package(tmp_path, files))
+    assert game.package is not None
+    rules = PackageRules(game.package.compiled, load_lang("sv-SE"), game.package.scene_refs)
+    reached = {}
+    for face in (20, 18, 15, 5, 1):  # a score of 10 against dc 12: margins 6, 3 and -7, and the naturals
+        monkeypatch.setattr(context, "session_rng", lambda state, mode, f=face: ForcedRng([f]))
+        state = GameState(rng_seed=0)
+        result = rules.resolve(state, "start", "a", line="", seat="")
+        assert result.dice is not None
+        reached[result.dice.tier] = result.node_id
+    assert reached == {tier: tier for tier in FIVE}
+
+
+def test_a_game_plays_under_srd521(tmp_path):
+    scene = ("actions: [{id: a, label: A, check: {use: ability_check, ability: wisdom,"
+             " skill: perception, dc: 12, advantage_when: 'flag.sett'}, outcomes: {pass: [],"
+             " fail: []}}]\n")
+    game = load_game(_with_ruleset(tmp_path, "  use: srd521@1.0.0\n", scene))
+    assert game.package is not None
+    assert game.package.compiled.game.ruleset.use == "srd521@1.0.0"
+
+
+def test_a_contest_waits_for_actors(tmp_path):
+    scene = ("actions: [{id: a, label: A, check: {use: contest, ability: strength},"
+             " outcomes: {win: []}}]\n")
+    with pytest.raises(PackageError) as excinfo:
+        load_game(_with_ruleset(tmp_path, "  use: srd521@1.0.0\n", scene))
+    assert [(i.code, i.message) for i in excinfo.value.issues] == [(
+        "err.not_playable",
+        "action 'a': a contest needs actors to roll with or against, which come in step 7",
+    )]
+
+
+def _house_ruleset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A copy of galdr-classic named house, with a band no language package has a word for."""
+    root = tmp_path / "rulesets"
+    shutil.copytree(RULESET_ROOT / "galdr-classic", root / "house")
+    info = root / "house" / "ruleset.yaml"
+    info.write_text(info.read_text(encoding="utf-8").replace("id: galdr-classic", "id: house"),
+                    encoding="utf-8")
+    checks = root / "house" / "checks.yaml"
+    text = checks.read_text(encoding="utf-8")
+    assert "  - {id: almost_certain, min_permille: 900}\n" in text
+    checks.write_text(text.replace(
+        "  - {id: almost_certain, min_permille: 900}\n",
+        "  - {id: certain, min_permille: 950}\n  - {id: almost_certain, min_permille: 900}\n",
+    ), encoding="utf-8")
+    monkeypatch.setattr(rulesets, "RULESET_ROOT", root)
+    load_ruleset.cache_clear()
+
+
+def test_a_band_without_a_word_stops_the_load(tmp_path, monkeypatch):
+    _house_ruleset(tmp_path, monkeypatch)
+    try:
+        package = _with_ruleset(tmp_path, "  use: house@1.0.0\n")
+        assert _compile_issues(package) == [(
+            "err.missing_lang_key", "game.yaml",
+            ("the language package sv-SE has no word for odds_bands.certain, which the ruleset "
+             "house@1.0.0 needs."),
+        )]
+        (package / "lang").mkdir(exist_ok=True)
+        (package / "lang" / "sv-SE.yaml").write_text(
+            'schema: galdr/lang@1\nlocale: sv-SE\noverride:\n  odds_bands.certain: "Säkra"\n',
+            encoding="utf-8",
+        )
+        assert load_game(package).package is not None
+    finally:
+        load_ruleset.cache_clear()
+
+
+def test_the_same_odds_give_the_same_band_in_both_languages():
+    classic = load_ruleset(CLASSIC)
+    swedish, english = load_lang("sv-SE"), load_lang("en-GB")
+    for odds in range(1001):
+        band = classic.band(odds)
+        assert swedish.ruleset_word(f"odds_bands.{band}") != \
+            english.ruleset_word(f"odds_bands.{band}")
+    for lang in (swedish, english):
+        assert ruleset_word_issues(lang, classic) == []
+        assert ruleset_word_issues(lang, load_ruleset("srd521@1.0.0")) == []
 
 
 def test_a_package_compiled_twice_is_played_the_same(tmp_path):

@@ -173,11 +173,11 @@ async def _send_response(websocket: WebSocket, response) -> None:
 
     if response.dice_result:
         payload["dice_result"] = {
-            "ability": response.dice_result.ability.value,
-            "roll": response.dice_result.roll.total,
+            "ability": response.dice_result.ability,
+            "roll": response.dice_result.total,
             "dc": response.dice_result.dc,
             "success": response.dice_result.success,
-            "quality": response.dice_result.narrative_quality,
+            "quality": response.dice_result.tier,
         }
 
     await websocket.send_json(payload)

@@ -61,7 +61,7 @@ def test_result_is_the_same_with_and_without_env_keys(monkeypatch, with_keys):
     engine, state, narrator = _engine_in_the_dark()
     response = asyncio.run(engine.process_input(state.session_id, "charge_at_it"))
     assert response.dice_result is not None
-    assert response.dice_result.ability.value == "strength"
+    assert response.dice_result.ability == "strength"
     assert narrator.requests
     assert narrator.requests[0][0]["role"] == "system"
 
@@ -73,7 +73,7 @@ def test_injected_intent_model_is_asked_and_its_answer_used():
     assert len(intent.calls) == 1
     assert "I freeze and listen" in intent.calls[0][0]["content"]
     assert response.dice_result is not None
-    assert response.dice_result.ability.value == "wisdom"
+    assert response.dice_result.ability == "wisdom"
     assert len(narrator.requests) == 1
 
 
@@ -106,7 +106,7 @@ def test_intent_answer_is_normalized_before_comparison(answer):
     engine, state, _ = _engine_in_the_dark(intent)
     response = asyncio.run(engine.process_input(state.session_id, "I freeze"))
     assert response.dice_result is not None
-    assert response.dice_result.ability.value == "wisdom"
+    assert response.dice_result.ability == "wisdom"
 
 
 def test_intent_error_falls_back_to_the_word_matcher():
@@ -115,7 +115,7 @@ def test_intent_error_falls_back_to_the_word_matcher():
     response = asyncio.run(engine.process_input(state.session_id, "I charge at it"))
     assert len(intent.calls) == 1
     assert response.dice_result is not None
-    assert response.dice_result.ability.value == "strength"
+    assert response.dice_result.ability == "strength"
 
 
 def test_unknown_intent_answer_counts_as_error_and_falls_back(caplog):
@@ -124,7 +124,7 @@ def test_unknown_intent_answer_counts_as_error_and_falls_back(caplog):
     with caplog.at_level("WARNING", logger="galdr.core.engine"):
         response = asyncio.run(engine.process_input(state.session_id, "I charge at it"))
     assert response.dice_result is not None
-    assert response.dice_result.ability.value == "strength"
+    assert response.dice_result.ability == "strength"
     assert "names no available action" in caplog.text
 
 

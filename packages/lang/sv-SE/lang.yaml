@@ -25,6 +25,13 @@ engine_lines:
   play_tier_narrow: "knapp framgång"
   play_tier_failure: "misslyckande"
   play_tier_disaster: "allvarligt misslyckande"
+  play_tier_pass: "framgång"
+  play_tier_fail: "misslyckande"
+  play_tier_win: "seger"
+  play_tier_tie: "oavgjort"
+  play_tier_lose: "förlust"
+  play_tier_group_pass: "gruppen lyckas"
+  play_tier_group_fail: "gruppen misslyckas"
   play_path: "till {{ slot.path }}"
   play_blocked: "spärrad: {{ slot.scene }}"
   play_checkpoint: "sparpunkt"
@@ -103,6 +110,13 @@ prompt:
     narrow: "Knapp framgång. Beskriv hur det nästan gick fel men lyckades i sista stund."
     failure: "Misslyckande. Beskriv ett trovärdigt misslyckande: inte pinsamt, uppgiften var för svår just nu."
     disaster: "Allvarligt misslyckande. Beskriv ett misslyckande med följder som driver berättelsen framåt."
+    pass: "Framgång. Beskriv det resultat försöket siktade på."
+    fail: "Misslyckande. Beskriv ett trovärdigt misslyckande som för berättelsen framåt."
+    win: "Dusten är vunnen. Beskriv hur rollpersonen går segrande ur den."
+    tie: "Dusten blir oavgjord. Inget ändras: beskriv kampen och lämna läget som det var."
+    lose: "Dusten är förlorad. Beskriv hur den andra sidan går segrande ur den."
+    group_pass: "Gruppen lyckas tillsammans. Beskriv hur de som klarade det bar de andra."
+    group_fail: "Gruppen misslyckas tillsammans. Beskriv hur för många kom till korta."
   abilities:
     strength: styrka
     dexterity: smidighet
@@ -126,13 +140,14 @@ prompt:
     wind_light: ", svag vind"
     wind_strong: ", hård vind ({{ slot.speed }} m/s)"
     unknown_weather: "okänt väder"
+# Ordet för varje oddsband, efter bandets id i regelpaketet, som sätter gränserna.
 odds_bands:
-  - {min_permille: 900, word: "Nästan säkra"}
-  - {min_permille: 700, word: "Goda"}
-  - {min_permille: 450, word: "Jämna"}
-  - {min_permille: 250, word: "Svåra"}
-  - {min_permille: 100, word: "Små"}
-  - {min_permille: 0, word: "Nästan inga"}
+  almost_certain: "Nästan säkra"
+  good: "Goda"
+  even: "Jämna"
+  hard: "Svåra"
+  slim: "Små"
+  almost_none: "Nästan inga"
 # Vädret i ord: WMO-koder (https://open-meteo.com/en/docs) och vindgränser i m/s.
 weather:
   light_wind_ms: 5

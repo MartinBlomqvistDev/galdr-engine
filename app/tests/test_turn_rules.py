@@ -664,7 +664,7 @@ import galdr.regi.legacy_calloused as legacy_module
 def test_the_turn_is_resolved_and_composed_in_one_place():
     source = Path(engine_module.__file__).read_text(encoding="utf-8")
     assert source.count("def _resolve_turn(") == 1
-    assert source.count("skill_check(") == 1
+    assert source.count("resolve_check(") == 1
     assert "build_dice_narrative(" not in source
     # The legacy composer's system prompt, in GaldrEngine.system_prompt.
     assert source.count("build_system_prompt(") == 1

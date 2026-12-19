@@ -1,0 +1,21 @@
+schema: galdr/ruleset-tests@1
+cases:
+  # Advantage keeps the higher face, disadvantage the lower; both cancel.
+  - {kind: ability_check, ability: strength, score: 10, dc: 10, faces: [3, 17], advantage: true, expect: {total: 17, tier: pass}}
+  - {kind: ability_check, ability: strength, score: 10, dc: 10, faces: [3, 17], disadvantage: true, expect: {total: 3, tier: fail}}
+  - {kind: ability_check, ability: strength, score: 10, dc: 10, faces: [3], advantage: true, disadvantage: true, expect: {total: 3, tier: fail}}
+  # A natural 20 decides nothing unless the game turns the naturals on.
+  - {kind: ability_check, ability: charisma, score: 10, dc: 25, faces: [20], expect: {total: 20, tier: fail}}
+  - {kind: ability_check, ability: charisma, score: 10, dc: 25, faces: [20], options: {naturals_on_checks: crit_tiers}, expect: {total: 20, tier: pass}}
+  - {kind: ability_check, ability: charisma, score: 30, dc: 5, faces: [1], expect: {total: 11, tier: pass}}
+  # A skill adds the proficiency bonus at the character's level when proficient.
+  - {kind: ability_check, ability: wisdom, skill: perception, score: 14, proficient: true, level: 5, dc: 15, faces: [10], expect: {total: 15, tier: pass}}
+  - {kind: ability_check, ability: wisdom, skill: perception, score: 14, dc: 15, faces: [10], expect: {total: 12, tier: fail}}
+  - {kind: saving_throw, ability: constitution, score: 12, proficient: true, level: 1, dc: 13, faces: [10], expect: {total: 13, tier: pass}}
+  # A contest: a tie leaves things as they were.
+  - {kind: contest, ability: strength, score: 14, opponent: 2, faces: [10, 10], expect: {total: 12, tier: tie}}
+  - {kind: contest, ability: strength, score: 14, opponent: 2, faces: [11, 10], expect: {total: 13, tier: win}}
+  - {kind: contest, ability: strength, score: 14, opponent: 2, faces: [9, 10], expect: {total: 11, tier: lose}}
+  # A group check passes when at least half of the members pass.
+  - {kind: group_check, ability: dexterity, scores: [10, 10, 10, 10], dc: 10, faces: [12, 9, 15, 2], expect: {tier: group_pass}}
+  - {kind: group_check, ability: dexterity, scores: [10, 10, 10], dc: 10, faces: [12, 9, 2], expect: {tier: group_fail}}

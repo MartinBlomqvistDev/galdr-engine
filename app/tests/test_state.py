@@ -1,23 +1,23 @@
 """Tests for state management."""
 
 from galdr.core.state import (
-    Ability,
     Character,
-    CharacterStats,
     GameState,
     InventoryItem,
 )
+from galdr.rules.rulesets import CLASSIC, load_ruleset
 
 
 def test_ability_modifier():
-    stats = CharacterStats(strength=16, dexterity=8)
-    assert stats.modifier(Ability.STRENGTH) == 3   # (16-10)//2
-    assert stats.modifier(Ability.DEXTERITY) == -1  # (8-10)//2
+    ruleset = load_ruleset(CLASSIC)
+    stats = {"strength": 16, "dexterity": 8}
+    assert ruleset.modifier(stats, "strength") == 3   # (16-10)//2
+    assert ruleset.modifier(stats, "dexterity") == -1  # (8-10)//2
 
 
 def test_ability_modifier_ten():
-    stats = CharacterStats()
-    assert stats.modifier(Ability.STRENGTH) == 0  # (10-10)//2
+    ruleset = load_ruleset(CLASSIC)
+    assert ruleset.modifier({}, "strength") == 0  # an unset score is the default, 10
 
 
 def test_character_defaults():

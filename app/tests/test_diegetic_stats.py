@@ -21,7 +21,7 @@ from unittest.mock import patch
 import pytest
 
 from galdr.core.nodes import Consequence, NarrativeNode, NodeAction, Scenario
-from galdr.core.state import Ability, Character, CharacterStats, GameState
+from galdr.core.state import Character, GameState
 
 SCENARIO_PATH = Path(__file__).parent.parent / "scenarios" / "calloused_prologue.json"
 
@@ -35,12 +35,12 @@ STANDARD_ARRAY = {15, 14, 13, 12, 10, 8}
 
 def _stat_set(char: Character) -> set[int]:
     return {
-        char.stats.strength,
-        char.stats.dexterity,
-        char.stats.constitution,
-        char.stats.intelligence,
-        char.stats.wisdom,
-        char.stats.charisma,
+        char.stats["strength"],
+        char.stats["dexterity"],
+        char.stats["constitution"],
+        char.stats["intelligence"],
+        char.stats["wisdom"],
+        char.stats["charisma"],
     }
 
 
@@ -73,18 +73,13 @@ def _engine(scenario=None, stat_weights=None):
 
 
 def _forced_skill_check(success: bool):
-    from galdr.core.dice import DiceRoll, DiceType, SkillCheckResult
-    roll = DiceRoll(
-        dice_type=DiceType.D20, count=1,
-        rolls=[15 if success else 2], modifier=0,
-        total=15 if success else 2,
-    )
-    return SkillCheckResult(
-        ability=Ability.STRENGTH, dc=10, roll=roll,
-        ability_modifier=0, total=roll.total,
-        success=success, critical_success=False, critical_failure=False,
-        margin=5 if success else -8,
-        narrative_quality="solid" if success else "failure",
+    from galdr.rules.checks import CheckResult
+    face = 15 if success else 2
+    return CheckResult(
+        kind="skill_check", ability="strength", dc=10, faces=[face], face=face,
+        modifier=0, total=face, margin=5 if success else -8,
+        tier="solid" if success else "failure", success=success,
+        odds_permille=550, band="even",
     )
 
 
@@ -108,7 +103,7 @@ class TestCrystallizeStats:
         char = Character()
         char.stat_accumulator = {"wisdom": 99.0}
         char.crystallize_stats()
-        assert char.stats.wisdom == 15
+        assert char.stats["wisdom"] == 15
 
     def test_ranking_matches_weight_order(self):
         char = Character()
@@ -121,12 +116,12 @@ class TestCrystallizeStats:
             "charisma": 1.0,
         }
         char.crystallize_stats()
-        assert char.stats.strength == 15
-        assert char.stats.dexterity == 14
-        assert char.stats.constitution == 13
-        assert char.stats.intelligence == 12
-        assert char.stats.wisdom == 10
-        assert char.stats.charisma == 8
+        assert char.stats["strength"] == 15
+        assert char.stats["dexterity"] == 14
+        assert char.stats["constitution"] == 13
+        assert char.stats["intelligence"] == 12
+        assert char.stats["wisdom"] == 10
+        assert char.stats["charisma"] == 8
 
     def test_reverse_ranking(self):
         char = Character()
@@ -139,12 +134,12 @@ class TestCrystallizeStats:
             "charisma": 6.0,
         }
         char.crystallize_stats()
-        assert char.stats.charisma == 15
-        assert char.stats.wisdom == 14
-        assert char.stats.intelligence == 13
-        assert char.stats.constitution == 12
-        assert char.stats.dexterity == 10
-        assert char.stats.strength == 8
+        assert char.stats["charisma"] == 15
+        assert char.stats["wisdom"] == 14
+        assert char.stats["intelligence"] == 13
+        assert char.stats["constitution"] == 12
+        assert char.stats["dexterity"] == 10
+        assert char.stats["strength"] == 8
 
     def test_accumulator_cleared_after_crystallization(self):
         char = Character()
@@ -162,38 +157,38 @@ class TestCrystallizeStats:
         c1, c2 = Character(), Character()
         c1.crystallize_stats()
         c2.crystallize_stats()
-        assert c1.stats.model_dump() == c2.stats.model_dump()
+        assert c1.stats == c2.stats
 
     def test_single_weighted_stat_gets_15(self):
         for stat in VALID_STATS:
             char = Character()
             char.stat_accumulator = {stat: 5.0}
             char.crystallize_stats()
-            assert getattr(char.stats, stat) == 15, f"{stat} should be 15"
+            assert char.stats[stat] == 15, f"{stat} should be 15"
 
     def test_partial_accumulator_all_six_stats_still_assigned(self):
         char = Character()
         char.stat_accumulator = {"intelligence": 3.0, "charisma": 1.0}
         char.crystallize_stats()
-        assert char.stats.intelligence == 15
-        assert char.stats.charisma == 14
+        assert char.stats["intelligence"] == 15
+        assert char.stats["charisma"] == 14
         assert _stat_set(char) == STANDARD_ARRAY
 
-    def test_stats_stay_within_pydantic_bounds(self):
+    def test_stats_stay_within_the_rulesets_scores(self):
         char = Character()
         char.stat_accumulator = {"strength": 9999.0}
         char.crystallize_stats()
         for attr in VALID_STATS:
-            val = getattr(char.stats, attr)
-            assert 1 <= val <= 20, f"{attr}={val} out of CharacterStats bounds"
+            val = char.stats[attr]
+            assert 1 <= val <= 20, f"{attr}={val} outside galdr-classic's scores"
 
     def test_fractional_weights_preserve_order(self):
         char = Character()
         char.stat_accumulator = {"dexterity": 2.5, "wisdom": 2.4, "charisma": 2.3}
         char.crystallize_stats()
-        assert char.stats.dexterity == 15
-        assert char.stats.wisdom == 14
-        assert char.stats.charisma == 13
+        assert char.stats["dexterity"] == 15
+        assert char.stats["wisdom"] == 14
+        assert char.stats["charisma"] == 13
 
     def test_accumulation_adds_correctly(self):
         """Simulate two separate actions both contributing to wisdom."""
@@ -201,7 +196,7 @@ class TestCrystallizeStats:
         char.stat_accumulator["wisdom"] = char.stat_accumulator.get("wisdom", 0.0) + 2.0
         char.stat_accumulator["wisdom"] = char.stat_accumulator.get("wisdom", 0.0) + 1.5
         char.crystallize_stats()
-        assert char.stats.wisdom == 15  # 3.5 total — highest
+        assert char.stats["wisdom"] == 15  # 3.5 total — highest
 
     def test_tie_breaking_is_deterministic(self):
         """Equal weights always produce the same ranking."""
@@ -213,7 +208,7 @@ class TestCrystallizeStats:
         c2.stat_accumulator = {"strength": 2.0, "wisdom": 2.0, "charisma": 2.0}
         c2.crystallize_stats()
 
-        assert c1.stats.model_dump() == c2.stats.model_dump()
+        assert c1.stats == c2.stats
 
     def test_all_equal_weights_deterministic(self):
         c1 = Character()
@@ -224,7 +219,7 @@ class TestCrystallizeStats:
         c2.stat_accumulator = {s: 1.0 for s in VALID_STATS}
         c2.crystallize_stats()
 
-        assert c1.stats.model_dump() == c2.stats.model_dump()
+        assert c1.stats == c2.stats
         assert _stat_set(c1) == STANDARD_ARRAY
 
     def test_no_duplicate_stat_values(self):
@@ -233,8 +228,8 @@ class TestCrystallizeStats:
         char.stat_accumulator = {"intelligence": 5.0, "charisma": 4.0}
         char.crystallize_stats()
         vals = [
-            char.stats.strength, char.stats.dexterity, char.stats.constitution,
-            char.stats.intelligence, char.stats.wisdom, char.stats.charisma,
+            char.stats["strength"], char.stats["dexterity"], char.stats["constitution"],
+            char.stats["intelligence"], char.stats["wisdom"], char.stats["charisma"],
         ]
         assert len(vals) == len(set(vals)), f"Duplicate stat values: {vals}"
 
@@ -243,12 +238,12 @@ class TestCrystallizeStats:
         char = Character()
         char.stat_accumulator = {"wisdom": 5.0}
         assert char.crystallize_stats() is True
-        assert char.stats.wisdom == 15
-        first = char.stats.model_dump()
+        assert char.stats["wisdom"] == 15
+        first = char.stats
 
         assert char.crystallize_stats() is False  # accumulator is now empty
-        assert char.stats.model_dump() == first
-        assert char.stats.wisdom == 15
+        assert char.stats == first
+        assert char.stats["wisdom"] == 15
 
     def test_crystallize_ignores_weights_added_afterwards(self):
         char = Character()
@@ -256,16 +251,16 @@ class TestCrystallizeStats:
         char.crystallize_stats()
         char.stat_accumulator = {"strength": 9.0}
         char.crystallize_stats()
-        assert char.stats.wisdom == 15
-        assert char.stats.strength != 15
+        assert char.stats["wisdom"] == 15
+        assert char.stats["strength"] != 15
 
     def test_negative_weight_still_produces_valid_array(self):
         """Negative weight shouldn't crash — wisdom still wins with positive weight."""
         char = Character()
         char.stat_accumulator = {"strength": -5.0, "wisdom": 2.0}
         char.crystallize_stats()
-        assert char.stats.wisdom == 15
-        assert char.stats.strength == 8  # lowest weight → lowest stat
+        assert char.stats["wisdom"] == 15
+        assert char.stats["strength"] == 8  # lowest weight → lowest stat
         assert _stat_set(char) == STANDARD_ARRAY
 
     def test_unknown_key_in_accumulator_is_ignored(self):
@@ -273,7 +268,7 @@ class TestCrystallizeStats:
         char = Character()
         char.stat_accumulator = {"wisdom": 3.0, "luck": 99.0}  # 'luck' is not a real stat
         char.crystallize_stats()
-        assert char.stats.wisdom == 15
+        assert char.stats["wisdom"] == 15
         assert _stat_set(char) == STANDARD_ARRAY
 
 
@@ -289,7 +284,7 @@ class TestCrystallizeConsequence:
         cons = Consequence(type="crystallize_stats")
         result = cons.apply(state)
         assert result.kind == "stats_crystallized"
-        assert state.character.stats.charisma == 15
+        assert state.character.stats["charisma"] == 15
 
     def test_consequence_clears_accumulator(self):
         state = GameState()
@@ -308,7 +303,7 @@ class TestCrystallizeConsequence:
         Consequence(type="crystallize_stats").apply(state)
         result = Consequence(type="crystallize_stats").apply(state)
         assert result.kind == "stats_already_crystallized"
-        assert state.character.stats.wisdom == 15
+        assert state.character.stats["wisdom"] == 15
 
     def test_crystallized_flag_survives_a_save(self):
         state = GameState()
@@ -325,9 +320,9 @@ class TestCrystallizeConsequence:
     def test_consequence_mutates_state_character_stats(self):
         state = GameState()
         state.character.stat_accumulator = {"intelligence": 10.0}
-        before = state.character.stats.intelligence
+        before = state.character.stats.get("intelligence", 10)  # the default score
         Consequence(type="crystallize_stats").apply(state)
-        after = state.character.stats.intelligence
+        after = state.character.stats["intelligence"]
         assert after == 15
         assert after != before or before == 15  # before was default 10
 
@@ -337,7 +332,7 @@ class TestCrystallizeConsequence:
         Consequence(type="set_flag", key="prologue_done", value=True).apply(state)
         Consequence(type="crystallize_stats").apply(state)
         assert state.narrative_flags.check("prologue_done", True)
-        assert state.character.stats.wisdom == 15
+        assert state.character.stats["wisdom"] == 15
 
 
 # ---------------------------------------------------------------------------
@@ -439,7 +434,7 @@ class TestEngineStatAccumulation:
                         NodeAction(
                             id="charge", label="Charge at it",
                             target_node="end", failure_node="start",
-                            skill_check=Ability.STRENGTH, dc=10,
+                            skill_check="strength", dc=10,
                             stat_weights={"strength": 2.5},
                         )
                     ],
@@ -451,7 +446,7 @@ class TestEngineStatAccumulation:
         state = engine.create_session()
 
         forced = _forced_skill_check(success=True)
-        with patch("galdr.core.engine.skill_check", return_value=forced):
+        with patch("galdr.core.engine.resolve_check", return_value=forced):
             asyncio.run(engine.process_input(state.session_id, "charge"))
 
         assert state.character.stat_accumulator.get("strength") == 2.5
@@ -468,7 +463,7 @@ class TestEngineStatAccumulation:
                         NodeAction(
                             id="charge", label="Charge at it",
                             target_node="end", failure_node="start",
-                            skill_check=Ability.STRENGTH, dc=10,
+                            skill_check="strength", dc=10,
                             stat_weights={"strength": 2.5},
                         )
                     ],
@@ -480,7 +475,7 @@ class TestEngineStatAccumulation:
         state = engine.create_session()
 
         forced = _forced_skill_check(success=False)
-        with patch("galdr.core.engine.skill_check", return_value=forced):
+        with patch("galdr.core.engine.resolve_check", return_value=forced):
             asyncio.run(engine.process_input(state.session_id, "charge"))
 
         # Weight still accumulated even though the roll failed
@@ -550,7 +545,7 @@ class TestEngineStreamStatAccumulation:
                         NodeAction(
                             id="charge", label="Charge at it",
                             target_node="end", failure_node="start",
-                            skill_check=Ability.STRENGTH, dc=10,
+                            skill_check="strength", dc=10,
                             stat_weights={"strength": 1.5},
                         )
                     ],
@@ -562,7 +557,7 @@ class TestEngineStreamStatAccumulation:
         state = engine.create_session()
 
         forced = _forced_skill_check(success=True)
-        with patch("galdr.core.engine.skill_check", return_value=forced):
+        with patch("galdr.core.engine.resolve_check", return_value=forced):
             self._run_stream(engine, state.session_id, "charge")
 
         assert state.character.stat_accumulator.get("strength") == 1.5
@@ -598,7 +593,7 @@ class TestCrystallizeEndToEnd:
         state = engine.create_session()
         asyncio.run(engine.process_input(state.session_id, "go"))
 
-        assert state.character.stats.charisma == 15
+        assert state.character.stats["charisma"] == 15
         assert state.character.stat_accumulator == {}
 
     def test_multi_node_prologue_then_crystallize(self):
@@ -629,8 +624,8 @@ class TestCrystallizeEndToEnd:
         asyncio.run(engine.process_input(state.session_id, "sneak"))
         asyncio.run(engine.process_input(state.session_id, "study"))
 
-        assert state.character.stats.intelligence == 15  # 3.0 — top
-        assert state.character.stats.dexterity == 14    # 2.0 — second
+        assert state.character.stats["intelligence"] == 15  # 3.0 — top
+        assert state.character.stats["dexterity"] == 14    # 2.0 — second
         assert state.character.stat_accumulator == {}
 
     def test_all_stats_accumulate_across_six_nodes(self):
@@ -691,7 +686,7 @@ class TestCrystallizeEndToEnd:
 
         # First call crystallizes; the duplicate does nothing
         assert _stat_set(state.character) == STANDARD_ARRAY
-        assert state.character.stats.wisdom == 15
+        assert state.character.stats["wisdom"] == 15
         assert state.character.stat_accumulator == {}
 
     def test_game_state_serializes_after_crystallize(self):
@@ -706,8 +701,8 @@ class TestCrystallizeEndToEnd:
         json_str = state.model_dump_json()
         restored = GameState.model_validate_json(json_str)
 
-        assert restored.character.stats.wisdom == 15
-        assert restored.character.stats.charisma == 14
+        assert restored.character.stats["wisdom"] == 15
+        assert restored.character.stats["charisma"] == 14
         assert restored.character.stat_accumulator == {}
 
 

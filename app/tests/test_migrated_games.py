@@ -94,7 +94,7 @@ async def _walk(
             taken.append((node, action))
         dice = result.dice
         trace.append((
-            available, action, dice.roll.rolls if dice else None, result.path,
+            available, action, dice.faces if dice else None, result.path,
             tuple(result.effects),
         ))
     final = _snapshot(state)

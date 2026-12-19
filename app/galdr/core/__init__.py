@@ -7,8 +7,8 @@ from galdr.core.nodes import (
     Consequence,
     VoiceParams,
 )
-from galdr.core.state import GameState, Character, CharacterStats, NarrativeFlags
-from galdr.core.dice import skill_check, roll_dice, SkillCheckResult, DiceRoll
+from galdr.core.state import GameState, Character, NarrativeFlags
+from galdr.rules.checks import CheckResult, resolve_check
 from galdr.regi.legacy_calloused import build_system_prompt, build_dice_narrative
 
 __all__ = [
@@ -22,12 +22,9 @@ __all__ = [
     "VoiceParams",
     "GameState",
     "Character",
-    "CharacterStats",
     "NarrativeFlags",
-    "skill_check",
-    "roll_dice",
-    "SkillCheckResult",
-    "DiceRoll",
+    "resolve_check",
+    "CheckResult",
     "build_system_prompt",
     "build_dice_narrative",
 ]

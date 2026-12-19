@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
-from galdr.core.dice import skill_check, SkillCheckResult
 from galdr.core.intent import (
     IntentOutcome,
     IntentResult,
@@ -76,6 +75,9 @@ from galdr.regi.guards import (
     package_guard_spec,
 )
 from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
+from galdr.rules.checks import CheckResult, Roller, resolve_check
+from galdr.rules.rng import StreamRng
+from galdr.rules.rulesets import CLASSIC, load_ruleset
 from galdr.rules.context import TurnOutput
 from galdr.rules.play import PackageRules
 from galdr.runtime.journal import TurnJournal, record_turn
@@ -134,7 +136,7 @@ class EngineResponse(BaseModel):
     audio: bytes = b""
     node_id: str = ""
     available_actions: list[dict[str, str]] = Field(default_factory=list)
-    dice_result: SkillCheckResult | None = None
+    dice_result: CheckResult | None = None
     state_changes: list[str] = Field(default_factory=list)
     checkpoint: bool = False
     ended: bool = False
@@ -286,6 +288,8 @@ class GaldrEngine:
             PackageRules(package.compiled, lang, package.scene_refs) if package is not None
             else None
         )
+        # The ruleset checks resolve under: the package's, or galdr-classic for format 1.
+        self.ruleset = self.rules.book.ruleset if self.rules is not None else load_ruleset(CLASSIC)
         self.ambient = ambient or AmbientSources(
             scenario.sources, lang,
             cache_seconds=ambient_cache_seconds, timeout_seconds=ambient_timeout_seconds,
@@ -343,6 +347,7 @@ class GaldrEngine:
         seed = rng_seed if rng_seed is not None else secrets.randbits(32)
         state = GameState(rng_seed=seed)
         state.character.name = character_name
+        state.character.stats = self.ruleset.default_scores()
         state.current_node_id = self.scenario.start_node
         if self.rules is not None:
             self.rules.start(state)
@@ -1466,8 +1471,11 @@ class GaldrEngine:
             consequences = matched_action.consequences
             next_node_id = matched_action.target_node or state.current_node_id
             if matched_action.skill_check:
-                dice_result = skill_check(
-                    state, matched_action.skill_check, matched_action.dc
+                ability = matched_action.skill_check
+                roller = Roller(score=self.ruleset.score(state.character.stats, ability))
+                dice_result = resolve_check(
+                    self.ruleset, "skill_check", ability, [roller], StreamRng(state),
+                    dc=matched_action.dc,
                 )
                 if not dice_result.success:
                     consequences = matched_action.failure_consequences
@@ -1487,8 +1495,8 @@ class GaldrEngine:
                 state_changes.append(self._describe(c.apply(state)))
             if matched_action.stat_weights:
                 for stat, weight in matched_action.stat_weights.items():
-                    state.character.stat_accumulator[stat.value] = (
-                        state.character.stat_accumulator.get(stat.value, 0.0) + weight
+                    state.character.stat_accumulator[stat] = (
+                        state.character.stat_accumulator.get(stat, 0.0) + weight
                     )
                 logger.info("[STAT ACCUM] action=%s -> %s", matched_action.id, state.character.stat_accumulator)
         state.player_turns += 1

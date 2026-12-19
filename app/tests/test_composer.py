@@ -7,10 +7,9 @@ import re
 from pathlib import Path
 
 import pytest
-from galdr.core.dice import skill_check
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import NarrativeNode, NodeAction, Scenario
-from galdr.core.state import Ability, GameState
+from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, TurnResolution
 from galdr.pkg.compiler import compile_package
 from galdr.pkg.lang import load_lang
@@ -32,6 +31,9 @@ from galdr.regi.composer import (
     stable_slots,
     validate_order,
 )
+from galdr.rules.checks import Roller, resolve_check
+from galdr.rules.rng import StreamRng
+from galdr.rules.rulesets import CLASSIC, load_ruleset
 from galdr.services.mock_service import MockAIService
 from pydantic import ValidationError
 
@@ -154,11 +156,13 @@ def test_every_fixed_word_comes_from_the_game_language(locale, other):
     keys = [
         "prompt.language_rule", "prompt.invariants.no_outcomes", "prompt.headings.identity",
         "prompt.headings.rules", "prompt.headings.tiers", "prompt.headings.cast",
-        "prompt.headings.scene", "prompt.tiers.solid",
+        "prompt.headings.scene",
     ]
     for key in keys:
         assert lang.text(key) in system, key
         assert other_lang.text(key) not in system, key
+    assert lang.ruleset_word("prompt.tiers.solid") in system
+    assert other_lang.ruleset_word("prompt.tiers.solid") not in system
     assert lang.text("prompt.word_cap", words=40) in system
 
 
@@ -247,7 +251,10 @@ def _rolled_turn(package, scene_ref: str, action_id: str, seed: int):
     """Turn slots for an action of the scene that rolled, and the roll."""
     action = next(a for a in package.scenes[scene_ref].actions if a.id == action_id)
     state = GameState(rng_seed=seed)
-    dice = skill_check(state, Ability(action.check.ability), action.check.dc)
+    ruleset = load_ruleset(CLASSIC)
+    score = ruleset.score(state.character.stats, action.check.ability)
+    dice = resolve_check(ruleset, "skill_check", action.check.ability, [Roller(score=score)],
+                         StreamRng(state), dc=action.check.dc)
     resolution = TurnResolution(
         action=NodeAction(id=action.id, label=action.label, description=action.narration),
         method="choose", dice=dice, from_node=scene_ref, node_id=scene_ref,

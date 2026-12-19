@@ -26,11 +26,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from galdr.core.dice import SkillCheckResult
 from galdr.core.state import GameState
 from galdr.pkg.expressions import ACTION, OUTCOME, STATE
 from galdr.pkg.schemas import Action, Effect, SceneFile
-from galdr.rules.context import Frame, LiveContext, RuleBook, TurnOutput, odds_permille
+from galdr.rules.checks import CheckResult
+from galdr.rules.context import Frame, LiveContext, RuleBook, TurnOutput
 from galdr.rules.effects import effect_name, outcome_effects, run
 
 if TYPE_CHECKING:
@@ -52,7 +52,7 @@ class Resolution:
         blocked: The node whose ``enter_when`` refused the turn, or empty.
     """
 
-    dice: SkillCheckResult | None
+    dice: CheckResult | None
     node_id: str
     output: TurnOutput = field(default_factory=TurnOutput)
     blocked: str = ""
@@ -156,10 +156,9 @@ class PackageRules:
         frame = Frame(ACTION)
         check = action.check
         if check is not None:
-            assert check.ability is not None and check.dc is not None
-            ctx.odds_permille = odds_permille(state, check.ability, check.dc)
-            dice = ctx.check(check.ability, check.dc)
-            listed = outcome_effects(action.outcomes, dice.narrative_quality, dice.success)
+            dice = ctx.check(check, frame)
+            ctx.odds_permille, ctx.band = dice.odds_permille, dice.band
+            listed = outcome_effects(action.outcomes, dice.tier, dice.success)
             frame = Frame(OUTCOME)
         target = self._top_goto(listed)
         if target is not None and target != node_id and not self.can_enter(state, target):

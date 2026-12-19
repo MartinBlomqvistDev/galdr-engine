@@ -10,13 +10,32 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
-from galdr.core.state import Ability, GameState
+from galdr.core.state import GameState
 from galdr.pkg.lang import LANG_ROOT
 from galdr.pkg.schemas import Sources
+from galdr.rules.rulesets import CLASSIC, load_ruleset
+
+
+def _classic_ability(name: str | None) -> str | None:
+    """An ability name format 1 uses: one ``galdr-classic`` declares."""
+    if name is not None and name not in load_ruleset(CLASSIC).abilities:
+        raise ValueError(f"{name!r} is not an ability of {CLASSIC}")
+    return name
+
+
+# A key of format 1's stat weights, checked where it stands.
+ClassicAbility = Annotated[str, AfterValidator(_classic_ability)]
 
 
 # ---------------------------------------------------------------------------
@@ -82,19 +101,21 @@ class Condition(BaseModel):
 
     An unknown type fails validation, so a typo in a scenario file raises
     at load time instead of silently making the action available. The same
-    holds for ``ability``, which must name one of the six abilities, and a
-    ``stat`` condition without one.
+    holds for ``ability``, which must name an ability of ``galdr-classic``,
+    and a ``stat`` condition without one.
     """
     model_config = ConfigDict(extra="forbid")
 
     type: ConditionType
     key: str = ""
     value: Any = True
-    ability: Ability | None = None
+    ability: str | None = None
     min: int | None = None
     max: int | None = None
     item_name: str = ""
     location: str = ""
+
+    _ability_is_classic = field_validator("ability")(_classic_ability)
 
     @model_validator(mode="after")
     def _stat_needs_ability(self) -> Condition:
@@ -107,7 +128,8 @@ class Condition(BaseModel):
             case "flag":
                 return state.narrative_flags.check(self.key, self.value)
             case "stat":
-                stat_val = getattr(state.character.stats, self.ability.value)
+                assert self.ability is not None
+                stat_val = load_ruleset(CLASSIC).score(state.character.stats, self.ability)
                 if self.min is not None and stat_val < self.min:
                     return False
                 if self.max is not None and stat_val > self.max:
@@ -298,7 +320,7 @@ class NodeAction(BaseModel):
     conditions: list[Condition] = Field(default_factory=list)
 
     # Optional skill check
-    skill_check: Ability | None = None
+    skill_check: str | None = None
     dc: int = 10
 
     # Where does this lead?
@@ -310,7 +332,9 @@ class NodeAction(BaseModel):
 
     # Diegetic character building: accumulated regardless of skill check outcome.
     # The choice reveals the tendency; the dice determine the result.
-    stat_weights: dict[Ability, float] = Field(default_factory=dict)
+    stat_weights: dict[ClassicAbility, float] = Field(default_factory=dict)
+
+    _check_is_classic = field_validator("skill_check")(_classic_ability)
 
     def is_available(self, state: GameState) -> bool:
         return all(c.evaluate(state) for c in self.conditions)

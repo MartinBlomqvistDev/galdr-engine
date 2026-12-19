@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, Field
 
 from galdr.pkg.lang import REGISTRY, Lang, load_lang
+from galdr.rules.rulesets import CLASSIC, load_ruleset
 
 if TYPE_CHECKING:
     from galdr.core.nodes import NarrativeNode, Scenario
@@ -59,10 +60,12 @@ SLOT_SEPARATOR = "\n\n"
 # The invariant left out when the game lets the narrator say numbers.
 NUMBERS_INVARIANT = "prompt.invariants.no_numbers"
 
-# The language keys of the engine's invariants and of the result tiers, in
-# the registry's order.
+# The language keys of the engine's invariants, in the registry's order.
 INVARIANT_KEYS: tuple[str, ...] = tuple(k for k in REGISTRY if k.startswith("prompt.invariants."))
-TIER_KEYS: tuple[str, ...] = tuple(k for k in REGISTRY if k.startswith("prompt.tiers."))
+
+
+def _classic_tiers() -> list[str]:
+    return load_ruleset(CLASSIC).tier_ids
 
 
 class PromptClass(IntEnum):
@@ -101,6 +104,8 @@ class GameDirection(BaseModel):
         rules: The game's rules for the narrator, in order.
         numbers_aloud: Whether the narrator may say numbers; when False the
             engine's invariant against numbers is part of the prompt.
+        tiers: The tiers of the game's ruleset, in its order, whose tone
+            the prompt gives; ``galdr-classic``'s for format 1.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -108,6 +113,7 @@ class GameDirection(BaseModel):
     identity: str = ""
     rules: list[str] = Field(default_factory=list)
     numbers_aloud: bool = False
+    tiers: list[str] = Field(default_factory=_classic_tiers)
 
 
 class CastDirection(BaseModel):
@@ -238,7 +244,8 @@ def stable_slots(lang: Lang, game: GameDirection) -> list[PromptSlot]:
         ))
     slots.append(PromptSlot(
         name="tiers", prompt_class=PromptClass.STABLE,
-        text=_join(_heading(lang, "tiers"), *(f"- {lang.text(key)}" for key in TIER_KEYS)),
+        text=_join(_heading(lang, "tiers"),
+                   *(f"- {lang.ruleset_word(f'prompt.tiers.{tier}')}" for tier in game.tiers)),
     ))
     return slots
 
@@ -305,8 +312,8 @@ def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang:
     if resolution.dice is None:
         lines.append(lang.text("prompt.outcome.no_roll"))
     else:
-        tier = lang.text(f"prompt.tiers.{resolution.dice.narrative_quality}")
-        ability = lang.text(f"prompt.abilities.{resolution.dice.ability.value}")
+        tier = lang.ruleset_word(f"prompt.tiers.{resolution.dice.tier}")
+        ability = lang.ruleset_word(f"prompt.abilities.{resolution.dice.ability}")
         lines.append(lang.text("prompt.outcome.rolled", ability=ability, tier=tier))
     if resolution.blocked:
         lines.append(lang.text("prompt.outcome.blocked"))
@@ -474,6 +481,7 @@ def package_direction(package: CompiledPackage) -> GameDirection:
         identity=game.direction.identity,
         rules=list(game.direction.rules),
         numbers_aloud=game.turn_policy.numbers_aloud,
+        tiers=load_ruleset(game.ruleset.use).tier_ids,
     )
 
 

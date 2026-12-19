@@ -1,0 +1,40 @@
+schema: galdr/checks@1
+die: 20
+advantage: true
+kinds:
+  # An ability check, with a skill when one applies; proficiency in the
+  # skill adds the proficiency bonus.
+  ability_check: {versus: dc, skill: optional}
+  # A saving throw; proficiency in the save adds the proficiency bonus.
+  saving_throw: {versus: dc, proficiency: save}
+  # Both sides roll; the higher total wins, and a tie leaves things as they were.
+  contest: {versus: opponent, skill: optional}
+  # Every member rolls; the group passes when at least half of them pass.
+  group_check: {versus: group, skill: optional}
+tiers:
+  - {id: pass, group: success, min_margin: 0}
+  - {id: fail, group: failure}
+# A contest's margin is the total minus the opponent's total.
+contest_tiers:
+  - {id: win, group: success, min_margin: 1}
+  - {id: tie, group: failure, min_margin: 0}
+  - {id: lose, group: failure}
+# A group check's margin is twice the members who passed minus the members.
+group_tiers:
+  - {id: group_pass, group: success, min_margin: 0}
+  - {id: group_fail, group: failure}
+naturals: {highest: pass, lowest: fail, option: naturals_on_checks, when: crit_tiers}
+odds_bands:
+  - {id: almost_certain, min_permille: 900}
+  - {id: good, min_permille: 700}
+  - {id: even, min_permille: 450}
+  - {id: hard, min_permille: 250}
+  - {id: slim, min_permille: 100}
+  - {id: almost_none, min_permille: 0}
+difficulty:
+  - {id: very_easy, dc: 5}
+  - {id: easy, dc: 10}
+  - {id: medium, dc: 15}
+  - {id: hard, dc: 20}
+  - {id: very_hard, dc: 25}
+  - {id: nearly_impossible, dc: 30}

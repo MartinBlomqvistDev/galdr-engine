@@ -100,6 +100,7 @@ from galdr.pkg.schemas import (
     SceneFile,
     StateFile,
 )
+from galdr.rules.rulesets import Ruleset
 
 __all__ = [
     "ACTION",
@@ -186,6 +187,7 @@ def declarations(
     cast: CastFile,
     scene_refs: list[str],
     reads: dict[str, StateFile],
+    ruleset: Ruleset | None = None,
 ) -> Declarations:
     """Everything an expression in this package can read.
 
@@ -195,6 +197,8 @@ def declarations(
         cast: Its ``cast.yaml``.
         scene_refs: Its scenes as ``evening/scene``.
         reads: The ``state.yaml`` of each package it reads, by id.
+        ruleset: The game's ruleset: its abilities, skills and odds bands
+            are the ids ``mod``, ``proficient`` and ``check.band`` read.
 
     Returns:
         The declarations.
@@ -204,7 +208,9 @@ def declarations(
         "scene.id": Decl(type=id_of("scene")),
         "scene.player_turns": Decl(type=INT, low=0),
         "check.odds_permille": Decl(type=INT, low=0, high=1000),
-        "check.band": Decl(type=enum_of((), "check.band")),
+        "check.band": Decl(type=enum_of(
+            tuple(ruleset.band_ids) if ruleset is not None else (), "check.band",
+        )),
         "party": Decl(type=list_of(actor)),
     }
     for name, flag in state.flags.items():
@@ -219,7 +225,11 @@ def declarations(
     pcs = tuple(party.pcs) if party is not None else ()
     return Declarations(
         variables=variables,
-        ids={"scene": tuple(sorted(scene_refs)), "cast": tuple(cast.members), "actor": pcs},
+        ids={
+            "scene": tuple(sorted(scene_refs)), "cast": tuple(cast.members), "actor": pcs,
+            "ability": tuple(ruleset.abilities) if ruleset is not None else (),
+            "skill": tuple(ruleset.skills) if ruleset is not None else (),
+        },
         fields={
             "actor": {"name": Decl(type=TEXT)},
             "cast": {"name": Decl(type=TEXT)},
@@ -548,6 +558,7 @@ def check_expressions(
     scenes: dict[str, tuple[str, SceneFile]],
     reads: dict[str, StateFile],
     words: TemplateWords | None = None,
+    ruleset: Ruleset | None = None,
 ) -> tuple[list[Site], list[PackageIssue]]:
     """Type-check every expression and template hole in a package.
 
@@ -561,12 +572,15 @@ def check_expressions(
         reads: The ``state.yaml`` of each package it reads, by id.
         words: The game's language package's words, which an enum hole
             needs; without them an enum hole is not checked for words.
+        ruleset: The game's ruleset, whose abilities, skills and odds bands
+            ``mod``, ``proficient`` and ``check.band`` read; None when it
+            does not load, which the compiler reports.
 
     Returns:
         Every checked expression with its place, and one issue per
         expression that does not check.
     """
-    decls = declarations(state, party, cast, list(scenes), reads)
+    decls = declarations(state, party, cast, list(scenes), reads, ruleset)
     walker = _Walker(decls, words)
     empty = SourceDoc(file="state.yaml", data=None)
     walker.game(docs["game.yaml"], game)

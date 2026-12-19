@@ -337,9 +337,9 @@ class _Migration:
         for ability, weight in action.stat_weights.items():
             tenths = round(weight * WEIGHT_SCALE)
             if abs(weight * WEIGHT_SCALE - tenths) > 1e-9:
-                self.stop(where, f"the weight {weight} for {ability.value} is not whole tenths")
+                self.stop(where, f"the weight {weight} for {ability} is not whole tenths")
                 continue
-            name = f"{WEIGHT_PREFIX}{ability.value}"
+            name = f"{WEIGHT_PREFIX}{ability}"
             if name not in self.weights:
                 self.weights.append(name)
             effects.append({"add": {f"counter.{name}": tenths}})
@@ -367,7 +367,7 @@ class _Migration:
             data["do"] = success + self._goto(node, action.target_node)
             return data
         failure = self._effects(where, action.failure_consequences) + weights
-        data["check"] = {"use": "skill_check", "ability": action.skill_check.value, "dc": action.dc}
+        data["check"] = {"use": "skill_check", "ability": action.skill_check, "dc": action.dc}
         data["outcomes"] = {
             "success": success + self._goto(node, action.target_node),
             "failure": failure + self._goto(node, action.failure_node),

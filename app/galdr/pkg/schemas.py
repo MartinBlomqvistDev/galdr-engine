@@ -1166,13 +1166,6 @@ class WeatherWords(StrictModel):
     )
 
 
-class OddsBand(StrictModel):
-    """A word for odds at or above a share, in thousandths."""
-
-    min_permille: int = Field(ge=0, le=1000, description="Lowest odds for this word, per mille.")
-    word: Text = Field(description="The word.")
-
-
 class Contradiction(StrictModel):
     """Word stems the outcome guards look for."""
 
@@ -1246,12 +1239,270 @@ class LangPackFile(StrictModel):
     matcher: Matcher = Field(description="The matcher's words.")
     sentence_split: SentenceSplit = Field(description="The sentence splitter's abbreviations.")
     prompt: PromptText = Field(description="The narrator prompt's fixed text.")
-    odds_bands: list[OddsBand] = Field(min_length=1, description="Odds as words, highest first.")
+    odds_bands: dict[Id, Text] = Field(
+        min_length=1,
+        description="The word for each odds band, by the band's id; the ruleset sets the bands' limits.",
+    )
     weather: WeatherWords = Field(description="The weather in words.")
     guards: Guards = Field(description="The output guards' words.")
     effects: dict[Id, Text] = Field(description="How each state change is reported, by kind.")
     errors: dict[Id, Text] = Field(description="Error messages a client shows, by code.")
     validator: dict[LangKey, Text] = Field(description="The validator's messages, by code.")
+
+
+# ---------------------------------------------------------------------------
+# Rulesets: packages/rulesets/<id>/
+# ---------------------------------------------------------------------------
+
+RulesetId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]*$")]
+
+
+class RulesetSource(StrictModel):
+    """The work a ruleset's rules come from, and what its license asks for."""
+
+    title: Text = Field(description="The source work.")
+    license: Text = Field(description="Its license, such as `CC-BY-4.0`.")
+    url: Text = Field(description="Where the source can be read.")
+    attribution: Text = Field(description="The attribution statement the license asks for.")
+    changes: list[Text] = Field(
+        default_factory=list, description="Where these rules differ from the source.",
+    )
+
+
+class RulesetOption(StrictModel):
+    """A choice a game makes in `game.yaml` under `ruleset.options`."""
+
+    values: list[Id] = Field(min_length=1, description="The values a game may choose.")
+    default: Id = Field(description="The value when the game chooses none.")
+    description: Text = Field(description="What the option changes.")
+
+    @model_validator(mode="after")
+    def _default_is_a_value(self) -> RulesetOption:
+        if self.default not in self.values:
+            raise ValueError(f"the default {self.default} is not one of the values")
+        return self
+
+
+class RulesetFile(StrictModel):
+    """`ruleset.yaml`: the ruleset's identity, source and options."""
+
+    schema_: Literal["galdr/ruleset@1"] = Field(alias="schema", description="Always `galdr/ruleset@1`.")
+    id: RulesetId = Field(description="The ruleset's id, the folder's name.")
+    version: Version = Field(description="The exact version a game names.")
+    title: Text = Field(description="The ruleset's name.")
+    source: RulesetSource | None = Field(
+        default=None,
+        description="The work the rules come from. A ruleset with a source needs `ATTRIBUTION.md`.",
+    )
+    options: dict[Id, RulesetOption] = Field(default_factory=dict, description="Options by id.")
+
+
+class ScoreRange(StrictModel):
+    """The values an ability score can have."""
+
+    min: int = Field(ge=0, description="The lowest score.")
+    max: int = Field(ge=1, description="The highest score.")
+    default: int = Field(description="A score before anything sets it.")
+
+    @model_validator(mode="after")
+    def _ordered(self) -> ScoreRange:
+        if not self.min <= self.default <= self.max:
+            raise ValueError("the scores need min <= default <= max")
+        return self
+
+
+class ScoreModifier(StrictModel):
+    """An ability's modifier: (score - base) // per, rounded down."""
+
+    base: int = Field(description="The score whose modifier is 0.")
+    per: int = Field(ge=1, description="Score points per point of modifier.")
+
+
+class Creation(StrictModel):
+    """How ability scores are crystallized from the weights of the actions taken."""
+
+    array: list[int] = Field(min_length=1, description="The scores, highest weight first.")
+    tie_break: Literal["first_letter", "declared"] = Field(
+        description=(
+            "How equal weights rank: `declared` in declaration order; `first_letter` by first "
+            "letter, earlier first, then in declaration order, as format 1 ranked them."
+        ),
+    )
+
+
+class AbilitiesFile(StrictModel):
+    """`abilities.yaml`: abilities, scores, modifiers, skills and proficiency."""
+
+    schema_: Literal["galdr/abilities@1"] = Field(
+        alias="schema", description="Always `galdr/abilities@1`.",
+    )
+    abilities: list[Id] = Field(min_length=1, description="The abilities, in declaration order.")
+    scores: ScoreRange = Field(description="The values a score can have.")
+    modifier: ScoreModifier = Field(description="How a score gives its modifier.")
+    skills: dict[Id, Id] = Field(default_factory=dict, description="Each skill's ability.")
+    proficiency: list[int] = Field(
+        default_factory=list, description="The proficiency bonus at levels 1, 2, and on.",
+    )
+    creation: Creation | None = Field(default=None, description="Crystallization, if any.")
+
+    @model_validator(mode="after")
+    def _consistent(self) -> AbilitiesFile:
+        if len(set(self.abilities)) != len(self.abilities):
+            raise ValueError("an ability is declared twice")
+        for skill, ability in self.skills.items():
+            if ability not in self.abilities:
+                raise ValueError(f"the skill {skill} names {ability}, which is no ability")
+        if self.creation is not None and len(self.creation.array) != len(self.abilities):
+            raise ValueError("the creation array needs one score per ability")
+        return self
+
+
+class Tier(StrictModel):
+    """An outcome tier: the first whose `min_margin` the margin reaches."""
+
+    id: Id = Field(description="The tier's id, as an outcome key.")
+    group: Literal["success", "failure"] = Field(description="The group the tier belongs to.")
+    min_margin: int | None = Field(
+        default=None, description="The lowest margin of the tier; the last tier has none.",
+    )
+
+
+def _tier_table(tiers: list[Tier], name: str) -> None:
+    for tier in tiers[:-1]:
+        if tier.min_margin is None:
+            raise ValueError(f"{name}: only the last tier takes every margin left")
+    if tiers and tiers[-1].min_margin is not None:
+        raise ValueError(f"{name}: the last tier takes every margin left, without min_margin")
+    margins = [t.min_margin for t in tiers[:-1]]
+    if margins != sorted(margins, reverse=True) or len(set(margins)) != len(margins):  # type: ignore[type-var]
+        raise ValueError(f"{name}: the margins must fall, highest first")
+
+
+class CheckKind(StrictModel):
+    """A kind of check a game's `check.use` names."""
+
+    versus: Literal["dc", "opponent", "group"] = Field(
+        description="Against a difficulty, against an opponent's roll, or a group's rolls.",
+    )
+    skill: Literal["none", "optional"] = Field(
+        default="none", description="Whether a check of this kind may name a skill.",
+    )
+    proficiency: Literal["skill", "save"] = Field(
+        default="skill",
+        description="What proficiency adds to: the check's skill, or the save in its ability.",
+    )
+
+
+class Naturals(StrictModel):
+    """Tiers a die's highest and lowest face decide, whatever the margin."""
+
+    highest: Id | None = Field(default=None, description="The tier of the highest face.")
+    lowest: Id | None = Field(default=None, description="The tier of the lowest face.")
+    option: Id | None = Field(
+        default=None, description="An option that turns them on; without one they always apply.",
+    )
+    when: Id | None = Field(default=None, description="The option's value that turns them on.")
+
+
+class OddsBandLimit(StrictModel):
+    """An odds band: odds at or above its share, in thousandths."""
+
+    id: Id = Field(description="The band's id; a language package gives its word.")
+    min_permille: int = Field(ge=0, le=1000, description="The lowest odds in the band.")
+
+
+class DifficultyStep(StrictModel):
+    """A named difficulty on the ruleset's scale."""
+
+    id: Id = Field(description="The difficulty's id.")
+    dc: int = Field(ge=1, description="Its difficulty class.")
+
+
+class ChecksFile(StrictModel):
+    """`checks.yaml`: check kinds, tiers, naturals, odds bands and difficulties."""
+
+    schema_: Literal["galdr/checks@1"] = Field(alias="schema", description="Always `galdr/checks@1`.")
+    die: int = Field(ge=2, description="The die a check rolls.")
+    advantage: bool = Field(description="Whether advantage and disadvantage exist.")
+    kinds: dict[Id, CheckKind] = Field(min_length=1, description="Check kinds by id.")
+    tiers: list[Tier] = Field(min_length=1, description="The tiers of a check against a difficulty.")
+    contest_tiers: list[Tier] = Field(
+        default_factory=list, description="The tiers of a contest, by total minus the opponent's.",
+    )
+    group_tiers: list[Tier] = Field(
+        default_factory=list,
+        description="The tiers of a group check, by twice the members who passed minus the members.",
+    )
+    naturals: Naturals | None = Field(default=None, description="Faces that decide the tier.")
+    odds_bands: list[OddsBandLimit] = Field(min_length=1, description="Odds bands, highest first.")
+    difficulty: list[DifficultyStep] = Field(
+        default_factory=list, description="The difficulty scale, easiest first.",
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> ChecksFile:
+        _tier_table(self.tiers, "tiers")
+        _tier_table(self.contest_tiers, "contest_tiers")
+        _tier_table(self.group_tiers, "group_tiers")
+        tiers = self.tiers + self.contest_tiers + self.group_tiers
+        ids = [t.id for t in tiers]
+        if len(set(ids)) != len(ids):
+            raise ValueError("tier ids are unique")
+        # An outcome key is a tier, else a group: a tier named after a group
+        # must be in it, as format 1's failure is.
+        for tier in tiers:
+            if tier.id in ("success", "failure") and tier.group != tier.id:
+                raise ValueError(f"the tier {tier.id} is named after a group, so it is in it")
+        versus = {kind.versus for kind in self.kinds.values()}
+        if "opponent" in versus and not self.contest_tiers:
+            raise ValueError("a contest kind needs contest_tiers")
+        if "group" in versus and not self.group_tiers:
+            raise ValueError("a group kind needs group_tiers")
+        if self.naturals is not None:
+            for tier in (self.naturals.highest, self.naturals.lowest):
+                if tier is not None and tier not in [t.id for t in self.tiers]:
+                    raise ValueError(f"naturals: {tier} is not one of the tiers")
+        limits = [band.min_permille for band in self.odds_bands]
+        if limits != sorted(limits, reverse=True) or limits[-1] != 0:
+            raise ValueError("odds_bands fall, highest first, down to a band at 0")
+        if len({band.id for band in self.odds_bands}) != len(self.odds_bands):
+            raise ValueError("an odds band id is declared twice")
+        return self
+
+
+class RulesetCaseExpect(StrictModel):
+    """What a case must give."""
+
+    tier: Id = Field(description="The tier.")
+    total: int | None = Field(default=None, description="The total, for one roller.")
+
+
+class RulesetCase(StrictModel):
+    """A check with fixed faces."""
+
+    kind: Id = Field(description="The check kind.")
+    ability: Id = Field(description="The ability.")
+    skill: Id | None = Field(default=None, description="The skill, if any.")
+    score: int | None = Field(default=None, description="The roller's score in the ability.")
+    scores: list[int] = Field(default_factory=list, description="A group's scores, one per member.")
+    proficient: bool = Field(default=False, description="Proficient in the skill or save.")
+    level: int = Field(default=1, ge=1, description="The roller's level, for proficiency.")
+    dc: int | None = Field(default=None, description="The difficulty.")
+    opponent: int | None = Field(default=None, description="A contest opponent's modifier.")
+    advantage: bool = Field(default=False, description="With advantage.")
+    disadvantage: bool = Field(default=False, description="With disadvantage.")
+    options: dict[Id, Id] = Field(default_factory=dict, description="Ruleset options.")
+    faces: list[int] = Field(min_length=1, description="The faces drawn, in order.")
+    expect: RulesetCaseExpect = Field(description="What the check must give.")
+
+
+class RulesetTestsFile(StrictModel):
+    """`tests/checks.yaml`: checks with fixed faces and their expected tier."""
+
+    schema_: Literal["galdr/ruleset-tests@1"] = Field(
+        alias="schema", description="Always `galdr/ruleset-tests@1`.",
+    )
+    cases: list[RulesetCase] = Field(min_length=1, description="The cases.")
 
 
 FILE_SCHEMAS: dict[str, type[StrictModel]] = {
@@ -1263,6 +1514,10 @@ FILE_SCHEMAS: dict[str, type[StrictModel]] = {
     "scene": SceneFile,
     "lang": LangOverrideFile,
     "lang-pack": LangPackFile,
+    "ruleset": RulesetFile,
+    "abilities": AbilitiesFile,
+    "checks": ChecksFile,
+    "ruleset-tests": RulesetTestsFile,
 }
 
 FILE_TITLES: dict[str, str] = {
@@ -1274,6 +1529,10 @@ FILE_TITLES: dict[str, str] = {
     "scene": "`scenes/<evening>/<scene>.yaml`",
     "lang": "`lang/<locale>.yaml` in a game",
     "lang-pack": "`packages/lang/<locale>/lang.yaml`",
+    "ruleset": "`packages/rulesets/<id>/ruleset.yaml`",
+    "abilities": "`packages/rulesets/<id>/abilities.yaml`",
+    "checks": "`packages/rulesets/<id>/checks.yaml`",
+    "ruleset-tests": "`packages/rulesets/<id>/tests/checks.yaml`",
 }
 
 

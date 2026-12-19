@@ -66,7 +66,7 @@ actions:
     narration: "Dörren öppnas."
     available_when: "flag.dorr == 'stangd' and speaker in party"
     check:
-      use: skill_check
+      use: ability_check
       ability: strength
       dc: 10
       advantage_when: "flag.tand"
@@ -164,12 +164,20 @@ def test_the_repo_packages_hold_the_expressions_they_are_known_to_hold():
     ]
 
 
+def _srd(package: Path) -> Path:
+    """The package under srd521, whose checks have advantage."""
+    game = package / "game.yaml"
+    text = game.read_text(encoding="utf-8")
+    game.write_text(text.replace("use: galdr-classic@1.0.0", "use: srd521@1.0.0"), encoding="utf-8")
+    return package
+
+
 def test_an_expression_in_every_place_checks_and_evaluates(tmp_path):
-    package = _package(tmp_path, "hamnen", {
+    package = _srd(_package(tmp_path, "hamnen", {
         "party.yaml": PARTY,
         "state.yaml": STATE,
         "scenes/kvall1/start.yaml": SCENE,
-    })
+    }))
     results = dict(_evaluate_all(package))
     assert len(expression_sites(package)) == 20
     assert results["counter.tillit >= 3"] is False

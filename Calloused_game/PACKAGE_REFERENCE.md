@@ -583,7 +583,7 @@ Effects that run when a condition holds after a turn.
 | `matcher` | [Matcher] | required | The matcher's words. |
 | `sentence_split` | [SentenceSplit] | required | The sentence splitter's abbreviations. |
 | `prompt` | [PromptText] | required | The narrator prompt's fixed text. |
-| `odds_bands` | list of [OddsBand] | required | Odds as words, highest first. |
+| `odds_bands` | map from id to text | required | The word for each odds band, by the band's id; the ruleset sets the bands' limits. |
 | `weather` | [WeatherWords] | required | The weather in words. |
 | `guards` | [Guards] | required | The output guards' words. |
 | `effects` | map from id to text | required | How each state change is reported, by kind. |
@@ -649,15 +649,6 @@ The offline matcher's words and the intent prompt.
 | `intent_examples` | text | required | An action's written examples in its menu line; left out when it has none. |
 | `intent_no_history` | text | required | The intent prompt's history when nothing has been said yet. |
 
-### OddsBand
-
-A word for odds at or above a share, in thousandths.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `min_permille` | whole number | required | Lowest odds for this word, per mille. |
-| `word` | text | required | The word. |
-
 ### PromptText
 
 The narrator prompt's fixed text in this language.
@@ -712,3 +703,193 @@ How the weather is put into words in this language.
 | `light_wind_ms` | whole number | required | From this wind, in m/s, the wind is light. |
 | `strong_wind_ms` | whole number | required | From this wind, in m/s, the wind is strong. |
 | `codes` | map from key to text | required | The words for each WMO weather code; a code not listed is unknown weather. |
+
+## `packages/rulesets/<id>/ruleset.yaml`
+
+### RulesetFile
+
+`ruleset.yaml`: the ruleset's identity, source and options.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/ruleset@1` | required | Always `galdr/ruleset@1`. |
+| `id` | text | required | The ruleset's id, the folder's name. |
+| `version` | text | required | The exact version a game names. |
+| `title` | text | required | The ruleset's name. |
+| `source` | [RulesetSource] | none | The work the rules come from. A ruleset with a source needs `ATTRIBUTION.md`. |
+| `options` | map from id to [RulesetOption] | empty | Options by id. |
+
+### RulesetOption
+
+A choice a game makes in `game.yaml` under `ruleset.options`.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `values` | list of id | required | The values a game may choose. |
+| `default` | id | required | The value when the game chooses none. |
+| `description` | text | required | What the option changes. |
+
+### RulesetSource
+
+The work a ruleset's rules come from, and what its license asks for.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `title` | text | required | The source work. |
+| `license` | text | required | Its license, such as `CC-BY-4.0`. |
+| `url` | text | required | Where the source can be read. |
+| `attribution` | text | required | The attribution statement the license asks for. |
+| `changes` | list of text | empty | Where these rules differ from the source. |
+
+## `packages/rulesets/<id>/abilities.yaml`
+
+### AbilitiesFile
+
+`abilities.yaml`: abilities, scores, modifiers, skills and proficiency.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/abilities@1` | required | Always `galdr/abilities@1`. |
+| `abilities` | list of id | required | The abilities, in declaration order. |
+| `scores` | [ScoreRange] | required | The values a score can have. |
+| `modifier` | [ScoreModifier] | required | How a score gives its modifier. |
+| `skills` | map from id to id | empty | Each skill's ability. |
+| `proficiency` | list of whole number | empty | The proficiency bonus at levels 1, 2, and on. |
+| `creation` | [Creation] | none | Crystallization, if any. |
+
+### Creation
+
+How ability scores are crystallized from the weights of the actions taken.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `array` | list of whole number | required | The scores, highest weight first. |
+| `tie_break` | `first_letter` or `declared` | required | How equal weights rank: `declared` in declaration order; `first_letter` by first letter, earlier first, then in declaration order, as format 1 ranked them. |
+
+### ScoreModifier
+
+An ability's modifier: (score - base) // per, rounded down.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `base` | whole number | required | The score whose modifier is 0. |
+| `per` | whole number | required | Score points per point of modifier. |
+
+### ScoreRange
+
+The values an ability score can have.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `min` | whole number | required | The lowest score. |
+| `max` | whole number | required | The highest score. |
+| `default` | whole number | required | A score before anything sets it. |
+
+## `packages/rulesets/<id>/checks.yaml`
+
+### ChecksFile
+
+`checks.yaml`: check kinds, tiers, naturals, odds bands and difficulties.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/checks@1` | required | Always `galdr/checks@1`. |
+| `die` | whole number | required | The die a check rolls. |
+| `advantage` | true or false | required | Whether advantage and disadvantage exist. |
+| `kinds` | map from id to [CheckKind] | required | Check kinds by id. |
+| `tiers` | list of [Tier] | required | The tiers of a check against a difficulty. |
+| `contest_tiers` | list of [Tier] | empty | The tiers of a contest, by total minus the opponent's. |
+| `group_tiers` | list of [Tier] | empty | The tiers of a group check, by twice the members who passed minus the members. |
+| `naturals` | [Naturals] | none | Faces that decide the tier. |
+| `odds_bands` | list of [OddsBandLimit] | required | Odds bands, highest first. |
+| `difficulty` | list of [DifficultyStep] | empty | The difficulty scale, easiest first. |
+
+### CheckKind
+
+A kind of check a game's `check.use` names.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `versus` | `dc` or `opponent` or `group` | required | Against a difficulty, against an opponent's roll, or a group's rolls. |
+| `skill` | `none` or `optional` | `none` | Whether a check of this kind may name a skill. |
+| `proficiency` | `skill` or `save` | `skill` | What proficiency adds to: the check's skill, or the save in its ability. |
+
+### DifficultyStep
+
+A named difficulty on the ruleset's scale.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | id | required | The difficulty's id. |
+| `dc` | whole number | required | Its difficulty class. |
+
+### Naturals
+
+Tiers a die's highest and lowest face decide, whatever the margin.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `highest` | id | none | The tier of the highest face. |
+| `lowest` | id | none | The tier of the lowest face. |
+| `option` | id | none | An option that turns them on; without one they always apply. |
+| `when` | id | none | The option's value that turns them on. |
+
+### OddsBandLimit
+
+An odds band: odds at or above its share, in thousandths.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | id | required | The band's id; a language package gives its word. |
+| `min_permille` | whole number | required | The lowest odds in the band. |
+
+### Tier
+
+An outcome tier: the first whose `min_margin` the margin reaches.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | id | required | The tier's id, as an outcome key. |
+| `group` | `success` or `failure` | required | The group the tier belongs to. |
+| `min_margin` | whole number | none | The lowest margin of the tier; the last tier has none. |
+
+## `packages/rulesets/<id>/tests/checks.yaml`
+
+### RulesetTestsFile
+
+`tests/checks.yaml`: checks with fixed faces and their expected tier.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/ruleset-tests@1` | required | Always `galdr/ruleset-tests@1`. |
+| `cases` | list of [RulesetCase] | required | The cases. |
+
+### RulesetCase
+
+A check with fixed faces.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `kind` | id | required | The check kind. |
+| `ability` | id | required | The ability. |
+| `skill` | id | none | The skill, if any. |
+| `score` | whole number | none | The roller's score in the ability. |
+| `scores` | list of whole number | empty | A group's scores, one per member. |
+| `proficient` | true or false | false | Proficient in the skill or save. |
+| `level` | whole number | `1` | The roller's level, for proficiency. |
+| `dc` | whole number | none | The difficulty. |
+| `opponent` | whole number | none | A contest opponent's modifier. |
+| `advantage` | true or false | false | With advantage. |
+| `disadvantage` | true or false | false | With disadvantage. |
+| `options` | map from id to id | empty | Ruleset options. |
+| `faces` | list of whole number | required | The faces drawn, in order. |
+| `expect` | [RulesetCaseExpect] | required | What the check must give. |
+
+### RulesetCaseExpect
+
+What a case must give.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `tier` | id | required | The tier. |
+| `total` | whole number | none | The total, for one roller. |

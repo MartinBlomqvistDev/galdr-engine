@@ -1,0 +1,24 @@
+schema: galdr/ruleset@1
+id: srd521
+version: 1.0.0
+title: SRD 5.2.1
+source:
+  title: System Reference Document 5.2.1
+  license: CC-BY-4.0
+  url: https://www.dndbeyond.com/srd
+  attribution: >-
+    This work includes material from the System Reference Document 5.2.1
+    ("SRD 5.2.1") by Wizards of the Coast LLC, available at
+    https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative
+    Commons Attribution 4.0 International License, available at
+    https://creativecommons.org/licenses/by/4.0/legalcode.
+  changes:
+    - A check names its outcome tiers, pass and fail, a contest's win, tie and lose, and a group check's group_pass and group_fail, so that a game can give each tier its own effects.
+    - The option naturals_on_checks set to crit_tiers makes a natural 20 pass and a natural 1 fail on every check; the SRD applies this to attack rolls only.
+# The options this version reads. The rest of the options in the plan's
+# section 5.1 come with the rules that read them.
+options:
+  naturals_on_checks:
+    values: [none, crit_tiers]
+    default: none
+    description: Whether a natural 20 and a natural 1 decide a check. The SRD says no.

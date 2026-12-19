@@ -75,12 +75,12 @@ from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
-from galdr.core.dice import SkillCheckResult
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import format1_counter
 from galdr.core.state import GameState, InventoryItem
 from galdr.core.turn import InputEvent, TurnResult
 from galdr.pkg.game import Game, load_game
+from galdr.rules.checks import CheckResult
 from galdr.services.mock_service import MockAIService
 
 APP_DIR = Path(__file__).resolve().parents[2]
@@ -232,7 +232,7 @@ def _prompt_sha256(engine: GaldrEngine, state: GameState) -> str:
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
 
 
-def _dice_record(result: SkillCheckResult | None) -> dict[str, Any] | None:
+def _dice_record(result: CheckResult | None) -> dict[str, Any] | None:
     """Reduce a skill check to the fields the golden journal pins.
 
     Args:
@@ -244,16 +244,16 @@ def _dice_record(result: SkillCheckResult | None) -> dict[str, Any] | None:
     if result is None:
         return None
     return {
-        "ability": result.ability.value,
+        "ability": result.ability,
         "dc": result.dc,
-        "faces": list(result.roll.rolls),
-        "modifier": result.ability_modifier,
+        "faces": list(result.faces),
+        "modifier": result.modifier,
         "total": result.total,
         "margin": result.margin,
-        "tier": result.narrative_quality,
+        "tier": result.tier,
         "success": result.success,
-        "natural_20": result.critical_success,
-        "natural_1": result.critical_failure,
+        "natural_20": result.natural == "highest",
+        "natural_1": result.natural == "lowest",
     }
 
 
@@ -280,7 +280,7 @@ def _snapshot(state: GameState) -> dict[str, Any]:
         "time_of_day": state.world.time_of_day,
         "weather": state.world.weather,
     }
-    for ability, score in char.stats.model_dump().items():
+    for ability, score in char.stats.items():
         flat[f"stats.{ability}"] = score
     for stat, weight in char.stat_accumulator.items():
         flat[f"stat_accumulator.{stat}"] = weight

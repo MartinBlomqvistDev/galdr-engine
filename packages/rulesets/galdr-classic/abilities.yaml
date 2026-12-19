@@ -1,0 +1,11 @@
+schema: galdr/abilities@1
+# Declaration order is the order scores are listed and, after first
+# letter, the order equal weights are ranked in at crystallization.
+abilities: [strength, dexterity, constitution, intelligence, wisdom, charisma]
+scores: {min: 1, max: 20, default: 10}
+modifier: {base: 10, per: 2}
+creation:
+  array: [15, 14, 13, 12, 10, 8]
+  # Equal weights rank by first letter, earlier first, then by declaration
+  # order: constitution before charisma.
+  tie_break: first_letter

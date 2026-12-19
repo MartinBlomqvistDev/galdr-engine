@@ -136,8 +136,8 @@ def describe(result: TurnResult, lang: Lang) -> str:
             dice = resolution.dice
             parts.append(lang.text(
                 "engine_lines.play_check",
-                ability=lang.text(f"prompt.abilities.{dice.ability.value}"),
-                tier=lang.text(f"engine_lines.play_tier_{dice.narrative_quality}"),
+                ability=lang.ruleset_word(f"prompt.abilities.{dice.ability}"),
+                tier=lang.ruleset_word(f"engine_lines.play_tier_{dice.tier}"),
             ))
     if result.path:
         parts.append(lang.text("engine_lines.play_path", path=" > ".join(result.path)))

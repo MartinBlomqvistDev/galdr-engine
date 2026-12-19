@@ -1,0 +1,29 @@
+schema: galdr/checks@1
+die: 20
+advantage: false
+kinds:
+  skill_check: {versus: dc}
+# The first tier whose min_margin the margin (total minus difficulty)
+# reaches; the last tier takes every margin below.
+tiers:
+  - {id: spectacular, group: success, min_margin: 10}
+  - {id: solid, group: success, min_margin: 5}
+  - {id: narrow, group: success, min_margin: 0}
+  - {id: failure, group: failure, min_margin: -10}
+  - {id: disaster, group: failure}
+# A natural 20 and a natural 1 decide every roll, whatever the margin.
+naturals: {highest: spectacular, lowest: disaster}
+odds_bands:
+  - {id: almost_certain, min_permille: 900}
+  - {id: good, min_permille: 700}
+  - {id: even, min_permille: 450}
+  - {id: hard, min_permille: 250}
+  - {id: slim, min_permille: 100}
+  - {id: almost_none, min_permille: 0}
+difficulty:
+  - {id: easy, dc: 8}
+  - {id: standard, dc: 10}
+  - {id: moderate, dc: 12}
+  - {id: hard, dc: 14}
+  - {id: very_hard, dc: 16}
+  - {id: extreme, dc: 18}
