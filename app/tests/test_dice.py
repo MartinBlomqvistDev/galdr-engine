@@ -15,7 +15,13 @@ from galdr.core import saves
 from galdr.core.state import GameState
 from galdr.rules.checks import CheckError, Roller, check_odds, resolve_check
 from galdr.rules.rng import ForcedRng, KeyedRng, RngError, StreamRng, keyed_face, session_rng
-from galdr.rules.rulesets import CLASSIC, RULESET_ROOT, load_ruleset, ruleset_cases
+from galdr.rules.rulesets import (
+    CLASSIC,
+    RULESET_ROOT,
+    fill_ruleset_text,
+    load_ruleset,
+    ruleset_cases,
+)
 
 SRD = "srd521@1.0.0"
 ABILITIES = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
@@ -259,3 +265,16 @@ def test_seed_survives_serialisation():
     restored = GameState.model_validate_json(state.model_dump_json())
     assert restored.rng_seed == 7
     assert restored.rng.random() == GameState(rng_seed=7).rng.random()
+
+
+RULESET_DOCS = (RULESET_ROOT.parents[1] / "Calloused_game" / "SCENARIO_AUTHORING_GUIDE.md",
+                RULESET_ROOT.parents[1] / "app" / "ARCHITECTURE.md")
+
+
+@pytest.mark.parametrize("path", RULESET_DOCS, ids=lambda p: p.name)
+def test_the_tier_and_difficulty_text_is_generated_from_the_ruleset(path):
+    text = path.read_text(encoding="utf-8")
+    assert "<!-- ruleset galdr-classic@1.0.0 tiers -->" in text
+    assert fill_ruleset_text(text) == text, (
+        f"{path.name} is out of date: write it again with galdr.rules.rulesets.fill_ruleset_text"
+    )

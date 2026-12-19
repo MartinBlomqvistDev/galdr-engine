@@ -12,7 +12,7 @@ enum value or an id where the other side of a comparison, a branch or an
 argument is an enum or an id; then it must be one of the declared values or
 ids. ``none`` is the id that names nothing, as an actor flag nobody holds.
 In an id position, a bare name that is a declared id of that kind is that
-id, as the ability in ``mod(actor, wisdom)``.
+id, as the ability in ``mod(actor, <ability>)``.
 
 Names (plan, section 4.5, gap 12):
 
@@ -367,7 +367,7 @@ _ACTOR = id_of("actor")
 
 # The whitelist (plan, section 4.5). A parameter is a type, or one of the
 # markers "ints" (two or more whole numbers) and "sized" (a list or text).
-# `mod` is an ability modifier, as in `mod(actor, wisdom)`; the remainder of
+# `mod` is an ability modifier, as in `mod(actor, <ability>)`; the remainder of
 # a division is `%`. The functions after `len` read the session through the
 # evaluator's world.
 FUNCTIONS: dict[str, tuple[tuple[GelType, ...] | str, GelType]] = {

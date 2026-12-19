@@ -1,4 +1,4 @@
-"""The boundary between engine and game: no game's id or role names in ``app/galdr``.
+"""The boundary between engine and game: no game's id, role or ability names in ``app/galdr``.
 
 A game is data. The engine code under ``app/galdr`` names no game and no
 character, so that a new game needs no engine change. The one exception is
@@ -13,8 +13,12 @@ name and cast names other than the narrator's, every format 1 scenario's id
 and speaking characters, and evening 1 of Fröväktarna when
 ``GALDR_EXTRA_PACKAGES`` points at it. Two names no file declares are added:
 the role Lo, a character of CALLOUSED who never speaks with her own voice,
-and Fröväktarna, the game evening 1 belongs to. The test is sharpened with
-ability names once rulesets are packages.
+and Fröväktarna, the game evening 1 belongs to.
+
+Nor does the engine name an ability: the abilities are the rulesets', so
+every ability every package in ``packages/rulesets`` declares is matched
+as a whole word in any case. A word that only contains one, such as
+``signal_strength``, is not.
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ ENGINE = APP / "galdr"
 LEGACY_COMPOSER = ENGINE / "regi" / "legacy_calloused.py"
 LEGACY_MODULE = "legacy_calloused"
 PACKAGE_ROOTS = (ROOT / "packages" / "games", APP / "tests" / "fixtures" / "packages")
+RULESET_ROOT = ROOT / "packages" / "rulesets"
 UNDECLARED_ROLES = ("Lo",)
 UNDECLARED_GAMES = ("frovaktarna", "fröväktarna")
 
@@ -92,6 +97,36 @@ def test_no_game_id_or_role_name_in_the_engine_outside_the_legacy_composer():
         and (hits := _hits(path.read_text(encoding="utf-8"), games, roles))
     }
     assert offenders == {}
+
+
+def _abilities() -> set[str]:
+    """Every ability any ruleset package declares."""
+    return {
+        str(name)
+        for path in RULESET_ROOT.glob("*/abilities.yaml")
+        for name in load_yaml_file(path, "abilities.yaml").data["abilities"]
+    }
+
+
+def _ability_hits(text: str, abilities: set[str]) -> list[str]:
+    return sorted(a for a in abilities if re.search(rf"\b{re.escape(a)}\b", text, re.IGNORECASE))
+
+
+def test_no_ability_name_in_the_engine():
+    abilities = _abilities()
+    assert {"strength", "wisdom", "charisma"} <= abilities
+    offenders = {
+        path.relative_to(APP).as_posix(): hits
+        for path in sorted(ENGINE.rglob("*.py"))
+        if (hits := _ability_hits(path.read_text(encoding="utf-8"), abilities))
+    }
+    assert offenders == {}
+
+
+def test_the_boundary_test_finds_an_ability():
+    abilities = _abilities()
+    assert _ability_hits("# roll Wisdom here", abilities) == ["wisdom"]
+    assert _ability_hits("signal_strength = 3", abilities) == []
 
 
 def test_the_boundary_test_finds_a_name():

@@ -91,7 +91,7 @@ class Condition(BaseModel):
 
     Types (set via the "type" field in JSON):
     - flag:      check a narrative flag    {"type": "flag", "key": "met_elder", "value": true}
-    - stat:      check an ability score    {"type": "stat", "ability": "charisma", "min": 14}
+    - stat:      check an ability score    {"type": "stat", "ability": "<ability>", "min": 14}
     - item:      check inventory           {"type": "item", "item_name": "nyckel"}
     - visited:   check location history   {"type": "visited", "location": "torget"}
     - turn:      player turns in this node {"type": "turn", "min": 5, "max": 8}

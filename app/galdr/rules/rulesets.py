@@ -8,10 +8,17 @@ ability, skill or tier name of its own: every one comes from here.
 
 ``galdr-classic`` is the engine's own rules since format 1, and every format 1
 scenario plays under it. ``srd521`` holds the checks of the SRD 5.2.1.
+
+The documents that describe a ruleset's tiers and difficulty scale do not
+repeat them by hand: ``fill_ruleset_text`` writes them between the markers
+``<!-- ruleset <id@version> <part> -->`` and ``<!-- /ruleset -->``, where
+the part is ``tiers`` (a list, one tier per line) or ``difficulty`` (one
+line), and a test keeps the documents current.
 """
 
 from __future__ import annotations
 
+import re
 from functools import cache
 from pathlib import Path
 
@@ -25,7 +32,8 @@ from galdr.pkg.schemas import (
     Tier,
 )
 
-__all__ = ["CLASSIC", "RULESET_ROOT", "Ruleset", "load_ruleset"]
+__all__ = ["CLASSIC", "RULESET_ROOT", "Ruleset", "fill_ruleset_text", "load_ruleset",
+           "ruleset_markdown"]
 
 RULESET_ROOT = Path(__file__).resolve().parents[3] / "packages" / "rulesets"
 
@@ -224,3 +232,80 @@ def ruleset_cases(ruleset: Ruleset) -> RulesetTestsFile:
     path = ruleset.folder / "tests" / "checks.yaml"
     return validate_doc(load_yaml_file(path, f"rulesets/{ruleset.info.id}/tests/checks.yaml"),
                         RulesetTestsFile)
+
+
+def _margins(tiers: list[Tier]) -> list[str]:
+    """Each tier's margins in words: from its limit up to the one above it."""
+    words = []
+    above: int | None = None
+    for tier in tiers:
+        low = tier.min_margin
+        if above is None:
+            words.append(f"a margin of {low} or more" if low is not None else "any margin")
+        elif low is None:
+            words.append(f"a margin below {above}")
+        elif low == above - 1:
+            words.append(f"a margin of {low}")
+        else:
+            words.append(f"a margin of {low} to {above - 1}")
+        above = low
+    return words
+
+
+def ruleset_markdown(ruleset: Ruleset, part: str) -> str:
+    """A ruleset's tiers or difficulty scale as Markdown.
+
+    Args:
+        ruleset: The ruleset.
+        part: ``tiers`` for one line per tier of the main table, with its
+            group, the natural face that decides it and its margins;
+            ``difficulty`` for the scale on one line.
+
+    Returns:
+        The text, without the markers.
+
+    Raises:
+        ValueError: The part is neither.
+    """
+    checks = ruleset.checks
+    if part == "difficulty":
+        return ", ".join(f"{step.dc} {step.id.replace('_', ' ')}" for step in checks.difficulty)
+    if part != "tiers":
+        raise ValueError(f"a ruleset text is tiers or difficulty, not {part}")
+    naturals = checks.naturals
+    when = ""
+    if naturals is not None and naturals.option is not None:
+        when = f" when `{naturals.option}` is `{naturals.when}`"
+    lines = []
+    for tier, margin in zip(checks.tiers, _margins(checks.tiers), strict=True):
+        natural = ""
+        if naturals is not None and tier.id == naturals.highest:
+            natural = f"a natural {checks.die}{when}, or "
+        elif naturals is not None and tier.id == naturals.lowest:
+            natural = f"a natural 1{when}, or "
+        lines.append(f"- `{tier.id}` ({tier.group}): {natural}{margin}")
+    return "\n".join(lines)
+
+
+_MARKER = re.compile(r"<!-- ruleset (\S+) (\w+) -->(.*?)<!-- /ruleset -->", re.DOTALL)
+
+
+def fill_ruleset_text(text: str) -> str:
+    """Write each marked ruleset text from its ruleset.
+
+    Args:
+        text: A Markdown document.
+
+    Returns:
+        The document with the text between each pair of markers generated
+        anew: a list on lines of its own, a scale on the marker's line.
+    """
+
+    def fill(match: re.Match[str]) -> str:
+        ref, part = match.group(1), match.group(2)
+        body = ruleset_markdown(load_ruleset(ref), part)
+        if part == "tiers":
+            body = f"\n{body}\n"
+        return f"<!-- ruleset {ref} {part} -->{body}<!-- /ruleset -->"
+
+    return _MARKER.sub(fill, text)

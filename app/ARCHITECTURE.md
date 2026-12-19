@@ -34,7 +34,7 @@ Three patterns keep the pipeline before narration lean and testable. In the May 
 ### 3. Strict State Machines
 `GameState` is a Pydantic v2 model with `extra="forbid"` and `validate_assignment=True`. 
 - Every mutation is validated at write time.
-- The state is the single source of truth for a session. It serialises to JSON, a checkpoint restores it, and its dice restart from the session's seed.
+- The state is the single source of truth for a session. It serialises to JSON, a checkpoint restores it, and its dice go on from where the save left them.
 
 ---
 
@@ -104,9 +104,20 @@ A game package is a folder of YAML files that `galdr validate` checks and compil
 
 ## Skill checks and narrative quality
 
-`dice.py` implements D&D 5e-style resolution: d20 + ability modifier vs difficulty class. Results map to five narrative tiers: *spectacular*, *solid*, *narrow*, *failure*, *disaster*. These tiers go into the prompt as directorial language. The legacy composer, which only CALLOUSED uses, adds the roll's total and the DC; the composer gives the tier in words only.
+A check resolves under the game's ruleset (`galdr/rules/checks.py`): a d20 plus the ability modifier, and the proficiency bonus where the ruleset gives one, against a difficulty class. The ruleset is data in `packages/rulesets/` (`galdr/rules/rulesets.py`), so the engine holds no ability or tier name of its own. Under `galdr-classic`, the rules format 1 has always played, the tiers are:
+<!-- ruleset galdr-classic@1.0.0 tiers -->
+- `spectacular` (success): a natural 20, or a margin of 10 or more
+- `solid` (success): a margin of 5 to 9
+- `narrow` (success): a margin of 0 to 4
+- `failure` (failure): a margin of -10 to -1
+- `disaster` (failure): a natural 1, or a margin below -10
+<!-- /ruleset -->
 
-Natural 20 and natural 1 are treated as special cases regardless of modifiers. A natural 20 from a character with -3 charisma still produces a spectacular outcome: the dice gods intervened. This is a deliberate theatrical choice.
+`srd521` holds the checks of the SRD 5.2.1: pass or fail, saving throws, skills with proficiency, advantage and disadvantage, contests and group checks, and a natural 20 or 1 decides nothing unless the game sets `naturals_on_checks: crit_tiers`. The tiers go into the prompt as directorial language. The legacy composer, which only CALLOUSED uses, adds the roll's total and the DC; the composer gives the tier in words only.
+
+Under `galdr-classic` a natural 20 and a natural 1 decide the tier whatever the modifiers. A natural 20 from a character with a modifier of -3 still produces a spectacular outcome: the dice gods intervened. This is a deliberate theatrical choice.
+
+Every die comes through one random number port (`galdr/rules/rng.py`). `keyed` dice derive each face from a hash of the session's seed and the draw's place in the session, so a check with advantage shows the same first die as without it; `stream` dice draw from the session's random generator, as format 1 always has. A save keeps the draw count and the generator's state, so a resumed session does not roll its first dice again.
 
 ---
 
