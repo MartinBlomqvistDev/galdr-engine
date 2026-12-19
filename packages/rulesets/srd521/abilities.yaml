@@ -24,5 +24,6 @@ skills:
 # The proficiency bonus at levels 1 to 20.
 proficiency: [2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6]
 creation:
+  id: standard_array
   array: [15, 14, 13, 12, 10, 8]
   tie_break: declared

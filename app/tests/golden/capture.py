@@ -269,7 +269,7 @@ def _snapshot(state: GameState) -> dict[str, Any]:
     Returns:
         A flat dict from dotted key to value.
     """
-    char = state.character
+    char = state.pc()
     flat: dict[str, Any] = {
         "node": state.current_node_id,
         "hp": char.hp,
@@ -498,7 +498,7 @@ def _variant_state(engine: GaldrEngine, node_id: str, overrides: dict[str, Any])
     """
     state = engine.create_session(CHARACTER_NAME, rng_seed=0)
     state.current_node_id = node_id
-    char = state.character
+    char = state.pc()
     for name in ("pressure", "lo_trust"):
         if name in overrides:
             state.variables[f"counter.{name}"] = overrides[name]

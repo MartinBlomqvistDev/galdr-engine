@@ -192,7 +192,7 @@ def test_the_migrated_package_is_the_same_scenario_for_the_engine(tmp_path):
         for _ in range(3):
             turns.append(await engine.process_turn(state.session_id, InputEvent.choose("wait")))
         trace = [(t.path, t.effects, t.available_actions, t.checkpoint) for t in turns]
-        char = state.character
+        char = state.pc()
         end = {
             "counters": (
                 format1_counter(state, "pressure"), format1_counter(state, "lo_trust"), char.hp

@@ -252,7 +252,7 @@ def _rolled_turn(package, scene_ref: str, action_id: str, seed: int):
     action = next(a for a in package.scenes[scene_ref].actions if a.id == action_id)
     state = GameState(rng_seed=seed)
     ruleset = load_ruleset(CLASSIC)
-    score = ruleset.score(state.character.stats, action.check.ability)
+    score = ruleset.score(state.pc().stats, action.check.ability)
     dice = resolve_check(ruleset, "skill_check", action.check.ability, [Roller(score=score)],
                          StreamRng(state), dc=action.check.dc)
     resolution = TurnResolution(

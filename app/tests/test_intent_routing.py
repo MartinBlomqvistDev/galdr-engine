@@ -162,7 +162,7 @@ def test_the_intent_prompt_comes_from_the_language_package():
     state.record_dialog("Lo", "Quiet.\nIt hears you.", node_id="the_dark")
     asyncio.run(engine.process_input(state.session_id, "I ram it"))
     available = engine.scenario.nodes["the_dark"].get_available_actions(state)
-    name = state.character.name
+    name = state.pc().name
     assert intent.calls[0] == [{"role": "user", "content": (
         "You help a voice-driven game understand what a player means.\n"
         f"Speaker: {name}\n"
@@ -216,7 +216,7 @@ def test_an_earlier_player_line_is_not_put_on_the_seat_speaking_now():
     state.record_dialog("player", "hello?", node_id="the_dark")
     asyncio.run(engine.process_turn(state.session_id, InputEvent(text="I ram it", seat="Ines")))
     prompt = intent.calls[0][0]["content"]
-    assert f'\n{state.character.name}: "hello?"\n' in prompt
+    assert f'\n{state.pc().name}: "hello?"\n' in prompt
     assert 'Ines: "hello?"' not in prompt
 
 

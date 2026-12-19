@@ -55,6 +55,7 @@ from galdr.expr.typecheck import (
 from galdr.guardrails.filter import ContentFilter
 from galdr.pkg.expressions import Local, declarations, local_scope
 from galdr.pkg.schemas import Check, CheckArgs
+from galdr.rules.actors import target_actor
 from galdr.rules.checks import CheckResult, Roller, resolve_check
 from galdr.rules.rng import session_rng
 from galdr.rules.rulesets import load_ruleset
@@ -283,7 +284,7 @@ class LiveContext:
         """A declared variable or a context name, as GEL reads it."""
         namespace = path.partition(".")[0]
         if namespace in ("flag", "counter"):
-            value = self.book.store.read(self.state, path)
+            value = self.book.store.read(self.state, path, self.speaker)
             if value is UNSET:
                 raise ExprError("expr.unset", f"{path} has no value yet: nothing has set it.")
             return value
@@ -341,7 +342,7 @@ class LiveContext:
 
     def get(self, name: str) -> Any:
         """The value of a declared variable, or ``UNSET``."""
-        return self.book.store.read(self.state, name)
+        return self.book.store.read(self.state, name, self.speaker)
 
     def roll(self, dice: Dice, key: str) -> tuple[int, list[int]]:
         """Roll dice through the game's random number port; ``key`` names the purpose."""
@@ -353,7 +354,7 @@ class LiveContext:
     def check(self, args: CheckArgs | Check, frame: Frame) -> CheckResult:
         """Resolve a check under the game's ruleset.
 
-        The player character's score in the ability rolls; ``advantage_when``
+        The speaking player character's score in the ability rolls; ``advantage_when``
         and ``disadvantage_when`` are read where the check stands.
 
         Args:
@@ -369,7 +370,8 @@ class LiveContext:
             and self.holds(args.advantage_when, frame)
         disadvantage = isinstance(args, Check) and args.disadvantage_when is not None \
             and self.holds(args.disadvantage_when, frame)
-        roller = Roller(score=book.ruleset.score(self.state.character.stats, args.ability))
+        roller = Roller(score=book.ruleset.score(self.state.party[self.acting()].stats,
+                                                 args.ability))
         result = resolve_check(
             book.ruleset, args.use, args.ability, [roller],
             session_rng(self.state, book.compiled.game.dice),
@@ -378,6 +380,15 @@ class LiveContext:
         )
         self.output.checks.append(result)
         return result
+
+    def acting(self, selector: Any = None) -> str:
+        """The actor id a target selector names this turn; ``speaker`` when None.
+
+        Raises:
+            ActorError: It names no player character, or the turn has no
+                speaker and the party has more than one.
+        """
+        return target_actor(self.state, None if selector is None else str(selector), self.speaker)
 
     def apply(self, effects: Sequence[Effect], frame: Frame) -> None:
         """Run effects through the interpreter."""

@@ -16,6 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 if TYPE_CHECKING:
     from galdr.rules.rulesets import Ruleset
 
+# The actor id of the one player character of a game without ``party.yaml``,
+# format 1 included.
+PARTY_OF_ONE = "pc"
+
 
 class InventoryItem(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
@@ -143,7 +147,9 @@ class GameState(BaseModel):
     created_at: datetime = Field(default_factory=datetime.now)
     updated_at: datetime = Field(default_factory=datetime.now)
 
-    character: Character = Field(default_factory=Character)
+    # The player characters by actor id: a package's from ``party.yaml``,
+    # else one, ``PARTY_OF_ONE``; ``galdr.rules.actors`` builds them.
+    party: dict[str, Character] = Field(default_factory=lambda: {PARTY_OF_ONE: Character()})
     world: WorldState = Field(default_factory=WorldState)
 
     current_node_id: str = "start"
@@ -179,20 +185,42 @@ class GameState(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _counters_off_the_character(cls, data: Any) -> Any:
-        """Move the counters an older save keeps on the character into ``variables``.
+        """Read an older save, which kept one character.
 
-        Saves written before the counters left the character hold
-        ``pressure`` and ``lo_trust`` there; a value already in ``variables``
-        wins.
+        Saves written before the party held the character as ``character``;
+        it becomes the party's one player character. Saves written before
+        the counters left the character hold ``pressure`` and ``lo_trust``
+        there; a value already in ``variables`` wins.
         """
         if not isinstance(data, dict) or not isinstance(data.get("character"), dict):
             return data
-        character = dict(data["character"])
+        data = dict(data)
+        character = dict(data.pop("character"))
         variables = dict(data.get("variables") or {})
         for name in ("pressure", "lo_trust"):
             if name in character:
                 variables.setdefault(f"counter.{name}", character.pop(name))
-        return {**data, "character": character, "variables": variables}
+        data.setdefault("party", {PARTY_OF_ONE: character})
+        return {**data, "variables": variables}
+
+    def pc(self, actor: str | None = None) -> Character:
+        """A player character: the one an actor id names, else the party's only one.
+
+        Args:
+            actor: The actor id; None for a party of one.
+
+        Returns:
+            The character.
+
+        Raises:
+            KeyError: No player character has that id, or no id was given
+                and the party has more than one.
+        """
+        if actor is not None:
+            return self.party[actor]
+        if len(self.party) != 1:
+            raise KeyError(f"a party of {len(self.party)} needs an actor id")
+        return next(iter(self.party.values()))
 
     @property
     def rng(self) -> random.Random:

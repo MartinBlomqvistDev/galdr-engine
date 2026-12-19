@@ -97,59 +97,60 @@ class StoreError(Exception):
 class _Slot:
     """Where one variable is kept: how it is read and written on a session."""
 
-    read: Callable[[GameState], Any]
-    write: Callable[[GameState, Any], None]
+    read: Callable[[GameState, str | None], Any]
+    write: Callable[[GameState, Any, str | None], None]
 
 
 def _flag_slot(name: str) -> _Slot:
-    def read(state: GameState) -> Any:
+    def read(state: GameState, actor: str | None) -> Any:
         return state.narrative_flags.flags.get(name, UNSET)
 
-    def write(state: GameState, value: Any) -> None:
+    def write(state: GameState, value: Any, actor: str | None) -> None:
         state.narrative_flags.set_flag(name, value)
 
     return _Slot(read, write)
 
 
 def _variable_slot(path: str) -> _Slot:
-    def read(state: GameState) -> Any:
+    def read(state: GameState, actor: str | None) -> Any:
         return state.variables.get(path, UNSET)
 
-    def write(state: GameState, value: Any) -> None:
+    def write(state: GameState, value: Any, actor: str | None) -> None:
         state.variables[path] = value
 
     return _Slot(read, write)
 
 
 def _time_slot() -> _Slot:
-    def write(state: GameState, value: Any) -> None:
+    def write(state: GameState, value: Any, actor: str | None) -> None:
         state.world.time_of_day = value
 
-    return _Slot(lambda state: state.world.time_of_day, write)
+    return _Slot(lambda state, actor: state.world.time_of_day, write)
 
 
 def _weight_slot(ability: str) -> _Slot:
-    def read(state: GameState) -> int:
-        return round(state.character.stat_accumulator.get(ability, 0.0) * WEIGHT_SCALE)
+    # A weight is the acting player character's: the one who spoke.
+    def read(state: GameState, actor: str | None) -> int:
+        return round(state.pc(actor).stat_accumulator.get(ability, 0.0) * WEIGHT_SCALE)
 
-    def write(state: GameState, value: Any) -> None:
+    def write(state: GameState, value: Any, actor: str | None) -> None:
         # Added as today's float, so the accumulator holds what format 1 adds;
         # nothing is written when nothing changes, as format 1 adds no key.
-        change = value - read(state)
+        change = value - read(state, actor)
         if change:
-            accumulator = state.character.stat_accumulator
+            accumulator = state.pc(actor).stat_accumulator
             accumulator[ability] = accumulator.get(ability, 0.0) + change / WEIGHT_SCALE
 
     return _Slot(read, write)
 
 
 def _visit_slot(location: str, label: str) -> _Slot:
-    def read(state: GameState) -> int:
+    def read(state: GameState, actor: str | None) -> int:
         place = state.world.locations.get(location)
         return place.visit_count if place is not None else 0
 
-    def write(state: GameState, value: Any) -> None:
-        for _ in range(value - read(state)):
+    def write(state: GameState, value: Any, actor: str | None) -> None:
+        for _ in range(value - read(state, actor)):
             state.visit_location(location, label)
 
     return _Slot(read, write)
@@ -178,6 +179,7 @@ class StateStore:
         self._flags: dict[str, Flag] = {f"flag.{n}": f for n, f in state.flags.items()}
         self._counters: dict[str, Counter] = {f"counter.{n}": c for n, c in state.counters.items()}
         self._slots: dict[str, _Slot] = {}
+        self._weights: set[str] = set()
         for name, flag in state.flags.items():
             path = f"flag.{name}"
             if name == TIME_FLAG and flag.type == "enum":
@@ -193,6 +195,7 @@ class StateStore:
                 if ability not in abilities:
                     raise StoreError("store.undeclared", path, "names no ability of the ruleset")
                 self._slots[path] = _weight_slot(ability)
+                self._weights.add(path)
             elif name.startswith(VISIT_PREFIX):
                 location = name.removeprefix(VISIT_PREFIX)
                 self._slots[path] = _visit_slot(location, counter.label or "")
@@ -214,7 +217,8 @@ class StateStore:
     def start(self, state: GameState) -> None:
         """Write every start value into a new session.
 
-        A counter starts at its ``start`` and a flag at its ``default``, an
+        A counter starts at its ``start``, a weight on every player
+        character, and a flag at its ``default``, an
         actor flag at ``none``. Under ``flag_start: legacy_unset`` a
         true-or-false or enum flag stays unset.
 
@@ -222,7 +226,9 @@ class StateStore:
             state: The new session.
         """
         for path, counter in self._counters.items():
-            self.write(state, path, counter.start)
+            # A weight is each player character's own.
+            for actor in state.party if path in self._weights else [None]:
+                self.write(state, path, counter.start, actor)
         unset = self.declared.flag_start == "legacy_unset"
         for path, flag in self._flags.items():
             if flag.type == "actor":
@@ -230,12 +236,14 @@ class StateStore:
             elif flag.type == "text" or not unset:
                 self.write(state, path, flag.default)
 
-    def read(self, state: GameState, name: str) -> Any:
+    def read(self, state: GameState, name: str, actor: str | None = None) -> Any:
         """The value of a declared variable, or ``UNSET`` for a flag nothing has set.
 
         Args:
             state: The session.
             name: The variable, such as ``flag.door``.
+            actor: The acting player character, which a weight belongs to;
+                None for a party of one.
 
         Returns:
             The value.
@@ -246,7 +254,7 @@ class StateStore:
         slot = self._slots.get(name)
         if slot is None:
             raise StoreError("store.undeclared", name, "is not declared in state.yaml")
-        return slot.read(state)
+        return slot.read(state, actor)
 
     def bounded(self, name: str, value: int) -> int:
         """A counter value after its ``overflow``: clamped, or refused.
@@ -273,7 +281,7 @@ class StateStore:
             ))
         return max(counter.min, min(counter.max, value))
 
-    def write(self, state: GameState, name: str, value: Any) -> None:
+    def write(self, state: GameState, name: str, value: Any, actor: str | None = None) -> None:
         """Write a value through the gate.
 
         Args:
@@ -293,24 +301,26 @@ class StateStore:
             self._check_counter(name, value)
         else:
             self._check_flag(name, self._flags[name], value)
-        slot.write(state, value)
+        slot.write(state, value, actor)
 
-    def write_hp(self, state: GameState, value: int) -> None:
-        """Set the character's hit points through the gate.
+    def write_hp(self, state: GameState, value: int, actor: str | None = None) -> None:
+        """Set a player character's hit points through the gate.
 
         Args:
             state: The session.
             value: The new hit points.
+            actor: The player character; None for a party of one.
 
         Raises:
             StoreError: The value is not a whole number from 0 to the most.
         """
-        most = state.character.max_hp
+        character = state.pc(actor)
+        most = character.max_hp
         if isinstance(value, bool) or not isinstance(value, int):
             raise StoreError("store.type", "actor.hp", f"takes a whole number, not {value!r}")
         if not 0 <= value <= most:
             raise StoreError("store.bounds", "actor.hp", f"{value} is outside 0 to {most}")
-        state.character.hp = value
+        character.hp = value
 
     def renderings(self, state: GameState, holds: Callable[[str], bool]) -> list[str]:
         """What the narrator is told about the state, in declaration order.

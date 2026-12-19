@@ -280,36 +280,36 @@ class TestCrystallizeConsequence:
 
     def test_consequence_triggers_crystallize(self):
         state = GameState()
-        state.character.stat_accumulator = {"charisma": 5.0}
+        state.pc().stat_accumulator = {"charisma": 5.0}
         cons = Consequence(type="crystallize_stats")
         result = cons.apply(state)
         assert result.kind == "stats_crystallized"
-        assert state.character.stats["charisma"] == 15
+        assert state.pc().stats["charisma"] == 15
 
     def test_consequence_clears_accumulator(self):
         state = GameState()
-        state.character.stat_accumulator = {"strength": 3.0}
+        state.pc().stat_accumulator = {"strength": 3.0}
         Consequence(type="crystallize_stats").apply(state)
-        assert state.character.stat_accumulator == {}
+        assert state.pc().stat_accumulator == {}
 
     def test_consequence_on_empty_accumulator(self):
         state = GameState()
         Consequence(type="crystallize_stats").apply(state)
-        assert _stat_set(state.character) == STANDARD_ARRAY
+        assert _stat_set(state.pc()) == STANDARD_ARRAY
 
     def test_consequence_on_crystallized_character_does_nothing(self):
         state = GameState()
-        state.character.stat_accumulator = {"wisdom": 5.0}
+        state.pc().stat_accumulator = {"wisdom": 5.0}
         Consequence(type="crystallize_stats").apply(state)
         result = Consequence(type="crystallize_stats").apply(state)
         assert result.kind == "stats_already_crystallized"
-        assert state.character.stats["wisdom"] == 15
+        assert state.pc().stats["wisdom"] == 15
 
     def test_crystallized_flag_survives_a_save(self):
         state = GameState()
-        state.character.crystallize_stats()
+        state.pc().crystallize_stats()
         restored = GameState.model_validate_json(state.model_dump_json())
-        assert restored.character.stats_crystallized is True
+        assert restored.pc().stats_crystallized is True
 
     def test_consequence_return_event_is_constant(self):
         for _ in range(3):
@@ -319,20 +319,20 @@ class TestCrystallizeConsequence:
 
     def test_consequence_mutates_state_character_stats(self):
         state = GameState()
-        state.character.stat_accumulator = {"intelligence": 10.0}
-        before = state.character.stats.get("intelligence", 10)  # the default score
+        state.pc().stat_accumulator = {"intelligence": 10.0}
+        before = state.pc().stats.get("intelligence", 10)  # the default score
         Consequence(type="crystallize_stats").apply(state)
-        after = state.character.stats["intelligence"]
+        after = state.pc().stats["intelligence"]
         assert after == 15
         assert after != before or before == 15  # before was default 10
 
     def test_consequence_chained_with_set_flag(self):
         state = GameState()
-        state.character.stat_accumulator = {"wisdom": 2.0}
+        state.pc().stat_accumulator = {"wisdom": 2.0}
         Consequence(type="set_flag", key="prologue_done", value=True).apply(state)
         Consequence(type="crystallize_stats").apply(state)
         assert state.narrative_flags.check("prologue_done", True)
-        assert state.character.stats["wisdom"] == 15
+        assert state.pc().stats["wisdom"] == 15
 
 
 # ---------------------------------------------------------------------------
@@ -394,7 +394,7 @@ class TestEngineStatAccumulation:
         engine, _ = _engine(stat_weights={"wisdom": 2.0})
         state = engine.create_session()
         asyncio.run(engine.process_input(state.session_id, "act"))
-        assert state.character.stat_accumulator.get("wisdom") == 2.0
+        assert state.pc().stat_accumulator.get("wisdom") == 2.0
 
     def test_weights_accumulate_over_multiple_turns(self):
         engine, _ = _engine(scenario=_scenario(stat_weights={"wisdom": 1.5}, loop_back=True))
@@ -402,26 +402,26 @@ class TestEngineStatAccumulation:
         asyncio.run(engine.process_input(state.session_id, "act"))
         asyncio.run(engine.process_input(state.session_id, "act"))
         asyncio.run(engine.process_input(state.session_id, "act"))
-        assert pytest.approx(state.character.stat_accumulator["wisdom"]) == 4.5
+        assert pytest.approx(state.pc().stat_accumulator["wisdom"]) == 4.5
 
     def test_no_weights_when_action_has_none(self):
         engine, _ = _engine()  # stat_weights={}
         state = engine.create_session()
         asyncio.run(engine.process_input(state.session_id, "act"))
-        assert state.character.stat_accumulator == {}
+        assert state.pc().stat_accumulator == {}
 
     def test_no_weights_when_no_action_matched(self):
         engine, _ = _engine(stat_weights={"strength": 3.0})
         state = engine.create_session()
         asyncio.run(engine.process_input(state.session_id, "zzz"))  # won't match "act"
-        assert state.character.stat_accumulator.get("strength", 0.0) == 0.0
+        assert state.pc().stat_accumulator.get("strength", 0.0) == 0.0
 
     def test_multi_stat_weights_all_applied(self):
         engine, _ = _engine(stat_weights={"wisdom": 1.5, "constitution": 0.5})
         state = engine.create_session()
         asyncio.run(engine.process_input(state.session_id, "act"))
-        assert pytest.approx(state.character.stat_accumulator["wisdom"]) == 1.5
-        assert pytest.approx(state.character.stat_accumulator["constitution"]) == 0.5
+        assert pytest.approx(state.pc().stat_accumulator["wisdom"]) == 1.5
+        assert pytest.approx(state.pc().stat_accumulator["constitution"]) == 0.5
 
     def test_weights_applied_on_skill_check_success(self):
         """Choice reveals tendency; dice determine outcome. Weight must apply on success."""
@@ -449,7 +449,7 @@ class TestEngineStatAccumulation:
         with patch("galdr.core.engine.resolve_check", return_value=forced):
             asyncio.run(engine.process_input(state.session_id, "charge"))
 
-        assert state.character.stat_accumulator.get("strength") == 2.5
+        assert state.pc().stat_accumulator.get("strength") == 2.5
         assert state.current_node_id == "end"
 
     def test_weights_applied_on_skill_check_failure(self):
@@ -479,7 +479,7 @@ class TestEngineStatAccumulation:
             asyncio.run(engine.process_input(state.session_id, "charge"))
 
         # Weight still accumulated even though the roll failed
-        assert state.character.stat_accumulator.get("strength") == 2.5
+        assert state.pc().stat_accumulator.get("strength") == 2.5
         assert state.current_node_id == "start"  # stayed in place (failure_node=start)
 
     def test_weights_do_not_bleed_across_sessions(self):
@@ -488,7 +488,7 @@ class TestEngineStatAccumulation:
         s1 = engine.create_session()
         s2 = engine.create_session()
         asyncio.run(engine.process_input(s1.session_id, "act"))
-        assert s2.character.stat_accumulator.get("wisdom", 0.0) == 0.0
+        assert s2.pc().stat_accumulator.get("wisdom", 0.0) == 0.0
 
     def test_accumulator_persists_after_node_transition(self):
         """Accumulator carries over between nodes (it is on Character, not on GameState root)."""
@@ -496,7 +496,7 @@ class TestEngineStatAccumulation:
         state = engine.create_session()
         asyncio.run(engine.process_input(state.session_id, "act"))
         assert state.current_node_id == "end"
-        assert state.character.stat_accumulator.get("charisma") == 1.0
+        assert state.pc().stat_accumulator.get("charisma") == 1.0
 
 
 class TestEngineStreamStatAccumulation:
@@ -513,27 +513,27 @@ class TestEngineStreamStatAccumulation:
         engine, _ = _engine(stat_weights={"charisma": 2.0})
         state = engine.create_session()
         self._run_stream(engine, state.session_id, "act")
-        assert state.character.stat_accumulator.get("charisma") == 2.0
+        assert state.pc().stat_accumulator.get("charisma") == 2.0
 
     def test_stream_no_weights_when_no_match(self):
         engine, _ = _engine(stat_weights={"intelligence": 1.0})
         state = engine.create_session()
         self._run_stream(engine, state.session_id, "zzz")
-        assert state.character.stat_accumulator.get("intelligence", 0.0) == 0.0
+        assert state.pc().stat_accumulator.get("intelligence", 0.0) == 0.0
 
     def test_stream_multi_stat_weights(self):
         engine, _ = _engine(stat_weights={"dexterity": 2.0, "wisdom": 0.5})
         state = engine.create_session()
         self._run_stream(engine, state.session_id, "act")
-        assert pytest.approx(state.character.stat_accumulator["dexterity"]) == 2.0
-        assert pytest.approx(state.character.stat_accumulator["wisdom"]) == 0.5
+        assert pytest.approx(state.pc().stat_accumulator["dexterity"]) == 2.0
+        assert pytest.approx(state.pc().stat_accumulator["wisdom"]) == 0.5
 
     def test_stream_weights_accumulate_across_turns(self):
         engine, _ = _engine(scenario=_scenario(stat_weights={"wisdom": 1.0}, loop_back=True))
         state = engine.create_session()
         self._run_stream(engine, state.session_id, "act")
         self._run_stream(engine, state.session_id, "act")
-        assert pytest.approx(state.character.stat_accumulator["wisdom"]) == 2.0
+        assert pytest.approx(state.pc().stat_accumulator["wisdom"]) == 2.0
 
     def test_stream_weights_on_skill_check_match(self):
         scenario = Scenario(
@@ -560,7 +560,7 @@ class TestEngineStreamStatAccumulation:
         with patch("galdr.core.engine.resolve_check", return_value=forced):
             self._run_stream(engine, state.session_id, "charge")
 
-        assert state.character.stat_accumulator.get("strength") == 1.5
+        assert state.pc().stat_accumulator.get("strength") == 1.5
 
 
 # ---------------------------------------------------------------------------
@@ -593,8 +593,8 @@ class TestCrystallizeEndToEnd:
         state = engine.create_session()
         asyncio.run(engine.process_input(state.session_id, "go"))
 
-        assert state.character.stats["charisma"] == 15
-        assert state.character.stat_accumulator == {}
+        assert state.pc().stats["charisma"] == 15
+        assert state.pc().stat_accumulator == {}
 
     def test_multi_node_prologue_then_crystallize(self):
         """Two nodes each contribute a stat; crystallize on the third."""
@@ -624,9 +624,9 @@ class TestCrystallizeEndToEnd:
         asyncio.run(engine.process_input(state.session_id, "sneak"))
         asyncio.run(engine.process_input(state.session_id, "study"))
 
-        assert state.character.stats["intelligence"] == 15  # 3.0 — top
-        assert state.character.stats["dexterity"] == 14    # 2.0 — second
-        assert state.character.stat_accumulator == {}
+        assert state.pc().stats["intelligence"] == 15  # 3.0 — top
+        assert state.pc().stats["dexterity"] == 14    # 2.0 — second
+        assert state.pc().stat_accumulator == {}
 
     def test_all_stats_accumulate_across_six_nodes(self):
         """Each action contributes a different stat; crystallize assigns standard array."""
@@ -658,8 +658,8 @@ class TestCrystallizeEndToEnd:
             asyncio.run(engine.process_input(state.session_id, "go"))
 
         # All 6 stats must be assigned and use the standard array values
-        assert _stat_set(state.character) == STANDARD_ARRAY
-        assert state.character.stat_accumulator == {}
+        assert _stat_set(state.pc()) == STANDARD_ARRAY
+        assert state.pc().stat_accumulator == {}
 
     def test_crystallize_does_not_double_fire(self):
         """If crystallize consequence runs twice (authoring bug), stats must still be valid."""
@@ -685,9 +685,9 @@ class TestCrystallizeEndToEnd:
         asyncio.run(engine.process_input(state.session_id, "go"))
 
         # First call crystallizes; the duplicate does nothing
-        assert _stat_set(state.character) == STANDARD_ARRAY
-        assert state.character.stats["wisdom"] == 15
-        assert state.character.stat_accumulator == {}
+        assert _stat_set(state.pc()) == STANDARD_ARRAY
+        assert state.pc().stats["wisdom"] == 15
+        assert state.pc().stat_accumulator == {}
 
     def test_game_state_serializes_after_crystallize(self):
         """Crystallized state must survive JSON round-trip (checkpoint/load path)."""
@@ -696,14 +696,14 @@ class TestCrystallizeEndToEnd:
         char.crystallize_stats()
 
         state = GameState()
-        state.character = char
+        state.party = {"pc": char}
 
         json_str = state.model_dump_json()
         restored = GameState.model_validate_json(json_str)
 
-        assert restored.character.stats["wisdom"] == 15
-        assert restored.character.stats["charisma"] == 14
-        assert restored.character.stat_accumulator == {}
+        assert restored.pc().stats["wisdom"] == 15
+        assert restored.pc().stats["charisma"] == 14
+        assert restored.pc().stat_accumulator == {}
 
 
 # ---------------------------------------------------------------------------

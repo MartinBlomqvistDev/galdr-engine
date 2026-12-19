@@ -391,6 +391,27 @@ class _Resolver:
         for message in ruleset_word_issues(lang, self.ruleset):
             self.issues.append(_issue(doc, ("language",), "err.missing_lang_key", f"{message}."))
 
+    def party_scores(self, doc: SourceDoc, party: PartyFile) -> None:
+        """Check ``party.yaml`` against the ruleset: its creation method and every score."""
+        ruleset = self.ruleset
+        if ruleset is None:
+            return
+        creation = ruleset.abilities_file.creation
+        methods = {creation.id} if creation is not None else set()
+        if party.creation not in methods:
+            self._unknown(doc, ("creation",), "the creation method", party.creation, methods)
+        scores = ruleset.abilities_file.scores
+        for pc_id, pc in party.pcs.items():
+            for ability, score in pc.abilities.items():
+                path = ("pcs", pc_id, "abilities", ability)
+                if ability not in ruleset.abilities:
+                    self._unknown(doc, path, "the ability", ability, set(ruleset.abilities))
+                elif not scores.min <= score <= scores.max:
+                    self.issues.append(_issue(
+                        doc, path, "err.invalid",
+                        f"the score {score} is outside {scores.min} to {scores.max}.",
+                    ))
+
     def check(self, doc: SourceDoc, check: dict[str, Any], path: DataPath,
               outcomes: dict[str, Any], outcomes_path: DataPath) -> None:
         """Type one check against the ruleset: its kind, ability, skill, dc and outcomes."""
@@ -663,6 +684,7 @@ class _Resolver:
                 if pc.role is not None and pc.role not in roles:
                     path = ("pcs", pc_id, "role")
                     self._unknown(docs["party.yaml"], path, "the role", pc.role, roles)
+            self.party_scores(docs["party.yaml"], loaded.party)
 
         lang: dict[str, Any] = {}
         for rel, (_, override) in sorted(loaded.lang.items()):

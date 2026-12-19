@@ -129,14 +129,14 @@ class Condition(BaseModel):
                 return state.narrative_flags.check(self.key, self.value)
             case "stat":
                 assert self.ability is not None
-                stat_val = load_ruleset(CLASSIC).score(state.character.stats, self.ability)
+                stat_val = load_ruleset(CLASSIC).score(state.pc().stats, self.ability)
                 if self.min is not None and stat_val < self.min:
                     return False
                 if self.max is not None and stat_val > self.max:
                     return False
                 return True
             case "item":
-                return any(i.name == self.item_name for i in state.character.inventory)
+                return any(i.name == self.item_name for i in state.pc().inventory)
             case "visited":
                 loc = state.world.locations.get(self.location)
                 return loc is not None and loc.visited
@@ -257,23 +257,23 @@ class Consequence(BaseModel):
                 return EffectEvent(kind="flag_set", slots={"key": self.key, "value": self.value})
             case "add_item":
                 from galdr.core.state import InventoryItem
-                state.character.inventory.append(
+                state.pc().inventory.append(
                     InventoryItem(name=self.item_name, description=self.item_description)
                 )
                 return EffectEvent(kind="item_gained", slots={"item": self.item_name})
             case "remove_item":
-                state.character.inventory = [
-                    i for i in state.character.inventory if i.name != self.item_name
+                state.pc().inventory = [
+                    i for i in state.pc().inventory if i.name != self.item_name
                 ]
                 return EffectEvent(kind="item_lost", slots={"item": self.item_name})
             case "modify_hp":
-                state.character.hp = max(0, min(
-                    state.character.max_hp,
-                    state.character.hp + self.amount,
+                state.pc().hp = max(0, min(
+                    state.pc().max_hp,
+                    state.pc().hp + self.amount,
                 ))
                 return EffectEvent(
                     kind="hp_gained" if self.amount > 0 else "hp_lost",
-                    slots={"amount": abs(self.amount), "now": state.character.hp},
+                    slots={"amount": abs(self.amount), "now": state.pc().hp},
                 )
             case "modify_pressure" | "modify_lo_trust":
                 name = self.type.removeprefix("modify_")
@@ -294,7 +294,7 @@ class Consequence(BaseModel):
                     slots={"location": self.location_name or self.location},
                 )
             case "crystallize_stats":
-                if state.character.crystallize_stats():
+                if state.pc().crystallize_stats():
                     return EffectEvent(kind="stats_crystallized")
                 return EffectEvent(kind="stats_already_crystallized")
             case _:

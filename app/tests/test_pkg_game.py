@@ -189,8 +189,8 @@ def test_the_packages_rules_decide_what_is_offered_and_what_happens(tmp_path):
     assert [a["id"] for a in offered] == ["titta"]
     result = asyncio.run(engine.process_turn(state.session_id, InputEvent.choose("titta")))
     assert result.effects == ["Flag 'sett' set to True", "You got: Nyckel"]
-    assert state.character.stat_accumulator == {"wisdom": 0.3, "strength": 1.5}
-    assert [i.name for i in state.character.inventory] == ["Nyckel"]
+    assert state.pc().stat_accumulator == {"wisdom": 0.3, "strength": 1.5}
+    assert [i.name for i in state.pc().inventory] == ["Nyckel"]
     assert result.available_actions == []
 
 
@@ -207,7 +207,7 @@ def test_the_engine_plays_a_package_from_start_to_checkpoint(tmp_path):
         if result.path:
             break
     assert result.path == ["gangen", "slutet"] and result.checkpoint and result.ended
-    assert state.character.stats_crystallized
+    assert state.pc().stats_crystallized
 
 
 def test_a_secret_said_in_a_package_scene_is_replaced_and_journalled(tmp_path):

@@ -233,12 +233,12 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 | --- | --- | --- | --- |
 | `set` | map from key to true or false or whole number or text | none | Set declared flags or counters: `{flag.name: value}`. |
 | `add` | map from key to whole number or text | none | Add to declared counters: `{counter.name: amount}`. |
-| `grant` | map from key to any value | none | Give an item. |
+| `grant` | map from key to any value | none | Give an item to `target`: `speaker` (the default) or a player character's id. |
 | `take` | map from key to any value | none | Take an item. |
 | `apply` | map from key to any value | none | Apply a condition. |
 | `remove` | map from key to any value | none | Remove a condition. |
-| `damage` | map from key to any value | none | Deal damage. |
-| `heal` | map from key to any value | none | Restore hit points. |
+| `damage` | map from key to any value | none | Deal damage to `target`: `speaker` (the default) or a player character's id. |
+| `heal` | map from key to any value | none | Restore hit points to `target`: `speaker` (the default) or a player character's id. |
 | `spend` | map from key to any value | none | Spend a charge or resource. |
 | `restore` | map from key to any value | none | Restore a resource. |
 | `roll` | [RollArgs] | none | Roll dice and name the result. |
@@ -259,7 +259,7 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 | `place` | map from key to any value | none | Place an actor in a zone. |
 | `engage` | map from key to any value | none | Engage two actors. |
 | `save` | [SaveArgs] | none | Save the session. |
-| `crystallize` | map from key to any value | none | Crystallize ability scores. |
+| `crystallize` | map from key to any value | none | Crystallize the ability scores of `target`: `speaker` (the default) or a player character's id. |
 | `level_up` | map from key to any value | none | Raise a character's level. |
 | `keep_line` | [KeepLineArgs] | none | Keep the line that triggered the action word for word, and its speaker. |
 
@@ -763,6 +763,7 @@ How ability scores are crystallized from the weights of the actions taken.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `id` | id | required | The method's id, which `party.yaml` names as its `creation`. |
 | `array` | list of whole number | required | The scores, highest weight first. |
 | `tie_break` | `first_letter` or `declared` | required | How equal weights rank: `declared` in declaration order; `first_letter` by first letter, earlier first, then in declaration order, as format 1 ranked them. |
 

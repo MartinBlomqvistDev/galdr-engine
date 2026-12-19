@@ -132,7 +132,7 @@ async def create_session(req: CreateSessionRequest):
     state = engine.create_session(req.character_name)
     return CreateSessionResponse(
         session_id=state.session_id,
-        character_name=state.character.name,
+        character_name=state.pc().name,
         current_node=state.current_node_id,
     )
 
@@ -185,12 +185,12 @@ async def get_session_state(session_id: str):
     state = engine.get_session(session_id)
     return SessionStateResponse(
         session_id=state.session_id,
-        character_name=state.character.name,
-        hp=state.character.hp,
-        max_hp=state.character.max_hp,
+        character_name=state.pc().name,
+        hp=state.pc().hp,
+        max_hp=state.pc().max_hp,
         current_node=state.current_node_id,
         player_turns=state.player_turns,
-        inventory=[i.name for i in state.character.inventory],
+        inventory=[i.name for i in state.pc().inventory],
         flags=state.narrative_flags.flags,
     )
 

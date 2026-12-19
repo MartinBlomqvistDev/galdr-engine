@@ -253,7 +253,8 @@ class _View:
         """Refuse what of a list of effects the interpreter cannot run, and note save lines."""
         from galdr.rules.effects import unplayable
 
-        for reason in dict.fromkeys(unplayable(effects, self.ruleset)):
+        pcs = self.compiled.party.pcs if self.compiled.party is not None else {}
+        for reason in dict.fromkeys(unplayable(effects, self.ruleset, pcs)):
             self.refuse(file, f"{where}: {reason}")
         for effect in _nested(effects):
             if effect.save is not None:

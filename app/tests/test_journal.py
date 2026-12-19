@@ -43,9 +43,10 @@ def _mechanics(state) -> dict:
     data = state.model_dump(
         exclude={"session_id", "created_at", "updated_at", "dialog_history"}
     )
-    del data["character"]["id"]
-    for item in data["character"]["inventory"]:
-        del item["id"]
+    for character in data["party"].values():
+        del character["id"]
+        for item in character["inventory"]:
+            del item["id"]
     return data
 
 

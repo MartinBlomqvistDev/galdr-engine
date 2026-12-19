@@ -163,7 +163,7 @@ def test_stat_weights_accumulate_under_plain_ability_names():
     state = engine.create_session(rng_seed=1)
     state.current_node_id = "the_dark"
     asyncio.run(engine.process_input(state.session_id, "go_still"))
-    accumulator = state.character.stat_accumulator
+    accumulator = state.pc().stat_accumulator
     assert accumulator
     assert all(type(key) is str for key in accumulator)
 

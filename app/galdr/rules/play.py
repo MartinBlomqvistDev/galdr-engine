@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING
 from galdr.core.state import GameState
 from galdr.pkg.expressions import ACTION, OUTCOME, STATE
 from galdr.pkg.schemas import Action, Effect, SceneFile
+from galdr.rules.actors import party_actors
 from galdr.rules.checks import CheckResult
 from galdr.rules.context import Frame, LiveContext, RuleBook, TurnOutput
 from galdr.rules.effects import effect_name, outcome_effects, run
@@ -73,7 +74,14 @@ class PackageRules:
         self.node_ids = {ref: node_id for node_id, ref in scene_refs.items()}
 
     def start(self, state: GameState) -> None:
-        """Write the declared start values into a new session."""
+        """Write the party and the declared start values into a new session.
+
+        A package with player characters in ``party.yaml`` starts with them,
+        in place of the engine's party of one.
+        """
+        party = self.book.compiled.party
+        if party is not None and party.pcs:
+            state.party = party_actors(party, self.book.ruleset, state.pc().name)
         self.book.store.start(state)
 
     def context(self, state: GameState, node_id: str, *, speaker: str | None = None,

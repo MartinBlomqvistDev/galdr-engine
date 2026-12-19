@@ -88,7 +88,7 @@ async def _walk(
         available = [a["id"] for a in result.available_actions]
         node = state.current_node_id
         action = walker.choice(available)
-        crystallized = state.character.stats_crystallized
+        crystallized = state.pc().stats_crystallized
         result = await engine.process_turn(state.session_id, InputEvent.choose(action))
         if not crystallized:
             taken.append((node, action))
@@ -99,7 +99,7 @@ async def _walk(
         ))
     final = _snapshot(state)
     final["places"] = {key: place.name for key, place in state.world.locations.items()}
-    return trace, final, taken, state.character.stats_crystallized
+    return trace, final, taken, state.pc().stats_crystallized
 
 
 def _compare(v1: Game, package: Game, monkeypatch: pytest.MonkeyPatch) -> tuple[int, list[int]]:

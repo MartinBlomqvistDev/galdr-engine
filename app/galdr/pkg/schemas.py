@@ -201,12 +201,18 @@ class Effect(StrictModel):
         min_length=1,
         description="Add to declared counters: `{counter.name: amount}`.",
     )
-    grant: dict[str, JsonValue] | None = Field(default=None, description="Give an item.")
+    grant: dict[str, JsonValue] | None = Field(default=None, description=(
+        "Give an item to `target`: `speaker` (the default) or a player character's id."
+    ))
     take: dict[str, JsonValue] | None = Field(default=None, description="Take an item.")
     apply: dict[str, JsonValue] | None = Field(default=None, description="Apply a condition.")
     remove: dict[str, JsonValue] | None = Field(default=None, description="Remove a condition.")
-    damage: dict[str, JsonValue] | None = Field(default=None, description="Deal damage.")
-    heal: dict[str, JsonValue] | None = Field(default=None, description="Restore hit points.")
+    damage: dict[str, JsonValue] | None = Field(default=None, description=(
+        "Deal damage to `target`: `speaker` (the default) or a player character's id."
+    ))
+    heal: dict[str, JsonValue] | None = Field(default=None, description=(
+        "Restore hit points to `target`: `speaker` (the default) or a player character's id."
+    ))
     spend: dict[str, JsonValue] | None = Field(
         default=None, description="Spend a charge or resource.",
     )
@@ -243,7 +249,11 @@ class Effect(StrictModel):
     engage: dict[str, JsonValue] | None = Field(default=None, description="Engage two actors.")
     save: SaveArgs | None = Field(default=None, description="Save the session.")
     crystallize: dict[str, JsonValue] | None = Field(
-        default=None, description="Crystallize ability scores.",
+        default=None,
+        description=(
+            "Crystallize the ability scores of `target`: `speaker` (the default) or a player "
+            "character's id."
+        ),
     )
     level_up: dict[str, JsonValue] | None = Field(
         default=None, description="Raise a character's level.",
@@ -1321,6 +1331,7 @@ class ScoreModifier(StrictModel):
 class Creation(StrictModel):
     """How ability scores are crystallized from the weights of the actions taken."""
 
+    id: Id = Field(description="The method's id, which `party.yaml` names as its `creation`.")
     array: list[int] = Field(min_length=1, description="The scores, highest weight first.")
     tie_break: Literal["first_letter", "declared"] = Field(
         description=(

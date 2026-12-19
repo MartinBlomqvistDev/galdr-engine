@@ -73,13 +73,13 @@ def test_get_recent_context():
 
 def test_state_serialization():
     state = GameState()
-    state.character.name = "Sigurd"
-    state.character.inventory.append(InventoryItem(name="Blade", description="Old and worn."))
+    state.pc().name = "Sigurd"
+    state.pc().inventory.append(InventoryItem(name="Blade", description="Old and worn."))
     state.narrative_flags.set_flag("quest_started", True)
 
     json_str = state.model_dump_json()
     restored = GameState.model_validate_json(json_str)
 
-    assert restored.character.name == "Sigurd"
-    assert len(restored.character.inventory) == 1
+    assert restored.pc().name == "Sigurd"
+    assert len(restored.pc().inventory) == 1
     assert restored.narrative_flags.check("quest_started", True)

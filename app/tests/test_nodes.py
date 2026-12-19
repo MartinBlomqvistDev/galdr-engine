@@ -30,7 +30,7 @@ def test_condition_flag():
 
 def test_condition_stat():
     state = GameState()
-    state.character.stats["charisma"] = 14
+    state.pc().stats["charisma"] = 14
 
     cond = Condition(type="stat", ability="charisma", min=12)
     assert cond.evaluate(state) is True
@@ -41,7 +41,7 @@ def test_condition_stat():
 
 def test_condition_item():
     state = GameState()
-    state.character.inventory.append(InventoryItem(name="Nyckel"))
+    state.pc().inventory.append(InventoryItem(name="Nyckel"))
 
     cond = Condition(type="item", item_name="Nyckel")
     assert cond.evaluate(state) is True
@@ -72,30 +72,30 @@ def test_consequence_add_item():
     state = GameState()
     cons = Consequence(type="add_item", item_name="Svärd", item_description="Rostigt")
     cons.apply(state)
-    assert len(state.character.inventory) == 1
-    assert state.character.inventory[0].name == "Svärd"
+    assert len(state.pc().inventory) == 1
+    assert state.pc().inventory[0].name == "Svärd"
 
 
 def test_consequence_modify_hp():
     state = GameState()
-    state.character.hp = 20
+    state.pc().hp = 20
 
     cons_damage = Consequence(type="modify_hp", amount=-5)
     cons_damage.apply(state)
-    assert state.character.hp == 15
+    assert state.pc().hp == 15
 
     cons_heal = Consequence(type="modify_hp", amount=3)
     cons_heal.apply(state)
-    assert state.character.hp == 18
+    assert state.pc().hp == 18
 
 
 def test_consequence_hp_clamp():
     state = GameState()
-    state.character.hp = 2
+    state.pc().hp = 2
 
     cons = Consequence(type="modify_hp", amount=-10)
     cons.apply(state)
-    assert state.character.hp == 0  # Ej negativt
+    assert state.pc().hp == 0  # Ej negativt
 
 
 def test_node_available_actions():
@@ -126,7 +126,7 @@ def test_node_available_actions():
     assert available[0].id == "knock"
 
     # Med nyckel: båda tillgängliga
-    state.character.inventory.append(InventoryItem(name="Nyckel"))
+    state.pc().inventory.append(InventoryItem(name="Nyckel"))
     available = node.get_available_actions(state)
     assert len(available) == 2
 

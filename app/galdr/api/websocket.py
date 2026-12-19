@@ -125,8 +125,8 @@ async def handle_websocket(
                 if state:
                     await websocket.send_json({
                         "type": "state",
-                        "character": state.character.name,
-                        "hp": state.character.hp,
+                        "character": state.pc().name,
+                        "hp": state.pc().hp,
                         "node": state.current_node_id,
                         "turn": state.player_turns,
                     })

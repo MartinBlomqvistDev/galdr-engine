@@ -574,9 +574,9 @@ async def voice_loop(
             state = saved_state
             logger.info(
                 "[RESUME] Continuing as %s at node %s, seed %s",
-                state.character.name, state.current_node_id, state.rng_seed,
+                state.pc().name, state.current_node_id, state.rng_seed,
             )
-            welcome = lang.text("engine_lines.resume", name=state.character.name)
+            welcome = lang.text("engine_lines.resume", name=state.pc().name)
             await speak(live.tts, welcome, _NARRATOR_VOICE)
             result = engine.read_turn(state.session_id)
         else:

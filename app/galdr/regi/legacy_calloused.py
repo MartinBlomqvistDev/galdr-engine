@@ -95,7 +95,7 @@ def build_system_prompt(
     )
 
     # Layer 5: player context, what the AI needs to understand the stakes
-    char = state.character
+    char = state.pc()
     pressure = format1_counter(state, "pressure")
     if pressure <= 3:
         pressure_directive = ""

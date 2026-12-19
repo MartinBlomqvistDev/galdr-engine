@@ -70,7 +70,7 @@ def test_ten_thousand_seeded_rolls_match_format_1():
             ability = driver.choice(ABILITIES)
             score = driver.randint(1, 20)
             dc = driver.randint(5, 25)
-            state.character.stats[ability] = score
+            state.pc().stats[ability] = score
             face, total, tier, success = _format1_check(old, score, dc)
             result = resolve_check(classic, "skill_check", ability, [Roller(score=score)], rng,
                                    dc=dc)

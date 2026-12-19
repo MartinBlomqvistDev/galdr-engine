@@ -52,7 +52,7 @@ def test_blocked_transition_applies_no_consequences_and_is_logged(caplog):
     with caplog.at_level("WARNING", logger="galdr.core.engine"):
         response = asyncio.run(engine.process_input(state.session_id, "open_the_door"))
     assert state.current_node_id == "hall"
-    assert state.character.hp == 20
+    assert state.pc().hp == 20
     assert state.narrative_flags.get_flag("door_tried") is None
     assert response.state_changes == []
     assert "Transition blocked: action open_the_door in hall cannot enter vault" in caplog.text
@@ -64,7 +64,7 @@ def test_open_transition_applies_the_consequences():
     state.narrative_flags.set_flag("has_key", True)
     asyncio.run(engine.process_input(state.session_id, "open_the_door"))
     assert state.current_node_id == "vault"
-    assert state.character.hp == 17
+    assert state.pc().hp == 17
     assert state.narrative_flags.get_flag("door_tried") is True
 
 
@@ -219,11 +219,11 @@ def test_on_enter_runs_once_per_entry_whatever_the_client_calls():
     state = engine.create_session(rng_seed=1)
     asyncio.run(engine.enter_node(state.session_id))
     asyncio.run(engine.enter_node(state.session_id))
-    assert state.character.hp == 19
+    assert state.pc().hp == 19
     asyncio.run(engine.process_input(state.session_id, "go"))
     # the old web client called /enter after every /input
     asyncio.run(engine.enter_node(state.session_id))
-    assert state.character.hp == 17
+    assert state.pc().hp == 17
 
 
 def test_start_reads_once_started():
@@ -379,7 +379,7 @@ def test_a_speech_failure_after_the_resolution_still_returns_the_turn(caplog):
     assert response.node_id == "vault"
     assert response.text == "Mock AI response"
     assert response.audio == b""
-    assert state.character.hp == 17
+    assert state.pc().hp == 17
     assert "Speech synthesis failed after the turn was resolved" in caplog.text
 
 
@@ -413,7 +413,7 @@ def test_a_narrator_request_that_cannot_be_built_still_returns_the_turn(caplog, 
     with caplog.at_level("ERROR", logger="galdr.core.engine"):
         result = _turn(engine, state.session_id, InputEvent.say("open_the_door"))
     assert not result.error and result.segments == []
-    assert state.player_turns == 1 and state.character.hp == 20
+    assert state.player_turns == 1 and state.pc().hp == 20
     assert ai.requests == []
     assert "Narrator request for hall could not be built" in caplog.text
 
@@ -732,7 +732,7 @@ def test_failure_consequences_are_applied_and_clamped_through_the_engine():
     result = _turn(engine, state.session_id, InputEvent.say("climb"))
     assert result.dice is not None and not result.dice.success
     assert state.current_node_id == "ledge"
-    assert state.character.hp == 0
+    assert state.pc().hp == 0
     assert state.variables["counter.pressure"] == 10
     assert state.narrative_flags.get_flag("climbed") is None
     assert result.available_actions == [{"id": "rest", "label": "Rest"}]
@@ -779,12 +779,12 @@ def test_an_end_node_takes_no_more_input():
     state = engine.create_session(rng_seed=1)
     _turn(engine, state.session_id, InputEvent.start())
     _turn(engine, state.session_id, InputEvent.say("go"))
-    calls, turns, hp = len(ai.requests), state.player_turns, state.character.hp
+    calls, turns, hp = len(ai.requests), state.player_turns, state.pc().hp
     history = len(state.dialog_history)
     after = _turn(engine, state.session_id, InputEvent.say("Is anyone there?"))
     assert after.ended and after.node_id == "end"
     assert after.resolution is None and after.segments == [] and after.path == []
-    assert (len(ai.requests), state.player_turns, state.character.hp) == (calls, turns, hp)
+    assert (len(ai.requests), state.player_turns, state.pc().hp) == (calls, turns, hp)
     assert len(state.dialog_history) == history
 
 

@@ -150,7 +150,7 @@ def test_a_write_outside_the_bounds_or_the_declarations_raises():
     with pytest.raises(StoreError) as excinfo:
         store.write(state, "flag.repliken", " ".join(["ord"] * 21))
     assert excinfo.value.code == "store.bounds"
-    assert state.character.hp == 20 and state.variables == {}
+    assert state.pc().hp == 20 and state.variables == {}
 
 
 def test_start_values_and_where_the_store_keeps_them():
@@ -315,7 +315,7 @@ def test_an_actions_check_runs_the_effects_of_its_outcome(tmp_path):
     seen = set()
     for seed in range(30):
         state = engine.create_session(rng_seed=seed)
-        result = _take(engine, state, "lyssna")
+        result = _take(engine, state, "lyssna", seat="ada")
         dice = result.resolution.dice
         assert dice is not None and (dice.ability, dice.dc) == ("wisdom", 10)
         assert state.narrative_flags.flags["sett"] is dice.success
@@ -487,6 +487,7 @@ def test_take_fragment_is_unchanged_under_legacy_unset_and_offered_with_start_va
 
 def test_an_older_save_keeps_its_counters_in_variables():
     old = GameState().model_dump(mode="json")
+    old["character"] = old.pop("party")["pc"]
     old["character"].update(pressure=4, lo_trust=1, level=2, backstory="Från förr.")
     state = GameState.model_validate(old)
     assert state.variables == {"counter.pressure": 4, "counter.lo_trust": 1}

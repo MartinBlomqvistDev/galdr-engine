@@ -346,8 +346,8 @@ class GaldrEngine:
         """
         seed = rng_seed if rng_seed is not None else secrets.randbits(32)
         state = GameState(rng_seed=seed)
-        state.character.name = character_name
-        state.character.stats = self.ruleset.default_scores()
+        state.pc().name = character_name
+        state.pc().stats = self.ruleset.default_scores()
         state.current_node_id = self.scenario.start_node
         if self.rules is not None:
             self.rules.start(state)
@@ -1472,7 +1472,7 @@ class GaldrEngine:
             next_node_id = matched_action.target_node or state.current_node_id
             if matched_action.skill_check:
                 ability = matched_action.skill_check
-                roller = Roller(score=self.ruleset.score(state.character.stats, ability))
+                roller = Roller(score=self.ruleset.score(state.pc().stats, ability))
                 dice_result = resolve_check(
                     self.ruleset, "skill_check", ability, [roller], StreamRng(state),
                     dc=matched_action.dc,
@@ -1495,10 +1495,10 @@ class GaldrEngine:
                 state_changes.append(self._describe(c.apply(state)))
             if matched_action.stat_weights:
                 for stat, weight in matched_action.stat_weights.items():
-                    state.character.stat_accumulator[stat] = (
-                        state.character.stat_accumulator.get(stat, 0.0) + weight
+                    state.pc().stat_accumulator[stat] = (
+                        state.pc().stat_accumulator.get(stat, 0.0) + weight
                     )
-                logger.info("[STAT ACCUM] action=%s -> %s", matched_action.id, state.character.stat_accumulator)
+                logger.info("[STAT ACCUM] action=%s -> %s", matched_action.id, state.pc().stat_accumulator)
         state.player_turns += 1
         state.turns_in_node += 1
         step_times["mechanics"] = (time.perf_counter() - t0) * 1000
@@ -1615,7 +1615,7 @@ class GaldrEngine:
         Returns:
             The messages, system first and user last.
         """
-        actor = seat or state.character.name
+        actor = seat or state.pc().name
         entries = [
             entry for index, entry in enumerate(state.dialog_history) if index != player_index
         ]
@@ -1858,7 +1858,7 @@ class GaldrEngine:
         """
         assert self.intent_llm is not None
         lang = self.lang
-        speaker = seat or state.character.name
+        speaker = seat or state.pc().name
         menu = "\n".join(
             lang.text(
                 "matcher.intent_menu_line", id=a.id, label=a.label, description=a.description,
@@ -1877,7 +1877,7 @@ class GaldrEngine:
         lines = [
             lang.text(
                 "prompt.history_line",
-                name=state.character.name if entry.speaker == "player" else entry.speaker,
+                name=state.pc().name if entry.speaker == "player" else entry.speaker,
                 text=_as_data(entry.text),
             )
             for entry in (earlier[-turns:] if turns else [])

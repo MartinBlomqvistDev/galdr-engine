@@ -48,7 +48,7 @@ An effect the interpreter has no handler for raises ``EffectError``;
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from typing import Any
 
 from galdr.core.nodes import EffectEvent
@@ -59,6 +59,7 @@ from galdr.expr.templates import render_line
 from galdr.expr.typecheck import INT
 from galdr.pkg.expressions import OUTCOME, is_literal_value
 from galdr.pkg.schemas import EFFECT_NAMES, Effect
+from galdr.rules.actors import SPEAKER
 from galdr.rules.context import Frame, LiveContext, SpokenLine
 from galdr.rules.rulesets import Ruleset
 from galdr.rules.store import TIME_FLAG, VISIT_PREFIX, WEIGHT_PREFIX
@@ -134,7 +135,7 @@ def _value(ctx: LiveContext, target: str, value: Any, frame: Frame) -> Any:
 def _write_counter(ctx: LiveContext, path: str, new: int, raised: bool) -> None:
     store = ctx.book.store
     new = store.bounded(path, new)
-    store.write(ctx.state, path, new)
+    store.write(ctx.state, path, new, ctx.speaker)
     name = path.removeprefix("counter.")
     counter = store.counter(path)
     assert counter is not None
@@ -152,12 +153,12 @@ def _set(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     for path, source in (effect.set or {}).items():
         value = _value(ctx, path, source, frame)
         if path.startswith("counter."):
-            old = store.read(ctx.state, path)
+            old = store.read(ctx.state, path, ctx.speaker)
             _write_counter(ctx, path, value, value > old)
             continue
         flag = store.flag(path)
         assert flag is not None
-        store.write(ctx.state, path, value)
+        store.write(ctx.state, path, value, ctx.speaker)
         name = path.removeprefix("flag.")
         if flag.secret or flag.player_text:
             continue
@@ -173,7 +174,7 @@ def _add(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     store = ctx.book.store
     for path, source in (effect.add or {}).items():
         amount = source if isinstance(source, int) else _value(ctx, path, source, frame)
-        old = store.read(ctx.state, path)
+        old = store.read(ctx.state, path, ctx.speaker)
         _write_counter(ctx, path, old + amount, amount > 0)
     return frame
 
@@ -182,7 +183,8 @@ def _grant(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     args = effect.grant or {}
     name = str(args["name"])
     description = str(args.get("description", ""))
-    ctx.state.character.inventory.append(InventoryItem(name=name, description=description))
+    actor = ctx.acting(args.get("target"))
+    ctx.state.party[actor].inventory.append(InventoryItem(name=name, description=description))
     _report(ctx, "item_gained", item=name)
     return frame
 
@@ -191,9 +193,10 @@ def _hp(sign: int) -> Handler:
     def handle(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
         args = (effect.damage if sign < 0 else effect.heal) or {}
         amount = sign * int(args["amount"])  # type: ignore[call-overload]
-        character = ctx.state.character
+        actor = ctx.acting(args.get("target"))
+        character = ctx.state.party[actor]
         now = max(0, min(character.max_hp, character.hp + amount))
-        ctx.book.store.write_hp(ctx.state, now)
+        ctx.book.store.write_hp(ctx.state, now, actor)
         _report(ctx, "hp_gained" if amount > 0 else "hp_lost", amount=abs(amount), now=now)
         return frame
 
@@ -201,7 +204,8 @@ def _hp(sign: int) -> Handler:
 
 
 def _crystallize(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
-    if ctx.state.character.crystallize_stats(ctx.book.ruleset):
+    actor = ctx.acting((effect.crystallize or {}).get("target"))
+    if ctx.state.party[actor].crystallize_stats(ctx.book.ruleset):
         _report(ctx, "stats_crystallized")
     else:
         _report(ctx, "stats_already_crystallized")
@@ -325,6 +329,9 @@ def _words(line: str) -> Iterator[tuple[int, int]]:
         yield start, len(line)
 
 
+# The effects that act on one actor, which their ``target`` names; ``speaker`` by default.
+ACTOR_EFFECTS = ("grant", "damage", "heal", "crystallize")
+
 REGISTRY: dict[str, Handler] = {
     "set": _set,
     "add": _add,
@@ -357,12 +364,15 @@ def unplayable_check(ruleset: Ruleset, use: str) -> Iterator[str]:
         yield f"a {use} needs actors to roll with or against, which come in step 7"
 
 
-def unplayable(effects: Sequence[Effect], ruleset: Ruleset) -> Iterator[str]:
+def unplayable(effects: Sequence[Effect], ruleset: Ruleset,
+               pcs: Collection[str] = ()) -> Iterator[str]:
     """Why each effect in a list, nested lists included, cannot be played yet.
 
     Args:
         effects: The effects.
         ruleset: The game's ruleset, which its checks are played under.
+        pcs: The player characters' ids, which a ``target`` may name
+            besides ``speaker``.
 
     Yields:
         One reason per effect the interpreter cannot run as written.
@@ -372,28 +382,32 @@ def unplayable(effects: Sequence[Effect], ruleset: Ruleset) -> Iterator[str]:
         if name not in REGISTRY:
             yield f"the effect {name} cannot be played yet"
             continue
+        if name in ACTOR_EFFECTS:
+            target = (getattr(effect, name) or {}).get("target", SPEAKER)
+            if target != SPEAKER and target not in pcs:
+                yield f"{name} targets {target!r}, which is neither speaker nor a player character"
         if name == "grant":
             args = effect.grant or {}
-            if "name" not in args or not set(args) <= {"name", "description"}:
+            if "name" not in args or not set(args) <= {"name", "description", "target"}:
                 yield "grant takes an item's name and description until items are content"
         elif name in ("damage", "heal"):
             args = (effect.damage if name == "damage" else effect.heal) or {}
             amount = args.get("amount")
-            if set(args) != {"amount"} or not isinstance(amount, int) \
-                    or isinstance(amount, bool) or amount <= 0:
+            if not {"amount"} <= set(args) <= {"amount", "target"} \
+                    or not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
                 yield f"{name} takes an amount, a whole number above 0"
-        elif name == "crystallize" and effect.crystallize:
-            yield "crystallize takes no arguments"
+        elif name == "crystallize" and set(effect.crystallize or {}) - {"target"}:
+            yield "crystallize takes no arguments but its target"
         elif name == "check":
             args_check = effect.check
             assert args_check is not None
             yield from unplayable_check(ruleset, args_check.use)
             for listed in args_check.outcomes.values():
-                yield from unplayable(listed, ruleset)
+                yield from unplayable(listed, ruleset, pcs)
         elif name == "if":
-            yield from unplayable(effect.then or [], ruleset)
-            yield from unplayable(effect.else_ or [], ruleset)
+            yield from unplayable(effect.then or [], ruleset, pcs)
+            yield from unplayable(effect.else_ or [], ruleset, pcs)
         elif name == "for_each":
             assert effect.for_each is not None
-            yield from unplayable(effect.for_each.do, ruleset)
+            yield from unplayable(effect.for_each.do, ruleset, pcs)
 
