@@ -2,6 +2,7 @@ schema: galdr/scene@2
 id: lastrummet
 title: Lastrummet
 end: true
+location: lastrummet
 direction: |
   Lastrummet är mörkt och luktar tjära. Lårarna står i rader, och en rad har en lucka där tre lårar borde stå.
 opening:

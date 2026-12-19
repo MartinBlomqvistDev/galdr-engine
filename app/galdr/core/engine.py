@@ -421,6 +421,32 @@ class GaldrEngine:
             if names[0] == speaker:
                 self._seats.setdefault(state.session_id, Seats()).spoke_to_the_table(member)
 
+    def _walk(self, state: GameState, node: NarrativeNode, event: InputEvent) -> str | None:
+        """Where a line walks the group, if it is a walk (decision 38).
+
+        The probe runs after the meta probe and before ``match: any`` and the
+        matcher, and asks no model. Any seat can walk the group, and the
+        whole group goes.
+
+        Returns:
+            The node the walk reaches, an empty string for a walk to a room
+            that is not among the scene's exits (the scene's rule for
+            unmatched input answers it), or None when the line is no walk.
+        """
+        if self.rules is None or event.kind != InputKind.SAY or not event.text.strip():
+            return None
+        walk, target = self.rules.walk(state, node.id, event.text)
+        if not walk:
+            return None
+        return target or ""
+
+    def _revisit(self, state: GameState, node: NarrativeNode) -> bool:
+        """Whether entering a package's scene was a revisit: its opening is said only once."""
+        if self.package is None or self.scenario.narrator_input != "outcome":
+            return False
+        place = state.world.locations.get(node.id)
+        return place is not None and place.visit_count > 1
+
     def _takes_any_line(
         self, state: GameState, node: NarrativeNode, event: InputEvent
     ) -> NodeAction | None:
@@ -883,7 +909,7 @@ class GaldrEngine:
         if resolution.moved:
             target = self.scenario.nodes[resolution.node_id]
             entered = resolution.entry_lines
-            if not target.opening_text:
+            if not target.opening_text or self._revisit(state, target):
                 beats = [_Beat(node=target, kind="reply", lines=entered)]
             elif resolution.dice is not None and self._narrate_outcome_on_entry(target):
                 beats = [
@@ -1061,7 +1087,8 @@ class GaldrEngine:
             lines = self._apply_entry(state, target, result)
             beats.append(_Beat(
                 node=target,
-                kind="opening" if target.opening_text else "arrival",
+                kind="opening" if target.opening_text and not self._revisit(state, target)
+                else "arrival",
                 delay_seconds=node.auto_delay_seconds,
                 lines=lines,
             ))
@@ -1736,6 +1763,7 @@ class GaldrEngine:
         t0 = time.perf_counter()
         confidence: float | None = None
         declined = ""
+        walk_to = ""
         if event.kind == InputKind.CHOOSE:
             matched_action = next(
                 (a for a in self.available_actions(state, node, event.seat)
@@ -1745,6 +1773,8 @@ class GaldrEngine:
             method = "choose" if matched_action else "none"
         elif not event.match_input:
             matched_action, method = None, "none"
+        elif (walk := self._walk(state, node, event)) is not None:
+            matched_action, method, walk_to = None, "move" if walk else "none", walk
         elif (only := self._takes_any_line(state, node, event)) is not None:
             matched_action, method = only, "any"
         else:
@@ -1821,6 +1851,14 @@ class GaldrEngine:
                         state.pc().stat_accumulator.get(stat, 0.0) + weight
                     )
                 logger.info("[STAT ACCUM] action=%s -> %s", matched_action.id, state.pc().stat_accumulator)
+        elif walk_to:
+            target = self.scenario.get_node(walk_to)
+            if target is None or not self._can_enter(state, target):
+                blocked = walk_to
+                logger.warning("Transition blocked: a walk from %s cannot enter %s",
+                               node.id, walk_to)
+            else:
+                next_node_id = walk_to
         state.player_turns += 1
         state.turns_in_node += 1
         step_times["mechanics"] = (time.perf_counter() - t0) * 1000

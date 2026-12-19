@@ -21,3 +21,7 @@ direction:
     - "Svara kort, högst två meningar åt gången."
     - "Beskriv ljud, lukt och väder. Förklara aldrig hur reglerna fungerar."
 limits: {max_words: 50}
+rooms:
+  kajen: {name: kajen, spoken_aliases: [kajkanten]}
+  dacket: {name: däcket, spoken_aliases: [skutan, ombord]}
+  lastrummet: {name: lastrummet}

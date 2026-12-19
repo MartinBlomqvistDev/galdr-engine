@@ -638,6 +638,7 @@ class _Resolver:
 
         voice_ids = set(loaded.voices.voices) if loaded.voices else set()
         scenes: dict[str, Any] = {}
+        scene_docs: dict[str, SourceDoc] = {}
         for qualified, (rel, scene) in sorted(loaded.scenes.items()):
             doc = docs[rel]
             folder, _, stem = qualified.rpartition("/")
@@ -670,6 +671,14 @@ class _Resolver:
             if "route" in data:
                 route = data["route"]
                 route["goto"] = self.scene_ref(doc, ("route", "goto"), route["goto"], folder)
+            rooms = set(self.game.rooms)
+            if data.get("location") is not None and data["location"] not in rooms:
+                self._unknown(doc, ("location",), "the room", data["location"], rooms)
+            for room in list(data["exits"]):
+                if room not in rooms:
+                    self._unknown(doc, ("exits", room), "the room", room, rooms)
+                data["exits"][room] = self.scene_ref(doc, ("exits", room), data["exits"][room],
+                                                     folder)
             for index, segment in enumerate(data["opening"]):
                 for speaker in segment:
                     self.cast_ref(doc, ("opening", index, speaker), speaker)
@@ -686,6 +695,14 @@ class _Resolver:
             for t_index, trigger in enumerate(data["triggers"]):
                 self.effects(doc, trigger["do"], ("triggers", t_index, "do"), folder)
             scenes[qualified] = data
+            scene_docs[qualified] = doc
+        for qualified, data in scenes.items():
+            for room, target in data["exits"].items():
+                if target in scenes and scenes[target].get("location") != room:
+                    self.issues.append(_issue(
+                        scene_docs[qualified], ("exits", room), "err.invalid_ref",
+                        f"the exit to '{room}' arrives in {target}, which is not in that room.",
+                    ))
 
         state = _dump(self.state)
         state_doc = docs.get("state.yaml", SourceDoc(file="state.yaml", data=None))

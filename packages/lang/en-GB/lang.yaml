@@ -55,6 +55,8 @@ meta:
   menu: [menu, what can we do, what can i do]
   menu_more: [more, more options]
   again: [once more, one more time]
+  back: [go back, back, we go back, let's go back]
+  go: [go to, go into, go out on, go up on, go down into, walk to, head to, back to]
 enum_words:
   hp_band: {unhurt: unhurt, hurt: hurt, badly_hurt: badly hurt, down: down}
 yes_words: [yes, yeah, yep, yup, y, ok, okay, sure, alright]

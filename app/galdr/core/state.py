@@ -159,6 +159,10 @@ class GameState(BaseModel):
     # The keys of the triggers with ``once`` that have fired, for the whole
     # save (``galdr.story.triggers.trigger_key``).
     fired_triggers: list[str] = Field(default_factory=list)
+    # The room a package's group is in, and the one it came from: where
+    # "gå tillbaka" leads (decision 38).
+    room: str | None = None
+    previous_room: str | None = None
     narrative_flags: NarrativeFlags = Field(default_factory=NarrativeFlags)
     # A game's counters and the flags today's state has no field for, by name
     # such as ``counter.heat``: a package's as the state store writes them,

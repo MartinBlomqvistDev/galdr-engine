@@ -185,6 +185,7 @@ REGISTRY: dict[str, frozenset[str]] = {
 # Phrase lists the engine reads from the free ``meta`` section.
 PHRASE_KEYS: frozenset[str] = frozenset({
     "meta.quit", "meta.repeat", "meta.retract", "meta.menu", "meta.menu_more", "meta.again",
+    "meta.back", "meta.go",
 })
 
 # The text runner's word for a tier is ``engine_lines.play_tier_<tier>``.

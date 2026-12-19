@@ -28,6 +28,7 @@ Generated from the schemas in `app/galdr/pkg/schemas.py` by `galdr schema --refe
 | `sources` | [Sources] | see the model | Outside sources. |
 | `limits` | [Limits] | see the model | Caps per turn. |
 | `budget` | [Budget] | none | The cost ceiling per evening. |
+| `rooms` | map from id to [Room] | empty | The rooms scenes are in, by id; a scene's `location` names one. |
 | `reads` | list of id | empty | Ids of earlier packages whose exported flags and counters this one reads, as `memory.<package>.<name>`; each lies in a folder next to this one (decision 39). |
 
 ### Budget
@@ -116,6 +117,15 @@ How many players the game takes and how seats are bound.
 | `min` | whole number | required | Fewest players. |
 | `max` | whole number | required | Most players. |
 | `seats` | `roll_call` | `roll_call` | How seats are bound: a roll call at the start. Text mode uses `Name:`. |
+
+### Room
+
+A room of the game world, which scenes are in (decision 38).
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` | text | required | The room's name, as spoken. |
+| `spoken_aliases` | list of text | empty | Other names a player may call the room. |
 
 ### RulesetUse
 
@@ -471,6 +481,8 @@ A scene: one file under `scenes/`, named after the scene's id.
 | `unmatched_input` | `respond_in_direction` or `listen` or `silence` | none | This scene's `turn_policy.unmatched_input`; none takes the game's. |
 | `outcome_on_scripted_entry` | `narrate_then_opening` or `opening_only` | none | This scene's `turn_policy.outcome_on_scripted_entry`; none takes the game's. |
 | `actions` | list of [Action] | empty | What the players can do. |
+| `location` | id | none | The room the scene is in, from `game.yaml: rooms`. |
+| `exits` | map from id to text | empty | The rooms the group can walk to from here, each with the scene it arrives in; walking runs no action's effects and no check (decision 38). |
 | `route` | [Route] | none | The scene the players go on to without input; a scene with a route has no actions. |
 | `triggers` | list of [Trigger] | empty | Conditional effects. |
 | `on_enter` | list of [Effect] | empty | Effects on each entry. |

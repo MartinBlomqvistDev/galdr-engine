@@ -55,6 +55,8 @@ meta:
   menu: [meny, vad kan vi göra, vad kan jag göra]
   menu_more: [fler, fler val]
   again: [en gång till]
+  back: [gå tillbaka, tillbaka, vi går tillbaka, backa]
+  go: [gå till, går till, gå in i, går in i, gå ut på, går ut på, gå upp på, går upp på, gå ner i, går ner i, tillbaka till]
 enum_words:
   hp_band: {unhurt: oskadd, hurt: skadad, badly_hurt: svårt skadad, down: medvetslös}
 yes_words: [ja, japp, jajamän, kör, absolut, precis, okej, ok]

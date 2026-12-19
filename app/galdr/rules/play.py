@@ -185,6 +185,39 @@ class PackageRules:
         }
         return [action for action in node.actions if action.id in offered]
 
+    def walk(self, state: GameState, node_id: str, line: str) -> tuple[bool, str | None]:
+        """Whether a line walks the group, and the node it walks to (decision 38).
+
+        A line that is one of ``meta.back`` leads to the room the group came
+        from, when it is among the scene's exits. A line with one of
+        ``meta.go`` and a room's spoken name leads to that room, when it is
+        among the exits. A room's name without a word for going walks no one.
+        No model is asked.
+
+        Returns:
+            Whether the line is a walk, and the node it reaches; None for a
+            walk to a room that is not among the exits.
+        """
+        scene = self.scene(node_id)
+        if not scene.exits:
+            return False, None
+        lang = self.book.lang
+        if lang.is_phrase(line, "meta.back"):
+            room = state.previous_room
+            return True, self.node_ids[scene.exits[room]] if room in scene.exits else None
+        said = f" {normalize_phrase(line)} "
+        if not any(f" {normalize_phrase(p)} " in said for p in lang.phrases("meta.go")):
+            return False, None
+        named = [
+            room for room, spec in self.book.compiled.game.rooms.items()
+            if any(f" {normalize_phrase(name)} " in said
+                   for name in (spec.name, *spec.spoken_aliases))
+        ]
+        if not named:
+            return False, None
+        room = next((room for room in named if room in scene.exits), None)
+        return True, self.node_ids[scene.exits[room]] if room is not None else None
+
     def asks(self, node_id: str, action_id: str) -> tuple[bool, list[str]]:
         """Whether an action asks for a yes, and the cast members it must be said to."""
         action = self._action(node_id, action_id)
@@ -219,6 +252,11 @@ class PackageRules:
 
     def enter(self, state: GameState, node_id: str) -> TurnOutput:
         """Run a scene's ``on_enter``; the session already stands on it."""
+        room = self.scene(node_id).location
+        if room is not None:
+            if state.room is not None and state.room != room:
+                state.previous_room = state.room
+            state.room = room
         ctx = self.context(state, node_id)
         run(self.book.compiled.state.hooks.on_scene_enter, ctx, Frame(STATE))
         run(self.scene(node_id).on_enter, ctx, Frame(STATE))

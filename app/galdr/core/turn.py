@@ -235,7 +235,9 @@ class TurnResolution(BaseModel):
         action: The matched action, or None when the input matched nothing.
         method: How the action was found: ``choose``, ``exact`` (a digit,
             an id or a written example, without a model), ``intent``,
-            ``offline``, or ``none`` when nothing matched.
+            ``offline``, ``any`` (``match: any``), ``move`` (a walk to a
+            room among the scene's exits, with no action), or ``none`` when
+            nothing matched.
         confidence: The intent model's confidence from 0 to 1, when the
             model decided and gave one.
         declined: The action the intent model named at a confidence below

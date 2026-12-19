@@ -3,6 +3,8 @@ id: kajen
 title: Kajen i dimman
 present: [narrator, styrman]
 max_words: 40
+location: kajen
+exits: {dacket: dacket}
 direction: |
   Skutan ligger förtöjd vid en kaj i tät dimma. Märta står vid relingen och räknar lårar.
   Lastluckan till lastrummet är stängd. Någon lår saknas, men ingen säger det högt.

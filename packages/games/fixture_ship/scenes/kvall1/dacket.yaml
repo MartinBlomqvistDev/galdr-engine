@@ -1,0 +1,9 @@
+schema: galdr/scene@2
+id: dacket
+title: Däcket
+location: dacket
+exits: {kajen: kajen}
+direction: |
+  Skutans däck är halt av dimma. Tågvirket ligger i prydliga ringar, och från kajen hörs Märta räkna.
+opening:
+  - narrator: "Däcket gungar under fötterna. Tågvirket ligger i ringar, och dimman droppar från riggen."

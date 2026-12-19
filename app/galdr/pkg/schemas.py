@@ -445,6 +445,15 @@ class Budget(StrictModel):
     )
 
 
+class Room(StrictModel):
+    """A room of the game world, which scenes are in (decision 38)."""
+
+    name: Text = Field(description="The room's name, as spoken.")
+    spoken_aliases: list[Text] = Field(
+        default_factory=list, description="Other names a player may call the room.",
+    )
+
+
 class GameFile(StrictModel):
     """`game.yaml`: the game's identity, ruleset, language, players and turn rules."""
 
@@ -481,6 +490,10 @@ class GameFile(StrictModel):
     sources: Sources = Field(default_factory=Sources, description="Outside sources.")
     limits: Limits = Field(default_factory=Limits, description="Caps per turn.")
     budget: Budget | None = Field(default=None, description="The cost ceiling per evening.")
+    rooms: dict[Id, Room] = Field(
+        default_factory=dict,
+        description="The rooms scenes are in, by id; a scene's `location` names one.",
+    )
     reads: list[Id] = Field(
         default_factory=list,
         description=(
@@ -1082,6 +1095,16 @@ class SceneFile(StrictModel):
         description="This scene's `turn_policy.outcome_on_scripted_entry`; none takes the game's.",
     )
     actions: list[Action] = Field(default_factory=list, description="What the players can do.")
+    location: Id | None = Field(
+        default=None, description="The room the scene is in, from `game.yaml: rooms`.",
+    )
+    exits: dict[Id, SceneRef] = Field(
+        default_factory=dict,
+        description=(
+            "The rooms the group can walk to from here, each with the scene it arrives in; "
+            "walking runs no action's effects and no check (decision 38)."
+        ),
+    )
     route: Route | None = Field(
         default=None,
         description=(
