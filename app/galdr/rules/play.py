@@ -114,6 +114,11 @@ class PackageRules:
         }
         return [action for action in node.actions if action.id in offered]
 
+    def matches_any(self, node_id: str, action_id: str) -> bool:
+        """True when an action of a node's scene has ``match: any``."""
+        return any(action.id == action_id and action.match == "any"
+                   for action in self.scene(node_id).actions)
+
     def renderings(self, state: GameState, node_id: str) -> list[str]:
         """What the narrator may be told about the state, for a session on a node.
 

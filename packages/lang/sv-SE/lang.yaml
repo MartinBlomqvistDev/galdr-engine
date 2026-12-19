@@ -14,6 +14,10 @@ engine_lines:
   resume: "Välkommen tillbaka, {{ slot.name }}. Vi fortsätter där vi slutade."
   # Sägs i stället för en genererad mening som en vakt stoppade, och när berättarmodellen fallerar.
   fallback: "Förlåt, jag tappade tråden."
+  # Svaret på "repetera" när ingenting har sagts än.
+  repeat: "Jag har inte sagt något än."
+  menu: "Ni kan: {{ slot.actions }}."
+  menu_more: "Säg fler för fler val."
   # Skrivs av textköraren (galdr play) runt spelet.
   play_title: "{{ slot.title }} (frö {{ slot.seed }})"
   play_options: "val: {{ slot.options }}"
@@ -42,6 +46,12 @@ engine_lines:
   play_mock_reply: "(berättarens svar)"
 meta:
   quit: [sluta, avsluta, avsluta spelet, vi slutar för i kväll]
+  repeat: [repetera, upprepa, säg det igen, vad sa du]
+  # Ett ensamt "vänta" ångrar ingenting; det får scenens regel för omatchad inmatning.
+  retract: [vänta]
+  menu: [meny, vad kan vi göra, vad kan jag göra]
+  menu_more: [fler, fler val]
+  again: [en gång till]
 yes_words: [ja, japp, jajamän, kör, absolut, precis, okej, ok]
 no_words: [nej, nä, nej tack, avbryt]
 matcher:
@@ -71,6 +81,7 @@ sentence_split:
   abbreviations: [t.ex., bl.a., d.v.s., dvs., s.k., ca., nr., m.m., o.s.v., osv.]
 prompt:
   language_rule: "Svara alltid på svenska. Varje ord ska vara svenska, utom namn."
+  player_text: "[spelarens ord]"
   invariants:
     no_outcomes: "Du avgör aldrig ett utfall. Utfallet står under Utfall och är redan avgjort."
     no_numbers: "Säg aldrig siffror från tärningar, svårighetsgrader eller förmågor."

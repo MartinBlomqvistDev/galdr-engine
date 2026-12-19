@@ -118,6 +118,14 @@ _STOP_GUARD_KINDS = {
 # package sets its own in turn_policy.history_turns.
 HISTORY_TURNS = 8
 
+# The actions ``meta.menu`` names at a time; ``meta.menu_more`` names the next.
+MENU_SIZE = 3
+# Meta commands the engine answers itself (decision 36); ``meta.again`` is
+# answered as ``meta.repeat`` until step 9.5.
+ANSWERED_META = ("meta.repeat", "meta.again", "meta.menu", "meta.menu_more")
+# Meta commands that get the scene's rule for unmatched input.
+UNMATCHED_META = ("meta.retract", "meta.quit")
+
 # ---------------------------------------------------------------------------
 # Engine Response
 # ---------------------------------------------------------------------------
@@ -299,6 +307,10 @@ class GaldrEngine:
             tokenizer_percent=tokenizer_percent, intent_min_confidence=intent_min_confidence,
         )
         self.sessions: dict[str, GameState] = {}
+        # Per session, in memory only: the last turn's spoken segments, for
+        # meta.repeat, and how far meta.menu has named the actions.
+        self._last_spoken: dict[str, list[Segment]] = {}
+        self._menu_shown: dict[str, int] = {}
         self.llm = llm
         self.tts = tts
         self.intent_llm = intent_llm
@@ -374,6 +386,22 @@ class GaldrEngine:
         if self.rules is None:
             return node.get_available_actions(state)
         return self.rules.available(state, node, seat)
+
+    def _takes_any_line(
+        self, state: GameState, node: NarrativeNode, event: InputEvent
+    ) -> NodeAction | None:
+        """The action that takes a line without matching, if any (decision 36).
+
+        An action with ``match: any`` takes a line that is not empty when it
+        is the speaker's only available action. The meta probe has already
+        run, so a meta command never reaches it.
+        """
+        if self.rules is None or not event.text.strip():
+            return None
+        available = self.available_actions(state, node, event.seat)
+        if len(available) == 1 and self.rules.matches_any(node.id, available[0].id):
+            return available[0]
+        return None
 
     def _can_enter(self, state: GameState, node: NarrativeNode) -> bool:
         """Whether the node lets the session in: by the package's rules, or its conditions."""
@@ -610,6 +638,13 @@ class GaldrEngine:
             step_times["mechanics"] = (time.perf_counter() - t0) * 1000
             mark("steps")
         else:
+            meta = self._meta_command(event)
+            if meta in ANSWERED_META:
+                await self._answer_meta(state, node, meta, result, sink)
+                return self._finish(state, result, start_time, remember=False)
+            if meta in UNMATCHED_META:
+                event = event.model_copy(update={"match_input": False})
+                result.event = event
             player_line = self._player_line(event, node)
             player_index = len(state.dialog_history)
             state.record_dialog("player", player_line, node_id=node.id)
@@ -631,13 +666,75 @@ class GaldrEngine:
         step_times["llm_gen"] = (time.perf_counter() - t0) * 1000
         return self._finish(state, result, start_time)
 
-    def _finish(self, state: GameState, result: TurnResult, start_time: float) -> TurnResult:
+    def _meta_command(self, event: InputEvent) -> str | None:
+        """The meta command a whole line is, if any (decision 36).
+
+        Only a game composed by ``narrator_input: outcome`` probes; a legacy
+        game plays every line as before until it
+        changes composer in step 7.5.
+
+        Args:
+            event: The input.
+
+        Returns:
+            The phrase key, such as ``meta.repeat``, or None.
+        """
+        if self.package is None or self.scenario.narrator_input != "outcome":
+            return None
+        if event.kind != InputKind.SAY or not event.text.strip():
+            return None
+        return next((key for key in (*ANSWERED_META, *UNMATCHED_META)
+                     if self.lang.is_phrase(event.text, key)), None)
+
+    async def _answer_meta(
+        self, state: GameState, node: NarrativeNode, meta: str, result: TurnResult,
+        sink: SegmentSink | None,
+    ) -> None:
+        """Answer a meta command without a turn.
+
+        ``meta.repeat`` and ``meta.again`` say the last turn's spoken segments
+        again and never read the history; ``meta.menu`` names the speaker's
+        available actions, ``MENU_SIZE`` at a time, and ``meta.menu_more``
+        the next ones. Nothing is counted, run or written into the history.
+        """
+        if meta in ("meta.repeat", "meta.again"):
+            segments = self._last_spoken.get(state.session_id, [])
+            if not segments:
+                segments = [self._engine_segment(node, self.lang.text("engine_lines.repeat"))]
+            for segment in segments:
+                again = segment.model_copy(update={"delay_seconds": 0.0})
+                await self._emit(again, None, sink)
+                result.segments.append(again)
+            return
+        labels = [a.label for a in self.available_actions(state, node, result.event.seat)]
+        shown = self._menu_shown.get(state.session_id, 0) if meta == "meta.menu_more" else 0
+        if shown >= len(labels):
+            shown = 0
+        chunk = labels[shown:shown + MENU_SIZE]
+        self._menu_shown[state.session_id] = shown + len(chunk)
+        text = self.lang.text("engine_lines.menu", actions=", ".join(chunk))
+        if shown + len(chunk) < len(labels):
+            text = f"{text} {self.lang.text('engine_lines.menu_more')}"
+        segment = self._engine_segment(node, text)
+        await self._emit(segment, None, sink)
+        result.segments.append(segment)
+
+    @staticmethod
+    def _engine_segment(node: NarrativeNode, text: str) -> Segment:
+        """A line the engine says in the node's voice."""
+        return Segment(source=SegmentSource.AUTHORED, node_id=node.id,
+                       speaker=node.voice.character_name, text=text)
+
+    def _finish(self, state: GameState, result: TurnResult, start_time: float,
+                remember: bool = True) -> TurnResult:
         """Fill in where the session stands after the turn.
 
         Args:
             state: The session state after the turn.
             result: The result to complete.
             start_time: ``time.perf_counter()`` at the start of the turn.
+            remember: Keep the turn's segments for ``meta.repeat``; False
+                for the answer to a meta command.
 
         Returns:
             The completed result.
@@ -650,6 +747,8 @@ class GaldrEngine:
                 for a in self.available_actions(state, node, result.event.seat)
             ]
         result.effects = [e for e in result.effects if e]
+        if remember and result.segments:
+            self._last_spoken[state.session_id] = list(result.segments)
         result.usage.tts_characters = sum(len(s.text) for s in result.segments)
         result.checkpoint = result.checkpoint or any(
             self.scenario.nodes[n].is_checkpoint for n in result.path
@@ -1436,6 +1535,8 @@ class GaldrEngine:
             method = "choose" if matched_action else "none"
         elif not event.match_input:
             matched_action, method = None, "none"
+        elif (only := self._takes_any_line(state, node, event)) is not None:
+            matched_action, method = only, "any"
         else:
             matched_action, method, confidence, declined = await self._match_action(
                 event.text, node, state, result

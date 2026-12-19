@@ -89,6 +89,10 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.broken_save_question": _NONE,
     "engine_lines.resume": _slots("name"),
     "engine_lines.fallback": _NONE,
+    # Lines the engine says to a meta command (decision 36).
+    "engine_lines.repeat": _NONE,
+    "engine_lines.menu": _slots("actions"),
+    "engine_lines.menu_more": _NONE,
     # Lines the text runner (galdr play) writes around the game.
     "engine_lines.play_title": _slots("title", "seed"),
     "engine_lines.play_options": _slots("options"),
@@ -173,7 +177,9 @@ REGISTRY: dict[str, frozenset[str]] = {
 }
 
 # Phrase lists the engine reads from the free ``meta`` section.
-PHRASE_KEYS: frozenset[str] = frozenset({"meta.quit"})
+PHRASE_KEYS: frozenset[str] = frozenset({
+    "meta.quit", "meta.repeat", "meta.retract", "meta.menu", "meta.menu_more", "meta.again",
+})
 
 # The text runner's word for a tier is ``engine_lines.play_tier_<tier>``.
 PLAY_TIER = "play_tier_"

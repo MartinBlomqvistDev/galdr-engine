@@ -490,6 +490,7 @@ Something the players can do in a scene.
 | `check` | [Check] | none | A check; needs `outcomes`. |
 | `outcomes` | map from id to list of [Effect] | empty | Effects per tier or per group `success` and `failure`; the most specific wins. |
 | `do` | list of [Effect] | empty | Effects of an action without a check. |
+| `match` | `any` | none | `any`: when this is the speaker's only available action, it takes any line without matching (decision 36). Not with `confirm`, a check or `call`. |
 
 ### Check
 
@@ -656,6 +657,7 @@ The narrator prompt's fixed text in this language.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `language_rule` | text | required | The rule that keeps replies in this language. |
+| `player_text` | text | required | What the dialogue history holds in place of a player's words kept in a line. |
 | `invariants` | map from id to text | required | The engine's invariants; a game cannot override them. |
 | `headings` | map from id to text | required | The prompt's headings. |
 | `output_format` | text | required | How replies are tagged by speaker. |

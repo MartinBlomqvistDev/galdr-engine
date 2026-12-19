@@ -924,6 +924,13 @@ class Action(StrictModel):
     do: list[Effect] = Field(
         default_factory=list, description="Effects of an action without a check.",
     )
+    match: Literal["any"] | None = Field(
+        default=None,
+        description=(
+            "`any`: when this is the speaker's only available action, it takes any line "
+            "without matching (decision 36). Not with `confirm`, a check or `call`."
+        ),
+    )
 
     @model_validator(mode="after")
     def _check_and_outcomes(self) -> Action:
@@ -931,7 +938,32 @@ class Action(StrictModel):
             raise ValueError("an action with a check needs outcomes")
         if self.outcomes and self.check is None:
             raise ValueError("outcomes belong to an action with a check")
+        if self.match == "any":
+            if self.confirm:
+                raise ValueError("match: any cannot stand on an action with confirm")
+            if self.check is not None or _reaches(self.do, "check"):
+                raise ValueError("match: any cannot stand on an action that can reach a check")
+            if _reaches(self.do, "call"):
+                raise ValueError(
+                    "match: any cannot stand on an action with call, which can reach a check"
+                )
         return self
+
+
+def _reaches(effects: list[Effect], name: str) -> bool:
+    """True when an effect named ``name`` stands in a list, nested lists included."""
+    for effect in effects:
+        if getattr(effect, name) is not None:
+            return True
+        nested = [*(effect.then or []), *(effect.else_ or [])]
+        if effect.for_each is not None:
+            nested += effect.for_each.do
+        if effect.check is not None:
+            for listed in effect.check.outcomes.values():
+                nested += listed
+        if _reaches(nested, name):
+            return True
+    return False
 
 
 class Trigger(StrictModel):
@@ -1140,6 +1172,9 @@ class PromptText(StrictModel):
     """The narrator prompt's fixed text in this language."""
 
     language_rule: Text = Field(description="The rule that keeps replies in this language.")
+    player_text: Text = Field(
+        description="What the dialogue history holds in place of a player's words kept in a line.",
+    )
     invariants: dict[Id, Text] = Field(
         description="The engine's invariants; a game cannot override them.",
     )

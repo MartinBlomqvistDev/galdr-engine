@@ -25,7 +25,8 @@ def lint(package: CompiledPackage) -> list[str]:
     warnings: list[str] = []
     for ref, scene in package.scenes.items():
         for action in scene.actions:
-            if not action.examples:
+            # An action with match: any takes any line and is never matched.
+            if not action.examples and action.match != "any":
                 warnings.append(
                     f"scene {ref}, action {action.id}: no examples; "
                     "add a few lines a player might say for it"
