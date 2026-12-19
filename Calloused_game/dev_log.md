@@ -1393,6 +1393,16 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** the engine enforces neither the collapse at pressure 10 nor Lo's departure at trust 0; the legacy prompt still asks the narrator to play the collapse, and triggers come in step 7.4. Renderings reach no prompt until the composer reads them in step 7.4, and the legacy composer still prints the keys of the flags that are set. The ability weights and visits still live on today's character and world until the ruleset becomes a package in step 6. CALLOUSED and evening 1 of Fröväktarna match their goldens. 1068 tests pass and 6 skip.
 
+## 2026-12-19: Rulesets as packages, one check resolver and a random number port
+
+**Why:** the six abilities, their bounds, the modifier, the standard array, the tier limits and the natural 20 and 1 were written into the engine's code, three documents described the tiers in three ways, and a resumed session rolled its first dice again because a save kept no dice state (plan, step 6).
+
+**Change:** a ruleset is a package in `packages/rulesets`. `galdr-classic@1.0.0` holds the skill check format 1 has always rolled: a d20 plus the ability modifier against a DC, five tiers from margin limits, and a natural 20 or 1 that decides every roll. `srd521@1.0.0` holds the checks of the SRD 5.2.1 under CC BY 4.0, with its attribution: ability checks with skills and proficiency, saving throws, advantage and disadvantage, contests, group checks, and naturals that decide only when the game sets `naturals_on_checks: crit_tiers`. Each ruleset carries its own cases with fixed faces, and the tests play them. `resolve_check` resolves every check under the game's ruleset and gives its odds and the id of their odds band; the language packages hold only the band's word. `galdr validate` types every check against the ruleset, its kind, ability, skill, `dc`, advantage and outcome keys, and stops when the game's language lacks a word for an ability, tier or band of the ruleset; a game may add or change those words in its own `lang/<locale>.yaml`. Dice come through one port: `keyed` derives each face from the seed and the draw's place in the session, so a check with advantage shows the same first die as without it, and `stream` draws from the session's generator as format 1 does. A save keeps the draw count and the generator's state. The tier and difficulty text in the authoring guide and ARCHITECTURE is generated from `galdr-classic`, and the boundary test now refuses any ruleset's ability name in the engine.
+
+**Checks:** 10,000 seeded rolls give the same faces, totals and tiers under `galdr-classic` as the old skill check, and the odds match for every score and DC. CALLOUSED's goldens are unchanged under `stream`, and the mock replay of a recorded evening goes to the same nodes with the same matches, tiers and draws. Every tier limit is tested, margin -10 included.
+
+**Not yet:** a package's checks roll with no proficiency and at level 1, since actors come in step 7; contests and group checks stop the load until then. Format 1 still has two branches per check, success and failure; a package goes to one target per tier. The ability weights are still the character's floats. A draw is not yet journalled with its key and source.
+
 ---
 
 ## Pending / Next
