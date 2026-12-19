@@ -21,7 +21,7 @@ only what this engine version cannot play yet:
 - a time of day that is not an enum, or, under ``flag_start:
   legacy_unset``, that does not start as today's world does
   (``galdr.rules.store``);
-- hooks and triggers (step 7.4) and ``reads`` (the save files of step 7.2);
+- a hook that moves the scene on, and ``reads`` (the save files of step 7.2);
 - an action that asks for confirmation (step 7.4);
 - a contest and a group check, which roll with or against actors (step
   7); the compiler has typed every check against the ruleset;
@@ -240,8 +240,11 @@ class _View:
             self.refuse("state.yaml", f"flag.{TIME_FLAG} is the world's time of day, which "
                         f"starts as '{START_TIME}' under flag_start: legacy_unset; give the "
                         "flag that default")
-        if state.hooks.on_session_start or state.hooks.on_scene_enter or state.hooks.after_turn:
-            self.refuse("state.yaml", "hooks are played with triggers in step 7.4")
+        for name in ("on_session_start", "on_scene_enter", "after_turn"):
+            hook = getattr(state.hooks, name)
+            self._effects(hook, "state.yaml", name)
+            if any(effect.goto is not None for effect in _nested(hook)):
+                self.refuse("state.yaml", f"{name} cannot move the scene on")
         for member_id, member in self.compiled.cast.members.items():
             if _templated(member.direction, member.cover):
                 self.refuse("cast.yaml", f"{member_id}: a direction or cover with a template "
@@ -273,8 +276,8 @@ class _View:
 
     def _node(self, scene: SceneFile, file: str) -> NarrativeNode:
         """The node of one scene."""
-        if scene.triggers:
-            self.refuse(file, "triggers are played in step 7.4")
+        for trigger in scene.triggers:
+            self._effects(trigger.do, file, f"trigger '{trigger.id}'")
         speaker = scene.present[0]
         member = self.compiled.cast.members[speaker]
         opening = [text for segment in scene.opening for text in segment.values()]

@@ -34,6 +34,7 @@ from galdr.rules.actors import party_actors
 from galdr.rules.checks import CheckResult
 from galdr.rules.context import Frame, LiveContext, RuleBook, TurnOutput
 from galdr.rules.effects import effect_name, outcome_effects, run
+from galdr.story.triggers import due, trigger_key
 
 if TYPE_CHECKING:
     from galdr.core.nodes import NarrativeNode, NodeAction
@@ -78,12 +79,66 @@ class PackageRules:
         """Write the party and the declared start values into a new session.
 
         A package with player characters in ``party.yaml`` starts with them,
-        in place of the engine's party of one.
+        in place of the engine's party of one. The ``on_session_start`` hook
+        runs last, on the start scene; what it says is not said.
         """
         party = self.book.compiled.party
         if party is not None and party.pcs:
             state.party = party_actors(party, self.book.ruleset, state.pc().name)
         self.book.store.start(state)
+        hooks = self.book.compiled.state.hooks
+        if hooks.on_session_start:
+            run(hooks.on_session_start, self.context(state, state.current_node_id), Frame(STATE))
+
+    def after_turn(self, state: GameState, node_id: str) -> TurnOutput:
+        """Run the ``after_turn`` hook on the scene a turn ended in."""
+        ctx = self.context(state, node_id)
+        run(self.book.compiled.state.hooks.after_turn, ctx, Frame(STATE))
+        return ctx.output
+
+    def triggers(self, state: GameState, node_id: str, fired: list[str],
+                 budget: int) -> list[Resolution]:
+        """Fire a scene's triggers after a turn, in order, until one moves the session.
+
+        Args:
+            state: The session; it is changed in place.
+            node_id: The node the turn ended in.
+            fired: The keys of the triggers fired earlier in this turn; the
+                ones fired here are added, so none fires twice in a turn.
+            budget: The most triggers that may still fire this turn.
+
+        Returns:
+            One resolution per trigger fired. The last one names the node a
+            trigger moved the session to, or the target its entry refused.
+        """
+        package = self.book.compiled.game.id
+        scene_ref = self.scene_refs[node_id]
+        steps: list[Resolution] = []
+        while len(steps) < budget:
+            ctx = self.context(state, node_id)
+            trigger = due(self.scene(node_id).triggers, [*state.fired_triggers, *fired],
+                          package, scene_ref, lambda t, c=ctx: c.holds(t.when, Frame(STATE)))
+            if trigger is None:
+                break
+            key = trigger_key(package, scene_ref, trigger.id)
+            fired.append(key)
+            if trigger.once:
+                state.fired_triggers.append(key)
+            target = self._top_goto(trigger.do)
+            if target is not None and target != node_id and not self.can_enter(state, target):
+                steps.append(Resolution(dice=None, node_id=node_id, output=ctx.output,
+                                        blocked=target))
+                break
+            run(trigger.do, ctx, Frame(STATE))
+            target = self.node_ids[ctx.output.goto] if ctx.output.goto is not None else node_id
+            if target != node_id and not self.can_enter(state, target):
+                steps.append(Resolution(dice=None, node_id=node_id, output=ctx.output,
+                                        blocked=target))
+                break
+            steps.append(Resolution(dice=None, node_id=target, output=ctx.output))
+            if target != node_id:
+                break
+        return steps
 
     def context(self, state: GameState, node_id: str, *, speaker: str | None = None,
                 line: str = "", addressee: str | None = None) -> LiveContext:
@@ -160,6 +215,7 @@ class PackageRules:
     def enter(self, state: GameState, node_id: str) -> TurnOutput:
         """Run a scene's ``on_enter``; the session already stands on it."""
         ctx = self.context(state, node_id)
+        run(self.book.compiled.state.hooks.on_scene_enter, ctx, Frame(STATE))
         run(self.scene(node_id).on_enter, ctx, Frame(STATE))
         return ctx.output
 

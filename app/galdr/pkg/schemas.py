@@ -978,7 +978,9 @@ class Trigger(StrictModel):
 
     id: Id = Field(description="The trigger's id, unique in the scene.")
     when: Expr = Field(description="The condition.")
-    once: bool = Field(default=False, description="Fire at most once per session.")
+    once: bool = Field(
+        default=False, description="Fire at most once per group save, across visits and evenings.",
+    )
     do: list[Effect] = Field(min_length=1, description="The effects.")
 
 

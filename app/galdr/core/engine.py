@@ -823,15 +823,18 @@ class GaldrEngine:
             else:
                 beats = [_Beat(node=target, kind="opening", lines=entered)]
             return said + beats + self._follow_auto(state, target, result)
+        # What the after_turn hook and the triggers said, when no scene was entered.
+        extra = [_Beat(node=node, kind="lines", lines=resolution.entry_lines)] \
+            if resolution.entry_lines else []
         if resolution.action is not None:
-            return [*said, _Beat(node=node, kind="reply")]
+            return [*said, _Beat(node=node, kind="reply"), *extra]
         match self._unmatched_input(node):
             case "listen":
-                return [_Beat(node=node, kind="listen")]
+                return [_Beat(node=node, kind="listen"), *extra]
             case "silence":
-                return []
+                return extra
             case _:
-                return [_Beat(node=node, kind="reply")]
+                return [_Beat(node=node, kind="reply"), *extra]
 
     def _unmatched_input(self, node: NarrativeNode) -> str:
         """The node's policy for input that matched no action, or the scenario's."""
@@ -899,6 +902,56 @@ class GaldrEngine:
             changes, lines = self._take_output(self.rules.enter(state, node.id), node.id, result)
             result.effects.extend(changes)
         state.visit_location(node.id, node.title)
+        return lines
+
+    def _after_turn(self, state: GameState, result: TurnResult,
+                    effects: list[str]) -> list[WrittenLine]:
+        """Run the ``after_turn`` hook and the triggers of the scene the turn ended in.
+
+        A trigger that moves the session on enters the next scene as an
+        action's transition does, and that scene's triggers are read in
+        turn, up to the game's ``limits.trigger_chain``.
+
+        Args:
+            state: The session, standing where the turn's action left it.
+            result: The turn result; effects, entered nodes and a blocked
+                target are added.
+            effects: The turn's effect descriptions; the hook's and the
+                triggers' are added.
+
+        Returns:
+            The written lines the hook, the triggers and the entered scenes said.
+        """
+        assert self.rules is not None and self.package is not None
+        node_id = state.current_node_id
+        changes, lines = self._take_output(self.rules.after_turn(state, node_id), node_id, result)
+        budget = self.package.compiled.game.limits.trigger_chain
+        fired: list[str] = []
+        while budget > 0:
+            steps = self.rules.triggers(state, state.current_node_id, fired, budget)
+            if not steps:
+                break
+            budget -= len(steps)
+            for step in steps:
+                more, said = self._take_output(step.output, state.current_node_id, result)
+                changes += more
+                lines += said
+            last = steps[-1]
+            if last.blocked:
+                result.blocked.append(last.blocked)
+                logger.warning("Transition blocked: a trigger in %s cannot enter %s",
+                               state.current_node_id, last.blocked)
+                break
+            if last.node_id == state.current_node_id:
+                break
+            node = self.scenario.get_node(last.node_id)
+            assert node is not None
+            state.current_node_id = node.id
+            state.turns_in_node = 0
+            lines += self._apply_entry(state, node, result)
+        changes = [c for c in changes if c]
+        effects.extend(changes)
+        result.effects.extend(changes)
         return lines
 
     def _follow_auto(
@@ -1706,6 +1759,8 @@ class GaldrEngine:
             state.current_node_id = next_node_id
             state.turns_in_node = 0
             entry_lines = self._apply_entry(state, new_node, result)
+        if self.rules is not None:
+            entry_lines += self._after_turn(state, result, effects)
         step_times["transition"] = (time.perf_counter() - t0) * 1000
 
         return TurnResolution(

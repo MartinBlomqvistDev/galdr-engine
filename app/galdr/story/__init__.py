@@ -1,1 +1,1 @@
-"""The table: seats and who a player talks to."""
+"""The table and the story: seats, who a player talks to, and triggers."""

@@ -544,7 +544,7 @@ Effects that run when a condition holds after a turn.
 | --- | --- | --- | --- |
 | `id` | id | required | The trigger's id, unique in the scene. |
 | `when` | text | required | The condition. |
-| `once` | true or false | false | Fire at most once per session. |
+| `once` | true or false | false | Fire at most once per group save, across visits and evenings. |
 | `do` | list of [Effect] | required | The effects. |
 
 ## `lang/<locale>.yaml` in a game

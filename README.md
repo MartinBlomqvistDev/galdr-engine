@@ -12,7 +12,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. CALLOUSED's frozen legacy prompt keeps its English text in code. A format 1 node without a voice name also gets the English default `Narrator` as its cast name.
 - Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening. `galdr eval` measures candidate models on labelled intent lines and played turns and writes their answers for a blind test.
-- 1165 tests in 55 modules. Without the game files kept outside the repository, 1159 pass and 6 are skipped.
+- 1169 tests in 56 modules. Without the game files kept outside the repository, 1163 pass and 6 are skipped.
 
 **What is being built next**
 
@@ -99,7 +99,8 @@ app/
 │   │   └── saves.py               # Checkpoints, written atomically
 │   ├── expr/                      # GEL: lexer, parser, type check, evaluator, templates, dice strings
 │   ├── story/
-│   │   └── seats.py               # Seats: who each seat and the table last talked to (decision 32)
+│   │   ├── seats.py               # Seats: who each seat and the table last talked to (decision 32)
+│   │   └── triggers.py            # A scene's triggers after a turn; once for the whole save
 │   ├── rules/
 │   │   ├── rulesets.py            # Ruleset packages loaded: abilities, check kinds, tiers, odds bands
 │   │   ├── checks.py              # resolve_check: a check under the game's ruleset, with its odds
@@ -277,7 +278,7 @@ RUNTIME_PROFILE=mock
 python -m pytest app/tests
 ```
 
-1165 tests in 55 modules: 1159 pass and 6 are skipped. The skipped six read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 1165 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte, once with the game played from the scenario file and once from `packages/games/calloused`. Over 1000 seeded walks the package and the scenario file crystallize the same ability scores. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
+1169 tests in 56 modules: 1163 pass and 6 are skipped. The skipped six read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 1169 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte, once with the game played from the scenario file and once from `packages/games/calloused`. Over 1000 seeded walks the package and the scenario file crystallize the same ability scores. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
 
 ---
 

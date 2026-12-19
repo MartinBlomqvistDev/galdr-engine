@@ -156,6 +156,9 @@ class GameState(BaseModel):
     # Set when the start signal has entered the first node, so a second start
     # signal only reads the scene instead of running on_enter again.
     started: bool = False
+    # The keys of the triggers with ``once`` that have fired, for the whole
+    # save (``galdr.story.triggers.trigger_key``).
+    fired_triggers: list[str] = Field(default_factory=list)
     narrative_flags: NarrativeFlags = Field(default_factory=NarrativeFlags)
     # A game's counters and the flags today's state has no field for, by name
     # such as ``counter.heat``: a package's as the state store writes them,
