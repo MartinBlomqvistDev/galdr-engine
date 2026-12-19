@@ -1411,6 +1411,16 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** with more than one player character a turn needs a seat to know its speaker; a line without one stops at the effect that acts on the speaker until seats come in step 7.2. Opponents from the cast have the actor contract but take part in no check, so contests and group checks still stop the load. A condition reads the speaker's weights and names no other actor.
 
+## 2026-12-19: Seats, meta commands, match any and group saves
+
+**Why:** a package with several player characters could not tell who spoke or whom a line was for, a player had no way to hear the last turn again or ask what could be done, an action that should take whatever was said still went through the matcher, and a save kept the whole dialogue history, a player's own words included (plan, step 7.2, decisions 32, 34, 36 and 39).
+
+**Change:** a seat resolves to its player character by id, name or spoken alias, so `Hanna: ...` in the text runner speaks for Hanna. A line talks to a present cast member named in it, else to the one its seat last talked to, else to the one who last talked to the table, and GEL reads that member as `addressee`; the seats remember this in memory only. In a game composed from the outcome, the engine answers "repetera" and "en gång till" by saying the last turn again and "meny" by naming three available actions at a time, with "fler" for the next. A meta command is no turn: it counts nothing, matches nothing and enters no history. A lone "vänta" gets the scene's rule for unmatched input. An action with `match: any` takes any line that is not empty when it is the speaker's only available action, without an intent call; the compiler stops the field on an action with `confirm`, one that can reach a check, and one with `call`, and the lint skips it. A written line with a player's words enters the history with the marker `prompt.player_text` in place of the words, and a generated sentence that repeats the marker is replaced by the fallback line. A group save holds the party in a common part and each package's session under its id, with no dialogue history; a loaded session starts with an empty one.
+
+**Checks:** fixture_ship is played from start to end with 3 and with 4 seats. CALLOUSED's goldens, the mock replay of a recorded evening and the scenario save are unchanged: CALLOUSED is composed by the legacy prompt, which neither probes meta commands nor reads `match: any`, and its save is the scenario save, which keeps its history.
+
+**Not yet:** no runner writes a group save yet, so only the tests use it. `reads` and `memory.` still stop the load. An action cannot yet be limited to certain addressees, so the clarifying question when none is found comes with that limit in step 7.4. A line without a seat in a party of several still has no speaker.
+
 ---
 
 ## Pending / Next
