@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
+from galdr.ambient.context import DEFAULT_CACHE_SECONDS, DEFAULT_TIMEOUT_SECONDS, AmbientSources
 from galdr.core.intent import (
     IntentOutcome,
     IntentResult,
@@ -51,8 +52,7 @@ from galdr.core.turn import (
     TurnUsage,
     WrittenLine,
 )
-from galdr.ambient.context import DEFAULT_CACHE_SECONDS, DEFAULT_TIMEOUT_SECONDS, AmbientSources
-from galdr.geo.geofence import GeoPoint, check_proximity, calculate_reverb
+from galdr.geo.geofence import GeoPoint, calculate_reverb, check_proximity
 from galdr.pkg.lang import Lang, load_lang
 from galdr.pkg.schemas import Matcher
 from galdr.regi.composer import (
@@ -76,10 +76,10 @@ from galdr.regi.guards import (
 )
 from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
 from galdr.rules.checks import CheckResult, Roller, resolve_check
-from galdr.rules.rng import StreamRng
-from galdr.rules.rulesets import CLASSIC, load_ruleset
 from galdr.rules.context import TurnOutput
 from galdr.rules.play import PackageRules
+from galdr.rules.rng import StreamRng
+from galdr.rules.rulesets import CLASSIC, load_ruleset
 from galdr.runtime.journal import TurnJournal, record_turn
 from galdr.runtime.metering import Metering, TurnClock, mark, running, turn_line
 from galdr.services.interfaces import (
@@ -91,6 +91,7 @@ from galdr.services.interfaces import (
     VoiceParams,
     collect_usage,
 )
+from galdr.story.seats import Seats
 from galdr.utils.sentence_splitter import split_sentences
 
 if TYPE_CHECKING:
@@ -311,6 +312,9 @@ class GaldrEngine:
         # meta.repeat, and how far meta.menu has named the actions.
         self._last_spoken: dict[str, list[Segment]] = {}
         self._menu_shown: dict[str, int] = {}
+        # Per session, in memory only: who each seat last talked to and who
+        # last talked to the table (decision 32); a loaded session starts empty.
+        self._seats: dict[str, Seats] = {}
         self.llm = llm
         self.tts = tts
         self.intent_llm = intent_llm
@@ -386,6 +390,24 @@ class GaldrEngine:
         if self.rules is None:
             return node.get_available_actions(state)
         return self.rules.available(state, node, seat)
+
+    def _addressee(self, state: GameState, node: NarrativeNode, event: InputEvent) -> str | None:
+        """Who a line talks to, which the seat then remembers (decision 32)."""
+        if self.rules is None:
+            return None
+        seats = self._seats.setdefault(state.session_id, Seats())
+        addressee = seats.addressee(event.seat, event.text, self.rules.addressees(node.id))
+        if addressee is not None:
+            seats.talked_to(event.seat, addressee)
+        return addressee
+
+    def _table_spoken(self, state: GameState, node: NarrativeNode, speaker: str) -> None:
+        """Remember a cast member who talked to the table, by the name it spoke in."""
+        if self.rules is None:
+            return
+        for member, names in self.rules.addressees(node.id).items():
+            if names[0] == speaker:
+                self._seats.setdefault(state.session_id, Seats()).spoke_to_the_table(member)
 
     def _takes_any_line(
         self, state: GameState, node: NarrativeNode, event: InputEvent
@@ -991,6 +1013,7 @@ class GaldrEngine:
                 state.record_dialog(
                     line_voice.character_name, text, node_id=node.id, emotion=line_voice.emotion
                 )
+                self._table_spoken(state, node, line_voice.character_name)
                 await self._emit(segment, None, sink)
                 result.segments.append(segment)
             return
@@ -1554,8 +1577,10 @@ class GaldrEngine:
         kept: list[str] = []
 
         if matched_action and self.rules is not None:
+            addressee = self._addressee(state, node, event)
             resolved = self.rules.resolve(
-                state, node.id, matched_action.id, line=event.text, seat=event.seat
+                state, node.id, matched_action.id, line=event.text, seat=event.seat,
+                addressee=addressee,
             )
             dice_result = resolved.dice
             next_node_id = resolved.node_id

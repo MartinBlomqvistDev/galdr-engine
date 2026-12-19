@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 
 from galdr.core.state import GameState
 from galdr.pkg.expressions import ACTION, OUTCOME, STATE
+from galdr.pkg.lang import normalize_phrase
 from galdr.pkg.schemas import Action, Effect, SceneFile
 from galdr.rules.actors import party_actors
 from galdr.rules.checks import CheckResult
@@ -85,21 +86,36 @@ class PackageRules:
         self.book.store.start(state)
 
     def context(self, state: GameState, node_id: str, *, speaker: str | None = None,
-                line: str = "") -> LiveContext:
+                line: str = "", addressee: str | None = None) -> LiveContext:
         """A rules context for a session standing on a node."""
         return LiveContext(self.book, state, self.scene_refs[node_id], run,
-                           speaker=speaker, line=line)
+                           speaker=speaker, line=line, addressee=addressee)
 
     def speaker(self, seat: str) -> str | None:
         """The player character who spoke from a seat.
 
-        The character whose id is the seat; with no such seat, the party's
-        only character; otherwise none.
+        The character whose id, name or spoken alias is the seat; with no
+        such seat, the party's only character; otherwise none.
         """
         actors = self.book.store.actors
         if seat in actors:
             return seat
+        party = self.book.compiled.party
+        if seat and party is not None:
+            said = normalize_phrase(seat)
+            for actor, pc in party.pcs.items():
+                if said in {normalize_phrase(name) for name in (pc.name, *pc.spoken_aliases)}:
+                    return actor
         return actors[0] if len(actors) == 1 else None
+
+    def addressees(self, node_id: str) -> dict[str, list[str]]:
+        """The cast members a player can talk to on a node, each with its spoken names.
+
+        Every member present but the first, who speaks the narration.
+        """
+        cast = self.book.compiled.cast
+        return {member: [cast.members[member].name, *cast.members[member].spoken_aliases]
+                for member in self.scene(node_id).present[1:]}
 
     def scene(self, node_id: str) -> SceneFile:
         """The scene of a node."""
@@ -148,7 +164,7 @@ class PackageRules:
         return ctx.output
 
     def resolve(self, state: GameState, node_id: str, action_id: str, *, line: str,
-                seat: str) -> Resolution:
+                seat: str, addressee: str | None = None) -> Resolution:
         """Resolve an action the player took.
 
         Args:
@@ -158,12 +174,14 @@ class PackageRules:
             line: The words that triggered it, as heard; empty for a choice
                 without words.
             seat: Who spoke.
+            addressee: The cast member the line talks to, if any (decision 32).
 
         Returns:
             The check, what the effects left and where the turn goes.
         """
         action = self._action(node_id, action_id)
-        ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line)
+        ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line,
+                           addressee=addressee)
         dice = None
         listed = action.do
         frame = Frame(ACTION)

@@ -13,8 +13,8 @@ words and the checked expressions and templates, each checked once.
 A ``LiveContext`` is also the GEL ``World``: ``flag.``, ``counter.``,
 ``scene.id``, ``scene.player_turns`` (the player turns in the current scene,
 as format 1 counts them), ``party``, ``speaker`` and ``actor`` (the player
-character who spoke, or ``none``), ``addressee`` (``none`` until decision 32
-is played), and ``check.odds_permille`` and ``check.band`` inside a check's
+character who spoke, or ``none``), ``addressee`` (the cast member the line
+talks to, or ``none``; decision 32), and ``check.odds_permille`` and ``check.band`` inside a check's
 outcomes: the chance the check had before its draw and the ruleset's band
 for it (decision 33). A flag that nothing has set raises an ``ExprError``
 with the code ``expr.unset``; ``holds`` treats it as a condition that does
@@ -255,6 +255,7 @@ class LiveContext:
         state: The session.
         scene_ref: The scene being played, as ``evening/scene``.
         speaker: The player character who spoke, or None.
+        addressee: The cast member the line talks to, or None (decision 32).
         line: The words that triggered the action, as heard.
         output: What the effects leave besides state changes.
         odds_permille: The chance of the check whose outcomes run, in
@@ -269,6 +270,7 @@ class LiveContext:
     run: Callable[[Sequence[Effect], LiveContext, Frame], None]
     speaker: str | None = None
     line: str = ""
+    addressee: str | None = None
     output: TurnOutput = field(default_factory=TurnOutput)
     odds_permille: int | None = None
     band: str | None = None
@@ -297,7 +299,7 @@ class LiveContext:
         if path in ("speaker", "actor"):
             return self.speaker
         if path == "addressee":
-            return None
+            return self.addressee
         if path == "check.odds_permille" and self.odds_permille is not None:
             return self.odds_permille
         if path == "check.band" and self.band is not None:
