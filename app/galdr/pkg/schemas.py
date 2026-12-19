@@ -1199,6 +1199,9 @@ class PromptText(StrictModel):
     word_cap: Text = Field(description="The word cap line, with `slot.words`.")
     history_line: Text = Field(description="One history line, with `slot.name` and `slot.text`.")
     party_line: Text = Field(description="One party line.")
+    speaker_tags: Text = Field(
+        description="The speaker tags a scene's model may use, with `slot.tags`.",
+    )
     outcome_actor: Text = Field(description="Who acted, with `slot.actor`.")
     no_action: Text = Field(description="Said in the outcome slot when nothing was resolved.")
     outcome: dict[Id, Text] = Field(

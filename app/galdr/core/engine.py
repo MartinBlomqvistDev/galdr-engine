@@ -124,6 +124,15 @@ HISTORY_TURNS = 8
 MENU_SIZE = 3
 # Meta commands the engine answers itself (decision 36); ``meta.again`` is
 # answered as ``meta.repeat`` until step 9.5.
+def _hp_band(hp: int, max_hp: int) -> str:
+    """How hurt a player character is, as a value of the ``hp_band`` enum."""
+    if hp >= max_hp:
+        return "unhurt"
+    if hp * 2 >= max_hp:
+        return "hurt"
+    return "badly_hurt" if hp > 0 else "down"
+
+
 ANSWERED_META = ("meta.repeat", "meta.again", "meta.menu", "meta.menu_more")
 # Meta commands that get the scene's rule for unmatched input.
 UNMATCHED_META = ("meta.retract", "meta.quit")
@@ -1753,6 +1762,7 @@ class GaldrEngine:
         blocked = ""
         action_lines: list[WrittenLine] = []
         kept: list[str] = []
+        said_to = ""
 
         if matched_action and self.rules is not None:
             addressee = self._addressee(state, node, event)
@@ -1777,6 +1787,8 @@ class GaldrEngine:
             changes, action_lines = self._take_output(resolved.output, node.id, result)
             state_changes.extend(changes)
             kept = resolved.output.kept
+            if addressee is not None:
+                said_to = self.rules.addressees(node.id)[addressee][0]
         elif matched_action:
             consequences = matched_action.consequences
             next_node_id = matched_action.target_node or state.current_node_id
@@ -1843,6 +1855,7 @@ class GaldrEngine:
             lines=action_lines,
             entry_lines=entry_lines,
             kept=kept,
+            addressee=said_to,
         )
 
     def _compose(
@@ -1933,13 +1946,40 @@ class GaldrEngine:
         ]
         turns = self._history_turns()
         history = [
-            {"role": "user" if e.speaker == "player" else "assistant", "content": e.text}
+            {"role": "user" if e.speaker == "player" else "assistant",
+             "content": self._history_text(beat.node, e.speaker, e.text)}
             for e in (entries[-turns:] if turns else [])
         ]
-        turn = outcome_turn_slots(self.lang, beat.kind, actor, player_line, resolution, context)
+        state_lines: list[str] = []
+        party_lines: list[str] = []
+        if self.rules is not None and self.package is not None:
+            state_lines = self.rules.renderings(state, beat.node.id)
+            if self.package.compiled.party is not None and self.package.compiled.party.pcs:
+                bands = self.lang.pack.enum_words.get("hp_band", {})
+                party_lines = [
+                    self.lang.text("prompt.party_line", pc=pc.name,
+                                   hp_band=bands.get(_hp_band(pc.hp, pc.max_hp), ""))
+                    for pc in state.party.values()
+                ]
+        turn = outcome_turn_slots(self.lang, beat.kind, actor, player_line, resolution, context,
+                                  state_lines, party_lines)
         return compose(
             self.lang, self._game_direction(), self._scene_direction(beat.node), turn, history
         ).messages
+
+    def _history_text(self, node: NarrativeNode, speaker: str, text: str) -> str:
+        """A history line as the narrator reads it (REGI-12).
+
+        In a package's scene where more than one cast member is present, a
+        line the cast said carries its speaker's name, so the model can tell
+        the voices apart; with one voice, the line stands as it was said.
+        """
+        if self.package is None or speaker == "player":
+            return text
+        present = self.package.compiled.scenes[self.package.scene_refs[node.id]].present
+        if len(present) < 2:
+            return text
+        return self.lang.text("prompt.history_line", name=speaker, text=text)
 
     def _history_turns(self) -> int:
         """Dialog lines the outcome narrator gets: the package's ``history_turns``, else 8."""

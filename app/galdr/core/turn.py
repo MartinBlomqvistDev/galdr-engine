@@ -251,6 +251,8 @@ class TurnResolution(BaseModel):
         entry_lines: The written lines the entered node's ``on_enter`` said.
         kept: The flags a game package's ``keep_line`` wrote the player's
             line into.
+        addressee: The name of the cast member the player's line talked
+            to, when a game package's rules found one (decision 32).
         asked: The question the engine asked before the action could run,
             the read-back of a ``confirm`` or whom a line is for; the
             action did not run and the turn did not count.
@@ -267,6 +269,7 @@ class TurnResolution(BaseModel):
     lines: list[WrittenLine] = Field(default_factory=list)
     entry_lines: list[WrittenLine] = Field(default_factory=list)
     kept: list[str] = Field(default_factory=list)
+    addressee: str = ""
     asked: str = ""
 
     @property

@@ -335,3 +335,34 @@ def test_a_package_that_chooses_the_legacy_composer_is_not_composed_here():
     )
     with pytest.raises(LegacyPackageError, match="narrator_input: legacy"):
         compose_package(legacy, "kvall1/kajen", [])
+
+
+def test_fixture_ship_composes_all_three_classes_with_state_party_names_and_tags():
+    from galdr.core.turn import InputKind
+    from galdr.pkg.game import load_game
+
+    game = load_game(FIXTURE_SHIP)
+    ai = MockAIService()
+    engine = GaldrEngine(game.scenario, ai, ai, package=game.package)
+    state = engine.create_session(rng_seed=3)
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
+    event = InputEvent(kind=InputKind.CHOOSE, action_id="oppna_luckan", text="Styrman, hjälp mig")
+    asyncio.run(engine.process_turn(state.session_id, event))
+    system, *history, user = ai.last_messages
+    assert "Taggarna i scenen: [narrator], [styrman]." in system["content"]
+    assert "## Rollpersonerna\nHanna: oskadd" in user["content"]
+    assert "Repliken riktades till " in user["content"]
+    named = [m["content"] for m in history if m["role"] == "assistant"]
+    assert named and all(": " in text for text in named)
+    composition = compose_package(game.package.compiled, "kvall1/kajen",
+                                  _rolled_turn(game.package.compiled, "kvall1/kajen",
+                                               "oppna_luckan", 3)[0])
+    assert {s.prompt_class for s in composition.slots} == set(PromptClass)
+
+
+def test_the_outcome_slot_holds_no_totals_and_no_difficulty():
+    package = compile_package(FIXTURE_SHIP)
+    for seed in range(1, 20):
+        turn, _ = _rolled_turn(package, "kvall1/kajen", "oppna_luckan", seed)
+        outcome = next(s.text for s in turn if s.name == "outcome")
+        assert not re.search(r"\d", outcome), outcome

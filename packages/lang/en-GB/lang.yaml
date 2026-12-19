@@ -55,6 +55,8 @@ meta:
   menu: [menu, what can we do, what can i do]
   menu_more: [more, more options]
   again: [once more, one more time]
+enum_words:
+  hp_band: {unhurt: unhurt, hurt: hurt, badly_hurt: badly hurt, down: down}
 yes_words: [yes, yeah, yep, yup, y, ok, okay, sure, alright]
 no_words: [no, nope, nah, never]
 matcher:
@@ -105,11 +107,13 @@ prompt:
   word_cap: "At most {{ slot.words }} words."
   history_line: "{{ slot.name }}: {{ slot.text }}"
   party_line: "{{ slot.pc }}: {{ slot.hp_band }}"
+  speaker_tags: "The tags in this scene: {{ slot.tags }}."
   outcome_actor: "Actor: {{ slot.actor }}"
   no_action: "No action has been resolved. Do not describe anything succeeding or failing."
   outcome:
     heading: "[Outcome]"
     action: "Action: {{ slot.label }}"
+    addressee: "The line was said to {{ slot.name }}."
     meaning: "What it means: {{ slot.description }}"
     no_roll: "Result: it happens, no roll was needed."
     rolled: "Result ({{ slot.ability }}): {{ slot.tier }}"

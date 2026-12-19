@@ -55,6 +55,8 @@ meta:
   menu: [meny, vad kan vi göra, vad kan jag göra]
   menu_more: [fler, fler val]
   again: [en gång till]
+enum_words:
+  hp_band: {unhurt: oskadd, hurt: skadad, badly_hurt: svårt skadad, down: medvetslös}
 yes_words: [ja, japp, jajamän, kör, absolut, precis, okej, ok]
 no_words: [nej, nä, nej tack, avbryt]
 matcher:
@@ -105,11 +107,13 @@ prompt:
   word_cap: "Högst {{ slot.words }} ord."
   history_line: "{{ slot.name }}: {{ slot.text }}"
   party_line: "{{ slot.pc }}: {{ slot.hp_band }}"
+  speaker_tags: "Taggarna i scenen: {{ slot.tags }}."
   outcome_actor: "{{ slot.actor }} handlade."
   no_action: "Ingen handling har avgjorts. Beskriv inte att något lyckas eller misslyckas."
   outcome:
     heading: "[Utfall]"
     action: "Handling: {{ slot.label }}"
+    addressee: "Repliken riktades till {{ slot.name }}."
     meaning: "Vad den innebär: {{ slot.description }}"
     no_roll: "Resultat: det sker, inget slag behövdes."
     rolled: "Resultat ({{ slot.ability }}): {{ slot.tier }}"

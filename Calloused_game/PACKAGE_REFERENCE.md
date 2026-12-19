@@ -666,6 +666,7 @@ The narrator prompt's fixed text in this language.
 | `word_cap` | text | required | The word cap line, with `slot.words`. |
 | `history_line` | text | required | One history line, with `slot.name` and `slot.text`. |
 | `party_line` | text | required | One party line. |
+| `speaker_tags` | text | required | The speaker tags a scene's model may use, with `slot.tags`. |
 | `outcome_actor` | text | required | Who acted, with `slot.actor`. |
 | `no_action` | text | required | Said in the outcome slot when nothing was resolved. |
 | `outcome` | map from id to text | required | The lines of the outcome the narrator is told, by key. |

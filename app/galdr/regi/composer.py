@@ -143,6 +143,8 @@ class SceneDirection(BaseModel):
         direction: The scene's direction.
         max_words: The word cap for a generated reply.
         present: The cast members the model may voice here.
+        tags: The speaker tags of the present members, by id; empty for a
+            format 1 node, which has no cast.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -151,6 +153,7 @@ class SceneDirection(BaseModel):
     direction: str = ""
     max_words: int = Field(ge=1)
     present: list[CastDirection] = Field(min_length=1)
+    tags: list[str] = Field(default_factory=list)
 
 
 class Composition(BaseModel):
@@ -262,9 +265,14 @@ def scene_slots(lang: Lang, scene: SceneDirection) -> list[PromptSlot]:
         on a line of its own after "- ", followed by its direction and cover
         line, so the model sees where one member ends and the next begins;
         and the scene with its heading, direction and word cap. The heading
-        and the word cap are there in every scene.
+        and the word cap are there in every scene. A package's scene with
+        more than one cast member present lists the speaker tags the model
+        may use there; with one, every line is that member's.
     """
     members = [_join(f"- {m.name}", m.direction, m.cover) for m in scene.present]
+    if len(scene.tags) > 1:
+        tags = lang.pack.list_join.sep.join(f"[{tag}]" for tag in scene.tags)
+        members.append(lang.text("prompt.speaker_tags", tags=tags))
     return [
         PromptSlot(
             name="cast", prompt_class=PromptClass.SCENE,
@@ -307,6 +315,8 @@ def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang:
         lang.text("prompt.outcome_actor", actor=actor),
         lang.text("prompt.outcome.action", label=action.label),
     ]
+    if resolution.addressee:
+        lines.append(lang.text("prompt.outcome.addressee", name=resolution.addressee))
     if action.description:
         lines.append(lang.text("prompt.outcome.meaning", description=action.description))
     if resolution.dice is None:
@@ -327,6 +337,8 @@ def outcome_turn_slots(
     player_line: str,
     resolution: TurnResolution | None,
     context: str,
+    state_lines: Sequence[str] = (),
+    party_lines: Sequence[str] = (),
 ) -> list[PromptSlot]:
     """The turn slots: what happened this turn, without numbers.
 
@@ -339,20 +351,30 @@ def outcome_turn_slots(
         player_line: The player's line; unused on arrival.
         resolution: The turn's resolution, None on a signal.
         context: The geofence and ambient lines, or an empty string.
+        state_lines: The visible state in words, as ``state.yaml`` renders it.
+        party_lines: Each player character and how hurt they are, in words.
 
     Returns:
-        On arrival the arrival line; otherwise the player's line once with
-        the actor's name and the outcome block, and before an opening the
-        note to keep it short. The context lines come last.
+        The visible state and the party first, when given. Then on arrival
+        the arrival line; otherwise the player's line once with the actor's
+        name and the outcome block, and before an opening the note to keep
+        it short. The context lines come last.
     """
     turn = PromptClass.TURN
+    slots: list[PromptSlot] = []
+    if state_lines:
+        slots.append(PromptSlot(name="state", prompt_class=turn,
+                                text=_join(_heading(lang, "state"), *state_lines)))
+    if party_lines:
+        slots.append(PromptSlot(name="party", prompt_class=turn,
+                                text=_join(_heading(lang, "party"), *party_lines)))
     if beat == "arrival":
-        slots = [PromptSlot(
+        slots += [PromptSlot(
             name="arrival", prompt_class=turn,
             text=lang.text("prompt.outcome.arrival", actor=actor),
         )]
     else:
-        slots = [
+        slots += [
             PromptSlot(
                 name="player", prompt_class=turn,
                 text=lang.text("prompt.history_line", name=actor, text=player_line),
@@ -514,6 +536,7 @@ def package_scene(package: CompiledPackage, scene_ref: str) -> SceneDirection:
             )
             for member in scene.present
         ],
+        tags=list(scene.present),
     )
 
 

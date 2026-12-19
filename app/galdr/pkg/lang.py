@@ -140,6 +140,8 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.no_action": _NONE,
     "prompt.outcome.heading": _NONE,
     "prompt.outcome.action": _slots("label"),
+    "prompt.outcome.addressee": _slots("name"),
+    "prompt.speaker_tags": _slots("tags"),
     "prompt.outcome.meaning": _slots("description"),
     "prompt.outcome.no_roll": _NONE,
     "prompt.outcome.rolled": _slots("ability", "tier"),
