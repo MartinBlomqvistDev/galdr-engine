@@ -1403,6 +1403,14 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** a package's checks roll with no proficiency and at level 1, since actors come in step 7; contests and group checks stop the load until then. Format 1 still has two branches per check, success and failure; a package goes to one target per tier. The ability weights are still the character's floats. A draw is not yet journalled with its key and source.
 
+## 2026-12-19: A party of player characters and targets on actor effects
+
+**Why:** the session held one character, so a package with several player characters in `party.yaml` rolled every check with the same scores and put every hit point, item and crystallization on the same character. `party.yaml`'s abilities, hit points and creation method were read by nothing (plan, step 7.1).
+
+**Change:** the session holds a party: each player character by its id from `party.yaml`, with the scores and hit points the file gives and the ruleset's default for the rest. A game without `party.yaml`, format 1 included, has one player character. `grant`, `damage`, `heal` and `crystallize` take a `target`: `speaker`, the default, or a player character's id; a target that names neither stops the load. A check rolls with the speaker's scores, and an ability weight is the speaker's own. A ruleset's creation method has an id, and `galdr validate` checks `party.yaml`'s `creation`, ability names and scores against it. An older save with one character loads as a party of one. fixture_ship has a `party.yaml` with one player character.
+
+**Not yet:** with more than one player character a turn needs a seat to know its speaker; a line without one stops at the effect that acts on the speaker until seats come in step 7.2. Opponents from the cast have the actor contract but take part in no check, so contests and group checks still stop the load. A condition reads the speaker's weights and names no other actor.
+
 ---
 
 ## Pending / Next
