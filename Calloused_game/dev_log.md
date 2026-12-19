@@ -1439,6 +1439,16 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** what `on_session_start` says is not said. A scene a trigger passes through on its way says no opening; only the last scene entered does. CALLOUSED's collapse at pressure 10 and Lo's departure at lo_trust 0 are not written as triggers.
 
+## 2026-12-19: Rooms, exits and the way back
+
+**Why:** in the recorded playtests, 14 lines tried to go back to a scene the player had left or been thrown out of, and no scene could be returned to unless the dramatist had written an action for it (plan, step 7.6, decision 38).
+
+**Change:** `game.yaml: rooms` lists the rooms, each with a spoken name and aliases, and a scene names its room in `location` and the rooms it leads to in `exits`, each with the scene it arrives in. After the meta commands and before the matcher, the engine tries whether a line is a walk, without a model: one of the `meta.back` phrases leads to the room the group came from, and one of the `meta.go` phrases with a room's name leads to that room, when it is among the exits. A walk to a room outside the exits gets the scene's rule for unmatched input, and a room's name in a line that is not about going moves no one. Any seat can walk the group, and the whole group goes. Walking runs no action's effects and no check; a way that needs a check stays an action. Going back undoes nothing. A revisit runs the scene's `on_enter`, fires no `once` trigger again and gets a short generated arrival, since a written opening is said only on the first visit. The lint warns about a scene where every action leads on. fixture_ship has a deck to walk to from the quay and back.
+
+**Checks:** CALLOUSED's goldens, the migrated evening 1 goldens, the mock replay of a recorded evening and the scenario save are unchanged. CALLOUSED's 19 scenes have no rooms or exits yet: giving them some changes where CALLOUSED can go.
+
+**Not yet:** a written text for a revisit, and a party that splits up.
+
 ---
 
 ## Pending / Next
