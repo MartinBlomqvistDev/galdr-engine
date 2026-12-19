@@ -1421,6 +1421,14 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** no runner writes a group save yet, so only the tests use it. `reads` and `memory.` still stop the load. An action cannot yet be limited to certain addressees, so the clarifying question when none is found comes with that limit in step 7.4. A line without a seat in a party of several still has no speaker.
 
+## 2026-12-19: Speaker tags and the cast outside the scene
+
+**Why:** a generated answer was one segment in the narrator's voice, so a reply in which a character speaks was read by the narrator, and nothing stopped the model from voicing a character who was not in the scene (plan, step 7.3, gap 8, decisions 31, 32 and 35).
+
+**Change:** in a game composed from the outcome, the engine reads speaker tags as the answer streams, `[styrman] Ni kommer sent.`, and says each run as its own segment in that cast member's voice; a tag split between two pieces of the stream is still read. Untagged text and a tag that names no cast member are said by the first member in the scene's `present`. A tag for a member who is not present, the narrator included, is not said and is journalled as `off_stage`. A written line for a member outside `present` is said in that member's voice. A voice in `voices.yaml` takes `min_delay_ms`, which playback honours from step 10. The compiler stops two present cast members whose spoken names begin with the same word. The bridge no longer writes the format 1 `default_voice`, which nothing read.
+
+**Not yet:** CALLOUSED is composed by the legacy prompt and keeps one segment per answer. The composer does not yet tell the model which tags it may use; that comes with the turn slots in step 7.4.
+
 ---
 
 ## Pending / Next
