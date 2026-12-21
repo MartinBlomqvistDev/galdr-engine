@@ -5,13 +5,17 @@ engine can play as it stands. ``galdr validate`` and ``galdr migrate`` print
 every warning and still compile. Two lints exist so far: an action without
 ``examples``, which is what ``galdr migrate`` writes for a format 1 action
 that has none, and a scene where every action leads on, so the group cannot
-do anything there and stay (decision 38).
+do anything there and stay (decision 38). An action leads on when every way
+it can end does: each tier of its check, the ones without effects among them,
+and both sides of an ``if``.
 """
 
 from __future__ import annotations
 
 from galdr.pkg.compiler import CompiledPackage
-from galdr.pkg.schemas import Action
+from galdr.pkg.schemas import Action, Effect
+from galdr.rules.effects import outcome_effects
+from galdr.rules.rulesets import Ruleset, load_ruleset
 
 
 def lint(package: CompiledPackage) -> list[str]:
@@ -25,6 +29,7 @@ def lint(package: CompiledPackage) -> list[str]:
         nothing is hit.
     """
     warnings: list[str] = []
+    ruleset = load_ruleset(package.game.ruleset.use)
     for ref, scene in package.scenes.items():
         for action in scene.actions:
             # An action with match: any takes any line and is never matched.
@@ -33,7 +38,7 @@ def lint(package: CompiledPackage) -> list[str]:
                     f"scene {ref}, action {action.id}: no examples; "
                     "add a few lines a player might say for it"
                 )
-        if scene.actions and all(_leads_on(action) for action in scene.actions):
+        if scene.actions and all(_leads_on(action, ruleset) for action in scene.actions):
             warnings.append(
                 f"scene {ref}: every action leads on; give the group something to do here "
                 "that keeps it in the scene"
@@ -41,7 +46,28 @@ def lint(package: CompiledPackage) -> list[str]:
     return warnings
 
 
-def _leads_on(action: Action) -> bool:
+def _leads_on(action: Action, ruleset: Ruleset) -> bool:
     """Whether every way an action can end moves the group to another scene."""
-    lists = [action.do] if action.check is None else list(action.outcomes.values())
-    return all(any(effect.goto is not None for effect in effects) for effects in lists)
+    if action.check is None:
+        return _goes(action.do, ruleset)
+    return _every_tier_goes(action.check.use, action.outcomes, ruleset)
+
+
+def _every_tier_goes(kind: str, outcomes: dict[str, list[Effect]], ruleset: Ruleset) -> bool:
+    """Whether a check leads on whatever its tier, also where no effects are written."""
+    return all(_goes(outcome_effects(outcomes, tier.id, tier.group == "success"), ruleset)
+               for tier in ruleset.tiers(kind))
+
+
+def _goes(effects: list[Effect], ruleset: Ruleset) -> bool:
+    """Whether a list of effects always goes to a scene."""
+    for effect in effects:
+        if effect.goto is not None:
+            return True
+        if effect.if_ is not None and all(
+                _goes(branch or [], ruleset) for branch in (effect.then, effect.else_)):
+            return True
+        if effect.check is not None and _every_tier_goes(
+                effect.check.use, effect.check.outcomes, ruleset):
+            return True
+    return False

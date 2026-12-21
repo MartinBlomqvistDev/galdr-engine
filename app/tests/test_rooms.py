@@ -122,6 +122,21 @@ def test_the_lint_warns_for_a_scene_where_every_action_leads_on(tmp_path):
     assert not any("every action leads on" in w for w in lint(compile_package(FIXTURE_SHIP)))
 
 
+CHECK = "check: {use: skill_check, ability: strength, dc: 10}\n    outcomes: "
+
+
+@pytest.mark.parametrize(("action", "warned"), [
+    (CHECK + "{success: [{goto: hall}]}", False),
+    (CHECK + "{success: [{goto: hall}], failure: [{goto: hall}]}", True),
+    ("do: [{if: 'true', then: [{goto: hall}], else: [{goto: hall}]}]", True),
+    ("do: [{if: 'true', then: [{goto: hall}]}]", False),
+])
+def test_the_lint_counts_every_way_an_action_can_end(tmp_path, action, warned):
+    start = f"title: Porten\nactions:\n  - id: ga\n    label: Gå\n    examples: [gå]\n    {action}\n"
+    warnings = lint(compile_package(package(tmp_path, {"start": start, "hall": "title: Hallen\n"})))
+    assert any("every action leads on" in w for w in warnings) == warned
+
+
 @pytest.mark.parametrize("locale", ["sv-SE", "en-GB"])
 def test_both_languages_load_with_the_phrases_for_going(locale):
     lang = load_lang(locale)
