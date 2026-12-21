@@ -22,6 +22,9 @@ only what this engine version cannot play yet:
   legacy_unset``, that does not start as today's world does
   (``galdr.rules.store``);
 - a hook that moves the scene on, and ``reads`` (the save files of step 7.2);
+- an effect on the player character who spoke where nobody has: in
+  ``on_session_start``, ``on_scene_enter`` and the ``on_enter`` of the first
+  scene and those its ``route`` leads to, in a game with several player characters;
 - a contest and a group check, which roll with or against actors (step
   7); the compiler has typed every check against the ruleset;
 - an effect the interpreter has no handler for, among them ``direct``
@@ -53,7 +56,9 @@ from galdr.pkg.compiler import (
 )
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.schemas import Action, Effect, SceneFile, Voice
+from galdr.rules.actors import SPEAKER
 from galdr.rules.rulesets import CLASSIC, load_ruleset
+from galdr.rules.store import WEIGHT_PREFIX
 
 __all__ = ["RULESET", "START_TIME", "Game", "OpeningLine", "PackageGame", "load_game",
            "scene_view"]
@@ -244,10 +249,44 @@ class _View:
             self._effects(hook, "state.yaml", name)
             if any(effect.goto is not None for effect in _nested(hook)):
                 self.refuse("state.yaml", f"{name} cannot move the scene on")
+            if name != "after_turn":
+                self._needs_speaker(hook, "state.yaml", name)
+        for ref in self._first_scenes():
+            self._needs_speaker(self.compiled.scenes[ref].on_enter, f"scenes/{ref}.yaml",
+                                "on_enter")
         for member_id, member in self.compiled.cast.members.items():
             if _templated(member.direction, member.cover):
                 self.refuse("cast.yaml", f"{member_id}: a direction or cover with a template "
                             "cannot be played before the composer renders it")
+
+    def _first_scenes(self) -> list[str]:
+        """The scenes the start signal enters: the first and those its ``route`` leads to."""
+        refs: list[str] = []
+        ref: str | None = self.game.start
+        while ref is not None and ref not in refs:
+            refs.append(ref)
+            scene = self.compiled.scenes[ref]
+            ref = scene.route.goto if scene.route is not None else None
+        return refs
+
+    def _needs_speaker(self, effects: list[Effect], file: str, where: str) -> None:
+        """Refuse effects on the player character who spoke, where nobody has spoken yet."""
+        party = self.compiled.party
+        if party is None or len(party.pcs) < 2:
+            return
+        for effect in _nested(effects):
+            for name in ("damage", "heal", "grant", "crystallize"):
+                args = getattr(effect, name)
+                if args is not None and (args.get("target") or SPEAKER) == SPEAKER:
+                    self.refuse(file, f"{where}: {name} needs a target here; nobody has spoken "
+                                "yet, and the party has several player characters")
+            if effect.check is not None:
+                self.refuse(file, f"{where}: a check rolls for the player character who spoke, "
+                            "and nobody has spoken yet")
+            if f"counter.{WEIGHT_PREFIX}" in effect.model_dump_json(
+                    exclude_none=True, exclude={"then", "else_", "for_each", "check"}):
+                self.refuse(file, f"{where}: an ability weight belongs to the player character "
+                            "who spoke, and nobody has spoken yet")
 
     def _effects(self, effects: list[Effect], file: str, where: str) -> None:
         """Refuse what of a list of effects the interpreter cannot run, and note save lines."""

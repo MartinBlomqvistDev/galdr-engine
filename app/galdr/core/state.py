@@ -111,6 +111,7 @@ class DialogEntry(BaseModel):
     text: str
     node_id: str = ""
     emotion: str = "neutral"
+    seat: str = ""  # who said a player's line, for a table with several players
 
 
 # ---------------------------------------------------------------------------
@@ -252,10 +253,11 @@ class GameState(BaseModel):
             version, internal, _ = self._rng.getstate()
             self.rng_state = [version, *internal]
 
-    def record_dialog(self, speaker: str, text: str, node_id: str = "", emotion: str = "neutral"):
+    def record_dialog(self, speaker: str, text: str, node_id: str = "", emotion: str = "neutral",
+                      seat: str = ""):
         """Append one line to the dialog history. It does not count as a turn."""
         self.dialog_history.append(
-            DialogEntry(speaker=speaker, text=text, node_id=node_id, emotion=emotion)
+            DialogEntry(speaker=speaker, text=text, node_id=node_id, emotion=emotion, seat=seat)
         )
         self.updated_at = datetime.now()
 

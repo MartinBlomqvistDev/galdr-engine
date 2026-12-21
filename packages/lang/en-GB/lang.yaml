@@ -123,7 +123,7 @@ prompt:
     entry_note: "Narrate only this outcome, in one or two short sentences. The scene's written opening follows."
     arrival: |-
       [Arrival]
-      {{ slot.actor }} arrives here. Describe the scene and invite interaction.
+      {{ slot.actor }} arrived here just now. Describe the scene and invite interaction.
   tiers:
     spectacular: "Spectacular success. Describe an outstanding result, beyond what was hoped for."
     solid: "Success. Describe a competent, confident result."

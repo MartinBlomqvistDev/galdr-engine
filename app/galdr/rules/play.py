@@ -90,14 +90,14 @@ class PackageRules:
         if hooks.on_session_start:
             run(hooks.on_session_start, self.context(state, state.current_node_id), Frame(STATE))
 
-    def after_turn(self, state: GameState, node_id: str) -> TurnOutput:
-        """Run the ``after_turn`` hook on the scene a turn ended in."""
-        ctx = self.context(state, node_id)
+    def after_turn(self, state: GameState, node_id: str, seat: str = "") -> TurnOutput:
+        """Run the ``after_turn`` hook on the scene a turn ended in, for the seat that took it."""
+        ctx = self.context(state, node_id, speaker=self.speaker(seat))
         run(self.book.compiled.state.hooks.after_turn, ctx, Frame(STATE))
         return ctx.output
 
     def triggers(self, state: GameState, node_id: str, fired: list[str],
-                 budget: int) -> list[Resolution]:
+                 budget: int, seat: str = "") -> list[Resolution]:
         """Fire a scene's triggers after a turn, in order, until one moves the session.
 
         Args:
@@ -106,6 +106,8 @@ class PackageRules:
             fired: The keys of the triggers fired earlier in this turn; the
                 ones fired here are added, so none fires twice in a turn.
             budget: The most triggers that may still fire this turn.
+            seat: Who took the turn; the triggers' effects act on that
+                player character when they name no other.
 
         Returns:
             One resolution per trigger fired. The last one names the node a
@@ -115,7 +117,7 @@ class PackageRules:
         scene_ref = self.scene_refs[node_id]
         steps: list[Resolution] = []
         while len(steps) < budget:
-            ctx = self.context(state, node_id)
+            ctx = self.context(state, node_id, speaker=self.speaker(seat))
             trigger = due(self.scene(node_id).triggers, [*state.fired_triggers, *fired],
                           package, scene_ref, lambda t, c=ctx: c.holds(t.when, Frame(STATE)))
             if trigger is None:
@@ -125,13 +127,14 @@ class PackageRules:
             if trigger.once:
                 state.fired_triggers.append(key)
             target = self._top_goto(trigger.do)
-            if target is not None and target != node_id and not self.can_enter(state, target):
+            if target is not None and target != node_id \
+                    and not self.can_enter(state, target, seat):
                 steps.append(Resolution(dice=None, node_id=node_id, output=ctx.output,
                                         blocked=target))
                 break
             run(trigger.do, ctx, Frame(STATE))
             target = self.node_ids[ctx.output.goto] if ctx.output.goto is not None else node_id
-            if target != node_id and not self.can_enter(state, target):
+            if target != node_id and not self.can_enter(state, target, seat):
                 steps.append(Resolution(dice=None, node_id=node_id, output=ctx.output,
                                         blocked=target))
                 break
@@ -149,11 +152,15 @@ class PackageRules:
     def speaker(self, seat: str) -> str | None:
         """The player character who spoke from a seat.
 
-        The character whose id, name or spoken alias is the seat; with no
-        such seat, the party's only character; otherwise none.
+        The character the seat names (``named``); with no such seat, the
+        party's only character; otherwise none.
         """
         actors = self.book.store.actors
-        if seat in actors:
+        return self.named(seat) or (actors[0] if len(actors) == 1 else None)
+
+    def named(self, seat: str) -> str | None:
+        """The player character whose id, name or spoken alias a seat is, or None."""
+        if seat in self.book.store.actors:
             return seat
         party = self.book.compiled.party
         if seat and party is not None:
@@ -161,7 +168,7 @@ class PackageRules:
             for actor, pc in party.pcs.items():
                 if said in {normalize_phrase(name) for name in (pc.name, *pc.spoken_aliases)}:
                     return actor
-        return actors[0] if len(actors) == 1 else None
+        return None
 
     def addressees(self, node_id: str) -> dict[str, list[str]]:
         """The cast members a player can talk to on a node, each with its spoken names.
@@ -228,7 +235,7 @@ class PackageRules:
         return any(action.id == action_id and action.match == "any"
                    for action in self.scene(node_id).actions)
 
-    def renderings(self, state: GameState, node_id: str) -> list[str]:
+    def renderings(self, state: GameState, node_id: str, seat: str = "") -> list[str]:
         """What the narrator may be told about the state, for a session on a node.
 
         A flag is said only through its narrator text, never by its key, and
@@ -238,26 +245,31 @@ class PackageRules:
         Args:
             state: The session.
             node_id: The node it stands on.
+            seat: Who took the turn, whose ability weights a band may read.
 
         Returns:
             The texts, in declaration order.
         """
-        ctx = self.context(state, node_id)
+        ctx = self.context(state, node_id, speaker=self.speaker(seat))
         return self.book.store.renderings(state, lambda when: ctx.holds(when, Frame(STATE)))
 
-    def can_enter(self, state: GameState, node_id: str) -> bool:
-        """Whether a node's scene lets the session in."""
-        ctx = self.context(state, node_id)
+    def can_enter(self, state: GameState, node_id: str, seat: str = "") -> bool:
+        """Whether a node's scene lets the session in, on a turn a seat took."""
+        ctx = self.context(state, node_id, speaker=self.speaker(seat))
         return ctx.holds(self.scene(node_id).enter_when, Frame(STATE))
 
-    def enter(self, state: GameState, node_id: str) -> TurnOutput:
-        """Run a scene's ``on_enter``; the session already stands on it."""
+    def enter(self, state: GameState, node_id: str, seat: str = "") -> TurnOutput:
+        """Run a scene's ``on_enter``; the session already stands on it.
+
+        The seat that took the turn is the speaker the effects act on; the
+        start signal has none.
+        """
         room = self.scene(node_id).location
         if room is not None:
             if state.room is not None and state.room != room:
                 state.previous_room = state.room
             state.room = room
-        ctx = self.context(state, node_id)
+        ctx = self.context(state, node_id, speaker=self.speaker(seat))
         run(self.book.compiled.state.hooks.on_scene_enter, ctx, Frame(STATE))
         run(self.scene(node_id).on_enter, ctx, Frame(STATE))
         return ctx.output
@@ -291,11 +303,11 @@ class PackageRules:
             listed = outcome_effects(action.outcomes, dice.tier, dice.success)
             frame = Frame(OUTCOME)
         target = self._top_goto(listed)
-        if target is not None and target != node_id and not self.can_enter(state, target):
+        if target is not None and target != node_id and not self.can_enter(state, target, seat):
             return Resolution(dice=dice, node_id=node_id, output=ctx.output, blocked=target)
         run(listed, ctx, frame)
         target = self.node_ids[ctx.output.goto] if ctx.output.goto is not None else node_id
-        if target != node_id and not self.can_enter(state, target):
+        if target != node_id and not self.can_enter(state, target, seat):
             return Resolution(dice=dice, node_id=node_id, output=ctx.output, blocked=target)
         return Resolution(dice=dice, node_id=target, output=ctx.output)
 

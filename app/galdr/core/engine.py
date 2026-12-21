@@ -463,11 +463,33 @@ class GaldrEngine:
             return available[0]
         return None
 
-    def _can_enter(self, state: GameState, node: NarrativeNode) -> bool:
+    def _can_enter(self, state: GameState, node: NarrativeNode, seat: str = "") -> bool:
         """Whether the node lets the session in: by the package's rules, or its conditions."""
         if self.rules is None:
             return node.can_enter(state)
-        return self.rules.can_enter(state, node.id)
+        return self.rules.can_enter(state, node.id, seat)
+
+    def _speaker_name(self, state: GameState, seat: str) -> str:
+        """The name a player's line goes under in a prompt.
+
+        The player character the seat names, else the seat as given; without
+        a seat the party's only character, else the language package's word
+        for a player.
+        """
+        if self.rules is not None and (actor := self.rules.named(seat)) is not None:
+            return state.party[actor].name
+        if seat:
+            return seat
+        if len(state.party) == 1:
+            return state.pc().name
+        return self.lang.text("prompt.headings.player")
+
+    def _arriving(self, state: GameState, seat: str) -> str:
+        """Who arrives in a scene: the only player character, or the whole party by name."""
+        if len(state.party) == 1:
+            return self._speaker_name(state, seat)
+        words = self.lang.words
+        return words.join([pc.name for pc in state.party.values()], words.and_)
 
     def _take_output(
         self, output: TurnOutput, node_id: str, result: TurnResult
@@ -710,7 +732,7 @@ class GaldrEngine:
                     result.event = event
                 elif self.lang.is_no(event.text) or self.lang.is_phrase(event.text,
                                                                          "meta.retract"):
-                    state.record_dialog("player", event.text, node_id=node.id)
+                    state.record_dialog("player", event.text, node_id=node.id, seat=event.seat)
                     await self._say_engine_line(node, self.lang.text("engine_lines.confirm_no"),
                                                 result, sink)
                     return self._finish(state, result, start_time)
@@ -723,7 +745,7 @@ class GaldrEngine:
                 result.event = event
             player_line = answer or self._player_line(event, node)
             player_index = len(state.dialog_history)
-            state.record_dialog("player", player_line, node_id=node.id)
+            state.record_dialog("player", player_line, node_id=node.id, seat=event.seat)
             resolution = await self._resolve_turn(state, node, event, result)
             mark("steps")
             result.resolution = resolution
@@ -995,7 +1017,8 @@ class GaldrEngine:
             for c in node.on_enter:
                 result.effects.append(self._describe(c.apply(state)))
         else:
-            changes, lines = self._take_output(self.rules.enter(state, node.id), node.id, result)
+            output = self.rules.enter(state, node.id, result.event.seat)
+            changes, lines = self._take_output(output, node.id, result)
             result.effects.extend(changes)
         state.visit_location(node.id, node.title)
         return lines
@@ -1019,12 +1042,13 @@ class GaldrEngine:
             The written lines the hook, the triggers and the entered scenes said.
         """
         assert self.rules is not None and self.package is not None
-        node_id = state.current_node_id
-        changes, lines = self._take_output(self.rules.after_turn(state, node_id), node_id, result)
+        node_id, seat = state.current_node_id, result.event.seat
+        changes, lines = self._take_output(
+            self.rules.after_turn(state, node_id, seat), node_id, result)
         budget = self.package.compiled.game.limits.trigger_chain
         fired: list[str] = []
         while budget > 0:
-            steps = self.rules.triggers(state, state.current_node_id, fired, budget)
+            steps = self.rules.triggers(state, state.current_node_id, fired, budget, seat)
             if not steps:
                 break
             budget -= len(steps)
@@ -1076,7 +1100,7 @@ class GaldrEngine:
             if not node.auto_next or node.actions or node.id in self.scenario.end_nodes:
                 return beats
             target = self.scenario.get_node(node.auto_next)
-            if target is None or not self._can_enter(state, target):
+            if target is None or not self._can_enter(state, target, result.event.seat):
                 result.blocked.append(node.auto_next)
                 logger.warning(
                     "Transition blocked: auto_next from %s cannot enter %s", node.id, node.auto_next
@@ -1853,7 +1877,7 @@ class GaldrEngine:
                 logger.info("[STAT ACCUM] action=%s -> %s", matched_action.id, state.pc().stat_accumulator)
         elif walk_to:
             target = self.scenario.get_node(walk_to)
-            if target is None or not self._can_enter(state, target):
+            if target is None or not self._can_enter(state, target, event.seat):
                 blocked = walk_to
                 logger.warning("Transition blocked: a walk from %s cannot enter %s",
                                node.id, walk_to)
@@ -1978,7 +2002,8 @@ class GaldrEngine:
         Returns:
             The messages, system first and user last.
         """
-        actor = seat or state.pc().name
+        actor = self._arriving(state, seat) if beat.kind == "arrival" \
+            else self._speaker_name(state, seat)
         entries = [
             entry for index, entry in enumerate(state.dialog_history) if index != player_index
         ]
@@ -1991,7 +2016,7 @@ class GaldrEngine:
         state_lines: list[str] = []
         party_lines: list[str] = []
         if self.rules is not None and self.package is not None:
-            state_lines = self.rules.renderings(state, beat.node.id)
+            state_lines = self.rules.renderings(state, beat.node.id, seat)
             if self.package.compiled.party is not None and self.package.compiled.party.pcs:
                 bands = self.lang.pack.enum_words.get("hp_band", {})
                 party_lines = [
@@ -2221,7 +2246,7 @@ class GaldrEngine:
         """Ask the intent model which available action the player means.
 
         The prompt is the language package's ``matcher.intent_prompt`` with
-        four slots: the speaker (the seat, or the player character), the
+        four slots: the speaker (``_speaker_name``), the
         latest dialog lines before this one (as many as the narrator gets,
         each a ``prompt.history_line``, or ``matcher.intent_no_history``),
         the player's line, and the menu, one ``matcher.intent_menu_line`` per
@@ -2248,7 +2273,7 @@ class GaldrEngine:
         """
         assert self.intent_llm is not None
         lang = self.lang
-        speaker = seat or state.pc().name
+        speaker = self._speaker_name(state, seat)
         menu = "\n".join(
             lang.text(
                 "matcher.intent_menu_line", id=a.id, label=a.label, description=a.description,
@@ -2262,12 +2287,12 @@ class GaldrEngine:
         if earlier and earlier[-1].speaker == "player":
             earlier = earlier[:-1]  # this turn's line, recorded before matching
         turns = self._history_turns()
-        # The history does not keep which seat said an earlier player line,
-        # so it goes under the player character's name, never this speaker's.
+        # An earlier player line goes under the seat that said it, never this speaker's.
         lines = [
             lang.text(
                 "prompt.history_line",
-                name=state.pc().name if entry.speaker == "player" else entry.speaker,
+                name=self._speaker_name(state, entry.seat) if entry.speaker == "player"
+                else entry.speaker,
                 text=_as_data(entry.text),
             )
             for entry in (earlier[-turns:] if turns else [])

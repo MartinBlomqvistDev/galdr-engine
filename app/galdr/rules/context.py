@@ -59,7 +59,7 @@ from galdr.rules.actors import target_actor
 from galdr.rules.checks import CheckResult, Roller, resolve_check
 from galdr.rules.rng import session_rng
 from galdr.rules.rulesets import load_ruleset
-from galdr.rules.store import UNSET, StateStore
+from galdr.rules.store import UNSET, WEIGHT_PREFIX, StateStore
 
 if TYPE_CHECKING:
     from galdr.pkg.compiler import CompiledPackage
@@ -285,9 +285,16 @@ class LiveContext:
     # World
 
     def value(self, path: str) -> Value:
-        """A declared variable or a context name, as GEL reads it."""
+        """A declared variable or a context name, as GEL reads it.
+
+        An ability weight belongs to the player character who spoke, so it
+        has no value while a party of several has no speaker.
+        """
         namespace = path.partition(".")[0]
         if namespace in ("flag", "counter"):
+            if self.speaker is None and len(self.state.party) > 1 \
+                    and path.startswith(f"counter.{WEIGHT_PREFIX}"):
+                raise ExprError("expr.unset", f"{path} has no value yet: nobody has spoken.")
             value = self.book.store.read(self.state, path, self.speaker)
             if value is UNSET:
                 raise ExprError("expr.unset", f"{path} has no value yet: nothing has set it.")
