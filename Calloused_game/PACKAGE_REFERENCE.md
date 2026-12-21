@@ -104,7 +104,7 @@ Caps that keep a turn finite.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `trigger_chain` | whole number | `8` | Most triggers one turn may fire in a chain. |
+| `trigger_chain` | whole number | `8` | Most triggers one turn may fire. When more are due the rest do not fire, and the chain is logged as an error and written to the journal. |
 | `max_words` | whole number | `60` | Most words in a generated reply. |
 | `steps_per_turn` | whole number | `64` | Most effects one turn may run. |
 

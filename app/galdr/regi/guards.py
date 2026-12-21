@@ -120,6 +120,8 @@ class GuardKind(StrEnum):
     # A speaker tag for a cast member who is not present: a direction breach.
     OFF_STAGE = "off_stage"
     INTENT_MISS = "intent_miss"
+    # More triggers were due in one turn than the game's limits.trigger_chain.
+    TRIGGER_CHAIN = "trigger_chain"
 
 
 class GuardSpec(BaseModel):

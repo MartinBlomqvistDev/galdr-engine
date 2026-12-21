@@ -202,7 +202,8 @@ class GuardEvent(BaseModel):
     available action or broke the answer's schema; it was never spoken.
     A written line whose inserted player text broke the safety floor or a
     forbidden topic is journalled the same way, with the rendered line as
-    the sentence; its fallback was said instead.
+    the sentence; its fallback was said instead. ``trigger_chain`` is a turn
+    whose triggers went past the game's limit, with their keys as the sentence.
 
     Attributes:
         kind: The guard that fired, e.g. ``safety_floor`` or ``forbidden_topic``.
@@ -252,12 +253,12 @@ class TurnResolution(BaseModel):
             take; empty otherwise.
         dice: The skill check, when the action rolled one.
         from_node: The node the turn started in.
-        node_id: The node the action led to (before any ``auto_next``).
+        node_id: The node the action, a walk or a trigger led to (before any
+            ``auto_next``).
         effects: Descriptions of the state changes, in the order applied.
         blocked: The node the action would have led to when its entry
             conditions refused the player; empty otherwise.
         lines: The written lines the action's effects said, in order.
-        entry_lines: The written lines the entered node's ``on_enter`` said.
         kept: The flags a game package's ``keep_line`` wrote the player's
             line into.
         addressee: The name of the cast member the player's line talked
@@ -276,15 +277,9 @@ class TurnResolution(BaseModel):
     effects: list[str] = Field(default_factory=list)
     blocked: str = ""
     lines: list[WrittenLine] = Field(default_factory=list)
-    entry_lines: list[WrittenLine] = Field(default_factory=list)
     kept: list[str] = Field(default_factory=list)
     addressee: str = ""
     asked: str = ""
-
-    @property
-    def moved(self) -> bool:
-        """True when the action moved the session to another node."""
-        return self.node_id != self.from_node
 
 
 class TurnResult(BaseModel):

@@ -441,7 +441,11 @@ class Limits(StrictModel):
     """Caps that keep a turn finite."""
 
     trigger_chain: int = Field(
-        default=8, ge=1, description="Most triggers one turn may fire in a chain.",
+        default=8, ge=1,
+        description=(
+            "Most triggers one turn may fire. When more are due the rest do not fire, and the "
+            "chain is logged as an error and written to the journal."
+        ),
     )
     max_words: int = Field(default=60, ge=1, description="Most words in a generated reply.")
     steps_per_turn: int = Field(default=64, ge=1, description="Most effects one turn may run.")
@@ -947,7 +951,10 @@ class Action(StrictModel):
     available_when: Expr | None = Field(
         default=None, description="The action is offered while this holds.",
     )
-    confirm: bool = Field(default=False, description="Read the action back and wait for a yes from the seat that took it.")
+    confirm: bool = Field(
+        default=False,
+        description="Read the action back and wait for a yes from the seat that took it.",
+    )
     addressees: list[Id] = Field(
         default_factory=list,
         description=(

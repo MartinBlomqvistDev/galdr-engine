@@ -12,7 +12,7 @@ from galdr.pkg.game import load_game
 from galdr.services.mock_service import MockAIService
 from galdr.story.triggers import trigger_key
 
-from tests.small_game import Table, package
+from tests.small_game import Table, package, spoken
 
 SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
 
@@ -161,3 +161,117 @@ def test_a_once_trigger_whose_way_is_closed_fires_when_the_way_opens(tmp_path):
     table.choose("oppna")
     assert table.state.current_node_id == "hall"
     assert table.state.fired_triggers == ["skeleton/kvall1/start#in"]
+
+
+def _lines(result) -> list[str]:
+    return [text for _, text in spoken(result)]
+
+
+COUNT = "counters:\n  steg: {start: 0, min: 0, max: 99}\n"
+WAIT = "actions: [{id: vanta, label: Vänta, do: []}]\n"
+
+
+def test_a_line_before_a_triggers_goto_is_said_before_the_next_scenes_opening(tmp_path):
+    table = Table(package(tmp_path, {
+        "start": "title: Kajen\n" + WAIT + (
+            "triggers: [{id: slag, when: 'true', do: [{line: {cast: narrator, text: Klockan slår.}},"
+            " {goto: hall}]}]\n"),
+        "hall": (
+            "title: Hallen\nopening: [{narrator: Ni står i hallen.}]\n"
+            "on_enter: [{line: {cast: torga, text: Där är ni.}}]\n"
+            "triggers: [{id: eko, when: 'true', do: [{line: {cast: narrator, text: Det ekar.}}]}]\n"),
+    }))
+    assert _lines(table.choose("vanta")) == [
+        "Klockan slår.", "Ni står i hallen.", "Där är ni.", "Det ekar."]
+
+
+def test_after_turn_and_the_triggers_are_read_in_the_scene_a_route_ends_in(tmp_path):
+    table = Table(package(tmp_path, {
+        "start": "title: Kajen\nactions: [{id: ga, label: Gå, do: [{goto: mellan}]}]\n",
+        "mellan": "title: Trappan\nopening: [{narrator: En trappa.}]\nroute: {goto: slutrum}\n",
+        "slutrum": (
+            "title: Rummet\nopening: [{narrator: Ett rum.}]\n"
+            "triggers: [{id: in, when: 'true', do: [{add: {counter.framme: 1}}]}]\n"),
+    }, state=COUNT + "  framme: {start: 0, min: 0, max: 9}\n"
+        "hooks: {after_turn: [{if: \"scene.id == 'kvall1/slutrum'\","
+        " then: [{add: {counter.steg: 1}}]}]}\n"))
+    result = table.choose("ga")
+    assert _lines(result) == ["En trappa.", "Ett rum."]
+    assert result.path == ["mellan", "slutrum"]
+    assert table.state.variables["counter.framme"] == 1
+    assert table.state.variables["counter.steg"] == 1
+
+
+def test_a_trigger_that_moves_on_follows_the_next_scenes_route(tmp_path):
+    table = Table(package(tmp_path, {
+        "start": "title: Kajen\n" + WAIT
+                 + "triggers: [{id: ut, when: 'true', do: [{goto: mellan}]}]\n",
+        "mellan": "title: Trappan\nopening: [{narrator: En trappa.}]\nroute: {goto: slutrum}\n",
+        "slutrum": "title: Rummet\nopening: [{narrator: Ett rum.}]\n",
+    }))
+    assert _lines(table.choose("vanta")) == ["En trappa.", "Ett rum."]
+    assert table.state.current_node_id == "slutrum"
+
+
+def test_a_trigger_that_moves_the_group_after_an_unmatched_line_gives_an_arrival(tmp_path):
+    table = Table(package(tmp_path, {
+        "start": "title: Kajen\ntriggers: [{id: ut, when: 'true', do: [{goto: hall}]}]\n",
+        "hall": "title: Hallen\n",
+    }))
+    table.say("hej på er")
+    assert "[Ankomst]" in table.prompt and "Ingen handling har avgjorts" not in table.prompt
+
+
+def test_a_scene_a_trigger_sends_back_from_tells_the_return(tmp_path):
+    table = Table(package(tmp_path, {
+        "start": "title: Kajen\nactions: [{id: ga, label: Gå in i hallen, do: [{goto: hall}]}]\n",
+        "hall": (
+            "title: Hallen\nopening: [{narrator: En hall.}]\n"
+            "triggers: [{id: ut, when: 'true', do: [{line: {cast: torga, text: Ut med er!}},"
+            " {goto: start}]}]\n"),
+    }))
+    result = table.choose("ga")
+    assert result.path == ["hall", "start"] and result.resolution.node_id == "start"
+    assert _lines(result)[0] == "Ut med er!"
+    assert result.segments[-1].node_id == "start"
+    assert "Handling: Gå in i hallen" in table.prompt and "[Ankomst]" in table.prompt
+
+
+def test_a_trigger_whose_way_is_closed_does_not_stop_the_ones_after_it(tmp_path):
+    table = Table(package(tmp_path, {
+        "start": "title: Kajen\n" + WAIT + (
+            "triggers:\n"
+            "  - {id: stangd, when: 'true', do: [{goto: hall}]}\n"
+            "  - {id: ocksa, when: 'true', do: [{goto: vind}]}\n"
+            "  - {id: rakna, when: 'true', do: [{add: {counter.steg: 1}}]}\n"),
+        "hall": "title: Hallen\nenter_when: 'false'\n",
+        "vind": "title: Vinden\nenter_when: 'false'\n",
+    }, state=COUNT))
+    for _ in range(3):
+        assert table.choose("vanta").blocked == ["hall", "vind"]
+    assert table.state.variables["counter.steg"] == 3
+
+
+def test_a_chain_of_triggers_past_the_limit_is_logged_and_journalled(tmp_path, caplog):
+    triggers = "".join(
+        f"  - {{id: t{n}, when: 'true', do: [{{add: {{counter.steg: 1}}}}]}}\n" for n in range(5))
+    table = Table(package(tmp_path, {"start": f"title: Kajen\n{WAIT}triggers:\n{triggers}"},
+                          state=COUNT, game="limits: {trigger_chain: 3}\n"))
+    with caplog.at_level("ERROR", logger="galdr.core.engine"):
+        result = table.choose("vanta")
+    assert table.state.variables["counter.steg"] == 3
+    chain = " -> ".join(f"skeleton/kvall1/start#t{n}" for n in range(4))
+    assert [(e.kind, e.sentence) for e in result.guard_events] == [("trigger_chain", chain)]
+    assert "Trigger chain stopped after 3 triggers" in caplog.text
+
+
+def test_two_scenes_that_send_each_other_on_do_it_once_a_turn(tmp_path):
+    def scene(title: str, to: str) -> str:
+        return (f"title: {title}\n{WAIT}"
+                f"triggers: [{{id: till, when: 'true', do: [{{goto: {to}}}]}}]\n")
+
+    table = Table(package(tmp_path, {"start": scene("Kajen", "hall"), "hall": scene("Hall", "start")},
+                          game="limits: {trigger_chain: 4}\n"))
+    result = table.choose("vanta")
+    assert result.path == ["hall", "start"]  # each trigger fires once a turn
+    assert result.guard_events == []

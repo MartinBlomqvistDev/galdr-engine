@@ -3,8 +3,10 @@
 A trigger runs its effects when its condition holds after a turn. The engine
 reads the triggers of the scene the turn ended in, in order; a trigger whose
 effects move the session on ends that scene's pass, and the next scene's
-triggers are read in turn, up to the game's ``limits.trigger_chain``. A
-trigger with ``once`` fires at most once for the group in the whole save,
+triggers are read in turn. At most ``limits.trigger_chain`` triggers fire in
+one turn; a turn that wants more is reported with the chain.
+
+A trigger with ``once`` fires at most once for the group in the whole save,
 across visits, evenings and resumptions: its key, the package's id, the
 scene's full id and the trigger's id, goes into the session's
 ``fired_triggers``, which the group save keeps (decision 39). A trigger whose

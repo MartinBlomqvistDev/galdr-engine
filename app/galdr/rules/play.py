@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from galdr.pkg.compiler import CompiledPackage
     from galdr.pkg.lang import Lang
 
-__all__ = ["PackageRules", "Resolution"]
+__all__ = ["PackageRules", "Resolution", "TriggerPass"]
 
 
 @dataclass
@@ -61,6 +61,24 @@ class Resolution:
     node_id: str
     output: TurnOutput = field(default_factory=TurnOutput)
     blocked: str = ""
+
+
+@dataclass
+class TriggerPass:
+    """What the triggers of one scene did after a turn.
+
+    Attributes:
+        steps: One resolution per trigger tried, in order. The last one names
+            the node a trigger moved the session to, if one did; one whose
+            target's entry refused names the target in ``blocked``.
+        ran: The keys of the triggers whose effects ran.
+        left: The key of a trigger that was due when no more could fire this
+            turn, or empty.
+    """
+
+    steps: list[Resolution] = field(default_factory=list)
+    ran: list[str] = field(default_factory=list)
+    left: str = ""
 
 
 class PackageRules:
@@ -99,51 +117,57 @@ class PackageRules:
         return ctx.output
 
     def triggers(self, state: GameState, node_id: str, fired: list[str],
-                 budget: int, seat: str = "") -> list[Resolution]:
+                 budget: int, seat: str = "") -> TriggerPass:
         """Fire a scene's triggers after a turn, in order, until one moves the session.
+
+        A trigger whose target cannot be entered moves no one, and the
+        triggers after it are still read.
 
         Args:
             state: The session; it is changed in place.
             node_id: The node the turn ended in.
-            fired: The keys of the triggers fired earlier in this turn; the
-                ones fired here are added, so none fires twice in a turn.
-            budget: The most triggers that may still fire this turn.
+            fired: The keys of the triggers tried earlier in this turn; the
+                ones tried here are added, so none fires twice in a turn.
+            budget: The most triggers that may still fire this turn; one
+                that is blocked before its effects run is not counted.
             seat: Who took the turn; the triggers' effects act on that
                 player character when they name no other.
 
         Returns:
-            One resolution per trigger fired. The last one names the node a
-            trigger moved the session to, or the target its entry refused.
+            What the triggers did.
         """
         package = self.book.compiled.game.id
         scene_ref = self.scene_refs[node_id]
-        steps: list[Resolution] = []
-        while len(steps) < budget:
+        done = TriggerPass()
+        while True:
             ctx = self.context(state, node_id, speaker=self.speaker(seat))
             trigger = due(self.scene(node_id).triggers, [*state.fired_triggers, *fired],
                           package, scene_ref, lambda t, c=ctx: c.holds(t.when, Frame(STATE)))
             if trigger is None:
-                break
+                return done
             key = trigger_key(package, scene_ref, trigger.id)
+            if len(done.ran) >= budget:
+                done.left = key
+                return done
             fired.append(key)
             target = self._top_goto(trigger.do)
             if target is not None and target != node_id \
                     and not self.can_enter(state, target, seat):
-                steps.append(Resolution(dice=None, node_id=node_id, output=ctx.output,
-                                        blocked=target))
-                break
+                done.steps.append(Resolution(dice=None, node_id=node_id, output=ctx.output,
+                                             blocked=target))
+                continue
             if trigger.once:  # used up when it runs, not while its way is closed
                 state.fired_triggers.append(key)
+            done.ran.append(key)
             run(trigger.do, ctx, Frame(STATE))
             target = self.node_ids[ctx.output.goto] if ctx.output.goto is not None else node_id
             if target != node_id and not self.can_enter(state, target, seat):
-                steps.append(Resolution(dice=None, node_id=node_id, output=ctx.output,
-                                        blocked=target))
-                break
-            steps.append(Resolution(dice=None, node_id=target, output=ctx.output))
+                done.steps.append(Resolution(dice=None, node_id=node_id, output=ctx.output,
+                                             blocked=target))
+                continue
+            done.steps.append(Resolution(dice=None, node_id=target, output=ctx.output))
             if target != node_id:
-                break
-        return steps
+                return done
 
     def context(self, state: GameState, node_id: str, *, speaker: str | None = None,
                 line: str = "", addressee: str | None = None) -> LiveContext:

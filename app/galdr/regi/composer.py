@@ -341,6 +341,7 @@ def outcome_turn_slots(
     context: str,
     state_lines: Sequence[str] = (),
     party_lines: Sequence[str] = (),
+    arriving: str = "",
 ) -> list[PromptSlot]:
     """The turn slots: what happened this turn, without numbers.
 
@@ -355,12 +356,15 @@ def outcome_turn_slots(
         context: The geofence and ambient lines, or an empty string.
         state_lines: The visible state in words, as ``state.yaml`` renders it.
         party_lines: Each player character and how hurt they are, in words.
+        arriving: Who came to this scene after the outcome, moved on by a
+            trigger; empty when no one did.
 
     Returns:
         The visible state and the party first, when given. Then on arrival
         the arrival line; otherwise the player's line once with the actor's
-        name and the outcome block, and before an opening the note to keep
-        it short. The context lines come last.
+        name and the outcome block, before an opening the note to keep it
+        short, and the arrival line when a trigger moved the group here
+        after it. The context lines come last.
     """
     turn = PromptClass.TURN
     slots: list[PromptSlot] = []
@@ -389,6 +393,11 @@ def outcome_turn_slots(
         if beat == "outcome":
             slots.append(PromptSlot(
                 name="entry_note", prompt_class=turn, text=lang.text("prompt.outcome.entry_note"),
+            ))
+        if arriving:
+            slots.append(PromptSlot(
+                name="arrival", prompt_class=turn,
+                text=lang.text("prompt.outcome.arrival", actor=arriving),
             ))
     if context:
         slots.append(PromptSlot(name="context", prompt_class=turn, text=context))

@@ -25,6 +25,7 @@ import secrets
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
@@ -180,11 +181,44 @@ class _Beat(BaseModel):
         delay_seconds: Pause before the beat.
         lines: Written lines a game package's effects said, spoken verbatim
             after the beat's own words.
+        arrived: For a reply: a trigger moved the session here after the
+            action, so the narrator is told of the arrival too.
     """
     node: NarrativeNode
     kind: str
     delay_seconds: float = 0.0
     lines: list[WrittenLine] = []
+    arrived: bool = False
+
+
+class _LegCause(StrEnum):
+    """What brought the session to a node."""
+
+    START = "start"      # it stood there when the turn began
+    ACTION = "action"    # an action's transition
+    WALK = "walk"        # a walk to a room among the exits
+    ROUTE = "route"      # auto_next, a scene's route
+    TRIGGER = "trigger"  # a trigger's goto
+
+
+@dataclass
+class _Leg:
+    """One node of the way a turn took.
+
+    Attributes:
+        node: The node.
+        cause: What brought the session there.
+        lines: The written lines said there: by its ``on_enter``, the
+            ``after_turn`` hook and its triggers, in order.
+        delay: The pause before it.
+        passed: A trigger moved the session on from it, so only its written
+            lines are said.
+    """
+    node: NarrativeNode
+    cause: _LegCause
+    lines: list[WrittenLine] = field(default_factory=list)
+    delay: float = 0.0
+    passed: bool = False
 
 
 @dataclass(frozen=True)
@@ -759,11 +793,9 @@ class GaldrEngine:
                 return self._finish(state, result, start_time)
             state.started = True
             t0 = time.perf_counter()
-            lines = self._apply_entry(state, node, result)
-            beats = [
-                _Beat(node=node, kind="opening" if node.opening_text else "arrival", lines=lines)
-            ]
-            beats += self._follow_auto(state, node, result)
+            legs = [_Leg(node, _LegCause.START, self._apply_entry(state, node, result))]
+            legs += self._follow_auto(state, node, result)
+            beats = [self._leg_beat(state, leg) for leg in legs]
             step_times["mechanics"] = (time.perf_counter() - t0) * 1000
             mark("steps")
         else:
@@ -790,13 +822,13 @@ class GaldrEngine:
             player_line = event.answer or self._player_line(event, node)
             player_index = len(state.dialog_history)
             state.record_dialog("player", player_line, node_id=node.id, seat=event.seat)
-            resolution = await self._resolve_turn(state, node, event, result)
+            resolution, legs = await self._resolve_turn(state, node, event, result)
             mark("steps")
             result.resolution = resolution
             if resolution.asked:
                 await self._say_engine_line(node, resolution.asked, result, sink)
                 return self._finish(state, result, start_time)
-            beats = self._turn_beats(state, node, resolution, result)
+            beats = self._turn_beats(state, legs, resolution)
             t0 = time.perf_counter()
             ambient = self.ambient.line(state.player_lat, state.player_lon)
             step_times["gps_ambient"] = (time.perf_counter() - t0) * 1000
@@ -1013,58 +1045,66 @@ class GaldrEngine:
     def _turn_beats(
         self,
         state: GameState,
-        node: NarrativeNode,
+        legs: list[_Leg],
         resolution: TurnResolution,
-        result: TurnResult,
     ) -> list[_Beat]:
         """Plan the narration of a player turn (decision 17).
 
-        - A move into a node with opening text reads the opening. When the
-          action rolled dice and the node's ``narrate_outcome_on_entry`` holds,
-          a generated outcome comes first. A move into a node without opening
-          text gets a generated reply in that node.
-        - A matched action that stays gets a generated reply, also in a node
-          with opening text.
-        - Input that matched nothing follows the node's ``unmatched_input``:
-          a generated reply, the scenario's listen line, or silence.
-
-        ``auto_next`` is followed after a move, each hop with its own beat.
+        - What the action's written lines said comes first.
+        - A turn that enters no node gets a generated reply when an action
+          matched, also in a node with opening text. Input that matched
+          nothing follows the node's ``unmatched_input``: a generated reply,
+          the scenario's listen line, or silence.
+        - A turn that enters nodes tells each of them but the ones a trigger
+          moved the session on from, of which only the written lines are
+          said. A node with opening text reads it on the first visit. When
+          the action rolled dice and the node's ``narrate_outcome_on_entry``
+          holds, a generated outcome comes before the first opening. Without
+          an opening to read, the first node told gets a generated reply to
+          the action, or an arrival when no action matched, and the nodes
+          after it an arrival.
+        - What a hook or a trigger said in the node the turn started in comes
+          before the nodes it entered after that.
 
         Args:
-            state: The session state after the resolution.
-            node: The node the turn started in.
+            state: The session state after the turn.
+            legs: Where the turn went, the node it started in first.
             resolution: What the turn decided.
-            result: The turn result; hops and blocks are added.
 
         Returns:
             The beats in spoken order.
         """
-        said = [_Beat(node=node, kind="lines", lines=resolution.lines)] if resolution.lines else []
-        if resolution.moved:
-            target = self.scenario.nodes[resolution.node_id]
-            entered = resolution.entry_lines
-            if not target.opening_text or self._revisit(state, target):
-                beats = [_Beat(node=target, kind="reply", lines=entered)]
-            elif resolution.dice is not None and self._narrate_outcome_on_entry(target):
-                beats = [
-                    _Beat(node=target, kind="outcome"),
-                    _Beat(node=target, kind="opening", lines=entered),
-                ]
-            else:
-                beats = [_Beat(node=target, kind="opening", lines=entered)]
-            return said + beats + self._follow_auto(state, target, result)
-        # What the after_turn hook and the triggers said, when no scene was entered.
-        extra = [_Beat(node=node, kind="lines", lines=resolution.entry_lines)] \
-            if resolution.entry_lines else []
-        if resolution.action is not None:
-            return [*said, _Beat(node=node, kind="reply"), *extra]
-        match self._unmatched_input(node):
-            case "listen":
-                return [_Beat(node=node, kind="listen"), *extra]
-            case "silence":
-                return extra
-            case _:
-                return [_Beat(node=node, kind="reply"), *extra]
+        here, entered = legs[0], legs[1:]
+        beats = [_Beat(node=here.node, kind="lines", lines=resolution.lines)] \
+            if resolution.lines else []
+        said_here = [_Beat(node=here.node, kind="lines", lines=here.lines)] if here.lines else []
+        if not entered:
+            kind = "reply" if resolution.action is not None else self._unmatched_input(here.node)
+            if kind != "silence":
+                kind = "listen" if kind == "listen" else "reply"
+                beats.append(_Beat(node=here.node, kind=kind))
+            return beats + said_here
+        first = next(leg for leg in entered if not leg.passed)
+        if (resolution.dice is not None and self._opens(state, first.node)
+                and self._narrate_outcome_on_entry(first.node)):
+            beats.append(_Beat(node=first.node, kind="outcome"))
+        beats += said_here
+        for leg in entered:
+            beat = self._leg_beat(state, leg)
+            if leg is first and resolution.action is not None and beat.kind == "arrival":
+                beat = beat.model_copy(update={
+                    "kind": "reply", "arrived": leg.cause == _LegCause.TRIGGER})
+            beats.append(beat)
+        return beats
+
+    def _opens(self, state: GameState, node: NarrativeNode) -> bool:
+        """Whether a node just entered reads its written opening."""
+        return bool(node.opening_text) and not self._revisit(state, node)
+
+    def _leg_beat(self, state: GameState, leg: _Leg) -> _Beat:
+        """The beat of a node the turn entered: its opening, an arrival, or only its lines."""
+        kind = "lines" if leg.passed else "opening" if self._opens(state, leg.node) else "arrival"
+        return _Beat(node=leg.node, kind=kind, delay_seconds=leg.delay, lines=leg.lines)
 
     def _unmatched_input(self, node: NarrativeNode) -> str:
         """The node's policy for input that matched no action, or the scenario's."""
@@ -1137,60 +1177,74 @@ class GaldrEngine:
         state.world.locations[node.id].entries += 1
         return lines
 
-    def _after_turn(self, state: GameState, result: TurnResult,
-                    effects: list[str]) -> list[WrittenLine]:
+    def _enter(self, state: GameState, node: NarrativeNode, cause: _LegCause,
+               result: TurnResult, delay: float = 0.0) -> _Leg:
+        """Move the session to a node whose entry conditions hold, and enter it."""
+        state.current_node_id = node.id
+        state.turns_in_node = 0
+        return _Leg(node, cause, self._apply_entry(state, node, result), delay)
+
+    def _after_turn(self, state: GameState, legs: list[_Leg], result: TurnResult,
+                    effects: list[str]) -> None:
         """Run the ``after_turn`` hook and the triggers of the scene the turn ended in.
 
-        A trigger that moves the session on enters the next scene as an
-        action's transition does, and that scene's triggers are read in
-        turn, up to the game's ``limits.trigger_chain``.
+        That is the scene the action's transition and its ``route`` led to. A
+        trigger that moves the session on enters the next scene as an action's
+        transition does, with its ``route``, and that scene's triggers are
+        read in turn. When more triggers are due than the game's
+        ``limits.trigger_chain`` lets fire in a turn, the rest do not fire;
+        the chain is logged as an error and journalled as a guard event, since
+        the scenes then most likely send the session round.
 
         Args:
             state: The session, standing where the turn's action left it.
-            result: The turn result; effects, entered nodes and a blocked
-                target are added.
+            legs: Where the turn went so far; the nodes the triggers enter are
+                added, and each line goes to the node it was said in.
+            result: The turn result; effects, entered nodes and blocked
+                targets are added.
             effects: The turn's effect descriptions; the hook's and the
                 triggers' are added.
-
-        Returns:
-            The written lines the hook, the triggers and the entered scenes said.
         """
         assert self.rules is not None and self.package is not None
-        node_id, seat = state.current_node_id, result.event.seat
-        changes, lines = self._take_output(
-            self.rules.after_turn(state, node_id, seat), node_id, result)
+        seat = result.event.seat
+
+        def take(output: TurnOutput) -> None:
+            changes, lines = self._take_output(output, state.current_node_id, result)
+            legs[-1].lines += lines
+            effects.extend(c for c in changes if c)
+            result.effects.extend(c for c in changes if c)
+
+        take(self.rules.after_turn(state, state.current_node_id, seat))
         budget = self.package.compiled.game.limits.trigger_chain
         fired: list[str] = []
-        while budget > 0:
-            steps = self.rules.triggers(state, state.current_node_id, fired, budget, seat)
-            if not steps:
-                break
-            budget -= len(steps)
-            for step in steps:
-                more, said = self._take_output(step.output, state.current_node_id, result)
-                changes += more
-                lines += said
-            last = steps[-1]
-            if last.blocked:
-                result.blocked.append(last.blocked)
-                logger.warning("Transition blocked: a trigger in %s cannot enter %s",
-                               state.current_node_id, last.blocked)
-                break
-            if last.node_id == state.current_node_id:
-                break
-            node = self.scenario.get_node(last.node_id)
+        chain: list[str] = []
+        while True:
+            node_id = state.current_node_id
+            turn = self.rules.triggers(state, node_id, fired, budget - len(chain), seat)
+            chain += turn.ran
+            for step in turn.steps:
+                take(step.output)
+                if step.blocked:
+                    result.blocked.append(step.blocked)
+                    logger.warning("Transition blocked: a trigger in %s cannot enter %s",
+                                   node_id, step.blocked)
+            if turn.left:
+                logger.error("Trigger chain stopped after %d triggers, before %s: %s",
+                             len(chain), turn.left, " -> ".join(chain))
+                result.guard_events.append(GuardEvent(
+                    kind=GuardKind.TRIGGER_CHAIN, node_id=node_id,
+                    sentence=" -> ".join([*chain, turn.left])))
+            if not turn.steps or turn.steps[-1].node_id == node_id:
+                return
+            node = self.scenario.get_node(turn.steps[-1].node_id)
             assert node is not None
-            state.current_node_id = node.id
-            state.turns_in_node = 0
-            lines += self._apply_entry(state, node, result)
-        changes = [c for c in changes if c]
-        effects.extend(changes)
-        result.effects.extend(changes)
-        return lines
+            legs[-1].passed = True
+            legs.append(self._enter(state, node, _LegCause.TRIGGER, result))
+            legs += self._follow_auto(state, node, result)
 
     def _follow_auto(
         self, state: GameState, node: NarrativeNode, result: TurnResult
-    ) -> list[_Beat]:
+    ) -> list[_Leg]:
         """Follow ``auto_next`` from a node the session has just entered.
 
         Each hop goes through the same entry as an action's transition: the
@@ -1206,33 +1260,24 @@ class GaldrEngine:
                 targets are added.
 
         Returns:
-            One narration beat per node entered, with the source node's
+            One leg per node entered, with the source node's
             ``auto_delay_seconds`` as its pause.
         """
-        beats: list[_Beat] = []
+        legs: list[_Leg] = []
         for _ in range(len(self.scenario.nodes)):
             if not node.auto_next or node.actions or node.id in self.scenario.end_nodes:
-                return beats
+                return legs
             target = self.scenario.get_node(node.auto_next)
             if target is None or not self._can_enter(state, target, result.event.seat):
                 result.blocked.append(node.auto_next)
                 logger.warning(
                     "Transition blocked: auto_next from %s cannot enter %s", node.id, node.auto_next
                 )
-                return beats
-            state.current_node_id = target.id
-            state.turns_in_node = 0
-            lines = self._apply_entry(state, target, result)
-            beats.append(_Beat(
-                node=target,
-                kind="opening" if target.opening_text and not self._revisit(state, target)
-                else "arrival",
-                delay_seconds=node.auto_delay_seconds,
-                lines=lines,
-            ))
+                return legs
+            legs.append(self._enter(state, target, _LegCause.ROUTE, result, node.auto_delay_seconds))
             node = target
         logger.error("auto_next chain stopped after %d hops at %s", len(self.scenario.nodes), node.id)
-        return beats
+        return legs
 
     async def _narrate_beat(
         self,
@@ -1876,7 +1921,7 @@ class GaldrEngine:
         node: NarrativeNode,
         event: InputEvent,
         result: TurnResult,
-    ) -> TurnResolution:
+    ) -> tuple[TurnResolution, list[_Leg]]:
         """Steps 2 to 4: match the input, apply the mechanics, move between nodes.
 
         The turn counts once in ``player_turns`` and in ``turns_in_node``,
@@ -1902,8 +1947,8 @@ class GaldrEngine:
                 and a blocked target.
 
         Returns:
-            What the turn decided. Its ``effects`` are the action's
-            consequences only.
+            What the turn decided, and where it went, the node it started in
+            first.
         """
         step_times = result.step_latencies
         # Step 2: Intent matching
@@ -1950,7 +1995,7 @@ class GaldrEngine:
                 return TurnResolution(
                     action=matched_action, method=method, confidence=confidence,
                     from_node=node.id, node_id=node.id, asked=asked,
-                )
+                ), []
             resolved = self.rules.resolve(
                 state, node.id, matched_action.id, line=event.text, seat=event.seat,
                 addressee=addressee,
@@ -2016,15 +2061,15 @@ class GaldrEngine:
         result.effects.extend(effects)
         if blocked:
             result.blocked.append(blocked)
-        entry_lines: list[WrittenLine] = []
+        legs = [_Leg(node, _LegCause.START)]
         if next_node_id != state.current_node_id:
             new_node = self.scenario.get_node(next_node_id)
             assert new_node is not None  # checked above, before the consequences
-            state.current_node_id = next_node_id
-            state.turns_in_node = 0
-            entry_lines = self._apply_entry(state, new_node, result)
+            cause = _LegCause.WALK if walk_to else _LegCause.ACTION
+            legs.append(self._enter(state, new_node, cause, result))
+            legs += self._follow_auto(state, new_node, result)
         if self.rules is not None:
-            entry_lines += self._after_turn(state, result, effects)
+            self._after_turn(state, legs, result, effects)
         step_times["transition"] = (time.perf_counter() - t0) * 1000
 
         return TurnResolution(
@@ -2034,15 +2079,14 @@ class GaldrEngine:
             declined=declined,
             dice=dice_result,
             from_node=node.id,
-            node_id=state.current_node_id,
+            node_id=[leg for leg in legs if leg.cause != _LegCause.ROUTE][-1].node.id,
             effects=effects,
             blocked=blocked,
             lines=action_lines,
-            entry_lines=entry_lines,
             kept=kept,
             addressee=self.rules.addressees(node.id)[addressee][0]
             if self.rules is not None and addressee is not None else "",
-        )
+        ), legs
 
     def _compose(
         self,
@@ -2148,8 +2192,10 @@ class GaldrEngine:
                                    hp_band=bands.get(_hp_band(pc.hp, pc.max_hp), ""))
                     for pc in state.party.values()
                 ]
-        turn = outcome_turn_slots(self.lang, beat.kind, actor, player_line, resolution, context,
-                                  state_lines, party_lines)
+        turn = outcome_turn_slots(
+            self.lang, beat.kind, actor, player_line, resolution, context, state_lines, party_lines,
+            arriving=self._arriving(state, seat) if beat.arrived else "",
+        )
         return compose(
             self.lang, self._game_direction(), self._scene_direction(beat.node), turn, history
         ).messages

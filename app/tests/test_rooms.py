@@ -268,3 +268,18 @@ def test_an_action_that_leads_through_a_passage_to_the_room_takes_the_line(tmp_p
     table = Table(path)
     result = table.say("vi går ner i källaren nu")
     assert result.resolution.action is not None and result.resolution.action.id == "bryt"
+
+
+def test_a_walk_back_is_told_as_an_arrival(tmp_path):
+    table = Table(package(tmp_path, {
+        "start": (
+            "title: Hallen\nlocation: hall\nexits: {gard: gard}\nopening: [{narrator: En hall.}]\n"
+            "actions: [{id: lucka, label: Bänd upp luckan, examples: [vi bänder upp luckan], do: []}]\n"),
+        "gard": "title: Gården\nlocation: gard\nexits: {hall: start}\nopening: [{narrator: En gård.}]\n",
+    }, game=ROOMS.replace("  kallare: {name: källaren}\n", "")))
+    table.say("vi går ut på gården")
+    table.ai.replies.append("Ni öppnar dörren och kliver in i hallen igen.")
+    back = table.say("gå tillbaka")
+    assert "[Ankomst]" in table.prompt and "Ingen handling har avgjorts" not in table.prompt
+    assert [text for _, text in spoken(back)] == ["Ni öppnar dörren och kliver in i hallen igen."]
+    assert back.guard_events == []
