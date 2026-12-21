@@ -10,6 +10,8 @@ from galdr.core.turn import InputEvent, InputKind
 from galdr.pkg.game import load_game
 from galdr.services.mock_service import MockAIService
 
+from tests.small_game import Table, package
+
 SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
 
 STATE = """\
@@ -126,3 +128,71 @@ def test_a_line_without_a_name_right_after_a_load_asks_whom(engine, tmp_path, mo
     engine._seats.pop(loaded.session_id, None)  # a new process starts with no seats
     result = _turn(engine, loaded, _choose("fraga", "och sedan då"))
     assert [s.text for s in result.segments] == ["Till vem, Torga eller Ileja?"]
+
+
+GULD = "counters:\n  guld: {start: 5, min: 0, max: 9}\n"
+
+TWO_ROOMS = {
+    "start": (
+        "title: Porten\ndirection: En port.\nactions:\n"
+        "  - {id: betala, label: Betala vakten, confirm: true, do: [{add: {counter.guld: -1}}]}\n"
+        "  - {id: ga, label: Gå in, do: [{goto: hall}]}\n"
+    ),
+    "hall": (
+        "title: Hallen\ndirection: En hall.\nactions:\n"
+        "  - {id: betala, label: Betala allt guld till tjuven, confirm: true,"
+        " do: [{add: {counter.guld: -5}}]}\n"
+        "  - {id: ga, label: Gå ut, do: [{goto: start}]}\n"
+    ),
+}
+
+
+def test_a_yes_never_runs_an_action_with_the_same_id_in_the_next_scene(tmp_path):
+    table = Table(package(tmp_path, TWO_ROOMS, state=GULD, players=("Ada", "Bo")))
+    table.choose("betala", "jag betalar vakten", seat="Ada")
+    table.choose("ga", "vi går in", seat="Bo")
+    table.say("ja", seat="Ada")
+    assert table.state.variables["counter.guld"] == 5
+    table.choose("ga", "vi går ut igen", seat="Bo")
+    table.say("ja", seat="Ada")
+    assert table.state.variables["counter.guld"] == 5
+
+
+SECRET = (
+    "title: Kajen\npresent: [narrator, torga, ileja, olle]\nactions:\n"
+    "  - {id: hemlig, label: Fråga om hemligheten, addressees: [torga],"
+    " examples: [berätta hemligheten], do: [{add: {counter.guld: 1}}]}\n"
+    "  - {id: fraga, label: Fråga om vägen, addressees: [ileja, olle],"
+    " do: [{add: {counter.guld: 1}}]}\n"
+)
+
+
+def test_a_line_that_names_another_does_not_run_an_action_said_to_one(tmp_path):
+    table = Table(package(tmp_path, {"start": SECRET}, state=GULD))
+    result = table.choose("hemlig", "Ileja, berätta hemligheten")
+    assert result.resolution is not None and result.resolution.action is None
+    assert table.state.variables["counter.guld"] == 5
+    assert "Ingen handling har avgjorts" in table.prompt
+    assert table.choose("hemlig", "Torga, berätta hemligheten").resolution.addressee == "Torga"
+    assert table.state.variables["counter.guld"] == 6
+
+
+def test_a_line_that_names_no_one_is_taken_for_the_only_one_it_can_be_said_to(tmp_path):
+    table = Table(package(tmp_path, {"start": SECRET}, state=GULD))
+    result = table.choose("hemlig", "berätta hemligheten")
+    assert result.resolution.addressee == "Torga"
+    assert table.state.variables["counter.guld"] == 6
+
+
+def test_a_line_that_names_two_goes_to_the_one_the_action_can_be_said_to(tmp_path):
+    table = Table(package(tmp_path, {"start": SECRET}, state=GULD))
+    result = table.choose("fraga", "Torga och Olle, vart går vägen")
+    assert result.resolution.addressee == "Olle" and not result.resolution.asked
+
+
+def test_an_action_said_to_someone_who_is_not_here_does_not_run(tmp_path):
+    alone = SECRET.replace("[narrator, torga, ileja, olle]", "[narrator, ileja, olle]")
+    table = Table(package(tmp_path, {"start": alone}, state=GULD))
+    result = table.choose("hemlig", "berätta hemligheten")
+    assert result.resolution is not None and result.resolution.action is None
+    assert table.state.variables["counter.guld"] == 5

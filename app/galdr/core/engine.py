@@ -24,6 +24,7 @@ import logging
 import secrets
 import time
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
@@ -92,7 +93,7 @@ from galdr.services.interfaces import (
     VoiceParams,
     collect_usage,
 )
-from galdr.story.seats import Seats
+from galdr.story.seats import Seats, named_members
 from galdr.utils.sentence_splitter import split_sentences
 
 if TYPE_CHECKING:
@@ -184,6 +185,23 @@ class _Beat(BaseModel):
     kind: str
     delay_seconds: float = 0.0
     lines: list[WrittenLine] = []
+
+
+@dataclass(frozen=True)
+class _Pending:
+    """An action that waits for a yes from the seat that took it.
+
+    Attributes:
+        node_id: The node it was read back in. An action id is unique only in
+            its scene, so the wait ends when the session enters any node.
+        seat: The seat that took it.
+        action_id: The action.
+        text: The line that took it.
+    """
+    node_id: str
+    seat: str
+    action_id: str
+    text: str
 
 
 def _as_data(text: str) -> str:
@@ -322,8 +340,8 @@ class GaldrEngine:
         # meta.repeat, and how far meta.menu has named the actions.
         self._last_spoken: dict[str, list[Segment]] = {}
         self._menu_shown: dict[str, int] = {}
-        # The action each session waits for a yes on: seat, action id and line.
-        self._pending: dict[str, tuple[str, str, str]] = {}
+        # The action each session waits for a yes on.
+        self._pending: dict[str, _Pending] = {}
         # Per session, in memory only: who each seat last talked to and who
         # last talked to the table (decision 32); a loaded session starts empty.
         self._seats: dict[str, Seats] = {}
@@ -723,12 +741,12 @@ class GaldrEngine:
             answer = ""
             pending = self._pending.get(state.session_id)
             if (pending is not None and event.kind == InputKind.SAY
-                    and event.seat == pending[0]):
+                    and event.seat == pending.seat):
                 del self._pending[state.session_id]
                 if self.lang.is_yes(event.text):
                     answer = event.text
-                    event = InputEvent(kind=InputKind.CHOOSE, action_id=pending[1],
-                                       text=pending[2], seat=event.seat, confirmed=True)
+                    event = InputEvent(kind=InputKind.CHOOSE, action_id=pending.action_id,
+                                       text=pending.text, seat=event.seat, confirmed=True)
                     result.event = event
                 elif self.lang.is_no(event.text) or self.lang.is_phrase(event.text,
                                                                          "meta.retract"):
@@ -832,7 +850,8 @@ class GaldrEngine:
         """The question to ask before an action runs, and whom the line is for.
 
         An action limited to certain cast members needs the line to talk to
-        one of those present: when the rules of decision 32 name none of them
+        one of those present (``_for_someone_else`` has turned away a line
+        that names another): when the rules of decision 32 name none of them
         and more than one is present, the engine asks whom; one present is
         taken. An action with ``confirm`` is read back once, and the seat's
         yes runs it.
@@ -846,19 +865,39 @@ class GaldrEngine:
             present = self.rules.addressees(node.id)
             candidates = [member for member in wanted if member in present]
             if addressee not in candidates:
-                if len(candidates) == 1:
-                    addressee = candidates[0]
+                named = [m for m in named_members(event.text, present) if m in candidates]
+                if named or len(candidates) == 1:
+                    addressee = (named or candidates)[0]
                     self._seats.setdefault(state.session_id, Seats()).talked_to(
                         event.seat, addressee)
-                elif candidates:
+                else:
                     names = [present[member][0] for member in candidates]
                     join = self.lang.pack.list_join
                     said = f"{join.sep.join(names[:-1])} {join.or_} {names[-1]}"
                     return self.lang.text("engine_lines.which_addressee", names=said), None
         if confirm and not event.confirmed:
-            self._pending[state.session_id] = (event.seat, action.id, event.text)
+            self._pending[state.session_id] = _Pending(
+                node_id=node.id, seat=event.seat, action_id=action.id, text=event.text)
             return self.lang.text("engine_lines.confirm", action=action.label), addressee
         return "", addressee
+
+    def _for_someone_else(self, node: NarrativeNode, event: InputEvent,
+                          action: NodeAction) -> bool:
+        """Whether a line that took an action limited to certain cast members is said to another.
+
+        It is when none of them is present, or when the line names someone
+        present and none of them. The line then takes no action, and the
+        scene's rule for unmatched input answers it.
+        """
+        assert self.rules is not None
+        _, wanted = self.rules.asks(node.id, action.id)
+        if not wanted:
+            return False
+        present = self.rules.addressees(node.id)
+        if not any(member in present for member in wanted):
+            return True
+        named = named_members(event.text, present)
+        return bool(named) and not any(member in wanted for member in named)
 
     @staticmethod
     def _engine_segment(node: NarrativeNode, text: str) -> Segment:
@@ -1012,6 +1051,7 @@ class GaldrEngine:
             after the node's own beat.
         """
         result.path.append(node.id)
+        self._pending.pop(state.session_id, None)  # read back in the scene left behind
         lines: list[WrittenLine] = []
         if self.rules is None:
             for c in node.on_enter:
@@ -1806,6 +1846,9 @@ class GaldrEngine:
                 event.text, node, state, result
             )
         step_times["intent_match"] = (time.perf_counter() - t0) * 1000
+        if (self.rules is not None and matched_action is not None
+                and self._for_someone_else(node, event, matched_action)):
+            matched_action, method, confidence = None, "none", None
 
         # Step 3: Mechanics
         t0 = time.perf_counter()

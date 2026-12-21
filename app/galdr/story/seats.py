@@ -17,7 +17,22 @@ from dataclasses import dataclass, field
 
 from galdr.pkg.lang import normalize_phrase
 
-__all__ = ["Seats"]
+__all__ = ["Seats", "named_members"]
+
+
+def named_members(line: str, present: Mapping[str, Sequence[str]]) -> list[str]:
+    """The cast members a line names, in the order they are present.
+
+    Args:
+        line: The words.
+        present: The cast members who can be talked to, each with its spoken
+            names.
+    """
+    words = f" {normalize_phrase(line)} "
+    return [
+        member for member, names in present.items()
+        if any(f" {normalize_phrase(name)} " in words for name in names if name.strip())
+    ]
 
 
 @dataclass
@@ -39,10 +54,9 @@ class Seats:
         Returns:
             A cast member's id, or None.
         """
-        words = f" {normalize_phrase(line)} "
-        for member, names in present.items():
-            if any(f" {normalize_phrase(name)} " in words for name in names if name.strip()):
-                return member
+        named = named_members(line, present)
+        if named:
+            return named[0]
         last = self.last_addressee.get(seat)
         if last in present:
             return last
