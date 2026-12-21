@@ -51,6 +51,9 @@ class InputEvent(BaseModel):
             action, and the answer is what goes into the dialog history.
         addressee: The cast member, by id, the line talks to, when the
             engine already knows; empty lets the line decide (decision 32).
+        refused: True for a line that a journal recorded as a no to the
+            engine's question.
+        walk_to: The node a line walked the group to, by a journal's record.
         lat: Player latitude when on location, else None.
         lon: Player longitude when on location, else None.
     """
@@ -63,6 +66,8 @@ class InputEvent(BaseModel):
     confirmed: bool = False
     answer: str = ""
     addressee: str = ""
+    refused: bool = False
+    walk_to: str = ""
     lat: float | None = None
     lon: float | None = None
 
@@ -244,8 +249,9 @@ class TurnResolution(BaseModel):
         method: How the action was found: ``choose``, ``exact`` (a digit,
             an id or a written example, without a model), ``intent``,
             ``offline``, ``any`` (``match: any``), ``move`` (a walk to a
-            room among the scene's exits, with no action), or ``none`` when
-            nothing matched.
+            room among the scene's exits, with no action), ``no`` (a no to
+            the engine's question, which is not counted as a turn), or
+            ``none`` when nothing matched.
         confidence: The intent model's confidence from 0 to 1, when the
             model decided and gave one.
         declined: The action the intent model named at a confidence below
@@ -263,6 +269,9 @@ class TurnResolution(BaseModel):
             line into.
         addressee: The name of the cast member the player's line talked
             to, when a game package's rules found one (decision 32).
+        addressee_id: That cast member's id.
+        walk_to: The node a walk led to, or was refused by.
+        stopped: The action a no stopped before it ran.
         asked: The question the engine asked before the action could run,
             the read-back of a ``confirm`` or whom a line is for; the
             action did not run and the turn did not count.
@@ -279,6 +288,9 @@ class TurnResolution(BaseModel):
     lines: list[WrittenLine] = Field(default_factory=list)
     kept: list[str] = Field(default_factory=list)
     addressee: str = ""
+    addressee_id: str = ""
+    walk_to: str = ""
+    stopped: str = ""
     asked: str = ""
 
 

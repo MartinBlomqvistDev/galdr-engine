@@ -273,6 +273,10 @@ class PackageRules:
                   for action in scene.actions if action.id in offered)
         return bool(beyond) and not led, None
 
+    def ways_out(self, node_id: str) -> set[str]:
+        """The nodes the group can walk to from a node, whatever their entry conditions say."""
+        return {self.node_ids[ref] for ref in self.scene(node_id).exits.values()}
+
     def _rooms_led_to(self, action: Action) -> set[str]:
         """The rooms an action can take the group to, whatever its check gives."""
         listed = [action.do, *action.outcomes.values()]

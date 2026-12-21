@@ -504,14 +504,19 @@ class GaldrEngine:
         The probe runs after the meta probe and before ``match: any`` and the
         matcher, and asks no model. A line that names an available action
         exactly (``match_exact``) is left to the matcher, whatever room it
-        names. Any seat can walk the group, and the whole group goes.
+        names. Any seat can walk the group, and the whole group goes. A
+        replayed walk (``InputEvent.walk_to``) is not read again.
 
         Returns:
             The node the walk reaches, an empty string for a walk to a room
             that is not among the scene's exits (the scene's rule for
             unmatched input answers it), or None when the line is no walk.
         """
-        if self.rules is None or event.kind != InputKind.SAY or not event.text.strip():
+        if self.rules is None or event.kind != InputKind.SAY:
+            return None
+        if event.walk_to:
+            return event.walk_to if event.walk_to in self.rules.ways_out(node.id) else ""
+        if not event.match_input or not event.text.strip():
             return None
         available = self.available_actions(state, node, event.seat)
         if match_exact(event.text, available) is not None:
@@ -804,9 +809,12 @@ class GaldrEngine:
                 if (taken := self._answered(pending, event)) is not None:
                     del self._pending[state.session_id]
                     event = result.event = taken
-                elif event.kind == InputKind.SAY and self._says_no(event.text):
+                elif event.kind == InputKind.SAY and (
+                        event.refused or self._says_no(event.text)):
                     del self._pending[state.session_id]
                     state.record_dialog("player", event.text, node_id=node.id, seat=event.seat)
+                    result.resolution = TurnResolution(
+                        method="no", from_node=node.id, node_id=node.id, stopped=pending.action_id)
                     await self._say_engine_line(node, self.lang.text("engine_lines.confirm_no"),
                                                 result, sink)
                     return self._finish(state, result, start_time)
@@ -1079,9 +1087,9 @@ class GaldrEngine:
             if resolution.lines else []
         said_here = [_Beat(node=here.node, kind="lines", lines=here.lines)] if here.lines else []
         if not entered:
-            kind = "reply" if resolution.action is not None else self._unmatched_input(here.node)
-            if kind != "silence":
-                kind = "listen" if kind == "listen" else "reply"
+            answer = "" if resolution.action is not None else self._unmatched_input(here.node)
+            if answer != "silence":
+                kind = "listen" if answer == "listen" else "reply"
                 beats.append(_Beat(node=here.node, kind=kind))
             return beats + said_here
         first = next(leg for leg in entered if not leg.passed)
@@ -1964,10 +1972,10 @@ class GaldrEngine:
                 None,
             )
             method = "choose" if matched_action else "none"
-        elif not event.match_input:
-            matched_action, method = None, "none"
         elif (walk := self._walk(state, node, event)) is not None:
             matched_action, method, walk_to = None, "move" if walk else "none", walk
+        elif not event.match_input:
+            matched_action, method = None, "none"
         elif (only := self._takes_any_line(state, node, event)) is not None:
             matched_action, method = only, "any"
         else:
@@ -1995,6 +2003,7 @@ class GaldrEngine:
                 return TurnResolution(
                     action=matched_action, method=method, confidence=confidence,
                     from_node=node.id, node_id=node.id, asked=asked,
+                    addressee_id=addressee or "",
                 ), []
             resolved = self.rules.resolve(
                 state, node.id, matched_action.id, line=event.text, seat=event.seat,
@@ -2086,6 +2095,8 @@ class GaldrEngine:
             kept=kept,
             addressee=self.rules.addressees(node.id)[addressee][0]
             if self.rules is not None and addressee is not None else "",
+            addressee_id=addressee or "",
+            walk_to=walk_to,
         ), legs
 
     def _compose(

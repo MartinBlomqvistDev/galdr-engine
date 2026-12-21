@@ -127,7 +127,7 @@ def describe(result: TurnResult, lang: Lang) -> str:
     """
     parts: list[str] = []
     resolution = result.resolution
-    if resolution is not None:
+    if resolution is not None and not resolution.stopped:
         if resolution.action is not None:
             parts.append(lang.text("engine_lines.play_action", label=resolution.action.label))
         else:

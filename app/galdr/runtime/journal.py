@@ -3,20 +3,23 @@
 Every turn the engine runs is written as a ``TurnRecord``: the seed, the
 seat, the input, the matched action and how it was found, every die face,
 the tier, the effects, the nodes from and to, the guard events and the
-spoken segments. Player lines are kept in full (decision 20), so journals
-belong outside the repository and must be masked before anything from them
-is published.
+spoken segments. A question the engine asked before an action ran has a
+record of its own, and so has the answer, a no among them. Player lines are
+kept in full (decision 20), so journals belong outside the repository and
+must be masked before anything from them is published.
 
 ``mask_journal`` empties the players' words for publishing: each line a
-player said, unless it is exactly one of the language package's phrases (a
-meta phrase, a yes or a no word), the written lines that inserted a
-player's words and the guard events that quote such a line.
+player said and each answer, unless it is exactly one of the language
+package's phrases (a meta phrase, a yes or a no word), the written lines
+that inserted a player's words and the guard events that quote such a line.
 
 ``replay_journal`` plays a journal again on a fresh session with the same
-seed and stops at the first turn whose dice, effects or nodes differ. A
-masked line is replayed without its words: an effect that keeps the line is
-compared on the flag it writes and the speaker, which its reported change
-names, and the replay notes that the words were skipped.
+seed and stops at the first turn whose dice, effects or nodes differ. What
+the engine read out of a line, an action, a walk, whom it talked to or a no,
+is replayed from the record and not read again. A masked line is therefore
+replayed without its words: an effect that keeps the line is compared on the
+flag it writes and the speaker, which its reported change names, and the
+replay notes that the words were skipped.
 """
 
 from __future__ import annotations
@@ -75,11 +78,21 @@ class TurnRecord(BaseModel):
         kind: ``say``, ``choose`` or ``signal``.
         signal: The signal, for a signal input.
         seat: Who spoke; empty for the single player.
-        text: The player's line, in full.
+        text: The player's line, in full; for an answer that ran a waiting
+            action, the line that asked for the action.
+        answer: The line that answered the engine's question and ran the
+            action: a yes, or whom the line was for.
+        confirmed: The answer was the yes to a read-back.
         action_id: The action id a ``choose`` input named.
         matched: The action the turn resolved to, or empty.
-        method: How it was found: ``choose``, ``exact``, ``intent``, ``offline``
-            or ``none``.
+        method: How it was found: ``choose``, ``exact``, ``intent``, ``offline``,
+            ``any``, ``move`` for a walk, ``no`` for a no to the engine's
+            question, or ``none``.
+        addressee: The cast member the line talked to, by id.
+        asked: The engine's question before the action could run; the
+            action did not run in this turn.
+        stopped: The action a no stopped.
+        walk_to: The node the line walked the group to.
         confidence: The intent model's confidence, when it decided and gave one.
         declined: The action the intent model named below the confidence
             floor, which the turn did not take; empty otherwise.
@@ -101,7 +114,7 @@ class TurnRecord(BaseModel):
             it; ``galdr cost`` prices the turn with it. Empty without metering.
         budget_switch: The budget guard's switch to the fallback profile,
             on the turn after which it happened.
-        masked: The player's line was emptied for publishing.
+        masked: The player's line or answer was emptied for publishing.
     """
     at: datetime = Field(default_factory=datetime.now)
     session_id: str
@@ -111,9 +124,15 @@ class TurnRecord(BaseModel):
     signal: str = ""
     seat: str = ""
     text: str = ""
+    answer: str = ""
+    confirmed: bool = False
     action_id: str = ""
     matched: str = ""
     method: str = ""
+    addressee: str = ""
+    asked: str = ""
+    stopped: str = ""
+    walk_to: str = ""
     confidence: float | None = None
     declined: str = ""
     draws: list[JournalDraw] = Field(default_factory=list)
@@ -167,9 +186,15 @@ def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRec
         signal=event.signal.value if event.signal else "",
         seat=event.seat,
         text=event.text,
+        answer=event.answer,
+        confirmed=event.confirmed,
         action_id=event.action_id,
         matched=resolution.action.id if resolution and resolution.action else "",
         method=resolution.method if resolution else "",
+        addressee=resolution.addressee_id if resolution else "",
+        asked=resolution.asked if resolution else "",
+        stopped=resolution.stopped if resolution else "",
+        walk_to=resolution.walk_to if resolution else "",
         confidence=resolution.confidence if resolution else None,
         declined=resolution.declined if resolution else "",
         draws=draws,
@@ -246,11 +271,13 @@ def mask_journal(records: list[TurnRecord], phrases: Collection[str]) -> list[Tu
     kept = {normalize_phrase(phrase) for phrase in phrases}
     masked: list[TurnRecord] = []
     for record in records:
-        if not record.text or normalize_phrase(record.text) in kept:
+        hidden = {name: "" for name in ("text", "answer")
+                  if getattr(record, name) and normalize_phrase(getattr(record, name)) not in kept}
+        if not hidden:
             masked.append(record)
             continue
         masked.append(record.model_copy(update={
-            "text": "",
+            **hidden,
             "masked": True,
             "segments": [
                 s.model_copy(update={"text": ""}) if s.player_text else s
@@ -271,9 +298,10 @@ class ReplayMismatch(Exception):
 def _replay_event(record: TurnRecord) -> InputEvent:
     """The input to send again for a record, with the record's seat.
 
-    A resolved action is chosen by id and a line that matched nothing is said
-    again without matching, so the replay depends on no intent model: a
-    journal recorded with one replays on an engine that has none.
+    A resolved action is chosen by id, and a line that matched nothing is
+    said again without matching, with the walk or the no it was read as, so
+    the replay depends on no intent model: a journal recorded with one
+    replays on an engine that has none.
     """
     if record.kind == InputKind.SIGNAL.value:
         return InputEvent.start()
@@ -281,14 +309,19 @@ def _replay_event(record: TurnRecord) -> InputEvent:
         return InputEvent(
             kind=InputKind.CHOOSE, action_id=record.matched,
             text=record.text if record.masked else record.text or record.matched,
-            seat=record.seat,
+            seat=record.seat, addressee=record.addressee,
+            confirmed=record.confirmed, answer=record.answer,
         )
     if record.kind == InputKind.CHOOSE.value:
         # An id that named no available action resolves to nothing again.
         return InputEvent(
-            kind=InputKind.CHOOSE, action_id=record.action_id, text=record.text, seat=record.seat,
+            kind=InputKind.CHOOSE, action_id=record.action_id, text=record.text,
+            seat=record.seat, addressee=record.addressee,
         )
-    return InputEvent(kind=InputKind.SAY, text=record.text, seat=record.seat, match_input=False)
+    return InputEvent(
+        kind=InputKind.SAY, text=record.text, seat=record.seat, match_input=False,
+        addressee=record.addressee, walk_to=record.walk_to, refused=bool(record.stopped),
+    )
 
 
 async def replay_journal(
@@ -307,8 +340,8 @@ async def replay_journal(
         The replayed session's final state.
 
     Raises:
-        ReplayMismatch: At the first turn whose die faces, effects, nodes or
-            matched action differ from the record.
+        ReplayMismatch: At the first turn whose die faces, effects, nodes,
+            matched action or stopped action differ from the record.
         ValueError: If the records are empty or belong to several sessions.
     """
     if not records:
@@ -320,7 +353,8 @@ async def replay_journal(
         from_node = state.current_node_id
         result = await engine.process_turn(state.session_id, _replay_event(record))
         again = record_turn(result, state, from_node)
-        for field in ("matched", "draws", "effects", "from_node", "to_node", "path", "blocked"):
+        for field in ("matched", "draws", "effects", "from_node", "to_node", "path", "blocked",
+                      "stopped"):
             if getattr(again, field) != getattr(record, field):
                 raise ReplayMismatch(
                     f"turn {number} ({record.kind} {record.text!r}): {field} was "

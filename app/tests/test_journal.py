@@ -12,8 +12,16 @@ from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario
 from galdr.core.turn import InputEvent
 from galdr.pkg.lang import load_lang
-from galdr.runtime.journal import ReplayMismatch, TurnJournal, read_journal, replay_journal
+from galdr.runtime.journal import (
+    ReplayMismatch,
+    TurnJournal,
+    mask_journal,
+    read_journal,
+    replay_journal,
+)
 from galdr.services.mock_service import MockAIService
+
+from tests.small_game import Table, package
 
 CALLOUSED = Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
 LINES = ["survey_the_crater", "read_the_ground", "Hmm.", "go_still", "take_it_in", "walk_the_row"]
@@ -154,3 +162,79 @@ def test_a_replay_keeps_the_seat_of_each_line(tmp_path):
     again.journal = TurnJournal(again_path)
     asyncio.run(replay_journal(again, read_journal(path)))
     assert [r.seat for r in read_journal(again_path)] == ["Pia", "Ines"]
+
+
+QUAY = """\
+title: Kajen
+present: [narrator, torga, ileja]
+location: kaj
+exits: {hall: hall, vind: vind}
+actions:
+  - {id: betala, label: Betala vakten, confirm: true, do: [{add: {counter.guld: -1}}]}
+  - id: fraga
+    label: Fråga om vägen
+    addressees: [torga, ileja]
+    examples: [vart går vägen]
+    do: [{add: {counter.steg: 1}}]
+"""
+
+
+def _evening(tmp_path):
+    """An evening at two seats with a walk, a refused walk, both questions and every answer."""
+    path = package(tmp_path, {
+        "start": QUAY,
+        "hall": "title: Hallen\nlocation: hall\nexits: {kaj: start}\n",
+        "vind": "title: Vinden\nlocation: vind\nenter_when: 'false'\n",
+    }, players=("Ada", "Bo"), state=(
+        "counters:\n  guld: {start: 5, min: 0, max: 9}\n  steg: {start: 0, min: 0, max: 9}\n"
+    ), game="rooms:\n  kaj: {name: kajen}\n  hall: {name: hallen}\n  vind: {name: vinden}\n")
+    journal = tmp_path / "kvall.jsonl"
+    table = Table(path, journal=TurnJournal(journal))
+    table.say("vi går till hallen", seat="Ada")
+    table.say("gå tillbaka", seat="Bo")
+    table.say("vi går till vinden", seat="Bo")
+    table.choose("betala", "jag betalar honom", seat="Ada")
+    table.say("nej, det är för dyrt", seat="Ada")
+    table.choose("betala", "jag betalar honom ändå", seat="Ada")
+    table.say("ja", seat="Ada")
+    table.say("vart går vägen", seat="Bo")
+    table.say("till Ileja", seat="Bo")
+    table.say("Torga, vad tänker du på", seat="Bo")
+    table.say("vart går vägen", seat="Bo")
+    return path, table, read_journal(journal)
+
+
+def test_the_journal_holds_each_question_and_what_the_player_answered(tmp_path):
+    _, table, records = _evening(tmp_path)
+    assert [(r.method, r.walk_to, r.to_node) for r in records[1:4]] == [
+        ("move", "hall", "hall"), ("move", "start", "start"), ("move", "vind", "start")]
+    asked, no, _, yes, whom, name = records[4:10]
+    assert asked.asked == "Betala vakten, stämmer det?" and asked.effects == []
+    assert (no.text, no.method, no.stopped) == ("nej, det är för dyrt", "no", "betala")
+    assert [s.text for s in no.segments] == ["Då låter vi bli."]
+    assert (yes.text, yes.answer, yes.confirmed) == ("jag betalar honom ändå", "ja", True)
+    assert whom.asked == "Till vem, Torga eller Ileja?"
+    assert (name.answer, name.addressee, name.matched) == ("till Ileja", "ileja", "fraga")
+    assert [r.addressee for r in records[10:]] == ["torga", "torga"]
+    assert table.state.player_turns == records[-1].player_turns == 7
+
+
+@pytest.mark.parametrize("masked", [False, True])
+def test_walks_questions_and_answers_replay_with_and_without_the_words(tmp_path, masked):
+    path, table, records = _evening(tmp_path)
+    if masked:
+        records = mask_journal(records, load_lang("sv-SE").pack.yes_words)
+        assert {r.text for r in records} == {""}
+        assert {r.answer for r in records} == {"", "ja"}
+    replayed = asyncio.run(replay_journal(Table(path).engine, records))
+    assert replayed.variables == table.state.variables
+    assert replayed.current_node_id == table.state.current_node_id
+    assert replayed.player_turns == table.state.player_turns
+
+
+def test_a_no_that_stopped_another_action_is_a_mismatch(tmp_path):
+    path, _, records = _evening(tmp_path)
+    no = next(r for r in records if r.stopped)
+    no.stopped = "fraga"
+    with pytest.raises(ReplayMismatch, match="stopped"):
+        asyncio.run(replay_journal(Table(path).engine, records))
