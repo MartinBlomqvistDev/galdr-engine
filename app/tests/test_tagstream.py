@@ -6,11 +6,14 @@ import shutil
 from pathlib import Path
 
 import pytest
+from galdr.core.turn import InputEvent
 from galdr.pkg.game import load_game
 from galdr.pkg.loader import PackageError
 from galdr.regi.guards import GuardKind
 from galdr.regi.tagstream import Piece, TagStream
 from galdr.runtime import text_runner
+
+from tests.small_game import Table, package, spoken
 
 SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
 
@@ -115,3 +118,48 @@ def test_two_present_members_whose_names_begin_with_the_same_word_stop_the_load(
     with pytest.raises(PackageError) as excinfo:
         load_game(_package(tmp_path, _scene("[narrator, torga, ileja]"), cast))
     assert any("begins with 'torga'" in i.message for i in excinfo.value.issues)
+
+
+KAJEN = "title: Kajen\npresent: [narrator, torga, ileja]\nopening: [{narrator: En kaj.}]\n"
+
+
+def _told(tmp_path, reply: str) -> Table:
+    table = Table(package(tmp_path, {"start": KAJEN}))
+    table.ai.replies.append(reply)
+    return table
+
+
+def test_a_sink_that_fails_mid_segment_ends_the_answer(tmp_path):
+    table = _told(tmp_path, "[torga] Ett två tre. Fyra fem sex. [narrator] Sju åtta nio.")
+    heard: list[str] = []
+
+    async def failing(segment, stream):
+        assert stream is not None
+        async for sentence in stream:
+            heard.append(sentence)
+            if len(heard) == 5:
+                pytest.fail("the same sentence came again")
+            raise RuntimeError("no sound")
+
+    result = table.play(InputEvent.say("hej"), sink=failing)
+    assert heard == ["Ett två tre."]
+    assert spoken(result) == [("Torga", "Ett två tre.")]
+    assert [e.text for e in table.state.dialog_history if e.speaker == "Torga"] == ["Ett två tre."]
+    assert table.say("hej igen").segments  # the session goes on
+
+
+@pytest.mark.parametrize("read", [0, 1])
+def test_a_sink_that_stops_reading_ends_the_answer(tmp_path, read):
+    table = _told(tmp_path, "[torga] Ett två tre. Fyra fem sex. [narrator] Sju åtta nio.")
+    calls: list[str] = []
+
+    async def short(segment, stream):
+        calls.append(segment.speaker)
+        if len(calls) == 5:
+            pytest.fail("the same segment came again")
+        for _ in range(read):
+            await anext(stream)
+
+    result = table.play(InputEvent.say("hej"), sink=short)
+    assert calls == ["Torga"]
+    assert spoken(result) == [("Torga", "Ett två tre.")] * read
