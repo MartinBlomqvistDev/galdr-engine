@@ -8,17 +8,27 @@ text after a tag that names no cast member, is said by the first member in
 the scene's ``present`` (decision 35). A tag for a cast member who is not
 present, ``[narrator]`` included where the narrator is not, ends in a
 direction breach: its text is not said.
+
+``without_tags`` gives a text as it is heard, which is what the guards read.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection
 from dataclasses import dataclass, field
 
-__all__ = ["Piece", "TagStream"]
+__all__ = ["Piece", "TagStream", "without_tags"]
 
 # The longest a tag may be before an open bracket is read as plain text.
 MAX_TAG = 40
+# A whole tag, as ``TagStream.feed`` reads one.
+_TAG = re.compile(r"\[[^\]]*\]")
+
+
+def without_tags(text: str) -> str:
+    """A generated text without its speaker tags, known or not."""
+    return _TAG.sub(" ", text)
 
 
 @dataclass(frozen=True)
@@ -30,11 +40,14 @@ class Piece:
             said because its tag names a member who is not present.
         text: The words.
         tag: The tag that named a member who is not present, else empty.
+        waiting: The wait line, which is said before the answer and is no
+            part of it.
     """
 
     member: str | None
     text: str
     tag: str = ""
+    waiting: bool = False
 
 
 @dataclass
@@ -94,6 +107,11 @@ class TagStream:
         self._say(pieces, self._buffer)
         self._buffer = ""
         return pieces
+
+    def pass_over(self, text: str) -> None:
+        """Read the tags of a sentence that is not said; the text after it goes to the last one."""
+        self.feed(text)
+        self._buffer = ""
 
     def _tag(self, tag: str) -> None:
         member = tag.lower()

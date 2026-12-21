@@ -6,13 +6,15 @@ import shutil
 from pathlib import Path
 
 import pytest
-from galdr.core.turn import InputEvent
+from galdr.core.turn import InputEvent, SegmentKind
 from galdr.pkg.game import load_game
+from galdr.pkg.lang import load_lang
 from galdr.pkg.loader import PackageError
-from galdr.regi.guards import GuardKind
+from galdr.regi.guards import GuardKind, GuardSpec, ReplyGuard
 from galdr.regi.tagstream import Piece, TagStream
 from galdr.runtime import text_runner
 
+from tests.small_game import CAST as MEMBERS
 from tests.small_game import Table, package, spoken
 
 SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
@@ -163,3 +165,83 @@ def test_a_sink_that_stops_reading_ends_the_answer(tmp_path, read):
     result = table.play(InputEvent.say("hej"), sink=short)
     assert calls == ["Torga"]
     assert spoken(result) == [("Torga", "Ett två tre.")] * read
+
+
+LOST = "Förlåt, jag tappade tråden."
+
+
+def _answer(tmp_path, reply: str, **files):
+    """What one answer said, and which guards spoke up."""
+    table = Table(package(tmp_path, {"start": files.pop("scene", KAJEN)}, **files))
+    table.ai.replies.append(reply)
+    result = table.play(InputEvent.say("hej"))
+    return spoken(result), [event.kind for event in result.guard_events]
+
+
+def test_an_answer_said_only_by_someone_absent_gets_the_fallback_line(tmp_path):
+    said, stops = _answer(tmp_path, "[olle] Jag är inte här.")
+    assert said == [("Berättaren", LOST)]
+    assert stops == [GuardKind.OFF_STAGE]
+
+
+def test_the_fallback_line_is_not_said_under_the_tag_in_force(tmp_path):
+    said, stops = _answer(tmp_path, "[olle] Jag är inte här. Det är 417 steg dit.")
+    assert said == [("Berättaren", LOST)]
+    assert stops == [GuardKind.OFF_STAGE, GuardKind.NUMBERS]
+
+
+def test_the_tag_of_a_stopped_sentence_holds_for_the_next(tmp_path):
+    said, _ = _answer(tmp_path, "[torga] Det är 417 steg dit. Ni kom sent.")
+    assert said == [("Berättaren", LOST), ("Torga", "Ni kom sent.")]
+
+
+def test_a_tag_inside_a_secret_does_not_hide_it(tmp_path):
+    secret = "Märta sålde själv tre lårar av lasten i Slite."
+    cast = MEMBERS.replace("ileja: {name: Ileja,",
+                           f'ileja: {{cover: Hon tiger., never_reveal: ["{secret}"], name: Ileja,')
+    said, stops = _answer(
+        tmp_path, "[torga] Märta sålde själv tre [narrator] lårar av lasten i Slite.", cast=cast)
+    assert said == [("Berättaren", LOST)]
+    assert stops == [GuardKind.NEVER_REVEAL]
+
+
+def test_tags_do_not_count_towards_the_word_cap(tmp_path):
+    said, stops = _answer(tmp_path, "Ett två [torga] tre fyra.", scene=KAJEN + "max_words: 4\n")
+    assert said == [("Berättaren", "Ett två"), ("Torga", "tre fyra.")]
+    assert stops == []
+
+
+def test_the_marker_for_a_players_words_is_no_tag():
+    guard = ReplyGuard(load_lang("sv-SE"),
+                       GuardSpec(max_words=40, marker="[spelarens ord]", tags=True))
+    assert guard.check("[torga] Du sa [spelarens ord].") == GuardKind.PLAYER_TEXT_MARKER
+
+
+def test_the_wait_line_is_spoken_but_is_no_part_of_a_tagged_answer(tmp_path):
+    table = _told(tmp_path, "[torga] Ni kom sent.")
+    answer = table.ai.generate_text_stream
+
+    async def late(*args, **kwargs):
+        await asyncio.sleep(0.15)
+        async for chunk in answer(*args, **kwargs):
+            yield chunk
+
+    table.ai.generate_text_stream = late
+    table.engine.scenario.wait_line = "Ett ögonblick."
+    table.engine.wait_after_seconds = 0.02
+    heard: list[str] = []
+
+    async def sink(segment, stream):
+        assert stream is not None
+        async for sentence in stream:
+            heard.append(sentence)
+
+    result = table.play(InputEvent.say("hej"), sink=sink)
+    assert heard == ["Ett ögonblick.", "Ni kom sent."]
+    assert [(s.kind, s.speaker, s.text) for s in result.segments] == [
+        (SegmentKind.WAIT, "Berättaren", "Ett ögonblick."),
+        (SegmentKind.NARRATION, "Torga", "Ni kom sent."),
+    ]
+    assert "Ett ögonblick." not in [entry.text for entry in table.state.dialog_history]
+    repeat = table.say("repetera")
+    assert [s.text for s in repeat.segments].count("Ett ögonblick.") == 1

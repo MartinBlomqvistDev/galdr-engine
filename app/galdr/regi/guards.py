@@ -29,6 +29,10 @@ The narrator's answer is checked sentence by sentence, in this order:
 8. ``word_cap``: the sentence that would take the answer over the scene's
    word cap. The answer ends at the sentence boundary before it.
 
+An answer whose speakers are tagged (``[torga] Ni kommer sent.``) is read as
+it is heard: the tags are taken out first, so a tag neither breaks a run of
+words nor counts towards the word cap.
+
 A sentence stopped by guards 1 to 7 is replaced by the fallback line, at most
 once in an answer; a second stopped sentence is dropped. The word cap ends
 the answer, and it is replaced by the fallback line only when nothing was
@@ -66,6 +70,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from galdr.guardrails.filter import ContentFilter, stem_pattern, topic_stems, words_of
 from galdr.pkg.lang import Lang
+from galdr.regi.tagstream import without_tags
 
 if TYPE_CHECKING:
     from galdr.pkg.compiler import CompiledPackage
@@ -133,6 +138,7 @@ class GuardSpec(BaseModel):
         never_reveal: Secret texts that must not be said.
         marker: The history's marker for a player's words; a generated
             sentence that repeats it is stopped (decision 34).
+        tags: Whether the answer hands stretches to its speakers with tags.
         direction: Texts the narrator was given and must not read out,
             such as its system message.
         numbers_aloud: Whether the game lets the narrator say numbers.
@@ -149,6 +155,7 @@ class GuardSpec(BaseModel):
     forbidden_topics: list[str] = Field(default_factory=list)
     never_reveal: list[str] = Field(default_factory=list)
     marker: str = ""
+    tags: bool = False
     direction: list[str] = Field(default_factory=list)
     numbers_aloud: bool = False
     allowed_numbers: list[str] = Field(default_factory=list)
@@ -230,13 +237,17 @@ class ReplyGuard:
         """The body of ``check``."""
         if self.capped:
             return GuardKind.WORD_CAP
+        written = sentence
+        if self.spec.tags:
+            sentence = without_tags(sentence)
         filtered = self._filter.check(sentence)
         if not filtered.passed:
             return GuardKind(filtered.reason)
-        words = words_of(sentence)
+        # The marker is written in brackets itself, so it is looked for in the sentence as it came.
         marker = words_of(self.spec.marker)
-        if marker and _grams(marker, len(marker)) & _grams(words, len(marker)):
+        if marker and _grams(marker, len(marker)) & _grams(words_of(written), len(marker)):
             return GuardKind.PLAYER_TEXT_MARKER
+        words = words_of(sentence)
         if any(grams & _grams(words, run) for run, grams in self._secrets):
             return GuardKind.NEVER_REVEAL
         if self._direction_grams & _grams(words, self._overlap_size):

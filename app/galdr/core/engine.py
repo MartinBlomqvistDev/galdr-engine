@@ -23,7 +23,7 @@ import json
 import logging
 import secrets
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -1419,12 +1419,17 @@ class GaldrEngine:
             unresolved = (
                 beat.kind == "reply" and resolution is not None and resolution.action is None
             )
+            if self.package is not None and self.scenario.narrator_input == "outcome":
+                compiled = self.package.compiled
+                present = compiled.scenes[self.package.scene_refs[node.id]].present
+                tags = TagStream(present=list(present), cast=list(compiled.cast.members))
+                stream = self._sentences(node, messages, spoken, result, unresolved, tags)
+                await self._narrate_tagged(
+                    state, node, stream, tags, beat.delay_seconds, result, sink)
+                return
             stream = self._sentences(node, messages, spoken, result, unresolved)
             if sink is not None and self._wait_line_due(result):
-                stream = self._wait_line_first(stream, node, result)
-            if self.package is not None and self.scenario.narrator_input == "outcome":
-                await self._narrate_tagged(state, node, stream, beat.delay_seconds, result, sink)
-                return
+                stream = self._wait_line_first(stream, node, result, str)
             await self._emit(segment, stream, sink)
             segment.text = " ".join(spoken)
             if segment.text:
@@ -1434,29 +1439,39 @@ class GaldrEngine:
 
     async def _narrate_tagged(
         self, state: GameState, node: NarrativeNode, sentences: AsyncIterator[str],
-        delay: float, result: TurnResult, sink: SegmentSink | None,
+        tags: TagStream, delay: float, result: TurnResult, sink: SegmentSink | None,
     ) -> None:
         """Say a generated answer as one segment per run of a speaker's tag (gap 8).
 
         Untagged text and an unknown tag are said by the first cast member in
         the scene's ``present`` (decision 35). Text under a tag for a member
-        who is not present is not said, and the breach is journalled. When the
-        sink fails or stops reading a segment, the answer ends with what was
-        read of it.
+        who is not present is not said, and the breach is journalled. The
+        fallback line is the engine's own and is said by that first member
+        whatever tag is in force, also when nothing else of the answer was
+        said because of such a breach. When the sink fails or stops reading
+        a segment, the answer ends with what was read of it.
         """
         assert self.package is not None
-        compiled = self.package.compiled
-        scene = compiled.scenes[self.package.scene_refs[node.id]]
-        tags = TagStream(present=list(scene.present), cast=list(compiled.cast.members))
+        first = tags.present[0]
 
         async def pieces() -> AsyncIterator[Piece]:
+            heard = False
             async for sentence in sentences:
-                for piece in tags.feed(sentence + " "):
+                read = ([Piece(first, sentence)] if sentence == self.fallback_line
+                        else tags.feed(sentence + " "))
+                for piece in read:
+                    heard = heard or piece.member is not None
                     yield piece
             for piece in tags.flush():
+                heard = heard or piece.member is not None
                 yield piece
+            if tags.breaches and not heard and self.fallback_line:
+                yield Piece(first, self.fallback_line)
 
         stream = pieces()
+        if sink is not None and self._wait_line_due(result):
+            stream = self._wait_line_first(
+                stream, node, result, lambda line: Piece(first, line, waiting=True))
         try:
             pending = await anext(stream, None)
             while pending is not None:
@@ -1474,8 +1489,9 @@ class GaldrEngine:
                 async def run(member: str = member, words: list[str] = words) -> AsyncIterator[str]:
                     nonlocal pending, read_out
                     while pending is not None and pending.member == member:
-                        text, pending = pending.text.strip(), None
-                        words.append(text)
+                        text, waiting, pending = pending.text.strip(), pending.waiting, None
+                        if not waiting:
+                            words.append(text)
                         yield text
                         pending = await anext(stream, None)
                     read_out = True
@@ -1545,6 +1561,7 @@ class GaldrEngine:
         spoken: list[str],
         result: TurnResult,
         unresolved: bool = False,
+        tags: TagStream | None = None,
     ) -> AsyncIterator[str]:
         """Stream the narrator's answer sentence by sentence through the guards.
 
@@ -1572,6 +1589,8 @@ class GaldrEngine:
             result: The turn result; guard events and guard time are added.
             unresolved: Whether the answer follows player input that
                 resolved no action.
+            tags: Reads the answer's speaker tags, if it has any; the tags
+                of a stopped sentence still hold for the text after it.
 
         Yields:
             Sentences ready for speech.
@@ -1581,6 +1600,8 @@ class GaldrEngine:
         def stopped(kind: GuardKind, sentence: str) -> None:
             logger.warning("Guard %s stopped a sentence in %s", kind, node.id)
             result.guard_events.append(GuardEvent(kind=kind, node_id=node.id, sentence=sentence))
+            if tags is not None:
+                tags.pass_over(sentence)
 
         result.usage.llm_calls += 1
         stops: list[LLMStop] = []
@@ -1653,6 +1674,7 @@ class GaldrEngine:
                 package.compiled, package.scene_refs[node.id], direction, unresolved
             )
             spec.marker = self.lang.text("prompt.player_text")
+            spec.tags = True
             return spec
         spec = GuardSpec(
             max_words=node.max_response_length,
@@ -1686,9 +1708,10 @@ class GaldrEngine:
             and not any(s.kind == SegmentKind.WAIT for s in result.segments)
         )
 
-    async def _wait_line_first(
-        self, sentences: AsyncIterator[str], node: NarrativeNode, result: TurnResult
-    ) -> AsyncIterator[str]:
+    async def _wait_line_first[T](
+        self, sentences: AsyncIterator[T], node: NarrativeNode, result: TurnResult,
+        spoken_as: Callable[[str], T],
+    ) -> AsyncIterator[T]:
         """Pass sentences on, saying the wait line first when the first is late.
 
         The first sentence is awaited for ``wait_after_seconds``. When it has
@@ -1698,15 +1721,17 @@ class GaldrEngine:
         it comes.
 
         Args:
-            sentences: The guarded narrator sentences from ``_sentences``;
-                closed when this stream is closed.
+            sentences: The guarded narrator sentences from ``_sentences``,
+                or the pieces they are read into; closed when this stream is
+                closed.
             node: The node being narrated, whose voice says the line.
             result: The turn result; the wait segment is added.
+            spoken_as: Makes the line what the stream holds.
 
         Yields:
             The wait line at most once, then the sentences.
         """
-        async def next_sentence() -> str | None:
+        async def next_sentence() -> T | None:
             try:
                 return await sentences.__anext__()
             except StopAsyncIteration:
@@ -1722,7 +1747,7 @@ class GaldrEngine:
                     source=SegmentSource.AUTHORED, kind=SegmentKind.WAIT, node_id=node.id,
                     speaker=node.voice.character_name, text=line,
                 ))
-                yield line
+                yield spoken_as(line)
             sentence = await first
             if sentence is None:
                 return
