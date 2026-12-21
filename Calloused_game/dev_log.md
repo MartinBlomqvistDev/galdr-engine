@@ -1449,6 +1449,25 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** a written text for a revisit, and a party that splits up.
 
+## 2026-12-21: Several players, walks and answers in the order they went
+
+**Why:** small packages written to play the seats, triggers, questions and exits of the previous entries together showed turns that crashed with more than one player, moved the group on a line that was no walk, told a turn in another order than it went, or could not be replayed.
+
+**Change:**
+
+- With several player characters, the intent model's request names the speaker, a trigger and the `after_turn` hook act on the seat that took the turn, and a scene without a written opening is told at the start. An effect on the speaker where nobody has spoken yet, as in `on_session_start`, stops the load.
+- A yes runs only the action that was read back, and the question is dropped when the group leaves the scene. An answer to whom a line is for may be just the name. A `meta.retract` word anywhere in the answer is a no, and "vad sa du" leaves the question waiting. An action limited to certain cast members is not taken by a line to someone else, and `available_when` may read `addressee`.
+- A line walks the group only when it says that the group goes. A question, a negation, a line to a cast member about someone else and the name of the room the group stands in go on to the matcher, and an available action's own example is taken before a walk. A room outside the exits is reached through an available action that leads to a scene there: the line goes to the matcher, and the action's check decides.
+- A turn is told in the order it went: a trigger's `line` before the scene its `goto` leads to, and a walk back as an arrival. A `route` is followed before `after_turn` and the triggers, which then belong to the scene where the turn ended. A trigger whose target is closed keeps its `once` and does not stop the triggers after it, and a chain longer than `limits.trigger_chain` is logged and journalled with the chain. A scene with a `besok_` counter reads its opening on the first visit.
+- The journal holds each question the engine asked and the answer, and `galdr replay` takes walks, answers and addressees from the record, masked or not.
+- A group's characters follow into its next package with their scores, hit points and items, and one who sits a package out stays in the save. A loaded session starts with no question waiting.
+- A failed or stopped speech stream ends the answer. The output guards read a tagged answer without its tags, and the fallback line is said by the first member present, also when a whole answer was given to someone who is not there. A written line's marker replaces only the player's words in the history.
+- The lint for a scene where every action leads on counts an outcome tier without effects as staying, and both sides of an `if`.
+
+**Checks:** CALLOUSED's goldens, the migrated evening 1 goldens and the scenario save are unchanged, and 320 seeded playthroughs of CALLOUSED on mock services, half from the scenario file and half from the package, give the same narrator requests, segments, dice and state as before.
+
+**Not yet:** no runner writes a group save. A line without a seat in a party of several has no speaker, so an effect on `speaker` stops at it. A scene a trigger passes through counts as visited though its opening was not said.
+
 ---
 
 ## Pending / Next
