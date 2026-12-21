@@ -230,14 +230,14 @@ class WrittenLine(BaseModel):
         node_id: The node it is said in.
         voice: The cast member's voice in that node, in the member's name.
         text: The words.
+        history: The words as the dialog history holds them, with the marker
+            ``prompt.player_text`` in place of a player's words.
         player_text: The line inserts a player's words.
-        inserted: Those words; the dialog history holds the marker
-            ``prompt.player_text`` in their place.
     """
     node_id: str
     voice: VoiceParams
     text: str
-    inserted: list[str] = Field(default_factory=list)
+    history: str
     player_text: bool = False
 
 

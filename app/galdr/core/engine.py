@@ -636,7 +636,7 @@ class GaldrEngine:
             result.checkpoint = True
         lines = [
             WrittenLine(node_id=node_id, voice=self.package.voice(node_id, line.cast),
-                        text=line.text, player_text=line.player_text, inserted=line.inserted)
+                        text=line.text, history=line.history, player_text=line.player_text)
             for line in output.lines
         ]
         return [self._describe(event) for event in output.events], lines
@@ -1347,11 +1347,8 @@ class GaldrEngine:
                 speaker=line.voice.character_name, text=line.text, player_text=line.player_text,
             )
             # A player's words enter the history only as the marker (decision 34).
-            said = line.text
-            for words in line.inserted:
-                said = said.replace(words, self.lang.text("prompt.player_text"))
             state.record_dialog(
-                line.voice.character_name, said, node_id=line.node_id,
+                line.voice.character_name, line.history, node_id=line.node_id,
                 emotion=line.voice.emotion,
             )
             await self._emit(segment, None, sink)

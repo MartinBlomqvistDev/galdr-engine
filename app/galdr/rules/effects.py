@@ -229,27 +229,15 @@ def _line(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     fallback = ctx.book.template(args.fallback, frame) if args.fallback is not None else None
     guard = ctx.book.guard(ctx.scene) if template.player_text else None
     rendered = render_line(template, ctx, ctx.book.words, guard=guard, fallback=fallback,
-                           names=frame.names)
+                           names=frame.names, marker=ctx.book.lang.text("prompt.player_text"))
     if rendered.breach is not None:
         ctx.output.guards.append((rendered.breach, rendered.breached))
     if rendered.text:
-        player_text = template.player_text and rendered.breach is None
         ctx.output.lines.append(SpokenLine(
-            cast=args.cast, text=rendered.text, player_text=player_text,
-            inserted=_inserted(ctx, rendered.text) if player_text else [],
+            cast=args.cast, text=rendered.text, history=rendered.history,
+            player_text=template.player_text and rendered.breach is None,
         ))
     return frame
-
-
-def _inserted(ctx: LiveContext, text: str) -> list[str]:
-    """The kept player's words a rendered line holds, longest first."""
-    kept = []
-    for name, flag in ctx.book.compiled.state.flags.items():
-        if flag.player_text:
-            value = ctx.get(f"flag.{name}")
-            if isinstance(value, str) and value and value in text:
-                kept.append(value)
-    return sorted(kept, key=len, reverse=True)
 
 
 def _if(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:

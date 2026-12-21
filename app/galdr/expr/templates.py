@@ -226,11 +226,13 @@ class RenderedLine:
         breach: The guard the rendered line broke, ``safety_floor`` or
             ``forbidden_topic``, when the fallback variant was said instead.
         breached: The rendered line that broke it, for the journal.
+        history: What is said, with the marker in place of a player's words.
     """
 
     text: str | None
     breach: str | None = None
     breached: str = ""
+    history: str = ""
 
     def guard_event(self, node_id: str) -> GuardEvent | None:
         """The guard event the turn journals for a breach, or None without one."""
@@ -371,6 +373,7 @@ def render(
     world: World,
     words: TemplateWords,
     names: Mapping[str, Value] | None = None,
+    marker: str | None = None,
 ) -> str:
     """Fill a checked template's holes.
 
@@ -379,6 +382,8 @@ def render(
         world: The session's values.
         words: The language package's words.
         names: The values of names a rule bound, such as a roll's result.
+        marker: Written in place of each hole that says a player's words;
+            None says the words.
 
     Returns:
         The text with every hole said.
@@ -392,7 +397,8 @@ def render(
             out.append(part)
             continue
         value = evaluate(part.checked.tree, world, names)
-        out.append(_say(value, part.checked.type, world, words))
+        said = _say(value, part.checked.type, world, words)
+        out.append(marker if marker is not None and part.checked.player_text and said else said)
     return "".join(out)
 
 
@@ -404,6 +410,7 @@ def render_line(
     guard: Guard | None = None,
     fallback: CheckedTemplate | None = None,
     names: Mapping[str, Value] | None = None,
+    marker: str = "",
 ) -> RenderedLine:
     """Render a written line, trying it against the guard when it inserts player text.
 
@@ -417,6 +424,7 @@ def render_line(
         fallback: The written fallback variant, said when the rendered line
             breaks the guard; needed when the template inserts player text.
         names: The values of names a rule bound.
+        marker: Written in place of a player's words in ``history``.
 
     Returns:
         What is said, with the breach when the fallback was said.
@@ -434,9 +442,11 @@ def render_line(
         if not verdict.passed:
             said = render(fallback, world, words, names)
             return RenderedLine(
-                text=said if said.strip() else None, breach=verdict.reason, breached=text
+                text=said if said.strip() else None, breach=verdict.reason, breached=text,
+                history=said,
             )
-    return RenderedLine(text=text if text.strip() else None)
+    history = render(template, world, words, names, marker) if template.player_text else text
+    return RenderedLine(text=text if text.strip() else None, history=history)
 
 
 # Language package templates

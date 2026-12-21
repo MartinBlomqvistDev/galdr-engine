@@ -78,6 +78,13 @@ def test_a_written_line_holds_the_marker_in_the_history_and_repeat_says_the_word
     assert len(state.dialog_history) == before
 
 
+def test_the_marker_replaces_only_what_the_player_said(tmp_path):
+    engine, state = _session(tmp_path)
+    result = _tala(engine, state, "sa")
+    assert "Du sa: sa" in [s.text for s in result.segments]
+    assert "Du sa: [spelarens ord]" in [entry.text for entry in state.dialog_history]
+
+
 def test_a_generated_sentence_that_repeats_the_marker_is_stopped():
     lang = load_lang("sv-SE")
     guard = ReplyGuard(lang, GuardSpec(max_words=40, marker="[spelarens ord]"))
