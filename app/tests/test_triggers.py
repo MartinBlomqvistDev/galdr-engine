@@ -118,7 +118,7 @@ def test_once_holds_after_a_new_visit_and_after_saving_and_loading(engine, tmp_p
     saves.save_group(state, "gruppen", "skeleton")
     loaded = saves.load_group("gruppen", "skeleton")
     assert loaded is not None
-    engine.sessions[loaded.session_id] = loaded
+    engine.resume(loaded)
     _choose(engine, loaded, "ga")
     assert loaded.variables["counter.ticks"] == 11
 

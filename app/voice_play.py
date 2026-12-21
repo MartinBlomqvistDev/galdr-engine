@@ -570,8 +570,7 @@ async def voice_loop(
         resume_answer, seconds = await _listen(live)
         carried += seconds
         if lang.is_yes(resume_answer):
-            engine.sessions[saved_state.session_id] = saved_state
-            state = saved_state
+            state = engine.resume(saved_state)
             logger.info(
                 "[RESUME] Continuing as %s at node %s, seed %s",
                 state.pc().name, state.current_node_id, state.rng_seed,

@@ -124,8 +124,7 @@ def test_a_line_without_a_name_right_after_a_load_asks_whom(engine, tmp_path, mo
     monkeypatch.setattr(saves, "_SAVES_DIR", tmp_path / "saves")
     saves.save_group(state, "gruppen", "skeleton")
     loaded = saves.load_group("gruppen", "skeleton")
-    engine.sessions[loaded.session_id] = loaded
-    engine._seats.pop(loaded.session_id, None)  # a new process starts with no seats
+    engine.resume(loaded)
     result = _turn(engine, loaded, _choose("fraga", "och sedan då"))
     assert [s.text for s in result.segments] == ["Till vem, Torga eller Ileja?"]
 

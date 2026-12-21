@@ -23,11 +23,11 @@ scene is tried after them, and a refusal there keeps the effects.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from galdr.core.state import GameState
+from galdr.core.state import Character, GameState
 from galdr.pkg.expressions import ACTION, OUTCOME, STATE
 from galdr.pkg.lang import normalize_phrase
 from galdr.pkg.schemas import Action, Effect, SceneFile, nested
@@ -95,17 +95,27 @@ class PackageRules:
         self.scene_refs = scene_refs
         self.node_ids = {ref: node_id for node_id, ref in scene_refs.items()}
 
-    def start(self, state: GameState) -> None:
+    def start(self, state: GameState, group: Mapping[str, Character] | None = None) -> None:
         """Write the party and the declared start values into a new session.
 
         A package with player characters in ``party.yaml`` starts with them,
         in place of the engine's party of one. The ``on_session_start`` hook
         runs last, on the start scene; what it says is not said.
+
+        Args:
+            state: The new session.
+            group: The characters of a group that has played before, by
+                actor id. Each one that plays in this package comes as it
+                was, with its scores, weights, hit points and items.
         """
         party = self.book.compiled.party
         if party is not None and party.pcs:
             state.party = party_actors(party, self.book.ruleset, state.pc().name)
-        self.book.store.start(state)
+        known = {actor: pc.model_copy(deep=True) for actor, pc in (group or {}).items()
+                 if actor in state.party}
+        if known:
+            state.party = {**state.party, **known}
+        self.book.store.start(state, known)
         hooks = self.book.compiled.state.hooks
         if hooks.on_session_start:
             run(hooks.on_session_start, self.context(state, state.current_node_id), Frame(STATE))

@@ -8,12 +8,14 @@ from pathlib import Path
 import pytest
 from galdr.core import saves
 from galdr.core.engine import GaldrEngine
-from galdr.core.state import Character, GameState
+from galdr.core.state import Character, GameState, InventoryItem
 from galdr.core.turn import InputEvent, InputKind
 from galdr.pkg.game import load_game
 from galdr.pkg.lang import load_lang
 from galdr.regi.guards import GuardKind, GuardSpec, ReplyGuard
 from galdr.services.mock_service import MockAIService
+
+from tests.small_game import Table, package
 
 SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
 
@@ -127,3 +129,102 @@ def test_an_older_part_with_history_loads_without_it(saves_dir):
     path.write_text(json.dumps({"party": party, "packages": {"skeleton": data}}), encoding="utf-8")
     loaded = saves.load_group("gruppen", "skeleton")
     assert loaded is not None and loaded.dialog_history == []
+
+
+WEIGHTED = "counters:\n  vikt_strength: {start: 0, min: 0, max: 20}\n"
+HALL = "title: Hallen\nactions: [{id: slag, label: Slå, do: [{damage: {amount: 2}}]}]\n"
+
+
+def _adventure(tmp_path, name: str, *players: str):
+    return package(tmp_path, {"start": HALL}, state=WEIGHTED, players=players, game_id=name)
+
+
+def _first_evening(tmp_path) -> GameState:
+    """Ada and Bo have played the first package: Ada is hurt, has a lamp and her own scores."""
+    first = Table(_adventure(tmp_path, "forsta", "Ada", "Bo")).state
+    ada = first.party["ada"]
+    ada.hp, ada.stats_crystallized = 6, True
+    ada.stats = {**ada.stats, "strength": 15}
+    ada.inventory.append(InventoryItem(id="lampa", name="Lampan"))
+    first.party["bo"].stat_accumulator = {"strength": 0.4}
+    saves.save_group(first, "gruppen", "forsta")
+    return first
+
+
+def test_the_groups_characters_follow_into_a_new_package(tmp_path, saves_dir):
+    assert saves.group_party("gruppen") == {}
+    first = _first_evening(tmp_path)
+    game = load_game(_adventure(tmp_path, "andra", "Ada", "Bo", "Cia"))
+    ai = MockAIService()
+    second = GaldrEngine(game.scenario, ai, ai, package=game.package).create_session(
+        group=saves.group_party("gruppen"))
+    assert second.party["ada"] == first.party["ada"]
+    assert second.party["bo"].stat_accumulator == {"strength": 0.4}
+    assert (second.party["cia"].name, second.party["cia"].hp) == ("Cia", 10)
+    second.party["ada"].hp = 3
+    saves.save_group(second, "gruppen", "andra")
+    again = saves.load_group("gruppen", "forsta")
+    assert list(again.party) == ["ada", "bo"]
+    assert (again.party["ada"].hp, [i.id for i in again.party["ada"].inventory]) == (3, ["lampa"])
+
+
+def test_a_character_who_sits_out_a_package_is_kept_for_the_next(tmp_path, saves_dir):
+    _first_evening(tmp_path)
+    alone = Table(_adventure(tmp_path, "andra", "Ada"))
+    saves.save_group(alone.state, "gruppen", "andra")
+    assert list(saves.load_group("gruppen", "andra").party) == ["ada"]
+    engine = Table(_adventure(tmp_path / "igen", "forsta", "Ada", "Bo")).engine
+    back = saves.load_group("gruppen", "forsta")
+    assert list(back.party) == ["ada", "bo"]
+    engine.sessions[back.session_id] = back
+    event = InputEvent(kind=InputKind.CHOOSE, action_id="slag", seat="Bo")
+    asyncio.run(engine.process_turn(back.session_id, event))
+    assert back.party["bo"].hp == 8
+
+
+def test_a_part_that_names_a_character_the_group_lost_is_out_of_date(tmp_path, saves_dir):
+    _first_evening(tmp_path)
+    path = saves_dir / "groups" / "gruppen.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["party"]["bo"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(saves.CheckpointError, match="bo"):
+        saves.load_group("gruppen", "forsta")
+
+
+PAY = """\
+title: Porten
+present: [narrator, torga, ileja]
+actions:
+  - {id: betala, label: Betala vakten, confirm: true, do: [{damage: {amount: 1}}]}
+  - {id: fraga, label: Fråga om vägen, addressees: [torga, ileja], do: [{damage: {amount: 1}}]}
+"""
+
+
+def test_a_loaded_session_waits_for_no_answer_and_remembers_no_words(tmp_path, saves_dir):
+    table = Table(package(tmp_path, {"start": PAY}, players=("Ada",)))
+    table.choose("fraga", "Torga, vart går vägen")
+    saves.save_group(table.state, "gruppen", "skeleton")
+    table.choose("betala", "jag betalar")
+    table.state = table.engine.resume(saves.load_group("gruppen", "skeleton"))
+    repeat = table.say("repetera")
+    assert "stämmer det" not in " ".join(s.text for s in repeat.segments)
+    table.say("ja")
+    assert table.state.party["ada"].hp == 9
+    assert table.choose("fraga", "och sedan då").resolution.asked
+
+
+def test_a_save_from_before_the_party_file_gives_its_character_the_partys_name(tmp_path):
+    engine = Table(package(tmp_path, {"start": HALL}, players=("Ada",))).engine
+    old = GameState.model_validate(
+        {"character": {"name": "Ada", "hp": 7}, "current_node_id": engine.scenario.start_node})
+    state = engine.resume(old)
+    event = InputEvent(kind=InputKind.CHOOSE, action_id="slag")
+    asyncio.run(engine.process_turn(state.session_id, event))
+    assert {actor: pc.hp for actor, pc in state.party.items()} == {"ada": 5}
+
+
+def test_a_save_without_one_of_the_games_characters_is_refused(tmp_path):
+    engine = Table(package(tmp_path, {"start": HALL}, players=("Ada", "Bo"))).engine
+    with pytest.raises(saves.CheckpointError, match="bo"):
+        engine.resume(GameState(party={"ada": Character(name="Ada")}))

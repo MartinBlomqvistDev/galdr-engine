@@ -23,7 +23,7 @@ import json
 import logging
 import secrets
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -39,7 +39,8 @@ from galdr.core.intent import (
     parse_intent_answer,
 )
 from galdr.core.nodes import EffectEvent, NarrativeNode, NodeAction, Scenario
-from galdr.core.state import GameState
+from galdr.core.saves import CheckpointError
+from galdr.core.state import PARTY_OF_ONE, Character, GameState
 from galdr.core.turn import (
     GuardEvent,
     InputEvent,
@@ -416,7 +417,8 @@ class GaldrEngine:
     # ----- Session management -----
 
     def create_session(
-        self, character_name: str = "Traveler", rng_seed: int | None = None
+        self, character_name: str = "Traveler", rng_seed: int | None = None,
+        group: Mapping[str, Character] | None = None,
     ) -> GameState:
         """Start a session at the scenario's start node.
 
@@ -426,6 +428,9 @@ class GaldrEngine:
         Args:
             character_name: The player character's name.
             rng_seed: The dice seed, or None to draw one.
+            group: The characters of a group that has played another package
+                (``galdr.core.saves.group_party``); the ones that play in
+                this package start as they were saved.
 
         Returns:
             The new session state.
@@ -436,9 +441,38 @@ class GaldrEngine:
         state.pc().stats = self.ruleset.default_scores()
         state.current_node_id = self.scenario.start_node
         if self.rules is not None:
-            self.rules.start(state)
+            self.rules.start(state, group)
         self.sessions[state.session_id] = state
         logger.info("New session: %s (%s), seed %d", state.session_id, character_name, seed)
+        return state
+
+    def resume(self, state: GameState) -> GameState:
+        """Take in a saved session, so its turns can go on.
+
+        What the engine keeps in memory only starts empty, also when the
+        session was played on this engine before: the question that waits
+        for an answer, whom each seat talks to, what ``meta.repeat`` says
+        and how far the menu has come. A save from before the game had a
+        ``party.yaml`` with one player character gives its character that id.
+
+        Args:
+            state: The loaded session.
+
+        Returns:
+            The session.
+
+        Raises:
+            CheckpointError: The save lacks a player character of the game.
+        """
+        actors = self.rules.book.store.actors if self.rules is not None else ()
+        if len(actors) == 1 and list(state.party) == [PARTY_OF_ONE]:
+            state.party = {actors[0]: state.pc()}
+        if missing := [actor for actor in actors if actor not in state.party]:
+            raise CheckpointError(
+                f"the save has no player character {', '.join(missing)}, which the game now has")
+        for memory in (self._pending, self._seats, self._last_spoken, self._menu_shown):
+            memory.pop(state.session_id, None)
+        self.sessions[state.session_id] = state
         return state
 
     def get_session(self, session_id: str) -> GameState | None:

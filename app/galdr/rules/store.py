@@ -42,7 +42,7 @@ them once the prompt is composed from data (step 7).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -214,7 +214,7 @@ class StateStore:
         """The declaration of a counter, such as ``counter.pressure``."""
         return self._counters.get(name)
 
-    def start(self, state: GameState) -> None:
+    def start(self, state: GameState, known: Collection[str] = ()) -> None:
         """Write every start value into a new session.
 
         A counter starts at its ``start``, a weight on every player
@@ -224,10 +224,13 @@ class StateStore:
 
         Args:
             state: The new session.
+            known: The player characters who have played before and keep
+                their weights.
         """
+        newcomers = [actor for actor in state.party if actor not in known]
         for path, counter in self._counters.items():
             # A weight is each player character's own.
-            for actor in state.party if path in self._weights else [None]:
+            for actor in newcomers if path in self._weights else [None]:
                 self.write(state, path, counter.start, actor)
         unset = self.declared.flag_start == "legacy_unset"
         for path, flag in self._flags.items():

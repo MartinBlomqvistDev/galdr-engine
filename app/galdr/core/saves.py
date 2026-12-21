@@ -9,7 +9,7 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
-from galdr.core.state import GameState
+from galdr.core.state import Character, GameState
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +93,8 @@ def checkpoint_exists(scenario_id: str) -> bool:
 
 
 # Group saves (decision 34 and 39): the player characters bound to a group,
-# not to a scenario, with a common part for the party and a part per package.
+# not to a scenario, with a common part for the characters and a part per
+# package, which names the characters that play in it.
 # A group save holds no dialogue history; format 1's scenario save above keeps
 # writing its own, as it always has.
 
@@ -118,9 +119,11 @@ def _read_group(group: str) -> dict[str, Any]:
 def save_group(state: GameState, group: str, package: str) -> None:
     """Write a session into its group's save, atomically.
 
-    The party goes into the common part, which every package of the group
-    shares; the rest of the session goes into the package's part under its
-    id. The dialogue history is left out and stays in memory untouched.
+    The session's characters go into the common part, which every package of
+    the group shares; a character of the group who does not play in this
+    package stays there as it was. The rest of the session goes into the
+    package's part under its id, with the ids of its characters. The dialogue
+    history is left out and stays in memory untouched.
 
     Args:
         state: The session.
@@ -130,8 +133,9 @@ def save_group(state: GameState, group: str, package: str) -> None:
     data = _read_group(group)
     state.capture_rng()
     session = state.model_dump(mode="json", exclude={"party", "dialog_history"})
-    data["party"] = {actor: pc.model_dump(mode="json") for actor, pc in state.party.items()}
-    data["packages"][package] = session
+    data["party"].update(
+        {actor: pc.model_dump(mode="json") for actor, pc in state.party.items()})
+    data["packages"][package] = {**session, "actors": list(state.party)}
     path = _group_path(group)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -144,8 +148,30 @@ def save_group(state: GameState, group: str, package: str) -> None:
     logger.info("[CHECKPOINT] Saved group %s, package %s", group, package)
 
 
+def group_party(group: str) -> dict[str, Character]:
+    """A group's player characters as last saved, for a session in a new package.
+
+    Args:
+        group: The group's id.
+
+    Returns:
+        Each character by actor id; none when the group has no save.
+
+    Raises:
+        CheckpointError: The save cannot be read or is out of date.
+    """
+    try:
+        return {actor: Character.model_validate(pc)
+                for actor, pc in _read_group(group)["party"].items()}
+    except ValueError as exc:
+        raise CheckpointError(f"the group save of {group} cannot be read: {exc}") from exc
+
+
 def load_group(group: str, package: str) -> GameState | None:
-    """A group's session in one package, with the shared party and an empty history.
+    """A group's session in one package, with its shared characters and an empty history.
+
+    The session holds the characters that play in the package, as the group
+    last saved them; a part saved before it named them gets the whole group.
 
     Args:
         group: The group's id.
@@ -161,9 +187,12 @@ def load_group(group: str, package: str) -> GameState | None:
     part = data["packages"].get(package)
     if part is None:
         return None
+    part = dict(part)
+    actors = part.pop("actors", list(data["party"]))
     try:
-        state = GameState.model_validate({**part, "party": data["party"]})
-    except ValueError as exc:
+        party = {actor: data["party"][actor] for actor in actors}
+        state = GameState.model_validate({**part, "party": party})
+    except (KeyError, ValueError) as exc:
         raise CheckpointError(f"the group save of {group} cannot be resumed: {exc}") from exc
     state.dialog_history = []
     return state
