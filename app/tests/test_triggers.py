@@ -12,6 +12,8 @@ from galdr.pkg.game import load_game
 from galdr.services.mock_service import MockAIService
 from galdr.story.triggers import trigger_key
 
+from tests.small_game import Table, package
+
 SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
 
 STATE = """\
@@ -141,3 +143,21 @@ def test_a_path_without_input_reaches_the_right_one_of_four_ends(engine):
 
 def test_the_key_starts_with_the_package():
     assert trigger_key("a", "kvall1/start", "t") != trigger_key("b", "kvall1/start", "t")
+
+
+def test_a_once_trigger_whose_way_is_closed_fires_when_the_way_opens(tmp_path):
+    table = Table(package(tmp_path, {
+        "start": (
+            "title: Porten\nactions:\n"
+            "  - {id: vanta, label: Vänta, do: []}\n"
+            "  - {id: oppna, label: Öppna, do: [{set: {flag.oppen: true}}]}\n"
+            "triggers: [{id: in, when: 'scene.player_turns >= 1', once: true,"
+            " do: [{goto: hall}]}]\n"
+        ),
+        "hall": "title: Hallen\nenter_when: flag.oppen\n",
+    }, state="flags:\n  oppen: {type: bool, default: false}\n"))
+    closed = table.choose("vanta")
+    assert closed.blocked == ["hall"] and table.state.fired_triggers == []
+    table.choose("oppna")
+    assert table.state.current_node_id == "hall"
+    assert table.state.fired_triggers == ["skeleton/kvall1/start#in"]

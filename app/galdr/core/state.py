@@ -92,7 +92,11 @@ class LocationState(BaseModel):
     id: str
     name: str
     visited: bool = False
+    # The visits as the game counts them: a package's ``besok_`` counter
+    # writes here too, so one entry may count twice.
     visit_count: int = 0
+    # How many times the engine has entered the scene.
+    entries: int = 0
 
 
 class WorldState(BaseModel):

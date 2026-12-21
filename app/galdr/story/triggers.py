@@ -7,7 +7,9 @@ triggers are read in turn, up to the game's ``limits.trigger_chain``. A
 trigger with ``once`` fires at most once for the group in the whole save,
 across visits, evenings and resumptions: its key, the package's id, the
 scene's full id and the trigger's id, goes into the session's
-``fired_triggers``, which the group save keeps (decision 39).
+``fired_triggers``, which the group save keeps (decision 39). A trigger whose
+``goto`` leads to a scene that cannot be entered does not run, so it has not
+fired and is tried again after the next turn.
 """
 
 from __future__ import annotations

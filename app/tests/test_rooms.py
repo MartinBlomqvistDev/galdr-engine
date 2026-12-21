@@ -15,6 +15,8 @@ from galdr.pkg.lint import lint
 from galdr.runtime import text_runner
 from galdr.services.mock_service import MockAIService
 
+from tests.small_game import Table, package, spoken
+
 FIXTURE_SHIP = Path(__file__).resolve().parents[2] / "packages" / "games" / "fixture_ship"
 KAJEN_OPENING = "Dimman ligger så tät att lanternorna bara syns som gula fläckar."
 DACKET_OPENING = "Däcket gungar under fötterna."
@@ -137,3 +139,17 @@ def test_fixture_ship_is_played_in_mock_with_a_way_back_from_start_to_end():
     text = out.getvalue()
     assert result.ended and not result.error
     assert text.count(KAJEN_OPENING) == 1 and text.count(DACKET_OPENING) == 1
+
+
+def test_a_scene_that_counts_its_own_visits_reads_its_opening_on_the_first(tmp_path):
+    table = Table(package(tmp_path, {
+        "start": "title: Kajen\nactions: [{id: in, label: Gå in, do: [{goto: hall}]}]\n",
+        "hall": (
+            "title: Hallen\nopening: [{narrator: Hallen är stor.}]\n"
+            "on_enter: [{add: {counter.besok_hall: 1}}]\n"
+            "actions: [{id: ut, label: Gå ut, do: [{goto: start}]}]\n"
+        ),
+    }, state="counters:\n  besok_hall: {start: 0, min: 0, max: 99, label: Hallen}\n"))
+    assert spoken(table.choose("in")) == [("Berättaren", "Hallen är stor.")]
+    table.choose("ut")
+    assert "Hallen är stor." not in [text for _, text in spoken(table.choose("in"))]

@@ -463,7 +463,7 @@ class GaldrEngine:
         if self.package is None or self.scenario.narrator_input != "outcome":
             return False
         place = state.world.locations.get(node.id)
-        return place is not None and place.visit_count > 1
+        return place is not None and place.entries > 1
 
     def _takes_any_line(
         self, state: GameState, node: NarrativeNode, event: InputEvent
@@ -1061,6 +1061,7 @@ class GaldrEngine:
             changes, lines = self._take_output(output, node.id, result)
             result.effects.extend(changes)
         state.visit_location(node.id, node.title)
+        state.world.locations[node.id].entries += 1
         return lines
 
     def _after_turn(self, state: GameState, result: TurnResult,

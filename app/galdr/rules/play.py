@@ -124,14 +124,14 @@ class PackageRules:
                 break
             key = trigger_key(package, scene_ref, trigger.id)
             fired.append(key)
-            if trigger.once:
-                state.fired_triggers.append(key)
             target = self._top_goto(trigger.do)
             if target is not None and target != node_id \
                     and not self.can_enter(state, target, seat):
                 steps.append(Resolution(dice=None, node_id=node_id, output=ctx.output,
                                         blocked=target))
                 break
+            if trigger.once:  # used up when it runs, not while its way is closed
+                state.fired_triggers.append(key)
             run(trigger.do, ctx, Frame(STATE))
             target = self.node_ids[ctx.output.goto] if ctx.output.goto is not None else node_id
             if target != node_id and not self.can_enter(state, target, seat):
