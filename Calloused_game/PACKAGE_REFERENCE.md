@@ -655,6 +655,9 @@ The offline matcher's words and the intent prompt.
 | --- | --- | --- | --- |
 | `stopwords` | list of text | required | Words that never count. |
 | `negations` | list of text | required | Words that negate. |
+| `no_walk` | list of text | required | Question words and contracted negations: a line that holds one of them, or one of `negations`, never walks the group to another room. |
+| `group_words` | list of text | required | Words a player uses for the one who goes when it is the group, such as `we`. |
+| `other_words` | list of text | required | Words for someone else who may be the one who goes, such as `she`. |
 | `suffixes` | list of text | required | Endings stripped before comparing. |
 | `min_prefix` | whole number | required | Shortest prefix that counts as a match. |
 | `descriptors` | map from id to list of text | empty | Target descriptors. |

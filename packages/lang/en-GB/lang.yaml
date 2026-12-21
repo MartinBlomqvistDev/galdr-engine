@@ -66,6 +66,11 @@ matcher:
   # can carry a move in a scene ("still", "down", "back") are deliberately absent.
   stopwords: [about, after, again, also, anyone, anything, been, before, being, both, could, does, doing, done, each, even, ever, from, have, having, here, hers, herself, himself, into, itself, just, more, most, much, must, only, other, others, ourselves, really, same, should, some, someone, something, such, than, that, their, theirs, them, themselves, then, there, these, they, this, those, very, want, were, what, whatever, when, where, which, while, whom, whose, will, with, would, your, yours, yourself]
   negations: [not, never, nothing]
+  # What tells "we go to the deck" from a line about going: a question, a
+  # contracted negation, or someone else as the one who goes.
+  no_walk: [who, whom, whose, what, when, where, why, how, which, don't, doesn't, didn't, won't, wouldn't, can't, cannot, couldn't, shouldn't, isn't, aren't]
+  group_words: [i, we, me, us, let's]
+  other_words: [you, he, she, they, him, her, them, someone, somebody, anyone, anybody, nobody]
   suffixes: [ing, ed, es, s]
   min_prefix: 4             # a word shorter than this never counts
   intent_prompt: |-

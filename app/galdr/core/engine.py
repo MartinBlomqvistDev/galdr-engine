@@ -443,8 +443,9 @@ class GaldrEngine:
         """Where a line walks the group, if it is a walk (decision 38).
 
         The probe runs after the meta probe and before ``match: any`` and the
-        matcher, and asks no model. Any seat can walk the group, and the
-        whole group goes.
+        matcher, and asks no model. A line that names an available action
+        exactly (``match_exact``) is left to the matcher, whatever room it
+        names. Any seat can walk the group, and the whole group goes.
 
         Returns:
             The node the walk reaches, an empty string for a walk to a room
@@ -453,7 +454,10 @@ class GaldrEngine:
         """
         if self.rules is None or event.kind != InputKind.SAY or not event.text.strip():
             return None
-        walk, target = self.rules.walk(state, node.id, event.text)
+        available = self.available_actions(state, node, event.seat)
+        if match_exact(event.text, available) is not None:
+            return None
+        walk, target = self.rules.walk(state, node.id, event.text, [a.id for a in available])
         if not walk:
             return None
         return target or ""

@@ -23,18 +23,20 @@ scene is tried after them, and a refusal there keeps the effects.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from galdr.core.state import GameState
 from galdr.pkg.expressions import ACTION, OUTCOME, STATE
 from galdr.pkg.lang import normalize_phrase
-from galdr.pkg.schemas import Action, Effect, SceneFile
+from galdr.pkg.schemas import Action, Effect, SceneFile, nested
 from galdr.rules.actors import party_actors
 from galdr.rules.checks import CheckResult
 from galdr.rules.context import Frame, LiveContext, RuleBook, TurnOutput
 from galdr.rules.effects import effect_name, outcome_effects, run
 from galdr.story.triggers import due, trigger_key
+from galdr.story.walk import group_goes
 
 if TYPE_CHECKING:
     from galdr.core.nodes import NarrativeNode, NodeAction
@@ -192,14 +194,24 @@ class PackageRules:
         }
         return [action for action in node.actions if action.id in offered]
 
-    def walk(self, state: GameState, node_id: str, line: str) -> tuple[bool, str | None]:
+    def walk(self, state: GameState, node_id: str, line: str,
+             offered: Collection[str] = ()) -> tuple[bool, str | None]:
         """Whether a line walks the group, and the node it walks to (decision 38).
 
         A line that is one of ``meta.back`` leads to the room the group came
-        from, when it is among the scene's exits. A line with one of
-        ``meta.go`` and a room's spoken name leads to that room, when it is
-        among the exits. A room's name without a word for going walks no one.
-        No model is asked.
+        from, when it is among the scene's exits. A line that says the group
+        goes (``galdr.story.walk``) and names a room leads to that room, when
+        it is among the exits. A room's name in any other line walks no one,
+        and neither does the name of the room the group stands in. A room
+        that is not among the exits can still be reached by an action: when
+        one on offer leads to a scene there, the line is no walk, and the
+        matcher and the action's check decide. No model is asked here.
+
+        Args:
+            state: The session.
+            node_id: The node it stands on.
+            line: The player's line.
+            offered: The ids of the actions the player can take now.
 
         Returns:
             Whether the line is a walk, and the node it reaches; None for a
@@ -212,18 +224,37 @@ class PackageRules:
         if lang.is_phrase(line, "meta.back"):
             room = state.previous_room
             return True, self.node_ids[scene.exits[room]] if room in scene.exits else None
-        said = f" {normalize_phrase(line)} "
-        if not any(f" {normalize_phrase(p)} " in said for p in lang.phrases("meta.go")):
+        cast = [name for names in self.addressees(node_id).values() for name in names]
+        if not group_goes(line, lang, cast):
             return False, None
+        said = f" {normalize_phrase(line)} "
         named = [
             room for room, spec in self.book.compiled.game.rooms.items()
             if any(f" {normalize_phrase(name)} " in said
                    for name in (spec.name, *spec.spoken_aliases))
         ]
-        if not named:
-            return False, None
         room = next((room for room in named if room in scene.exits), None)
-        return True, self.node_ids[scene.exits[room]] if room is not None else None
+        if room is not None:
+            return True, self.node_ids[scene.exits[room]]
+        beyond = {room for room in named if room != scene.location}
+        led = any(self._rooms_led_to(action) & beyond
+                  for action in scene.actions if action.id in offered)
+        return bool(beyond) and not led, None
+
+    def _rooms_led_to(self, action: Action) -> set[str]:
+        """The rooms an action can take the group to, whatever its check gives."""
+        listed = [action.do, *action.outcomes.values()]
+        scenes = [effect.goto for effects in listed for effect in nested(effects)]
+        rooms: set[str] = set()
+        for ref in scenes:
+            passed: set[str] = set()
+            while ref is not None and ref not in passed:  # on through the routes
+                passed.add(ref)
+                scene = self.book.compiled.scenes[ref]
+                if scene.location is not None:
+                    rooms.add(scene.location)
+                ref = scene.route.goto if scene.route is not None else None
+        return rooms
 
     def asks(self, node_id: str, action_id: str) -> tuple[bool, list[str]]:
         """Whether an action asks for a yes, and the cast members it must be said to."""

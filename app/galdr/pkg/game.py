@@ -41,7 +41,6 @@ a format 1 scenario file.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
@@ -55,7 +54,7 @@ from galdr.pkg.compiler import (
     load_compiled,
 )
 from galdr.pkg.loader import PackageError, PackageIssue
-from galdr.pkg.schemas import Action, Effect, SceneFile, Voice
+from galdr.pkg.schemas import Action, Effect, SceneFile, Voice, nested
 from galdr.rules.actors import SPEAKER
 from galdr.rules.rulesets import CLASSIC, load_ruleset
 from galdr.rules.store import WEIGHT_PREFIX
@@ -150,19 +149,6 @@ def _identity(identity: str, rules: list[str]) -> str:
     return "\n".join([identity.rstrip("\n"), *rules])
 
 
-def _nested(effects: list[Effect]) -> Iterator[Effect]:
-    """Every effect in a list, the lists nested in ``if``, ``for_each`` and ``check`` included."""
-    for effect in effects:
-        yield effect
-        yield from _nested(effect.then or [])
-        yield from _nested(effect.else_ or [])
-        if effect.for_each is not None:
-            yield from _nested(effect.for_each.do)
-        if effect.check is not None:
-            for listed in effect.check.outcomes.values():
-                yield from _nested(listed)
-
-
 class _View:
     """Builds the nodes of one compiled package; every refusal is collected."""
 
@@ -247,7 +233,7 @@ class _View:
         for name in ("on_session_start", "on_scene_enter", "after_turn"):
             hook = getattr(state.hooks, name)
             self._effects(hook, "state.yaml", name)
-            if any(effect.goto is not None for effect in _nested(hook)):
+            if any(effect.goto is not None for effect in nested(hook)):
                 self.refuse("state.yaml", f"{name} cannot move the scene on")
             if name != "after_turn":
                 self._needs_speaker(hook, "state.yaml", name)
@@ -274,7 +260,7 @@ class _View:
         party = self.compiled.party
         if party is None or len(party.pcs) < 2:
             return
-        for effect in _nested(effects):
+        for effect in nested(effects):
             for name in ("damage", "heal", "grant", "crystallize"):
                 args = getattr(effect, name)
                 if args is not None and (args.get("target") or SPEAKER) == SPEAKER:
@@ -295,7 +281,7 @@ class _View:
         pcs = self.compiled.party.pcs if self.compiled.party is not None else {}
         for reason in dict.fromkeys(unplayable(effects, self.ruleset, pcs)):
             self.refuse(file, f"{where}: {reason}")
-        for effect in _nested(effects):
+        for effect in nested(effects):
             if effect.save is not None:
                 if _templated(effect.save.line):
                     self.refuse(file, f"{where}: a save line with a template cannot be the "
@@ -326,7 +312,7 @@ class _View:
             self.refuse(file, "a direction with a template cannot be played before the composer "
                         "renders it")
         self._effects(scene.on_enter, file, "on_enter")
-        if any(effect.goto is not None for effect in _nested(scene.on_enter)):
+        if any(effect.goto is not None for effect in nested(scene.on_enter)):
             self.refuse(file, "on_enter cannot move the scene on; use route")
         legacy = scene.legacy
         biome = legacy.biome if legacy else None

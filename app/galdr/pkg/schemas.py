@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import difflib
 import re
+from collections.abc import Iterable, Iterator
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -278,6 +279,19 @@ class Effect(StrictModel):
         elif self.then is not None or self.else_ is not None:
             raise ValueError("'then' and 'else' belong to an 'if' effect")
         return self
+
+
+def nested(effects: Iterable[Effect]) -> Iterator[Effect]:
+    """Every effect in a list, the lists nested in ``if``, ``for_each`` and ``check`` included."""
+    for effect in effects:
+        yield effect
+        yield from nested(effect.then or [])
+        yield from nested(effect.else_ or [])
+        if effect.for_each is not None:
+            yield from nested(effect.for_each.do)
+        if effect.check is not None:
+            for listed in effect.check.outcomes.values():
+                yield from nested(listed)
 
 
 # ---------------------------------------------------------------------------
@@ -1181,6 +1195,16 @@ class Matcher(StrictModel):
 
     stopwords: list[Text] = Field(description="Words that never count.")
     negations: list[Text] = Field(description="Words that negate.")
+    no_walk: list[Text] = Field(description=(
+        "Question words and contracted negations: a line that holds one of them, or one of "
+        "`negations`, never walks the group to another room."
+    ))
+    group_words: list[Text] = Field(
+        description="Words a player uses for the one who goes when it is the group, such as `we`.",
+    )
+    other_words: list[Text] = Field(
+        description="Words for someone else who may be the one who goes, such as `she`.",
+    )
     suffixes: list[Text] = Field(description="Endings stripped before comparing.")
     min_prefix: int = Field(ge=1, description="Shortest prefix that counts as a match.")
     descriptors: dict[Id, list[Text]] = Field(

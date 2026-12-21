@@ -66,8 +66,9 @@ def test_a_revisit_says_a_short_arrival_and_not_the_opening_again(engine):
 
 def test_a_room_outside_the_exits_gets_the_rule_for_unmatched_input(engine):
     state = _start(engine)
+    _say(engine, state, "gå upp på däcket")
     result = _say(engine, state, "gå till lastrummet")
-    assert state.current_node_id == "kajen"
+    assert state.current_node_id == "dacket"
     assert result.resolution.method == "none" and result.resolution.action is None
 
 
@@ -153,3 +154,117 @@ def test_a_scene_that_counts_its_own_visits_reads_its_opening_on_the_first(tmp_p
     assert spoken(table.choose("in")) == [("Berättaren", "Hallen är stor.")]
     table.choose("ut")
     assert "Hallen är stor." not in [text for _, text in spoken(table.choose("in"))]
+
+
+ROOMS = """\
+rooms:
+  hall: {name: hallen}
+  gard: {name: gården, spoken_aliases: [gårdsplanen]}
+  kallare: {name: källaren}
+"""
+
+HALL = """\
+title: Hallen
+present: [narrator, torga, ileja]
+location: hall
+exits: {gard: gard}
+actions:
+  - {id: vanta, label: Stå kvar och lyssna, examples: [vi går ut på gården och lyssnar], do: []}
+  - id: bryt
+    label: Bryt upp dörren till källaren
+    examples: [vi går ner i källaren]
+    available_when: not flag.spikad
+    check: {use: skill_check, ability: strength, dc: 12}
+    outcomes:
+      success: [{goto: kallare}]
+      failure: [{set: {flag.spikad: true}}]
+"""
+
+
+async def _seen(asked: list[str], text: str):
+    asked.append(text)
+    return None, "none", None, ""
+
+
+def _hall(tmp_path, seed: int = 1, hall: str = HALL) -> Table:
+    return Table(package(tmp_path, {
+        "start": hall,
+        "gard": "title: Gården\nlocation: gard\nexits: {hall: start}\n",
+        "kallare": "title: Källaren\nlocation: kallare\n",
+    }, state="flags:\n  spikad: {type: bool, default: false}\n", game=ROOMS), seed=seed)
+
+
+@pytest.mark.parametrize("line", [
+    "jag vill inte gå ut på gården",
+    "vem brukar gå ut på gården på natten",
+    "vad händer om vi går ut på gården",
+    "Torga, har du sett någon gå ut på gården",
+    "Torga, gå ut på gården",
+    "gå ut på gården, Torga",
+    "jag såg Ileja gå ut på gården",
+    "hon går ut på gården varje kväll",
+])
+def test_a_line_about_going_that_is_not_the_group_going_moves_no_one(tmp_path, line):
+    table = _hall(tmp_path)
+    result = table.say(line)
+    assert table.state.current_node_id == "start" and result.resolution.method != "move"
+
+
+@pytest.mark.parametrize("line", [
+    "gå ut på gården",
+    "vi går ut på gårdsplanen",
+    "Torga, vi går ut på gården",
+    "jag går ut på gården med Torga",
+    "vi går ut på gården från hallen",
+])
+def test_a_line_where_the_group_goes_moves_it_whoever_it_is_said_to(tmp_path, line):
+    table = _hall(tmp_path)
+    assert table.say(line).resolution.method == "move"
+    assert table.state.current_node_id == "gard"
+
+
+def test_a_line_that_only_names_the_room_the_group_stands_in_reaches_the_matcher(tmp_path):
+    table = _hall(tmp_path)
+    asked = []
+    table.engine._match_action = lambda text, *rest: _seen(asked, text)
+    table.say("jag går till dörren i hallen")
+    assert asked == ["jag går till dörren i hallen"]
+
+
+def test_an_example_said_word_for_word_is_taken_before_a_walk(tmp_path):
+    table = _hall(tmp_path)
+    result = table.say("Vi går ut på gården och lyssnar.")
+    assert result.resolution.action is not None and result.resolution.action.id == "vanta"
+    assert table.state.current_node_id == "start"
+
+
+@pytest.mark.parametrize(("seed", "room"), [(1, "kallare"), (2, "start")])
+def test_an_action_that_leads_to_a_room_outside_the_exits_takes_the_line_and_its_check_decides(
+        tmp_path, seed, room):
+    table = _hall(tmp_path, seed, HALL.replace("vi går ner i källaren", "vi bryter upp dörren"))
+    result = table.say("vi går ner i källaren")
+    assert result.resolution.action is not None and result.resolution.action.id == "bryt"
+    assert result.resolution.dice is not None
+    assert result.resolution.dice.success == (room == "kallare")
+    assert table.state.current_node_id == room
+
+
+def test_a_room_outside_the_exits_is_unmatched_when_the_action_there_is_not_on_offer(tmp_path):
+    table = _hall(tmp_path, hall=HALL.replace("not flag.spikad", "flag.spikad"))
+    asked = []
+    table.engine._match_action = lambda text, *rest: _seen(asked, text)
+    result = table.say("vi går ner i källaren")
+    assert (result.resolution.method, result.resolution.action, asked) == ("none", None, [])
+    assert result.resolution.dice is None and table.state.current_node_id == "start"
+
+
+def test_an_action_that_leads_through_a_passage_to_the_room_takes_the_line(tmp_path):
+    path = package(tmp_path, {
+        "start": HALL.replace("{goto: kallare}", "{goto: trappa}"),
+        "gard": "title: Gården\nlocation: gard\nexits: {hall: start}\n",
+        "trappa": "title: Trappan\nroute: {goto: kallare}\n",
+        "kallare": "title: Källaren\nlocation: kallare\n",
+    }, state="flags:\n  spikad: {type: bool, default: false}\n", game=ROOMS)
+    table = Table(path)
+    result = table.say("vi går ner i källaren nu")
+    assert result.resolution.action is not None and result.resolution.action.id == "bryt"

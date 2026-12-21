@@ -66,6 +66,11 @@ matcher:
   # can carry a move in a scene (under, över, upp, ner) are deliberately absent.
   stopwords: [alla, allt, bara, blev, blir, denna, deras, dessa, detta, dina, ditt, efter, egentligen, eller, finns, hade, hans, hennes, honom, inte, kunde, mina, mitt, mycket, måste, någon, något, några, också, samma, sedan, sina, sitt, skulle, utan, vara, varför, varit, vilka, vilken, vilket, våra, vårt]
   negations: [inte, aldrig, ej]
+  # What tells "vi går till däcket" from a line about going: a question, or
+  # someone else as the one who goes.
+  no_walk: [vem, vems, vilka, vilken, vilket, vad, var, vart, när, hur, varför]
+  group_words: [jag, vi, mig, oss]
+  other_words: [du, ni, han, hon, hen, de, dom, dem, honom, henne, man, någon, nån, några, ingen]
   suffixes: [arna, erna, orna, ande, ende, heten, en, et, na, ar, er, or, s]
   min_prefix: 4             # a word shorter than this never counts
   intent_prompt: |-
