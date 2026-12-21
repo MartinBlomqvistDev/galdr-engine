@@ -51,7 +51,7 @@ meta:
   quit: [quit, exit, stop]
   repeat: [repeat, repeat that, say that again, what did you say]
   # A lone "wait" takes nothing back; it gets the scene's rule for unmatched input.
-  retract: [wait]
+  retract: [wait, no wait]
   menu: [menu, what can we do, what can i do]
   menu_more: [more, more options]
   again: [once more, one more time]

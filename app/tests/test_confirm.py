@@ -10,7 +10,7 @@ from galdr.core.turn import InputEvent, InputKind
 from galdr.pkg.game import load_game
 from galdr.services.mock_service import MockAIService
 
-from tests.small_game import Table, package
+from tests.small_game import Table, package, spoken
 
 SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
 
@@ -196,3 +196,74 @@ def test_an_action_said_to_someone_who_is_not_here_does_not_run(tmp_path):
     result = table.choose("hemlig", "berätta hemligheten")
     assert result.resolution is not None and result.resolution.action is None
     assert table.state.variables["counter.guld"] == 5
+
+
+PAY = (
+    "title: Porten\npresent: [narrator, torga]\nactions:\n"
+    "  - {id: betala, label: Betala vakten, confirm: true, do: [{add: {counter.guld: -1}}]}\n"
+    "  - {id: vanta, label: Vänta, do: []}\n"
+)
+
+
+def _gate(tmp_path, *players: str) -> Table:
+    return Table(package(tmp_path, {"start": PAY}, state=GULD, players=players))
+
+
+def test_a_question_said_again_can_still_be_answered(tmp_path):
+    table = _gate(tmp_path)
+    asked = table.choose("betala", "jag betalar")
+    assert spoken(table.say("vad sa du")) == spoken(asked)
+    table.say("ja")
+    assert table.state.variables["counter.guld"] == 4
+
+
+def test_any_other_line_ends_the_wait_for_an_answer(tmp_path):
+    table = _gate(tmp_path)
+    table.choose("betala", "jag betalar")
+    table.choose("vanta", "jag väntar lite")
+    table.say("ja")
+    assert table.state.variables["counter.guld"] == 5
+
+
+@pytest.mark.parametrize("answer", ["ok, vänta lite", "ja, vänta", "nej vänta", "kör, nej"])
+def test_an_answer_that_holds_a_word_for_waiting_is_a_no(tmp_path, answer):
+    table = _gate(tmp_path)
+    table.choose("betala", "jag betalar")
+    assert spoken(table.say(answer)) == [("Berättaren", "Då låter vi bli.")]
+    assert table.state.variables["counter.guld"] == 5
+
+
+@pytest.mark.parametrize(("answer", "guld"), [
+    ("kör vi till hallen nu?", 5), ("ok, vad kostar det?", 5), ("ja?", 4), ("ja, gör det", 4),
+])
+def test_a_question_that_begins_with_a_yes_word_is_no_yes(tmp_path, answer, guld):
+    table = _gate(tmp_path)
+    table.choose("betala", "jag betalar")
+    table.say(answer)
+    assert table.state.variables["counter.guld"] == guld
+
+
+@pytest.mark.parametrize(("asked", "answered", "players"), [
+    ("Ada", "ada", ("Ada", "Bo")), ("Ada", " ADA.", ("Ada", "Bo")), ("Ada", "", ("Ada",)),
+    ("", "Ada", ("Ada",)),
+])
+def test_a_seat_is_its_player_character_however_the_name_is_written(
+        tmp_path, asked, answered, players):
+    table = _gate(tmp_path, *players)
+    table.choose("betala", "jag betalar", seat=asked)
+    table.say("ja", seat=answered)
+    assert table.state.variables["counter.guld"] == 4
+
+
+def test_a_yes_without_a_name_confirms_nothing_when_two_could_have_said_it(tmp_path):
+    table = _gate(tmp_path, "Ada", "Bo")
+    table.choose("betala", "jag betalar", seat="Ada")
+    table.say("ja")
+    assert table.state.variables["counter.guld"] == 5
+
+
+@pytest.mark.parametrize(("locale", "phrase"), [("sv-SE", "nej vänta"), ("en-GB", "no wait")])
+def test_no_wait_is_a_phrase_that_takes_a_line_back(locale, phrase):
+    from galdr.pkg.lang import load_lang
+
+    assert load_lang(locale).is_phrase(phrase, "meta.retract")

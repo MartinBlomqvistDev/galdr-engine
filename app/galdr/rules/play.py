@@ -185,9 +185,17 @@ class PackageRules:
         """The scene of a node."""
         return self.book.compiled.scenes[self.scene_refs[node_id]]
 
-    def available(self, state: GameState, node: NarrativeNode, seat: str = "") -> list[NodeAction]:
-        """The node's actions whose ``available_when`` holds, in the scene's order."""
-        ctx = self.context(state, node.id, speaker=self.speaker(seat))
+    def available(self, state: GameState, node: NarrativeNode, seat: str = "",
+                  addressee: str | None = None) -> list[NodeAction]:
+        """The node's actions whose ``available_when`` holds, in the scene's order.
+
+        Args:
+            state: The session.
+            node: The node it stands on.
+            seat: Who would act.
+            addressee: The cast member the seat talks to, by id.
+        """
+        ctx = self.context(state, node.id, speaker=self.speaker(seat), addressee=addressee)
         offered = {
             action.id for action in self.scene(node.id).actions
             if ctx.holds(action.available_when, Frame(ACTION))

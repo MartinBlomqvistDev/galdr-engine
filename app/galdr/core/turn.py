@@ -46,6 +46,11 @@ class InputEvent(BaseModel):
         confirmed: True for the action a seat confirmed with a yes after
             the engine read it back; ``text`` is then the line that asked
             for it.
+        answer: The line that answered the engine's question, a yes or a
+            cast member's name; ``text`` is then the line that asked for the
+            action, and the answer is what goes into the dialog history.
+        addressee: The cast member, by id, the line talks to, when the
+            engine already knows; empty lets the line decide (decision 32).
         lat: Player latitude when on location, else None.
         lon: Player longitude when on location, else None.
     """
@@ -56,6 +61,8 @@ class InputEvent(BaseModel):
     seat: str = ""
     match_input: bool = True
     confirmed: bool = False
+    answer: str = ""
+    addressee: str = ""
     lat: float | None = None
     lon: float | None = None
 

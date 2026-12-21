@@ -303,20 +303,22 @@ def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang:
         lang: The scenario's language package.
 
     Returns:
-        An outcome block: actor, the matched action's label and
-        description, and the result tier, or that no action was resolved.
+        An outcome block: actor, the matched action's label, whom the line
+        was said to and the action's description, and the result tier; or
+        whom the line was said to and that no action was resolved.
     """
     heading = lang.text("prompt.outcome.heading")
+    said_to = [lang.text("prompt.outcome.addressee", name=resolution.addressee)] \
+        if resolution is not None and resolution.addressee else []
     if resolution is None or resolution.action is None:
-        return f"{heading}\n{lang.text('prompt.no_action')}"
+        return "\n".join([heading, *said_to, lang.text("prompt.no_action")])
     action = resolution.action
     lines = [
         heading,
         lang.text("prompt.outcome_actor", actor=actor),
         lang.text("prompt.outcome.action", label=action.label),
+        *said_to,
     ]
-    if resolution.addressee:
-        lines.append(lang.text("prompt.outcome.addressee", name=resolution.addressee))
     if action.description:
         lines.append(lang.text("prompt.outcome.meaning", description=action.description))
     if resolution.dice is None:

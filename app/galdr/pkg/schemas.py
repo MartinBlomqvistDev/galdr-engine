@@ -947,7 +947,7 @@ class Action(StrictModel):
     available_when: Expr | None = Field(
         default=None, description="The action is offered while this holds.",
     )
-    confirm: bool = Field(default=False, description="Read the action back and wait for a yes.")
+    confirm: bool = Field(default=False, description="Read the action back and wait for a yes from the seat that took it.")
     addressees: list[Id] = Field(
         default_factory=list,
         description=(

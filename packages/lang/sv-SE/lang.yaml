@@ -51,7 +51,7 @@ meta:
   quit: [sluta, avsluta, avsluta spelet, vi slutar för i kväll]
   repeat: [repetera, upprepa, säg det igen, vad sa du]
   # Ett ensamt "vänta" ångrar ingenting; det får scenens regel för omatchad inmatning.
-  retract: [vänta]
+  retract: [vänta, nej vänta]
   menu: [meny, vad kan vi göra, vad kan jag göra]
   menu_more: [fler, fler val]
   again: [en gång till]

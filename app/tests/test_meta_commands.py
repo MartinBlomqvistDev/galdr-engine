@@ -13,6 +13,8 @@ from galdr.pkg.lint import lint
 from galdr.pkg.loader import PackageError
 from galdr.services.mock_service import MockAIService
 
+from tests.small_game import Table, package, spoken
+
 SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
 
 PARTY = """\
@@ -186,3 +188,15 @@ def test_both_language_packages_have_the_meta_keys(locale):
     for key in ("engine_lines.repeat", "engine_lines.menu_more"):
         assert lang.text(key)
     assert "{" not in lang.text("engine_lines.menu", actions="a")
+
+
+def test_more_begins_from_the_first_action_in_a_new_scene(tmp_path):
+    def scene(name: str, to: str) -> str:
+        rest = "".join(f"  - {{id: {name}{n}, label: {name} {n}, do: []}}\n" for n in range(2, 6))
+        return f"title: {name}\nactions:\n  - {{id: ga, label: {name} 1, do: [{{goto: {to}}}]}}\n{rest}"
+
+    table = Table(package(tmp_path, {"start": scene("kaj", "hall"), "hall": scene("hall", "start")}))
+    assert "kaj 1, kaj 2, kaj 3" in spoken(table.say("meny"))[0][1]
+    table.choose("ga")
+    assert "hall 1, hall 2, hall 3" in spoken(table.say("fler"))[0][1]
+    assert "hall 4, hall 5" in spoken(table.say("fler"))[0][1]
