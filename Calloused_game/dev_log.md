@@ -1652,6 +1652,27 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** a scene cannot read a number, a bonus is a whole number and not dice, and the difficulty of a check in a rule is written out. The prover does not follow what a number comes to, so a condition on one can go either way in the walk.
 
+## 2026-12-22: The announcer, the roll that waits and inspiration
+
+**Why:** in a fight the narrator told both what happened and how it felt, and a table that listens has no log to look back at. A blow that missed could sound like one that landed. A player also had to choose without knowing how good the odds were.
+
+**Change, the engine:**
+
+- `announcer` in `game.yaml` turns on a second voice that says what the rules decide before the narrator tells it: the turn order, whose turn it is, who strikes at whom, hits and misses, wounds and conditions. The words are in the language packages for `sv-SE` and `en-GB`.
+- A roll the player has chosen to make is read back with the odds in words, and then it waits. The player can stop it, let it go or ask to hear it again. No die is drawn before that. A game chooses between a short silence, a spoken yes and no wait at all.
+- Under `srd521` a scene can give Heroic Inspiration, and a player spends it while the roll waits to roll with Advantage.
+- The narrator never gets a number. A player who asks what the die showed hears it from the announcer.
+- A new output guard stops a sentence where a blow lands although every roll missed, or where somebody dies in a fight nobody has died in.
+- `galdr prove` lists each roll with its odds, without and with inspiration, and names the places that can give it again and again. `galdr validate` warns about a game that gives it where no roll waits.
+- A game can list sounds of its own, and the turn's result says where among the lines each is to be played: the dice, and the start of a player's turn.
+- A playthrough can say what is said while a roll waits, and what the announcer says.
+
+**Change, `fixture_ship`:** the announcer is on, and whoever writes in the ship's log gets inspiration.
+
+**Checks:** 2,143 tests in 84 modules; 2,136 pass and 7 are skipped without the game files kept outside the repository, and all pass with them. The 320 seeded evenings of CALLOUSED are the same as before the part, and so is its content hash. CALLOUSED has no announcer.
+
+**Not yet:** the voice loop and the server still play scenario files only, so the wait is a line in the text runner and not a silence that is timed. No client plays the sounds. The guard looks for words and lets a paraphrase through. A group check cannot be made in a scene, so nobody has spent inspiration on one.
+
 ---
 
 ## Pending / Next

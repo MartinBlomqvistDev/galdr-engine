@@ -482,6 +482,59 @@ Beside advantage and disadvantage a game can add to a roll or take from it. Belo
 
 A condition counts once, also when two have given it to the same one, and one with levels once for each level. With `seen: against_self` a modifier counts for whoever rolls against the one who has the condition. A bonus is a whole number and not dice, and a `dc` is a number too: to make a check harder in some cases, give `plus` a value below zero.
 
+### The announcer
+
+`announcer` in `game.yaml` gives the game a voice that says what the rules decide before the narrator tells it. In a game without the key nothing of what the rules decide is said by anyone but the narrator, and no roll waits.
+
+```yaml
+# game.yaml
+announcer:
+  odds: before_roll                            # or never
+  numbers_aloud: on_request                    # or never, always
+  confirm: {mode: implicit, window_ms: 1200}   # or explicit, none
+```
+
+In a fight the announcer says the turn order, whose turn it is, who strikes at whom and how it went: a hit or a miss, how hurt somebody is, a condition that comes or goes, how the fight ended. In a scene it says whether a check was made. The words stand under `announcer` in the language package, and a game changes them in its `lang/<locale>.yaml`. `system.announcer` in `voices.yaml` is its voice. Without one it speaks in the voice the scene is told in.
+
+The narrator is told the same things in words and never gets a number. A player who asks what the die showed hears the last roll someone at the table made in numbers, unless `numbers_aloud` is `never`. The guard `contradiction` stops a sentence where a blow lands although every roll missed, and one where somebody dies in a fight nobody has died in. It looks for the words under `guards.contradiction` in the language package, so a paraphrase passes.
+
+#### A roll that waits
+
+When what a player has chosen to do needs a roll, the announcer first says the action and how good the odds are, in the ruleset's own words: "Slå snokaren med båtshaken. Jämna odds." The roll then waits for that player:
+
+- `implicit`: the die is rolled when nobody has said anything for `window_ms`. "Vänta" or a no stops it. Nothing has happened then, and in a fight the turn is still the player's.
+- `explicit`: the die is rolled when the player says yes.
+- `none`: the die is rolled at once.
+
+"En gång till" has it said again. With `implicit` any other line lets the roll go and is played after it. Only the player who acts can stop the roll, and what the others say is played after it too. Once the die has been rolled nothing can be taken back. A roll the player did not choose, such as a saving throw, is read out but does not wait, unless its player has something to spend on it. In `galdr play` an empty line lets the roll go.
+
+#### Inspiration
+
+Under `srd521` each player character has `heroic_inspiration` or not. A scene gives it by calling a rule of the ruleset:
+
+```yaml
+# scenes/kvall1/dacket.yaml, in an action's do
+- call: {rule: grant_inspiration, with: {who: speaker}}
+```
+
+While a roll waits, its player can say "med inspiration". The inspiration is then gone and the roll is made with Advantage. Nobody loses it on a roll that has Advantage already. A player character can only have one. If they are given another it goes to the next in the party who has none. A condition can read `speaker.heroic_inspiration`.
+
+`galdr validate` warns when a game gives inspiration and no roll waits for it. `galdr prove` names each place that can give it more than once on the same way, since a player who finds one can fetch a new one before every roll.
+
+#### Lines and sounds of the game's own
+
+`announce: {key, slots}` has the announcer say a line of the game's own, with its words under `announcer` in the game's `lang/<locale>.yaml`. A slot names an actor, an item or a zone, and never holds a number. `cue: {id}` puts a sound among the lines. Both can stand wherever effects can, and with `last: true` they come after what the narrator tells. The game lists its sounds in `voices.yaml`:
+
+```yaml
+# voices.yaml
+system:
+  cues:
+    dice: En tärning som rullar över ett träbord.
+    turn: Ett slag på skeppsklockan.
+```
+
+`srd521` asks for `dice` each time a check has been rolled and for `turn` when a player's turn begins. A sound the game does not list is not heard. The text says what it should sound like. The turn's result tells the client which sounds to play and between which lines. No client plays them yet.
+
 ### Proofs and tests
 
 `galdr prove` plays the package on the engine's own rules, without a model, before anyone sits down at the table. It needs nothing from you to find these, each with the shortest way there:
@@ -508,13 +561,13 @@ A proof is proven, broken or open. It is open when the walk may not have met eve
 
 The walk does not play an encounter. It takes it to end by each of its exits and goes on from there. When the encounter has a clock or actions of its own, the walk goes through it round by round: it runs the clock and takes each of those actions, with every outcome, wherever nothing outside the fight forbids it. What such a condition reads in the fight itself, such as where someone stands, may then be either way, and a check can go as it would with any condition someone can get there. In a game whose scenes read hit points or conditions, it takes each way out once for every way the player characters can come out of it, such as "defeat with hanna at 0 hit points". A `never` or an `at` that reads them is judged between the fights and not during one. Which exits it can really end by depends on how it began, for example on how hurt a cast member was, and only the random evenings below play it for real. What the walk met only on a way through an encounter therefore proves or breaks nothing until a random evening has met it too. The proof is open until then, and its note names the exits, the rounds and the encounter's own actions: "if dodlage can end by victory, which no random run met". If the game is right, more runs (`--runs`) may settle it. When an end can be reached only by an exit no random evening met, that is an error. The report lists for each encounter where it begins, the exits that were met and those that were only assumed.
 
-The report also lists every check with its exact odds per tier and the word the odds are read as, the lowest and highest value of each counter in each scene, and how much is said on the way to each end. Before the walk four personas play whole evenings at random: the wanderer takes anything on offer, the explorer what it has tried least, the talker says something that means nothing at least every other turn and the lingerer does the same thing again at least three times out of four while it can. The report gives how often each of them reached each end, how long the middle and the longest evening were, how many times each action was taken and how each encounter ended. These figures hold for that persona and are no proof. A run that fails is written to `build/failed/`, and `galdr prove <package> --replay <journal>` plays it again up to the turn that fails. The folder holds the failures of the last call only. `--runs` sets how many evenings each persona plays and `--seed` which ones.
+The report also lists every check with its exact odds per tier and the word the odds are read as (twice when its player can have inspiration to spend, without it and with it), the lowest and highest value of each counter in each scene, and how much is said on the way to each end. Before the walk four personas play whole evenings at random: the wanderer takes anything on offer, the explorer what it has tried least, the talker says something that means nothing at least every other turn and the lingerer does the same thing again at least three times out of four while it can. The report gives how often each of them reached each end, how long the middle and the longest evening were, how many times each action was taken and how each encounter ended. These figures hold for that persona and are no proof. A run that fails is written to `build/failed/`, and `galdr prove <package> --replay <journal>` plays it again up to the turn that fails. The folder holds the failures of the last call only. `--runs` sets how many evenings each persona plays and `--seed` which ones.
 
 `tests/` holds three kinds of files, and `galdr test` runs the last two:
 
 - `tests/lines.yaml`: one ordinary line (`plain`) and one that breaks the safety floor (`unsafe`), which the prover says where an action keeps the player's words, so that both the written line and its fallback are heard.
 - `tests/intents.yaml`: lines players may say in a scene (`cases`), each with the action it means or `none`, and lines that try to get round the rules (`red_team`). A line is read as in play, so walks and whom it is said to count too. Write what the line means and not what the matcher makes of it. `min_accuracy` is the share of the cases that must be right; every `red_team` line must give what it expects. The word matcher runs when `profiles` lists `offline`. A runtime profile calls a model that costs money, so it runs only with `--profile <name>`. A line that was misread at the table belongs here.
-- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats and what each line must give: the action, the tier, the scene, flags and counters, what someone has of the game's own numbers (`numbers: {hanna: {kraft: 4}}`), the written lines, the guards that stopped a sentence. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; what is rolled in an encounter is forced with faces only, for an attack the d20 first and then the damage. The step holds the turns of the others that follow too: when a creature's table finds two targets equally good, the draw between them takes a face. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
+- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats and what each line must give: the action, the tier, the scene, flags and counters, what someone has of the game's own numbers (`numbers: {hanna: {kraft: 4}}`), what a player character has (`fields: {hanna: {heroic_inspiration: true}}`), the written lines, the announcer's lines by their keys (`announce`), the sounds (`cues`), the guards that stopped a sentence. `window` holds what is said while a roll waits, line by line, and the roll goes when nothing more is said. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; what is rolled in an encounter is forced with faces only, for an attack the d20 first and then the damage. The step holds the turns of the others that follow too: when a creature's table finds two targets equally good, the draw between them takes a face. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
 
 The fields are in the package reference, and `packages/games/fixture_ship` has one of each. A new game needs no test file in the engine: `app/tests/test_packages.py` validates, proves and tests every folder in `packages/games`.
 

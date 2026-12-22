@@ -10,12 +10,13 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - A package's own rules decide each turn. A state store with one write gate keeps every declared flag and counter to its type and bounds, and an effect interpreter runs the effects. Conditions, computed values and template holes are written in GEL, the engine's expression language. Anything in a package that the engine cannot play yet stops the load. Each refusal names the file it is in; a refusal inside an action also names the action.
 - A game can hold encounters, played in turns by a mode of its ruleset: initiative order, rounds, exits with effects and the way back into the scenes. Under `srd521` a player character can attack, attack to knock out, use a device with charges, dodge, pass and, in an encounter with zones, move or withdraw. The rules hold attack rolls against armour class, critical hits, damage with immunity, resistance and vulnerability, death saves, conditions, reach counted in zones and opportunity attacks by the opponents. Tactics tables decide what opponents and allied cast members do, and no model picks a move. An encounter can have a clock that acts every round, actions of its own and exits only they lead to.
 - A game sets how its fights go in its own files: tactics, the clock, the ruleset's options and a `rules.yaml` that gives everyone in a fight numbers of the game's own, such as mana or morale, and adds to or replaces the ruleset's actions, rules, conditions and turn order. None of it needs engine code.
+- A game can have an announcer that says what the rules decide before the narrator tells it: turn order, hits and misses, wounds and conditions. It reads a player's roll back with the odds in words, and the roll waits until the player has let it go or stopped it. Under `srd521` a player can then spend Heroic Inspiration for advantage. `galdr prove` lists the odds of each roll with and without it.
 - Turns can be written to a JSONL journal, one line per turn. A journal replays to the same state from the session's dice seed. `galdr mask` copies a journal without the players' words, and `galdr replay` checks a journal against the game, masked or not.
 - `galdr prove` checks a package before anyone plays it. It plays every action, walk and unmatched line in every state the group can reach, with every tier a check can give, and judges what the package's `proofs.yaml` says must hold. Four personas play whole evenings with seeded dice, and a run that fails is written as a journal that replays to the same failure. `galdr test` plays the package's own playthroughs and scores the lines players may say. Neither calls a model unless a profile is named.
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. CALLOUSED's frozen legacy prompt keeps its English text in code. A format 1 node without a voice name also gets the English default `Narrator` as its cast name.
 - Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening. `galdr eval` measures candidate models on labelled intent lines and played turns and writes their answers for a blind test.
-- 2006 tests in 79 modules. Without the game files kept outside the repository, 1999 pass and 7 are skipped.
+- 2143 tests in 84 modules. Without the game files kept outside the repository, 2136 pass and 7 are skipped.
 
 **What is being built next**
 
@@ -96,6 +97,7 @@ app/
 │   ├── core/
 │   │   ├── engine.py              # GaldrEngine and process_turn: resolve the turn, then narrate it
 │   │   ├── turn.py                # InputEvent, TurnResult, speech segments
+│   │   ├── window.py              # What is said while a roll waits, and what it means
 │   │   ├── nodes.py               # Scenario (format 1), NarrativeNode, Condition, Consequence
 │   │   ├── state.py               # GameState, its party of Characters, World: all Pydantic
 │   │   └── saves.py               # Checkpoints, written atomically
@@ -116,6 +118,7 @@ app/
 │   │   ├── store.py               # Declared state: one write gate with types, bounds and start values
 │   │   ├── context.py             # RulesContext: what GEL and the effects read and write in a turn
 │   │   ├── effects.py             # The effect interpreter: one handler per effect, in a registry
+│   │   ├── announcer.py           # What the announcer says, and the roll that waits after its read-back
 │   │   └── play.py                # A package's rules in a turn: what is offered, entered and resolved
 │   ├── runtime/
 │   │   ├── journal.py             # One JSON line per turn, masking for publishing, and replay_journal
