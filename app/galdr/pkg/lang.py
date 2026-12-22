@@ -175,6 +175,13 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.encounter.unharmed": _slots("name"),
     "prompt.encounter.condition_gained": _slots("name", "condition"),
     "prompt.encounter.condition_lost": _slots("name", "condition"),
+    # Any other roll in a rule: a check someone makes, and a save against something.
+    "prompt.encounter.check_made": _slots("name"),
+    "prompt.encounter.check_failed": _slots("name"),
+    "prompt.encounter.save_made": _slots("name"),
+    "prompt.encounter.save_failed": _slots("name"),
+    # What someone no player plays does with an action that has a label of its own.
+    "prompt.encounter.does": _slots("name", "action"),
     "prompt.encounter.death_save_made": _slots("name"),
     "prompt.encounter.death_save_failed": _slots("name"),
     "prompt.encounter.moved": _slots("name", "zone"),

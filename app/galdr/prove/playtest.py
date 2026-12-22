@@ -293,6 +293,12 @@ class _Player:
             value = store.read(state, ref, engine.rules.speaker(seat))
             if value != wanted:
                 yield f"{ref} is {_said(value)}, not {_said(wanted)}"
+        table = engine.rules.context(state, state.current_node_id)
+        for actor, held in expect.numbers.items():
+            for name, wanted in held.items():
+                value = table.number_now(actor, name)
+                if value != wanted:
+                    yield f"{actor} has {_said(value)} of {name}, not {_said(wanted)}"
         said = [(self.cast.get(s.speaker, s.speaker), s.text, s.source) for s in result.segments]
         spoken = [f"[{cast}] {text}" for cast, text, _ in said]
         if expect.spoken is not None and spoken != expect.spoken:

@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from galdr.core.state import GameState
+from galdr.core.state import GameState, HeldCondition
 from galdr.expr.typecheck import Decl
 from galdr.pkg.compiler import load_compiled, load_package, write_compiled
 from galdr.pkg.expressions import PARAM_TYPES, RULE, Param
@@ -23,6 +23,7 @@ from tests.small_game import Table
 from tests.test_combat import BLOCKS, EFTER, FACES, ITEMS, PARTY, START, STRID, _menu, _told
 from tests.test_encounters import _force
 from tests.test_game_rules import HEAD, _game
+from tests.test_playtest import _run
 from tests.test_prove_encounters import _proved
 
 # Mana lasts, and nobody has more than what was there at the start.
@@ -311,11 +312,34 @@ def test_a_number_nothing_uses_is_stopped(tmp_path):
     assert any("no number 'mana' to replace, and nothing in the game uses one" in one for one in said)
 
 
+def test_a_number_that_is_only_set_is_used(tmp_path):
+    # The words tell the narrator of it, though no rule reads it.
+    load_package(_game(tmp_path, MORALE.partition("actor:")[0] + "menus:" + MORALE.partition(
+        "menus:")[2].replace("target.numbers.mod - 2", "1")))
+
+
+@pytest.mark.parametrize("start,said", [
+    ("self.hp_max // 2", ""),
+    ("max(1, self.hp_max % -3)", ""),
+    ("self.hp_max // mod(self, 'dexterity')", "'//' only with a number other than 0"),
+    ("self.hp_max // 0", "'//' only with a number other than 0"),
+    ("self.hp_max % (1 - 1)", "'%' only with a number other than 0"),
+    ("clamp(self.hp_max, 1, 4)", "max and min and not clamp"),
+    ("2 + mod('bo', 'dexterity')", "mod only of self"),
+])
+def test_what_a_number_begins_with_always_has_a_value(tmp_path, start, said):
+    path = _game(tmp_path, MANA.replace("2 + mod(self, 'dexterity')", start))
+    if not said:
+        load_package(path)
+    else:
+        assert any(said in message for message in _refused(path)), _refused(path)
+
+
 @pytest.mark.parametrize("effect,said", [
     ("{restore: {target: ada, resource: action}}", "one of the lasting numbers"),
     ("{restore: {target: ada}}", "one of the lasting numbers"),
     ("{restore: {target: vakt, resource: mana}}", "neither speaker nor a player character"),
-    ("{restore: {target: ada, resource: mana, amount: 0}}", "a whole number above 0"),
+    ("{restore: {target: ada, resource: mana, amount: 0}}", "an amount is at least 1"),
 ])
 def test_a_scene_gives_back_only_a_lasting_number_of_a_player_character(tmp_path, effect, said):
     path = _game(tmp_path, MANA, efter=EFTER + f"  - {{id: vila, label: Vila, do: [{effect}]}}\n")
@@ -393,6 +417,16 @@ def test_a_condition_adds_to_a_roll_and_to_the_armour_class_for_each_level(tmp_p
     assert _hit(table) == (8 + 3, 13 - 4, 950)
 
 
+def test_a_condition_given_by_two_counts_once_at_the_highest_level(tmp_path):
+    table = _fight(_game(tmp_path, BLESSED, options="turn_ends_with_action: false"), [])
+    ctx = _live(table.state, table)
+    table.state.mode.combatants["ada"].conditions += [
+        HeldCondition(id="valsignad", levels=2, source="ada"),
+        HeldCondition(id="valsignad", levels=1, source="bo")]
+    assert _hit(table)[0] == 4 + 2 * 2
+    assert ctx.field("actor", "ada", "ac") == 12 + 2
+
+
 def test_a_weapon_adds_to_the_attack_and_to_the_damage(tmp_path):
     sharp = ITEMS.replace("damage: 1d8,", "damage: 1d8, attack_bonus: 1, damage_bonus: 2,")
     table = _fight(_game(tmp_path, items=sharp), [8, 1])
@@ -425,7 +459,140 @@ def test_a_plus_belongs_to_a_rule_and_a_bonus_has_an_amount(tmp_path):
     assert any("a bonus has an amount other than 0" in message for message in said)
 
 
+# -- what the narrator is told of an own rule and an own action ---------------------------
+
+
+SHOVE = HEAD + """\
+menus:
+  combat_actions: [attack, knuffa, pass_turn]
+  npc_actions: [attack, multiattack, subdue, move, withdraw, dodge, knuffa, pass_turn]
+actions:
+  knuffa:
+    label: "Knuffa {{ slot.target }}"
+    examples: ["jag knuffar {{ slot.target }}"]
+    narration: "Rollpersonen knuffar {{ slot.target }}."
+    slots:
+      target: {from: combatants, where: target.side != current.side and not target.out}
+    cost: {action: 1}
+    do:
+      - check: {name: knuff, use: ability_check, by: current, ability: strength, dc: 15}
+      - if: knuff.success
+        then:
+          - check: {name: emot, use: saving_throw, by: target, ability: strength, dc: 15}
+          - if: not emot.success
+            then: [{apply: {target: target, condition: prone}}]
+"""
+
+
+@pytest.mark.parametrize("faces,said", [
+    ([2], ["Ada misslyckas."]),
+    ([19, 19], ["Ada lyckas.", "Vakten står emot."]),
+    ([19, 2], ["Ada lyckas.", "Vakten står inte emot.", "Vakten är nu på marken."]),
+])
+def test_the_narrator_is_told_how_a_roll_in_a_rule_went(tmp_path, faces, said):
+    table = _fight(_game(tmp_path, SHOVE), faces)
+    table.choose("knuffa/vakt", text="jag knuffar honom", seat="Ada")
+    told = _told(table)
+    places = [told.index(one) for one in said]
+    assert places == sorted(places) and "inget slag behövdes" not in told
+    assert ("lyckas" in told) == any("lyckas" in one for one in said)
+
+
+@pytest.mark.parametrize("words,said", [
+    ("", "Vakten gör så här: Knuffa Ada."),
+    ('    told: "{{ slot.name }} sätter axeln i {{ slot.target }}."\n',
+     "Vakten sätter axeln i Ada."),
+])
+def test_the_narrator_is_told_what_an_opponent_does_in_the_games_words(tmp_path, words, said):
+    path = _game(tmp_path, SHOVE.replace('    slots:\n', words + '    slots:\n'), blocks=BLOCKS.replace(
+        "initiative: {fixed: 5}", "initiative: {fixed: 5}, tactics: buffel"))
+    (path / "content" / "tactics.yaml").write_text("""\
+schema: galdr/tactics@2
+buffel:
+  rows:
+    - target: {pick: lowest_hp}
+      do: [{action: knuffa}]
+""", encoding="utf-8")
+    table = _fight(path, [1, 2])
+    table.choose("pass_turn", seat="Ada")
+    table.choose("pass_turn", seat="Bo")
+    told = _told(table)
+    assert said.replace("Ada", "Bo") in told or said in told
+    assert told.index("Vakten ") < told.index("Vakten misslyckas.")
+
+
+def test_words_for_what_others_do_go_with_an_own_label_and_name_its_slots(tmp_path):
+    said = _refused(_game(tmp_path, SHOVE.replace(
+        "    slots:\n", '    told: "{{ slot.name }} knuffar {{ slot.den }}."\n    slots:\n')))
+    assert any("den" in message for message in said)
+    said = _refused(_game(tmp_path / "b", HEAD + (
+        "actions:\n  dodge:\n    told: Någon duckar.\n    do: [{apply: {target: current, "
+        "condition: dodging}}]\n")))
+    assert any("told goes with a label" in message for message in said)
+
+
 # -- the prover and the compiled package -------------------------------------------------
+
+
+@pytest.mark.parametrize("amount,dc,tier", [(5, 22, "pass"), (-5, 1, "fail")])
+def test_a_tier_only_a_bonus_gives_is_no_proof_that_it_never_comes(tmp_path, amount, dc, tier):
+    rules = HEAD + f"""\
+conditions:
+  valsignad:
+    word: välsignad
+    modifiers:
+      - {{rolls: [ability_check], gives: bonus, amount: {amount}}}
+menus:
+  combat_actions: [attack, be, pass_turn]
+actions:
+  be:
+    label: Be
+    examples: [jag ber]
+    narration: Rollpersonen ber.
+    do: [{{apply: {{target: current, condition: valsignad}}}}]
+"""
+    other = {"pass": "fail", "fail": "pass"}[tier]
+    path = _game(tmp_path, rules, encounter=STRID.replace(
+        "victory: {goto: kvall1/efter, do: [{set: {flag.slut: true}}]}",
+        "victory: {goto: kvall1/efter}") + f"""\
+  flykt: {{goto: kvall1/efter, do: [{{set: {{flag.slut: true}}}}]}}
+extra_actions:
+  - id: rok
+    label: Försvinna i rök
+    examples: [jag försvinner i rök]
+    narration: Rollpersonen försvinner i rök.
+    cost: {{action: 1}}
+    check: {{use: ability_check, ability: strength, dc: {dc}}}
+    outcomes: {{{tier}: [{{exit: flykt}}], {other}: []}}
+""")
+    # Without the bonus Ada's Strength, 10, gives the other tier whatever the die shows.
+    _, found, _ = _proved(path, runs=0, proofs="never: [flag.slut]\n")
+    assert [proof.status for proof in found.proofs] == ["open"]
+
+
+def test_a_playthrough_checks_what_someone_has_of_a_number(tmp_path):
+    path = _game(tmp_path, MANA)
+    (path / "tests" / "playthroughs").mkdir(parents=True)
+    kvall = path / "tests" / "playthroughs" / "kvallen.yaml"
+
+    def problems(held: str, first: str = "{ada: {mana: 4}}") -> list[str]:
+        kvall.write_text(f"""\
+schema: galdr/playthrough@2
+seed: 3
+players: 2
+steps:
+  - {{say: anfall, force: {{faces: [18, 10]}}, expect: {{numbers: {first}}}}}
+  - {{say: jag kastar en blixt mot vakten, expect: {{action: blixt/vakt, numbers: {held}}}}}
+""", encoding="utf-8")
+        return _run(path).plays[0].problems
+
+    assert problems("{ada: {mana: 1}, vakt: {mana: 2}}") == []
+    assert problems("{ada: {mana: 2}}") == [
+        "step 2 (jag kastar en blixt mot vakten): ada has 1 of mana, not 2"]
+    for held, said in (("{ada: {manna: 1}}", "the number 'manna'"),
+                       ("{eda: {mana: 1}}", "the actor 'eda'")):
+        with pytest.raises(PackageError, match=said):
+            problems(held)
 
 
 @pytest.mark.parametrize("needs", ["cost: {action: 1, mana: 4}",

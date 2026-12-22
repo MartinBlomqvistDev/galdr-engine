@@ -46,6 +46,7 @@ class RollSum:
         crits: An attack roll that hits is a critical hit.
         penalty: What is taken from the roll, for the levels of a condition.
         bonus: What is added to it; below zero when more is taken than added.
+            A condition given from two sources adds once.
     """
 
     advantage: bool = False
@@ -91,9 +92,11 @@ def has(ruleset: Ruleset, state: GameState, ident: str, name: str) -> bool:
 
 
 def armour(ruleset: Ruleset, state: GameState, ident: str) -> int:
-    """What the conditions someone has add to its armour class."""
-    return sum((ruleset.conditions[one.id].ac or 0) * one.levels
-               for one in effective(ruleset, state, ident))
+    """What the conditions someone has add to its armour class, each once however often given."""
+    levels: dict[str, int] = {}
+    for one in effective(ruleset, state, ident):
+        levels[one.id] = max(one.levels, levels.get(one.id, 0))
+    return sum((ruleset.conditions[name].ac or 0) * many for name, many in levels.items())
 
 
 def give(ruleset: Ruleset, creatures: Creatures, state: GameState, ident: str,
@@ -221,8 +224,10 @@ def roll_sum(ruleset: Ruleset, state: GameState, by: str, use: str, *, standing:
         The sum.
     """
     total = RollSum()
+    # What each modifier that adds has added so far, by who has it and where it stands.
+    added: dict[tuple[str, str, int], int] = {}
 
-    def add(modifier: ConditionModifier, source: str, levels: int) -> None:
+    def add(modifier: ConditionModifier, source: str, key: tuple[str, str, int], levels: int) -> None:
         if use not in modifier.rolls or (modifier.abilities and ability not in modifier.abilities):
             return
         if modifier.range is not None and (modifier.range == "ranged") != ranged:
@@ -235,16 +240,18 @@ def roll_sum(ruleset: Ruleset, state: GameState, by: str, use: str, *, standing:
         total.disadvantage |= modifier.gives == "disadvantage"
         total.fails |= modifier.gives == "failure"
         total.crits |= modifier.gives == "crit"
-        total.bonus += (modifier.amount or 0) * levels
+        if modifier.amount is not None:
+            added[key] = max((modifier.amount * levels, added.get(key, 0)), key=abs)
 
     for seen, ident in (("by_self", by), ("against_self", target)):
         if ident is None:
             continue
         for held in effective(ruleset, state, ident):
             spec = ruleset.conditions[held.id]
-            for modifier in spec.modifiers:
+            for place, modifier in enumerate(spec.modifiers):
                 if modifier.seen == seen:
-                    add(modifier, held.source, held.levels)
+                    add(modifier, held.source, (ident, held.id, place), held.levels)
             if seen == "by_self" and spec.levels is not None:
                 total.penalty += spec.levels.d20_penalty * held.levels
+    total.bonus = sum(added.values())
     return total

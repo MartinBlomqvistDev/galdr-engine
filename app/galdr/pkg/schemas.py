@@ -184,14 +184,17 @@ class RemoveArgs(StrictModel):
 
 
 class SpendArgs(StrictModel):
-    """Spend a part of an actor's turn, or all that is left; it never goes below nothing."""
+    """Spend a part of an actor's turn, or all that is left, or some of a number of the game's own.
+
+    A part of a turn never goes below nothing, and a number never below its `min`.
+    """
 
     target: Expr = Field(description="Whose, an actor.")
     resource: Id | None = Field(default=None, description=(
-        "One of the ruleset's `actor.budget`, such as `action`; all that is left of every part "
-        "when left out."
+        "One of `actor.budget`, such as `action`, or of the game's own `numbers`; all that is "
+        "left of every part of the turn when left out."
     ))
-    amount: int | Expr = Field(default=1, description="How many of the `resource`.")
+    amount: int | Expr = Field(default=1, description="How many of the `resource`, at least 1.")
     keep: list[Id] | None = Field(default=None, min_length=1, description=(
         "Without a `resource`: the parts that are left as they are."
     ))
@@ -200,26 +203,36 @@ class SpendArgs(StrictModel):
     def _of_what(self) -> SpendArgs:
         if self.resource is None and self.amount != 1:
             raise ValueError("an amount is of one resource, so name it")
+        if isinstance(self.amount, int) and self.amount < 1:
+            raise ValueError("an amount is at least 1")
         if self.resource is not None and self.keep is not None:
             raise ValueError("keep goes with spending all that is left, so name no resource")
         return self
 
 
 class RestoreArgs(StrictModel):
-    """Give an actor back a part of its turn or all of it, to the ruleset's `actor.budget`."""
+    """Give an actor back a part of its turn or all of it, or some of a number of the game's own.
+
+    A part of a turn goes back to what `actor.budget` says, and a number to what
+    the actor began with. In a scene and an exit only a lasting number can be
+    given back, to a player character, and the amount is written out.
+    """
 
     target: Expr = Field(description="Whose, an actor.")
     resource: Id | None = Field(default=None, description=(
-        "One of the ruleset's `actor.budget`, such as `action`; every part when left out."
+        "One of `actor.budget`, such as `action`, or of the game's own `numbers`; every part of "
+        "the turn when left out."
     ))
     amount: int | Expr | None = Field(default=None, description=(
-        "How many of the `resource`; all when left out."
+        "How many of the `resource`, at least 1; all when left out."
     ))
 
     @model_validator(mode="after")
     def _of_what(self) -> RestoreArgs:
         if self.resource is None and self.amount is not None:
             raise ValueError("an amount is of one resource, so name it")
+        if isinstance(self.amount, int) and self.amount < 1:
+            raise ValueError("an amount is at least 1")
         return self
 
 
@@ -1457,8 +1470,8 @@ class EncounterAction(StrictModel):
     slots: dict[Id, Slot] = Field(default_factory=dict, description="What it is aimed at, by name.")
     legal_when: LegalWhen = Field(default_factory=dict)
     cost: dict[Id, Annotated[int, Field(ge=1)]] = Field(default_factory=dict, description=(
-        "What it costs of the turn, such as `action: 1`; nothing when left out, and then the "
-        "turn goes on."
+        "What it costs of the turn, such as `action: 1`, or of the game's own `numbers`; nothing "
+        "when left out, and then the turn goes on."
     ))
     check: Check | None = Field(default=None, description=(
         "A check the one who acts makes; needs `outcomes`."
@@ -2640,7 +2653,8 @@ class RuleAction(StrictModel):
     ))
     legal_when: LegalWhen = Field(default_factory=dict)
     cost: dict[Id, Annotated[int, Field(ge=1)]] = Field(default_factory=dict, description=(
-        "What it costs of `actor.budget`; it is offered only while there is enough."
+        "What it costs of `actor.budget` or of the game's own `numbers`; it is offered only while "
+        "there is enough."
     ))
     do: list[Effect] = Field(default_factory=list, description="The action's effects.")
 
@@ -2829,6 +2843,10 @@ class GameRuleAction(RuleAction):
     narration: Text | None = Field(default=None, description=(
         "What the action means, told to the narrator; it may name a slot."
     ))
+    told: Text | None = Field(default=None, description=(
+        "What is told when someone no player plays does it, as in `{{ slot.name }} throws fire at "
+        "{{ slot.target }}.`; `slot.name` is the one who does it. The label is told without it."
+    ))
 
     @model_validator(mode="after")
     def _worded(self) -> GameRuleAction:
@@ -2836,6 +2854,8 @@ class GameRuleAction(RuleAction):
         if any(given) and not all(given):
             raise ValueError("an action's words are its label, its examples and its narration: "
                              "give all three or none")
+        if self.told is not None and self.label is None:
+            raise ValueError("told goes with a label, examples and a narration")
         return self
 
 
@@ -2849,7 +2869,7 @@ class NumberWord(StrictModel):
 class OwnNumber(StrictModel):
     """A number of the game's own that everyone in an encounter has, such as mana or morale."""
 
-    name: Text = Field(description="What it is called where the players see it.")
+    name: Text = Field(description="What it is called among a turn's effects, for an app to show.")
     start: int | Expr = Field(default=0, description=(
         "What someone begins an encounter with whose file does not say: a number, or an "
         "expression over `self`, as in `self.hp_max // 2`."
@@ -3095,6 +3115,10 @@ class StepExpect(StrictModel):
     set: dict[VarRef, bool | int | str | None] = Field(
         default_factory=dict, description="Values of flags and counters after the step.",
     )
+    numbers: dict[Id, dict[Id, int]] = Field(default_factory=dict, description=(
+        "What someone has of the game's own `numbers` after the step, by who it is: "
+        "`{hanna: {mana: 4}}`."
+    ))
     guard_events: list[Id] | None = Field(
         default=None, description="The guards that stopped a sentence, in order.",
     )

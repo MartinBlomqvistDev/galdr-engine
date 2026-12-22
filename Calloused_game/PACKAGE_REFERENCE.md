@@ -377,13 +377,13 @@ Take a condition from an actor; nothing happens when it does not have it.
 
 ### RestoreArgs
 
-Give an actor back a part of its turn or all of it, to the ruleset's `actor.budget`.
+Give an actor back a part of its turn or all of it, or some of a number of the game's own. A part of a turn goes back to what `actor.budget` says, and a number to what the actor began with. In a scene and an exit only a lasting number can be given back, to a player character, and the amount is written out.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `target` | text | required | Whose, an actor. |
-| `resource` | id | none | One of the ruleset's `actor.budget`, such as `action`; every part when left out. |
-| `amount` | whole number or text | none | How many of the `resource`; all when left out. |
+| `resource` | id | none | One of `actor.budget`, such as `action`, or of the game's own `numbers`; every part of the turn when left out. |
+| `amount` | whole number or text | none | How many of the `resource`, at least 1; all when left out. |
 
 ### RollArgs
 
@@ -408,13 +408,13 @@ Save the session in a named slot.
 
 ### SpendArgs
 
-Spend a part of an actor's turn, or all that is left; it never goes below nothing.
+Spend a part of an actor's turn, or all that is left, or some of a number of the game's own. A part of a turn never goes below nothing, and a number never below its `min`.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `target` | text | required | Whose, an actor. |
-| `resource` | id | none | One of the ruleset's `actor.budget`, such as `action`; all that is left of every part when left out. |
-| `amount` | whole number or text | `1` | How many of the `resource`. |
+| `resource` | id | none | One of `actor.budget`, such as `action`, or of the game's own `numbers`; all that is left of every part of the turn when left out. |
+| `amount` | whole number or text | `1` | How many of the `resource`, at least 1. |
 | `keep` | list of id | none | Without a `resource`: the parts that are left as they are. |
 
 ### StartArgs
@@ -678,7 +678,7 @@ Something the players can do in one encounter, beside what the ruleset lets them
 | `available_when` | text | none | The action is offered while this holds. It reads the game's flags and counters, `current`, who acts, and the encounter, as in `zone(current) == 'pit'`. |
 | `slots` | map from id to [Slot] | empty | What it is aimed at, by name. |
 | `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. Where more than one fails, a game's own actions give the one first in the alphabet. |
-| `cost` | map from id to whole number | empty | What it costs of the turn, such as `action: 1`; nothing when left out, and then the turn goes on. |
+| `cost` | map from id to whole number | empty | What it costs of the turn, such as `action: 1`, or of the game's own `numbers`; nothing when left out, and then the turn goes on. |
 | `check` | [Check] | none | A check the one who acts makes; needs `outcomes`. |
 | `outcomes` | map from id to list of [Effect] | empty | Effects per tier or per group `success` and `failure`; the most specific wins. |
 | `do` | list of [Effect] | empty | Effects of an action without a check. An encounter's effects are `set` and `add` on the game's flags and counters, `line`, `exit`, and those of a ruleset's rule but for `check`. Inside `for_each` only the rule's effects can stand. |
@@ -985,11 +985,12 @@ An action of the game's own, or one it puts in place of the ruleset's. The words
 | `expand` | `item_actions` | none | `item_actions`: in its place the menu offers what the actor's devices can be used for. |
 | `slots` | map from id to [Slot] | empty | What it is aimed at, by name; the menu offers it once for each combination that fits. |
 | `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. Where more than one fails, a game's own actions give the one first in the alphabet. |
-| `cost` | map from id to whole number | empty | What it costs of `actor.budget`; it is offered only while there is enough. |
+| `cost` | map from id to whole number | empty | What it costs of `actor.budget` or of the game's own `numbers`; it is offered only while there is enough. |
 | `do` | list of [Effect] | empty | The action's effects. |
 | `label` | text | none | The menu's words. May name a slot, as in `Attack {{ slot.target }}`. |
 | `examples` | list of text | empty | Lines that mean the action; they may name a slot. |
 | `narration` | text | none | What the action means, told to the narrator; it may name a slot. |
+| `told` | text | none | What is told when someone no player plays does it, as in `{{ slot.name }} throws fire at {{ slot.target }}.`; `slot.name` is the one who does it. The label is told without it. |
 
 ### ModeAwait
 
@@ -1059,7 +1060,7 @@ A number of the game's own that everyone in an encounter has, such as mana or mo
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `name` | text | required | What it is called where the players see it. |
+| `name` | text | required | What it is called among a turn's effects, for an app to show. |
 | `start` | whole number or text | `0` | What someone begins an encounter with whose file does not say: a number, or an expression over `self`, as in `self.hp_max // 2`. |
 | `min` | whole number | `0` | It never goes below this. |
 | `max` | whole number or `start` | none | It never goes above this: a number, or `start` for what each one begins with. No limit when left out. |
@@ -1215,6 +1216,7 @@ What a step gives. A field left out is not checked.
 | `confirm_prompt` | true or false | none | The engine reads the action back and waits for a yes. |
 | `scene` | text | none | The scene the group stands in after the step. |
 | `set` | map from key to true or false or whole number or text | empty | Values of flags and counters after the step. |
+| `numbers` | map from id to map from id to whole number | empty | What someone has of the game's own `numbers` after the step, by who it is: `{hanna: {mana: 4}}`. |
 | `guard_events` | list of id | none | The guards that stopped a sentence, in order. |
 | `spoken` | list of text | none | Everything said in the step, in order, each as `[cast] words`. |
 | `spoken_voice` | id | none | The cast member who says all of it. |
@@ -1645,7 +1647,7 @@ Something an actor can do on its turn in a mode; its words are in the language p
 | `expand` | `item_actions` | none | `item_actions`: in its place the menu offers what the actor's devices can be used for. |
 | `slots` | map from id to [Slot] | empty | What it is aimed at, by name; the menu offers it once for each combination that fits. |
 | `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. Where more than one fails, a game's own actions give the one first in the alphabet. |
-| `cost` | map from id to whole number | empty | What it costs of `actor.budget`; it is offered only while there is enough. |
+| `cost` | map from id to whole number | empty | What it costs of `actor.budget` or of the game's own `numbers`; it is offered only while there is enough. |
 | `do` | list of [Effect] | empty | The action's effects. |
 
 ## `packages/rulesets/<id>/rules/<name>.yaml`

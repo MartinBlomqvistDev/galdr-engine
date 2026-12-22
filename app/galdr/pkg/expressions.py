@@ -111,10 +111,13 @@ from galdr.expr.typecheck import (
     GelType,
     Scope,
     Sink,
+    TBinary,
     TCall,
     TConst,
     TExpr,
     TIf,
+    TLocal,
+    TUnary,
     check_assignment,
     check_expression,
     enum_of,
@@ -426,8 +429,26 @@ def check_start(decls: Declarations, source: str) -> str:
         return exc.render()
     called = sorted({node.func for node in nodes_of(tree) if isinstance(node, TCall)}
                     - PURE - {"mod"})
-    return f"{', '.join(called)} can change in an encounter, and what a number begins with cannot." \
-        if called else ""
+    if called:
+        return (f"{', '.join(called)} can change in an encounter, and what a number begins with "
+                "cannot.")
+    for node in nodes_of(tree):
+        if isinstance(node, TBinary) and node.op in ("//", "%") and not _written(node.right):
+            return (f"what a number begins with has '{node.op}' only with a number other than 0 "
+                    "after it, so that it has a value for everyone.")
+        if isinstance(node, TCall) and node.func == "mod" \
+                and not (isinstance(node.args[0], TLocal) and node.args[0].name == "self"):
+            return "what a number begins with has mod only of self, whose number it is."
+        if isinstance(node, TCall) and node.func == "clamp":
+            return ("what a number begins with has max and min and not clamp, which has no value "
+                    "when its limits cross.")
+    return ""
+
+
+def _written(tree: TExpr) -> bool:
+    """Whether part of an expression is a number written out, and not 0."""
+    return isinstance(tree, TConst) and bool(tree.value) \
+        or isinstance(tree, TUnary) and _written(tree.operand)
 
 
 def with_zones(decls: Declarations, zones: Collection[str]) -> Declarations:
@@ -1099,8 +1120,17 @@ class RuleWalker(_Walker):
         menu = [action for mode in ruleset.modes.values() for state in mode.states.values()
                 if state.choose is not None for action in ruleset.menus.get(state.choose.menu, ())
                 if action not in ruleset.actions or ruleset.actions[action].expand is None]
-        self.known(doc, (*path, "action"), "the action for someone no player plays", step.action,
-                   menu)
+        if step.action in ruleset.actions and step.action not in menu:
+            why = "stands for what its items can be used for, which a table cannot choose" \
+                if ruleset.actions[step.action].expand is not None \
+                else "is not on the menu they choose from"
+            self.issues.append(PackageIssue(
+                code="err.unknown_ref", file=doc.file, line=doc.line_of((*path, "action")),
+                message=f"someone no player plays cannot take the action '{step.action}': it "
+                        f"{why}."))
+        else:
+            self.known(doc, (*path, "action"), "the action for someone no player plays",
+                       step.action, menu)
         self.condition(doc, (*path, "when"), step.when, TURN, rolls=aimed)
         if step.toward is not None:
             self.expression(doc, (*path, "toward"), step.toward, TURN, PARAM_TYPES["zone"],

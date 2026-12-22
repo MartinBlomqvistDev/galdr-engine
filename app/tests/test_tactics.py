@@ -383,8 +383,15 @@ def test_a_target_can_stand_in_any_of_an_actions_slots(tmp_path, own, foe):
 
 def test_a_device_is_nothing_a_table_can_take(tmp_path):
     path = _ruled(_tabled(tmp_path, "do: [{action: use_item}]"), SWEEP)
-    with pytest.raises(PackageError, match="'use_item' does not exist"):
+    with pytest.raises(PackageError, match="'use_item': it stands for what its items"):
         load_package(path)
+
+
+def test_an_action_left_off_the_menu_of_the_others_is_named_as_that(tmp_path):
+    rules = SWEEP.replace("multiattack, svep,", "multiattack,").replace(
+        "menus:\n", "menus:\n  combat_actions: [attack, svep, pass_turn]\n")
+    with pytest.raises(PackageError, match="'svep': it is not on the menu they choose from"):
+        load_package(_ruled(_tabled(tmp_path, "do: [{action: svep}]"), rules))
 
 
 def test_a_step_comes_as_near_as_its_action_takes_one(tmp_path):

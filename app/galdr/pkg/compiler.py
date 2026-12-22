@@ -277,15 +277,15 @@ _PROSE = frozenset({"direction", "examples", "label", "name", "narration", "spok
 
 
 def _names(value: Any, key: str = "") -> Iterator[str]:
-    """Every name some JSON data uses: the ids and the names in its expressions and its costs.
+    """Every name some JSON data uses: the ids and the names in its expressions, costs and sets.
 
     What an entry is called where it is given is no use of it, and neither is
     a word in a written text; a ``{{ hole }}`` in one is.
     """
     if isinstance(value, dict):
         for name, held in value.items():
-            if key == "cost":
-                yield name
+            if key in ("cost", "set"):
+                yield from re.findall(r"\w+", name)
             yield from _names(held, name)
     elif isinstance(value, list):
         for held in value:
@@ -967,11 +967,14 @@ class _Resolver:
     def slot_words(self, doc: SourceDoc, here: DataPath,
                    action: ItemAction | EncounterAction | GameRuleAction) -> None:
         """The slots an action's own words name are slots it has."""
-        for key, texts in (("label", [action.label]), ("examples", action.examples),
-                           ("narration", [action.narration])):
+        told = action.told if isinstance(action, GameRuleAction) else None
+        for key, texts, slots in (("label", [action.label], action.slots),
+                                  ("examples", action.examples, action.slots),
+                                  ("narration", [action.narration], action.slots),
+                                  ("told", [told], {*action.slots, "name"})):
             for text in texts:
                 self.issues += [_issue(doc, (*here, key), "err.template", f"{message}.")
-                                for message in slot_issues(text or "", action.slots)]
+                                for message in slot_issues(text or "", slots)]
 
     def tables(self) -> dict[str, TacticTable]:
         """The tactics tables someone in the game can act by: the ruleset's, then its own."""

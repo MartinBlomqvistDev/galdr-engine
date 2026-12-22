@@ -561,6 +561,16 @@ class LiveContext:
         return self.number_start(ident, name) if kept is None \
             else self.number_within(ident, name, kept)
 
+    def number_now(self, ident: str, name: str) -> int | None:
+        """Someone's number as the session stands; None for one nobody keeps now.
+
+        Outside an encounter only a player character's lasting number is kept.
+        """
+        fight = self.state.mode
+        kept = ident in self.state.party and self.book.ruleset.numbers[name].lasting
+        there = kept or fight is not None and ident in fight.combatants
+        return self.number(ident, name) if there else None
+
     def number_start(self, ident: str, name: str) -> int:
         """What someone begins with of a number: what its file says, else the number's start."""
         spec, party = self.book.ruleset.numbers[name], self.book.compiled.party

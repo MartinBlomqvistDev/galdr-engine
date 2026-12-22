@@ -39,7 +39,7 @@ from galdr.core.nodes import NodeAction
 from galdr.core.state import Character, GameState
 from galdr.pkg.expressions import ACTION, OUTCOME, STATE
 from galdr.pkg.lang import normalize_phrase
-from galdr.pkg.schemas import Action, Effect, RuleAction, SceneFile, effect_name, nested
+from galdr.pkg.schemas import Action, Effect, SceneFile, effect_name, nested
 from galdr.rules.actors import party_actors
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import held_by
@@ -277,7 +277,7 @@ class PackageRules:
         if state.mode is not None:
             if ctx.speaker != state.mode.seat:
                 return []
-            return [self.mode_action(ctx, choice) for choice in runner.menu(ctx)]
+            return [runner.worded(ctx, choice) for choice in runner.menu(ctx)]
         offered = {
             action.id for action in self.scene(node.id).actions
             if ctx.holds(action.available_when, Frame(ACTION))
@@ -300,35 +300,9 @@ class PackageRules:
         if state.mode is None or self.speaker(seat) != state.mode.seat:
             return {}
         ctx, lang = self.context(state, node_id, speaker=state.mode.seat), self.book.lang
-        return {choice.id: (self.mode_action(ctx, choice), lang.text(
+        return {choice.id: (runner.worded(ctx, choice), lang.text(
                     "engine_lines.illegal", reason=lang.reason(choice.reason)))
                 for choice in runner.barred(ctx)}
-
-    def mode_action(self, ctx: LiveContext, choice: runner.Choice) -> NodeAction:
-        """A choice in an encounter, in its own words or, for the ruleset's, the language's."""
-        lang, items = self.book.lang, self.book.items
-        words = lang.action(choice.name) if isinstance(choice.action, RuleAction) \
-            else choice.action
-        slots, others = {}, {}
-        party, cast = self.book.compiled.party, self.book.compiled.cast.members
-        assert ctx.state.mode is not None
-        zones = self.book.zones(ctx.state.mode.id)
-        for name, held in choice.slots.items():
-            if (kind := choice.frame.kind(name)) in ("item", "zone"):
-                spec = items[held] if kind == "item" else zones[held]
-                slots[name], others[name] = spec.name, spec.spoken_aliases
-            else:
-                listed = party.pcs.get(held) if party is not None else None
-                slots[name] = ctx.field("actor", held, "name")
-                others[name] = (listed or cast[held]).spoken_aliases \
-                    if listed is not None or held in cast else []
-        ways = [slots, *({**slots, name: alias} for name, said in others.items() for alias in said)]
-        return NodeAction(
-            id=choice.id, label=lang.fill(words.label, slots),
-            description=lang.fill(words.narration, slots),
-            examples=list(dict.fromkeys(
-                lang.fill(example, way) for way in ways for example in words.examples)),
-        )
 
     def walk(self, state: GameState, node_id: str, line: str,
              offered: Collection[str] = ()) -> tuple[bool, str | None]:

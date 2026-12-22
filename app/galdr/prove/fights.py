@@ -252,9 +252,11 @@ def _pay(ctx: ChosenContext, action: EncounterAction) -> None:
 def _given_back(book: RuleBook, ident: str) -> set[str]:
     """The parts of a turn that something done in an encounter can give back.
 
-    The walk plays none of what is done, so it does not count these, nor the
-    game's own numbers, which a fight moves both ways. What the mode gives as
-    a turn begins is counted: that is the one turn a round.
+    The walk plays none of what is done, so it does not count these. What the
+    mode gives as a turn begins is counted: that is the one turn a round.
+    The game's own numbers are all among them. The walk does not follow what
+    one comes to, here or between encounters, and takes it to be enough for
+    whatever costs it; random play shows what can be paid for.
     """
     mode = book.ruleset.modes[book.encounter(ident).mode]
     given: set[str] = set(book.ruleset.numbers)
@@ -309,7 +311,7 @@ def burdened(ctx: ChosenContext, use: str, ability: str, roller: Roller) -> list
 
     The walk gives nobody a condition in an encounter, so what those that
     something there can give do to a check is tried here: what they take from
-    it, or that it fails.
+    it or add to it, or that it fails.
 
     Returns:
         The rollers who can get another tier than the one the walk knows; none
@@ -330,14 +332,21 @@ def burdened(ctx: ChosenContext, use: str, ability: str, roller: Roller) -> list
             levels = conditions[name].levels
             left += [*conditions[name].implies,
                      *([levels.at_max] if levels is not None and levels.at_max else [])]
-    most = sum(levels.d20_penalty * levels.max for name in given
-               if (levels := conditions[name].levels) is not None)
-    fails = any(one.gives == "failure" and one.seen == "by_self" and use in one.rolls
-                and (not one.abilities or ability in one.abilities)
-                for name in given for one in conditions[name].modifiers)
+    changes = [-levels.d20_penalty * levels.max for name in given
+               if (levels := conditions[name].levels) is not None]
+    fails = False
+    for spec in map(conditions.__getitem__, given):
+        for one in spec.modifiers:
+            if one.seen == "by_self" and use in one.rolls \
+                    and (not one.abilities or ability in one.abilities):
+                fails |= one.gives == "failure"
+                changes.append((one.amount or 0) * (spec.levels.max if spec.levels else 1))
+    lowest = sum(change for change in changes if change < 0)
+    highest = sum(change for change in changes if change > 0)
     # A die's width apart, they leave no tier between them out.
-    less = range(most, 0, -book.ruleset.checks.die)
-    return [*(roller.model_copy(update={"penalty": one}) for one in less),
+    die = book.ruleset.checks.die
+    return [*(roller.model_copy(update={"plus": roller.plus + change})
+              for change in (*range(lowest, 0, die), *range(highest, 0, -die))),
             *([roller.model_copy(update={"fails": True})] if fails else [])]
 
 

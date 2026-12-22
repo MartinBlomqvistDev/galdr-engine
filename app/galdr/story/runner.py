@@ -61,6 +61,7 @@ from dataclasses import dataclass
 from itertools import groupby
 from operator import itemgetter
 
+from galdr.core.nodes import NodeAction
 from galdr.core.state import CombatantState, EncounterState, GameState
 from galdr.expr.dice_grammar import Dice
 from galdr.expr.evaluator import Value
@@ -78,6 +79,7 @@ from galdr.pkg.expressions import (
 )
 from galdr.pkg.schemas import (
     EncounterAction,
+    GameRuleAction,
     ItemAction,
     ModeChoose,
     ModeSpec,
@@ -94,12 +96,14 @@ from galdr.rules.effects import (
     outcome_effects,
     report,
     set_number,
+    tell,
+    tell_so,
 )
 from galdr.rules.modes import START
 from galdr.rules.tactics import CHOICE, drawn, fitting, plan
 
 __all__ = ["CHARGES", "CHOICE", "TIMEOUT", "TURN_ORDER", "Choice", "act", "barred", "begin",
-           "leave", "left_by_exit", "lost", "menu", "stand"]
+           "leave", "left_by_exit", "lost", "menu", "stand", "worded"]
 
 # The exit an encounter leaves by when its rounds are spent; every mode has it.
 TIMEOUT = "timeout"
@@ -178,6 +182,41 @@ def menu(ctx: LiveContext) -> list[Choice]:
 def barred(ctx: LiveContext) -> list[Choice]:
     """What the player who is waited for could choose if it were possible now, with the reasons."""
     return [one for one in _awaited(ctx) if one.reason]
+
+
+def worded(ctx: LiveContext, choice: Choice) -> NodeAction:
+    """A choice in its own words or, for one of the ruleset's, the language package's."""
+    lang, words = ctx.book.lang, choice.action
+    if isinstance(words, RuleAction):
+        words = lang.action(choice.name)
+    slots, others = _slot_words(ctx, choice)
+    ways = [slots, *({**slots, name: alias} for name, said in others.items() for alias in said)]
+    return NodeAction(
+        id=choice.id, label=lang.fill(words.label, slots),
+        description=lang.fill(words.narration, slots),
+        examples=list(dict.fromkeys(
+            lang.fill(example, way) for way in ways for example in words.examples)),
+    )
+
+
+def _slot_words(ctx: LiveContext, choice: Choice) -> tuple[dict[str, Value], dict[str, list[str]]]:
+    """The name of what each of a choice's slots holds, and what else a player may call it."""
+    book, fight = ctx.book, ctx.state.mode
+    party, cast = book.compiled.party, book.compiled.cast.members
+    assert fight is not None
+    zones = book.zones(fight.id)
+    slots: dict[str, Value] = {}
+    others: dict[str, list[str]] = {}
+    for name, held in choice.slots.items():
+        if (kind := choice.frame.kind(name)) in ("item", "zone"):
+            spec = book.items[held] if kind == "item" else zones[held]
+            slots[name], others[name] = spec.name, spec.spoken_aliases
+        else:
+            listed = party.pcs.get(held) if party is not None else None
+            slots[name] = ctx.field("actor", held, "name")
+            others[name] = (listed or cast[held]).spoken_aliases \
+                if listed is not None or held in cast else []
+    return slots, others
 
 
 def _awaited(ctx: LiveContext) -> Iterator[Choice]:
@@ -395,9 +434,27 @@ def _left(ctx: LiveContext, part: str, item: str) -> int:
     return ctx.state.mode.combatants[actor].budget.get(part, 0)
 
 
+def _tell_of(ctx: LiveContext, actor: str, choice: Choice) -> None:
+    """Tell what someone no player plays does, when the words for it are the game's own.
+
+    What one of the ruleset's own actions does is told by what comes of it.
+    """
+    action = choice.action
+    if isinstance(action, RuleAction) \
+            and (not isinstance(action, GameRuleAction) or action.label is None):
+        return
+    slots, name = _slot_words(ctx, choice)[0], ctx.field("actor", actor, "name")
+    if isinstance(action, GameRuleAction) and action.told is not None:
+        tell_so(ctx, ctx.book.lang.fill(action.told, {**slots, "name": name}))
+    else:
+        tell(ctx, "does", name=name, action=ctx.book.lang.fill(action.label, slots))
+
+
 def _take(ctx: LiveContext, choice: Choice) -> CheckResult | None:
     """Pay for a choice, make its check if it has one, and run its effects."""
     actor = _acting(ctx)
+    if actor not in ctx.state.party:
+        _tell_of(ctx, actor, choice)
     assert ctx.state.mode is not None
     for part, cost in choice.action.cost.items():
         left = _left(ctx, part, choice.item) - cost

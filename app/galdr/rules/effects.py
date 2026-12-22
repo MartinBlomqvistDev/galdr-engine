@@ -150,7 +150,11 @@ def tell(ctx: LiveContext, key: str, **slots: Any) -> None:
     A name may be written as it stands inside a sentence, such as "the guard", so the
     fact's first letter is made a capital here.
     """
-    fact = ctx.book.lang.text(f"prompt.encounter.{key}", **slots)
+    tell_so(ctx, ctx.book.lang.text(f"prompt.encounter.{key}", **slots))
+
+
+def tell_so(ctx: LiveContext, fact: str) -> None:
+    """Give the narrator a fact from an encounter, as it is worded."""
     ctx.output.facts.append(fact[:1].upper() + fact[1:])
 
 
@@ -570,7 +574,7 @@ def _check(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     assert args is not None
     result = ctx.check(args, frame)
     if args.name is not None:
-        _report_attack(ctx, args, result, frame)
+        _report_roll(ctx, args, result, frame)
         return frame.bind((args.name, CHECK), {
             "success": result.success, "crit": result.crit, "natural": result.face,
             "total": result.total,
@@ -585,12 +589,20 @@ def _check(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     return frame
 
 
-def _report_attack(ctx: LiveContext, args: CheckArgs, result: CheckResult,
-                   frame: Frame) -> None:
-    """Report how an attack roll went; any other check is known by what it leads to."""
-    if ctx.book.ruleset.kind(args.use).versus != "ac":
+def _report_roll(ctx: LiveContext, args: CheckArgs, result: CheckResult, frame: Frame) -> None:
+    """Report how a roll in a rule went.
+
+    One without an ability, such as a death save, is known by what it leads to.
+    """
+    assert args.by is not None
+    kind = ctx.book.ruleset.kind(args.use)
+    if kind.versus != "ac":
+        if result.ability is not None:
+            what = "save" if kind.proficiency == "save" else "check"
+            tell(ctx, f"{what}_{'made' if result.success else 'failed'}",
+                 name=_name(ctx, _actor(ctx, args.by, frame)))
         return
-    assert args.by is not None and args.target is not None and args.weapon is not None
+    assert args.target is not None and args.weapon is not None
     kind = "attack_missed" if not result.success else \
         "attack_crit" if result.crit else "attack_hit"
     weapon = ctx.evaluate(args.weapon, frame, PARAM_TYPES["item"])

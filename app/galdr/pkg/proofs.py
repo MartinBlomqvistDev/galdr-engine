@@ -127,6 +127,8 @@ class _Checker:
         self.cast = cast
         self.players = players
         self.ruleset = ruleset
+        self.combatants = [one.id or one.ref for encounter in encounters.values()
+                           for one in encounter.combatants]
         self.in_encounters = self._choices(ruleset, encounters, items) \
             if ruleset is not None and encounters else []
         self.issues: list[PackageIssue] = []
@@ -137,8 +139,7 @@ class _Checker:
 
         Every id that can be written: which of them are on offer is known in play.
         """
-        there = [*self.actors, *(one.id or one.ref for encounter in encounters.values()
-                                 for one in encounter.combatants), *items,
+        there = [*self.actors, *self.combatants, *items,
                  *(zone for encounter in encounters.values() for zone in encounter.zones or ())]
         actions = [((name,), action.slots) for name, action in ruleset.actions.items()
                    if action.expand is None]
@@ -238,6 +239,12 @@ class _Checker:
             if expect.scene is not None:
                 self.scene(doc, (*at, "scene"), expect.scene)
             self.values(doc, (*at, "set"), expect.set)
+            for actor, held in expect.numbers.items():
+                self.known(doc, (*at, "numbers", actor), "the actor", actor,
+                           [*self.actors, *self.combatants])
+                for name in held:
+                    self.known(doc, (*at, "numbers", actor, name), "the number", name,
+                               list(self.ruleset.numbers) if self.ruleset is not None else [])
             for number, kind in enumerate(expect.guard_events or []):
                 self.known(doc, (*at, "guard_events", number), "the guard", kind,
                            [guard.value for guard in GuardKind])
