@@ -1515,6 +1515,43 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** nobody can attack, move or end an encounter early, so in play `fixture_ship`'s victory and defeat are never reached, and the report of `galdr prove` says so. The table is not told whose turn it is (9.5), and a player who speaks out of turn gets the scene's ordinary answer to unmatched input (9.6). A game cannot change the words of a mode's actions. The engine has no rest yet, so that a rest does not heal a cast member is tested as healing every player character. `surprised` stands in no step of the plan, and Fyrstationen needs it (9.7).
 
+## 2026-12-22: Attacks, damage, conditions and devices in an encounter
+
+**Why:** an encounter could be begun, but everyone in it could only pass. This part gives both sides something to do in one and gives the rules what an attack needs (plan 9.2).
+
+**Change, the ruleset `srd521`:**
+
+- `actions.yaml` has attack, attack to knock out, use a device, dodge and pass. An action has slots, a cost and effects, and the menu offers it once for every combination that is legal.
+- `rules/attack.yaml` and `rules/damage.yaml` hold the attack roll against the armour class, critical hits, immunity, resistance, vulnerability, massive damage and what happens at 0 hit points. `rules/turns.yaml` holds initiative, surprise and death saves.
+- `conditions.yaml` holds the ten conditions of decision 7 and four states of the rules' own: dead, stable, surrendered and dodging. A condition says what it does to a roll, what it brings with it and what ends it.
+- Four options for a game: `death_saves`, `massive_damage`, `nonlethal_melee` and `npc_death_at_zero`, where a creature that `yields` gives up and is out of the fight.
+- `tests/rules.yaml` runs the rules on made-up actors with forced dice, 77 cases, and `galdr test` plays them for every game that uses the ruleset.
+
+**Change, the engine:**
+
+- `galdr/rules/conditions.py` adds up what the conditions do to a roll. The engine holds no condition and no action by name.
+- `content/items.yaml` holds weapons and devices. A device can have charges, which are saved, and actions of its own. The `spoken_aliases` of an item, a player character or a cast member are understood as its name is.
+- An opponent with a weapon attacks someone on the other side, by a draw that the journal keeps. This stands in for the tactics tables.
+- `surprised` in an encounter's file says when a side is taken by surprise.
+- A role's proficiencies count in every check, in scenes too. They were read by the compiler and never by a roll.
+- The narrator is told what the rules decided, in words and without numbers, and `galdr play` prints the same after the turn. What opponents do when a trigger begins a fight is told after the scene's opening, and an exit's written lines come after what ended the fight.
+- A creature can have a name of its own in an encounter, and `galdr validate` warns when two have the same.
+
+**Change, `fixture_ship`:** Hanna has a boathook and a flask, and the customs men have batons. A beaten customs man gives up. The fight ended by victory 12 times, by defeat 57 times and by the round limit 94 times when the prover's personas played it 163 times.
+
+**Change, faults found when the part was reviewed:**
+
+- `galdr prove` could call a proof proven that did not hold, when an encounter's exit made a check while the fight's conditions still stood. The combatants are now gone before an exit's effects run.
+- `galdr prove` stopped with a traceback when an encounter's menu could not be worked out. It now reports the turn and the way there.
+- A second blow that was not meant to kill killed someone already knocked out.
+- A creature without a written proficiency bonus had the party's bonus instead of that of level 1.
+- `galdr validate` accepted `{{ slot.vem.name }}` in a device's words, a cost higher than there is to pay and a condition that ended itself. Each of them is now refused.
+- A device could set hit points above the maximum or below 0, which stopped the turn.
+
+**Checks:** 1,688 tests in 73 modules; 1,681 pass and 7 are skipped without the game files kept outside the repository, and all pass with them. 320 seeded evenings of CALLOUSED, half from the scenario file and half from the package, give the same words, rolls and states as before the part, and its compiled package has the same content hash. Nothing has been played with a model or read aloud.
+
+**Not yet:** nobody can move, keep a distance or act outside the turn (9.3), a creature does not choose whom to attack (9.4), and the table is not told whose turn it is (9.5). A player character at 0 hit points or dead can still act in the scenes after a fight. The 5 that surprise takes from a fixed initiative follows the plan and has not been checked against the SRD's text.
+
 ---
 
 ## Pending / Next
