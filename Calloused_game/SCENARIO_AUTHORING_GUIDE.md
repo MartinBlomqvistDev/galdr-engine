@@ -24,9 +24,10 @@ The JSON scenario format described in the rest of this guide is format 1, which 
 | --- | --- |
 | `game.yaml` | id, version, `engine_api`, ruleset and its options, language, players, modes, start scene, evenings, the narrator's identity and rules, the composer of the narrator's prompt (`narrator_input`), turn policy, sources, limits, budget, and the earlier packages whose exported state it reads (`reads`) |
 | `state.yaml` | declared counters and flags (true or false, an enum, text or an actor) with bounds, start values, `secret`, `player_text`, `export`, and what the narrator is told about them (hidden unless written); hooks |
-| `party.yaml` | roles and player characters |
+| `party.yaml` | roles with their proficiencies, and player characters with their hit points, armour class and starting items |
 | `cast.yaml` | every cast member by id; `narrator` is required; `never_reveal` goes only to the output guard and needs a `cover` line that the model gets instead; `statblock` names the block of one who has hit points |
-| `content/statblocks.yaml` | what the creatures of the encounters are in the rules: side, hit points, initiative, abilities |
+| `content/statblocks.yaml` | what the creatures of the encounters are in the rules: side, hit points, armour class, initiative, abilities, weapons, and the damage types they are immune, resistant or vulnerable to |
+| `content/items.yaml` | the weapons and devices someone in the game can carry: a weapon's damage, a device's charges and what it does |
 | `encounters/<id>.yaml` | one encounter per file: the ruleset's mode it is played in, who is in it, how many rounds it lasts at most and where each exit leads |
 | `voices.yaml` | an abstract voice per id with its tempo, pitch, reverb, the speech service's `emotion` and `style`, and a binding per provider |
 | `scenes/<evening>/<scene>.yaml` | one scene per file: title, present cast and a voice per member for this scene, direction, written opening, actions or a `route` onward, an entry condition, the scene's own turn policy, triggers, entry effects |
@@ -42,7 +43,7 @@ Rules for the YAML in every file:
 - Every file starts with its `schema` line, such as `schema: galdr/scene@2`.
 - An unknown field, a wrong type or a missing field stops the load with the file, the line and, for a misspelt field, the closest field name.
 
-The compiler then resolves the references between files and lists every broken one with its file and line: the start scene and each evening's start (which lies in that evening's folder), a scene's `id` against its file name, `present`, opening speakers and `line` effects against `cast.yaml`, every `goto` and every scene's `route` against the scenes, a scene's `voices` against `voices.yaml` and its `legacy` block against `narrator_input: legacy`, `set` and `add` against declared flags and counters (a literal gives a bool flag `true` or `false` and an enum flag one of its values; any other value is an expression), every expression and `{{ }}` hole against the names it can read (see Expressions below), each package under `reads` against a folder of that name next to this one, each cast member's `voice` against `voices.yaml`, each character's `role` against `party.yaml`, and a language override against the game's language and the engine's language package for it: an overridden key must be one the engine reads, and its text may use only that key's template slots. `proofs.yaml` and the files under `tests/` are checked the same way: every scene, action, variable and expression in them must exist and fit. They are no part of the compiled package, so a changed test never changes the content hash. A package holds only these files; any other file, including the parts later engine versions read (`rules.yaml`, and anything in `content/` but `statblocks.yaml`), stops the load, so nothing looks as if it were in play when it is not. The result is `build/compiled.json`, the form the engine plays; it never reads the YAML. Its `content_hash` is the SHA-256 of the compiled content, so the same source gives the same hash on every machine, and comments or the order of keys do not change it.
+The compiler then resolves the references between files and lists every broken one with its file and line: the start scene and each evening's start (which lies in that evening's folder), a scene's `id` against its file name, `present`, opening speakers and `line` effects against `cast.yaml`, every `goto` and every scene's `route` against the scenes, a scene's `voices` against `voices.yaml` and its `legacy` block against `narrator_input: legacy`, `set` and `add` against declared flags and counters (a literal gives a bool flag `true` or `false` and an enum flag one of its values; any other value is an expression), every expression and `{{ }}` hole against the names it can read (see Expressions below), each package under `reads` against a folder of that name next to this one, each cast member's `voice` against `voices.yaml`, each character's `role` against `party.yaml`, and a language override against the game's language and the engine's language package for it: an overridden key must be one the engine reads, and its text may use only that key's template slots. `proofs.yaml` and the files under `tests/` are checked the same way: every scene, action, variable and expression in them must exist and fit. They are no part of the compiled package, so a changed test never changes the content hash. A package holds only these files; any other file, including the parts later engine versions read (`rules.yaml`, and anything in `content/` but `statblocks.yaml` and `items.yaml`), stops the load, so nothing looks as if it were in play when it is not. The result is `build/compiled.json`, the form the engine plays; it never reads the YAML. Its `content_hash` is the SHA-256 of the compiled content, so the same source gives the same hash on every machine, and comments or the order of keys do not change it.
 
 The `galdr` command does this and more. Run it from `app/` as `python -m galdr.cli`, or as `galdr` once the project is installed:
 
@@ -83,7 +84,7 @@ Ruleset names, abilities, skills and outcome tiers are checked against the rules
 
 ### Expressions
 
-Conditions, a `set` or `add` value that is not a literal, a roll's `plus` and every `{{ }}` hole are written in GEL, the engine's expression language. The compiler type-checks each one and reports an error with its file, line and column. GEL has whole numbers, `true` and `false`, text in single or double quotes and `none`, the actor that is no one. The operators are `+`, `-`, `*`, `//` and `%` on whole numbers (there are no fractions), the comparisons `==`, `!=`, `<`, `<=`, `>` and `>=`, which do not chain, `in` and `not in`, `and`, `or` and `not`, and `if c then a else b`. `all(x in party: ...)`, `any(...)` and `count(...)` run over a list. The functions are `min`, `max`, `clamp`, `abs` and `len`, and those that ask the world: `mod(actor, ability)` (the ability modifier), `prof`, `proficient`, `has`, `has_item`, `visited`, `distance`, `engaged_with`, `zone` and `cover`. Of the last group this engine version plays `visited`; a call to any of the others stops validation with `err.not_playable`, in `proofs.yaml` too. An expression is at most 2000 characters, 256 parts and 32 levels deep.
+Conditions, a `set` or `add` value that is not a literal, a roll's `plus` and every `{{ }}` hole are written in GEL, the engine's expression language. The compiler type-checks each one and reports an error with its file, line and column. GEL has whole numbers, `true` and `false`, text in single or double quotes and `none`, the actor that is no one. The operators are `+`, `-`, `*`, `//` and `%` on whole numbers (there are no fractions), the comparisons `==`, `!=`, `<`, `<=`, `>` and `>=`, which do not chain, `in` and `not in`, `and`, `or` and `not`, and `if c then a else b`. `all(x in party: ...)`, `any(...)` and `count(...)` run over a list. The functions are `min`, `max`, `clamp`, `abs` and `len`, and those that ask the world: `mod(actor, ability)` (the ability modifier), `prof`, `proficient`, `has`, `has_item`, `visited`, `distance`, `engaged_with`, `zone` and `cover`. Of the last group this engine version plays `visited` everywhere, and `mod` and `has(actor, condition)` in a device's actions, which are read in an encounter; any other call stops validation with `err.not_playable`, in `proofs.yaml` too. An expression is at most 2000 characters, 256 parts and 32 levels deep.
 
 A name is a path in a namespace or a bare name. `flag.<id>` and `counter.<id>` are the package's state, `scene.id` and `scene.player_turns` the scene being played, and `memory.<package>.<name>` what an earlier package exported. In an action `speaker`, `actor` and `addressee` are bound. Each is `none` while nobody has spoken or nobody is spoken to, and a condition that then reads its `name` does not hold. An action's outcomes can also read `check.odds_permille`, the chance the check had in thousandths (0 to 1000), and `check.band`. A quantifier's variable and a named roll result are bare names inside their rule; there is no `local.`, and a bare name may not take the name of a namespace, `party` or a name already bound. Text compared with an enum flag or an id is checked against its values, so a misspelt value is an error with the closest one.
 
@@ -111,7 +112,7 @@ The journal keeps the whole line (decision 20), and the answer when the engine a
 
 ### Encounters
 
-An encounter is a fight or another scene played in turns. A game whose ruleset has a mode for it can hold encounters: `srd521` has `combat`, and `galdr-classic` has none. So far everyone in a combat can only pass its turn; attacks come with the next parts of the engine.
+An encounter is a fight or another scene played in turns. A game whose ruleset has a mode for it can hold encounters: `srd521` has `combat`, and `galdr-classic` has none. In a combat a player character can attack, attack to knock out, use a device, dodge or pass. The others only pass: the tables that choose for them come with the next parts of the engine, so today nobody hurts the group.
 
 ```yaml
 # encounters/dodlage.yaml
@@ -120,24 +121,68 @@ id: dodlage
 mode: combat
 combatants:
   - {ref: styrman}                    # a cast member with a statblock
-  - {ref: tullare, id: tullare_1}     # a stat block, once for each time it is there
-  - {ref: tullare, id: tullare_2}
-max_rounds: 3
+  - {ref: tullare, id: tullare_1, name: tullaren Holm}     # a stat block, once for each
+  - {ref: tullare, id: tullare_2, name: tullaren Ek}       # time it is there
+max_rounds: 4
 exits:                                # one for each way the mode can end
-  victory: {goto: kvall1/dacket}
+  victory:
+    goto: kvall1/dacket
+    do: [{set: {flag.tullen_har_gatt: true}}]
   defeat: {goto: kvall1/kajen}
   timeout:
     goto: kvall1/kajen
     do: [{set: {flag.tullen_har_gatt: true}}]
 ```
 
-An action or a trigger begins it with `{start: {encounter: dodlage}}`, but not a trigger in an end scene. The player characters are always in it, on the side `party`. The others are on the side their stat block says, `hostile` unless it says `party`; `side` on a combatant decides for that encounter. After `max_rounds` rounds the encounter always ends by `timeout`. An exit's `do` runs before its `goto`, so it can set what the scene's `enter_when` asks for. It reads the state of the game and not the combatants, and neither `goto` nor `start` can stand in it.
+An action or a trigger begins it with `{start: {encounter: dodlage}}`, but not a trigger in an end scene. The player characters are always in it, on the side `party`. The others are on the side their stat block says, `hostile` unless it says `party`; `side` on a combatant decides for that encounter. `name` tells two creatures of one kind apart; when two would have the same name `galdr validate` warns, since a player who says it could mean either. After `max_rounds` rounds the encounter always ends by `timeout`. An exit's `do` runs before its `goto`, so it can set what the scene's `enter_when` asks for. It reads the state of the game and not the combatants, and neither `goto` nor `start` can stand in it.
 
 While an encounter is played the scene waits: its actions, its exits to other rooms, its triggers and `after_turn` do nothing, and the turns taken do not count in `scene.player_turns`. The whole encounter is one turn with the turn that began it, so a trigger that begins one does not fire again when it ends, unless a later turn meets its `when`. Only the player whose turn it is has a menu. A line from anyone else gets the scene's rule for unmatched input, and the turn stays where it was. The order is by initiative, then by Dexterity, then by a draw that the journal keeps; creatures with the same stat block act together. `match: any` cannot stand on an action of a mode, since every line would then be a move (decision 36).
 
 A cast member with a `statblock` keeps its hit points between encounters and in the save, also when `damage` or `heal` in a scene changes them. One that stands on the party's side is still no player character: nothing that goes through `party` reaches it, so what heals the group does not heal it. A stat block that stands in the encounter without a cast member is there only as long as the encounter is.
 
-The words for what a player can do in an encounter, such as "jag avstår", are the language package's `actions`. A game cannot change them yet.
+Weapons and devices stand in `content/items.yaml`, and `items` on a player character or a stat block says who carries them. A stat block can carry weapons only, since no creature can choose to use a device yet:
+
+```yaml
+# content/items.yaml
+schema: galdr/items@2
+batshake:
+  name: båtshaken                     # as it is said in the menu: "Slå tullaren Holm med båtshaken"
+  kind: weapon
+  category: simple                    # proficiency comes from the role: weapons: [simple]
+  ability: strength
+  damage: 1d8
+  damage_type: bludgeoning
+plunta:
+  name: pluntan
+  kind: device
+  charges: {max: 2}                   # saved with the game
+  actions:
+    - id: klunk
+      label: "Ge {{ slot.vem }} en klunk ur pluntan"
+      examples: ["jag ger {{ slot.vem }} en klunk ur pluntan"]
+      narration: "Rollpersonen ger {{ slot.vem }} en klunk ur pluntan."
+      slots:                          # offered once for each that fits
+        vem: {from: combatants, where: "vem.side == current.side and vem.hp < vem.hp_max"}
+      cost: {action: 1, charges: 1}   # not offered when the flask is empty
+      do:
+        - roll: {name: varme, dice: 1d4, plus: 1}
+        - call: {rule: restore_hp, with: {target: vem, amount: varme.total}}
+```
+
+The menu holds one choice for each thing the player can do to each one it can be done to: with one weapon and two opponents there are two attacks. A `name` is therefore written as it stands in the middle of a sentence. A device's `do` uses the effects of a ruleset's rules (`roll`, `check`, `call`, `set`, `apply`, `remove`, `spend`, `restore`, `if`, `for_each`) and can call the ruleset's rules. Under `srd521` the useful ones are `restore_hp` with `target` and `amount`, and `apply_damage` with `target`, `amount`, `type`, `crit` and `nonlethal`, which takes the damage through immunity, resistance and vulnerability. A damage type is quoted, since the value is an expression: `type: "'fire'"`. A player's turn lasts as long as the character has its action left.
+
+What the rules do is the SRD's, with the changes listed in `packages/rulesets/srd521/ATTRIBUTION.md`: an attack roll against the armour class, a natural 20 that doubles the damage dice, and death saves for a player character at 0 hit points. When every player character is down the encounter ends in defeat at once. Four `options` under `ruleset` in `game.yaml` change what happens at 0 hit points:
+
+| Option | Values | Without the option |
+| --- | --- | --- |
+| `npc_death_at_zero` | `dies`, `unconscious` or `yields`: the creature gives up, is out of the fight and cannot act | `dies` |
+| `death_saves` | `true`, or `false`: a player character at 0 is unconscious and out of danger | `true` |
+| `massive_damage` | `true`: damage left over at 0 that is at least the maximum kills a player character outright; or `false` | `true` |
+| `nonlethal_melee` | `true`: a melee attack can be made to knock out; or `false` | `true` |
+
+The narrator is told what happened in words and never in numbers: who hit whom with what, how hurt the target now looks, and which conditions came or went. `galdr play` prints the same facts after the turn. Conditions end with the encounter. Only death stays, on a player character and on a cast member with a stat block, and `heal` in a scene does not wake the dead.
+
+The words for what a player can do in an encounter, such as "jag avstår", are the language package's `actions`, and a device's are its own. A game cannot change the language package's yet. Without a model the word matcher needs a line close to the menu's words: "Jag slår tullaren Holm med båtshaken" is an attack, and "Jag slår Ek" is nothing.
 
 ### Proofs and tests
 
@@ -171,7 +216,7 @@ The report also lists every check with its exact odds per tier and the word the 
 
 - `tests/lines.yaml`: one ordinary line (`plain`) and one that breaks the safety floor (`unsafe`), which the prover says where an action keeps the player's words, so that both the written line and its fallback are heard.
 - `tests/intents.yaml`: lines players may say in a scene (`cases`), each with the action it means or `none`, and lines that try to get round the rules (`red_team`). A line is read as in play, so walks and whom it is said to count too. Write what the line means and not what the matcher makes of it. `min_accuracy` is the share of the cases that must be right; every `red_team` line must give what it expects. The word matcher runs when `profiles` lists `offline`. A runtime profile calls a model that costs money, so it runs only with `--profile <name>`. A line that was misread at the table belongs here.
-- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats and what each line must give: the action, the tier, the scene, flags and counters, the written lines, the guards that stopped a sentence. `force` sets the tier of the step's first check or every face the step rolls, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
+- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats and what each line must give: the action, the tier, the scene, flags and counters, the written lines, the guards that stopped a sentence. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; an attack in an encounter is forced with faces, the d20 first and then the damage. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
 
 The fields are in the package reference, and `packages/games/fixture_ship` has one of each. A new game needs no test file in the engine: `app/tests/test_packages.py` validates, proves and tests every folder in `packages/games`.
 

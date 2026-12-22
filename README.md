@@ -8,7 +8,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - The repository ships the prologue of CALLOUSED, a voice-only RPG in English with 19 nodes, in both formats: `app/scenarios/calloused_prologue.json` and `packages/games/calloused`. `galdr migrate` wrote the package from the scenario file. The engine sends the narrator the same prompts, byte for byte, from the package as from the scenario file. The repository also ships `packages/games/fixture_ship`, a small Swedish package with five scenes and two ends.
 - Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional, or the console with no keys), the text runner `galdr play`, which needs no API keys, and a local FastAPI server with REST, WebSocket and a browser client. `galdr play` takes a package or a scenario file. The voice loop and the server load scenario files only.
 - A package's own rules decide each turn. A state store with one write gate keeps every declared flag and counter to its type and bounds, and an effect interpreter runs the effects. Conditions, computed values and template holes are written in GEL, the engine's expression language. Anything in a package that the engine cannot play yet stops the load. Each refusal names the file it is in; a refusal inside an action also names the action.
-- A game can hold encounters, played in turns by a mode of its ruleset: initiative order, rounds, exits with effects and the way back into the scenes. In this version everyone in one can only pass, so it ends when its rounds are up; attacks come next.
+- A game can hold encounters, played in turns by a mode of its ruleset: initiative order, rounds, exits with effects and the way back into the scenes. Under `srd521` a player character can attack, attack to knock out, use a device with charges, dodge or pass. The rules hold attack rolls against armour class, critical hits, damage with immunity, resistance and vulnerability, death saves and conditions. The opponents can only pass so far; the tables that choose for them come next.
 - Turns can be written to a JSONL journal, one line per turn. A journal replays to the same state from the session's dice seed. `galdr mask` copies a journal without the players' words, and `galdr replay` checks a journal against the game, masked or not.
 - `galdr prove` checks a package before anyone plays it. It plays every action, walk and unmatched line in every state the group can reach, with every tier a check can give, and judges what the package's `proofs.yaml` says must hold. Four personas play whole evenings with seeded dice, and a run that fails is written as a journal that replays to the same failure. `galdr test` plays the package's own playthroughs and scores the lines players may say. Neither calls a model unless a profile is named.
 - Deterministic output guards check each generated sentence before it is spoken.
@@ -107,6 +107,7 @@ app/
 │   ├── rules/
 │   │   ├── rulesets.py            # Ruleset packages loaded: abilities, check kinds, tiers, odds bands
 │   │   ├── modes.py               # A ruleset's modes, rules and actions checked: no loop without a stop
+│   │   ├── conditions.py          # Conditions: who has which, what they do to a roll, when they end
 │   │   ├── checks.py              # resolve_check: a check under the game's ruleset, with its odds
 │   │   ├── rng.py                 # The random number port: keyed, stream and forced dice
 │   │   ├── actors.py              # The party, the creatures with stat blocks and an effect's target
@@ -180,7 +181,7 @@ config/
 packages/
 ├── lang/en-GB, lang/sv-SE         # Engine language packages
 ├── rulesets/galdr-classic         # The skill check format 1 has always rolled, as data
-├── rulesets/srd521                # The checks and the combat turns of the SRD 5.2.1, with its attribution
+├── rulesets/srd521                # The checks and the combat rules of the SRD 5.2.1, with its attribution
 └── games/
     ├── calloused                  # CALLOUSED prologue as a package, written by galdr migrate
     │   └── lang                   # CALLOUSED's language override (speech recognition stays en-US)
