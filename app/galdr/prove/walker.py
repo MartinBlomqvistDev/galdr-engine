@@ -24,21 +24,25 @@ from typing import Any
 
 from galdr.core.state import GameState
 from galdr.pkg.compiler import CheckedPackage
-from galdr.pkg.expressions import STATE
 from galdr.pkg.proofs import seat_actors
-from galdr.pkg.schemas import Action, nested
 from galdr.prove.reads import TURNS, Reads, reads
-from galdr.prove.table import Move, Position, ProofEngine, Told, Turn, every, quiet
+from galdr.prove.table import (
+    Invariant,
+    Move,
+    Position,
+    ProofEngine,
+    Told,
+    Turn,
+    every,
+    invariants,
+    player_lines,
+    quiet,
+)
 from galdr.regi.guards import GuardKind
 from galdr.rules.checks import TierOdds
-from galdr.rules.context import Frame
 from galdr.rules.store import UNSET, VISIT_PREFIX, WEIGHT_PREFIX
 
 __all__ = ["Edge", "Limits", "Met", "Place", "Step", "Walk", "walk"]
-
-# A line that breaks no guard and one that breaks the safety floor come from
-# tests/lines.yaml; without it an action that keeps a line is said with this.
-_NO_LINES = "…"
 
 
 @dataclass(frozen=True)
@@ -144,9 +148,8 @@ class Walk:
         lines: The written lines said, by scene and the line as written:
             ``words`` with a player's words in it, ``said`` without, which
             for a line that inserts them is its fallback.
-        broken: The proofs that did not hold: ``never`` and ``at`` by their
-            expression's place in ``proofs.yaml``, a variable the prompt
-            depends on by its name.
+        broken: The ``never`` and ``at`` of ``proofs.yaml`` that did not hold.
+        leaked: The variables the narrator's prompt depends on and must not.
         failed: The turns that stopped with an error, by scene and message.
         looped: The trigger chains the engine had to stop, by the chain.
         routed: The scenes a route went round in.
@@ -171,7 +174,8 @@ class Walk:
     given: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     odds: dict[tuple[str, str, str, int], dict[int, list[TierOdds]]] = field(default_factory=dict)
     lines: dict[tuple[str, str], set[str]] = field(default_factory=dict)
-    broken: dict[tuple[Any, ...], Met] = field(default_factory=dict)
+    broken: dict[Invariant, Met] = field(default_factory=dict)
+    leaked: dict[str, Met] = field(default_factory=dict)
     failed: dict[tuple[str, str], Met] = field(default_factory=dict)
     looped: dict[str, Met] = field(default_factory=dict)
     routed: dict[str, Met] = field(default_factory=dict)
@@ -209,12 +213,6 @@ class Walk:
         return steps[::-1]
 
 
-def keeps_line(action: Action) -> bool:
-    """Whether an action keeps the player's words."""
-    listed = [action.do, *action.outcomes.values()]
-    return any(effect.keep_line is not None for effects in listed for effect in nested(effects))
-
-
 def _is_weight(path: str) -> bool:
     return path.startswith(f"counter.{WEIGHT_PREFIX}")
 
@@ -233,10 +231,8 @@ class _Walker:
         self.rules.odds_read = self.reads.odds
         seats = seat_actors(self.package.party)
         self.walk = Walk(self.reads, limits, seats if self.reads.speaker else seats[:1])
-        lines = checked.checks.lines
-        self.texts = [lines.plain, lines.unsafe] if lines is not None else [_NO_LINES]
-        self.never: list[tuple[tuple[Any, ...], str]] = []
-        self.at: dict[str, tuple[tuple[Any, ...], str]] = {}
+        self.texts = player_lines(checked)
+        self.invariants = invariants(checked, self.rules.node_ids)
         proofs = checked.checks.proofs
         self.hidden: list[str] = [
             *(f"flag.{name}" for name, flag in self.package.state.flags.items() if flag.secret),
@@ -244,9 +240,6 @@ class _Walker:
               if counter.secret),
         ]
         if proofs is not None:
-            self.never = [(("never", i), source) for i, source in enumerate(proofs.never)]
-            self.at = {self.rules.node_ids[ref]: (("at", ref), source)
-                       for ref, source in proofs.at.items()}
             self.hidden += [ref for ref in proofs.prompt_independent_of
                             if ref not in self.hidden]
         self.measured = [path for path in self.store.names() if path.startswith("counter.")
@@ -287,32 +280,23 @@ class _Walker:
     def _moves(self, index: int, position: Position) -> list[Move]:
         """Every input that can change something here, seat by seat."""
         node = position.state.current_node_id
-        scene = self.rules.scene(node)
-        present = list(self.rules.addressees(node))
-        actions = {action.id: action for action in scene.actions}
+        present = self.rules.addressees(node) if self.reads.addressee else []
         moves: dict[Move, None] = {}
         for seat in self.walk.seats:
-            for member in ["", *present] if self.reads.addressee else [""]:
+            for member in ["", *present]:
                 menu = self.engine.menu(position, seat, member)
-                self._look_at_menu(index, seat, menu, actions)
-                for name in menu:
-                    action = actions[name]
-                    texts = self.texts if keeps_line(action) else [""]
-                    members = [m for m in action.addressees if m in present] \
-                        if action.addressees else [member]
-                    for text, to in product(texts, members):
-                        moves[Move("act", seat, action=name, text=text, addressee=to)] = None
-                moves[Move("line", seat, addressee=member)] = None
-            for to in sorted(self.rules.ways_out(node)):
-                moves[Move("walk", seat, to=to)] = None
+                self._look_at_menu(index, seat, menu)
+                moves.update(dict.fromkeys(
+                    self.engine.moves(node, menu, seat, member, self.texts)))
         return list(moves)
 
-    def _look_at_menu(self, index: int, seat: str, menu: list[str],
-                      actions: dict[str, Action]) -> None:
+    def _look_at_menu(self, index: int, seat: str, menu: list[str]) -> None:
         """Note a ``match: any`` that shares the menu and has no examples (decision 36)."""
         if len(menu) < 2:
             return
-        ref = self.rules.scene_refs[self.walk.places[index].node]
+        node = self.walk.places[index].node
+        ref = self.rules.scene_refs[node]
+        actions = {action.id: action for action in self.rules.scene(node).actions}
         for name in menu:
             if actions[name].match == "any" and not actions[name].examples:
                 others = ", ".join(other for other in menu if other != name)
@@ -423,17 +407,9 @@ class _Walker:
 
     def _hold(self, state: GameState, met: Met) -> None:
         """Check every ``never``, and the ``at`` of the scene the group stands in."""
-        due = [proof for proof in self.never if proof[0] not in self.walk.broken]
-        here = self.at.get(state.current_node_id)
-        if here is not None and here[0] not in self.walk.broken:
-            due.append(here)
-        if not due:
-            return
-        ctx = self.rules.context(state, state.current_node_id)
-        self.rules.contexts.pop()  # it is none of the turn's
-        for name, source in due:
-            if ctx.holds(source, Frame(STATE)) == (name[0] == "never"):
-                self.walk.broken[name] = met
+        due = [one for one in self.invariants if one not in self.walk.broken]
+        for one in self.engine.breaks(state, due):
+            self.walk.broken[one] = met
 
     # States
 
@@ -489,7 +465,7 @@ class _Walker:
 
     def _ask_the_prompt(self, state: GameState, index: int) -> None:
         """Compose the narrator's request with each hidden variable at each other value."""
-        due = [path for path in self.hidden if ("prompt", path) not in self.walk.broken]
+        due = [path for path in self.hidden if path not in self.walk.leaked]
         for path, seat in product(due, self.walk.seats):
             real = self.engine.prompt(state, seat)
             actor = self.rules.speaker(seat) if _is_weight(path) else None
@@ -497,8 +473,8 @@ class _Walker:
             for value in self._other_values(path, self.store.read(state, path, actor)):
                 self.store.write(copy, path, value, actor)
                 if self.engine.prompt(copy, seat) != real:
-                    self.walk.broken.setdefault(
-                        ("prompt", path), Met(index, note=f"another request when it is {value!r}"))
+                    self.walk.leaked.setdefault(
+                        path, Met(index, note=f"another request when it is {value!r}"))
                     break
 
     def _other_values(self, path: str, value: Any) -> list[Any]:

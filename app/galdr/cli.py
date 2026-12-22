@@ -20,9 +20,10 @@ project is installed:
 there is any; otherwise it prints the package id and its content hash,
 after any lint warnings (``galdr.pkg.lint``), which stop nothing.
 ``prove`` walks every way a package can be played with the real rules and no
-model, judges its ``proofs.yaml`` and reports what can go wrong
-(``galdr.prove``); it exits with 1 unless every proof is proven and nothing
-is an error.
+model, judges its ``proofs.yaml``, lets a few personas play it at random and
+reports what can go wrong (``galdr.prove``); it exits with 1 unless every
+proof is proven, nothing is an error and no run failed. A failed run is
+written to ``build/failed/`` in the package, and ``--replay`` plays it again.
 ``migrate`` writes a format 1 scenario as a package, then compiles it and
 checks that the engine can play it; it lists every part it does not take.
 ``play`` is the text runner (``galdr.runtime.text_runner``). ``cost``
@@ -47,6 +48,7 @@ from typing import TextIO
 
 from galdr.config import SettingsError
 from galdr.pkg.compiler import (
+    CheckedPackage,
     CompiledPackage,
     compile_package,
     validate_lang_pack,
@@ -57,6 +59,8 @@ from galdr.pkg.lint import lint
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.migrate_v1 import migrate, write_package
 from galdr.pkg.schemas import FILE_SCHEMAS, field_reference
+from galdr.prove.random_walker import play_at_random
+from galdr.prove.random_walker import replay as replay_run
 from galdr.prove.report import render, report
 from galdr.prove.table import ProofEngine, open_table
 from galdr.prove.walker import Limits, walk
@@ -137,11 +141,38 @@ def _prove(args: argparse.Namespace) -> int:
     except PackageError as exc:
         return _issues(exc.issues, "nothing was proved.")
     engine = ProofEngine(game)
+    if args.replay is not None:
+        return _replay_run(checked, engine, args.replay)
     seen = walk(checked, engine, Limits(states=args.states, turns=args.turns), lambda done, known: (
         _write(sys.stderr, f"{done} states played, {known} known\n")))
-    found = report(checked, engine, seen)
+    played = play_at_random(
+        checked, engine, seed=args.seed, runs=args.runs,
+        journals=args.path.expanduser().resolve() / "build" / "failed") if args.runs else None
+    found = report(checked, engine, seen, played)
     _write(sys.stdout, render(found))
     return 0 if found.ok else 1
+
+
+def _replay_run(checked: CheckedPackage, engine: ProofEngine, path: Path) -> int:
+    """Play a failed run's journal again and say what it comes to."""
+    if not path.is_file():
+        _write(sys.stderr, f"no journal at {path}\n")
+        return 2
+    try:
+        records = read_journal(path)
+        failure = replay_run(checked, engine, records)
+    except ReplayMismatch as exc:
+        _write(sys.stdout, f"differs at {exc}\n")
+        return 1
+    except ValueError as exc:
+        _write(sys.stderr, f"{path.name} is not the journal of a run: {exc}\n")
+        return 2
+    if failure is None:
+        _write(sys.stdout, f"{len(records)} turns replayed the same, and nothing fails\n")
+        return 0
+    _write(sys.stdout, f"FAILED {failure.code} in {failure.scene}: {failure.message}, at turn "
+                       f"{len(records) - 1}\n")
+    return 1
 
 
 def _schema(args: argparse.Namespace) -> int:
@@ -460,6 +491,17 @@ def build_parser() -> argparse.ArgumentParser:
     prove_.add_argument(
         "--turns", type=_positive, default=Limits.turns,
         help=f"the most turns on a way (default: {Limits.turns})",
+    )
+    prove_.add_argument(
+        "--runs", type=int, default=100,
+        help="how many evenings each persona plays at random; 0 plays none (default: 100)",
+    )
+    prove_.add_argument(
+        "--seed", type=int, default=0, help="the seed of the random evenings (default: 0)"
+    )
+    prove_.add_argument(
+        "--replay", type=Path, default=None, metavar="JOURNAL",
+        help="play a failed run's journal again instead, and say what it comes to",
     )
     prove_.set_defaults(run=_prove)
 

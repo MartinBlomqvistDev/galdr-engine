@@ -24,4 +24,4 @@ def test_the_package_compiles(path):
 
 @pytest.mark.parametrize("path", PACKAGES, ids=lambda path: path.name)
 def test_the_package_is_proved(path, capsys):
-    assert main(["prove", str(path)]) == 0, capsys.readouterr().out
+    assert main(["prove", str(path), "--runs", "10"]) == 0, capsys.readouterr().out

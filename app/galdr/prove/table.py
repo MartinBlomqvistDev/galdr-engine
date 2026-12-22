@@ -14,26 +14,31 @@ is called; ``Turn`` keeps what the turn decided and what was left to say.
 tier of each check, and one per total of each other roll. A roll with more
 than ``MOST_TOTALS`` totals is played at its lowest and its highest only, and
 is named in ``Branch.spans``.
+
+An ``Invariant`` is a condition of ``proofs.yaml`` that must hold, or never
+hold, whenever a scene has been entered and after every turn. Both walkers
+ask ``ProofEngine.breaks`` which ones a session breaks.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Coroutine, Iterator, Sequence
+from collections.abc import Callable, Coroutine, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from galdr.core.engine import GaldrEngine, Telling, _Beat
+from galdr.core.engine import GaldrEngine, Telling, _Beat, _Pending
 from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, InputKind, TurnResolution, TurnResult
 from galdr.expr.dice_grammar import Dice
 from galdr.pkg.compiler import CheckedPackage, load_package
+from galdr.pkg.expressions import STATE
 from galdr.pkg.game import PackageGame, scene_view
-from galdr.pkg.schemas import Check, CheckArgs
+from galdr.pkg.schemas import Action, Check, CheckArgs, nested
 from galdr.rules.checks import CheckResult, TierOdds, resolve_check, tier_odds
 from galdr.rules.context import Frame, LiveContext
 from galdr.rules.effects import run
@@ -43,13 +48,75 @@ from galdr.services.interfaces import LLMService
 from galdr.services.mock_service import MockAIService
 from galdr.story.seats import Seats
 
-__all__ = ["MOST_TOTALS", "Branch", "Chooser", "Move", "Position", "ProofEngine", "Turn",
-           "every", "open_table", "quiet"]
+__all__ = [
+    "MOST_TOTALS",
+    "Branch",
+    "Chooser",
+    "Invariant",
+    "Move",
+    "Position",
+    "ProofEngine",
+    "Turn",
+    "every",
+    "invariants",
+    "keeps_line",
+    "open_table",
+    "player_lines",
+    "quiet",
+]
 
 # A roll is played at each of its totals up to this many, else at its ends.
 MOST_TOTALS = 100
 # What a player says who means nothing the scene can do.
 NOTHING = "…"
+
+
+@dataclass(frozen=True)
+class Invariant:
+    """A condition of ``proofs.yaml`` that is checked in every state.
+
+    Attributes:
+        kind: ``never``, or ``at`` for one that must hold in a scene.
+        what: What the report calls it.
+        source: The expression.
+        node: The scene's node, for ``at``.
+    """
+
+    kind: str
+    what: str
+    source: str
+    node: str = ""
+
+
+def invariants(checked: CheckedPackage, node_ids: Mapping[str, str]) -> list[Invariant]:
+    """The ``never`` and ``at`` conditions of a package, in the file's order.
+
+    Args:
+        checked: The package with its proofs.
+        node_ids: The engine's node for each scene.
+    """
+    proofs = checked.checks.proofs
+    if proofs is None:
+        return []
+    return [*(Invariant("never", source, source) for source in proofs.never),
+            *(Invariant("at", f"{ref}: {source}", source, node_ids[ref])
+              for ref, source in proofs.at.items())]
+
+
+def keeps_line(action: Action) -> bool:
+    """Whether an action keeps the player's words."""
+    listed = [action.do, *action.outcomes.values()]
+    return any(effect.keep_line is not None for effects in listed for effect in nested(effects))
+
+
+def player_lines(checked: CheckedPackage) -> list[str]:
+    """What is said with an action that keeps the player's words.
+
+    One line breaks no guard and one breaks the safety floor. They come from
+    ``tests/lines.yaml``; without it a line that says nothing stands in.
+    """
+    lines = checked.checks.lines
+    return [lines.plain, lines.unsafe] if lines is not None else [NOTHING]
 
 
 @contextmanager
@@ -397,6 +464,8 @@ class ProofEngine(GaldrEngine):
         entered: Called with the session and the node each time a scene has
             been entered, before anything else happens there; None calls
             nothing.
+        said: How much the last turn told aloud, for a turn that is told
+            (``process_turn``).
     """
 
     def __init__(self, package: PackageGame, intent_llm: LLMService | None = None,
@@ -407,6 +476,7 @@ class ProofEngine(GaldrEngine):
                          **options)
         self.rules: ProofRules = ProofRules(package.compiled, self.lang, package.scene_refs)
         self.entered: Callable[[GameState, str], None] | None = None
+        self.said = Told()
 
     def _apply_entry(self, state, node, result):
         lines = super()._apply_entry(state, node, result)
@@ -414,9 +484,33 @@ class ProofEngine(GaldrEngine):
             self.entered(state, node.id)
         return lines
 
+    async def _tell(self, state, telling, result, sink):
+        self.said = self.told(telling)
+        await super()._tell(state, telling, result, sink)
+
+    def position(self, state: GameState) -> Position:
+        """Where one of the engine's own sessions stands."""
+        return Position(state, self._seats.get(state.session_id) or Seats())
+
+    def waiting(self, session_id: str) -> _Pending | None:
+        """The action that waits for an answer in a session, if one does."""
+        return self._pending.get(session_id)
+
+    def fresh(self, chooser: Chooser | None) -> None:
+        """Forget what the last turn's rules did, and set who decides the next one's dice."""
+        self.rules.chooser = chooser
+        self.rules.contexts, self.rules.fired, self.rules.refused = [], [], []
+
+    def forget(self, session_id: str) -> None:
+        """Drop a session that has been played to its end, and what the mock was asked."""
+        for kept in (self.sessions, self._last_spoken, self._menu_shown, self._pending,
+                     self._seats, self._locks):
+            kept.pop(session_id, None)
+        self.ai.requests.clear()
+
     def begin(self, chooser: Chooser | None, seed: int = 0) -> Turn:
         """Start a session and enter the first scene."""
-        self._fresh(chooser)
+        self.fresh(chooser)
         state = self.create_session(rng_seed=seed)
         del self.sessions[state.session_id]
         return self._play(Position(state), Move("start"))
@@ -432,13 +526,9 @@ class ProofEngine(GaldrEngine):
         Returns:
             The turn.
         """
-        self._fresh(chooser)
+        self.fresh(chooser)
         copy = Position(position.state.model_copy(deep=True), deepcopy(position.seats))
         return self._play(copy, move)
-
-    def _fresh(self, chooser: Chooser | None) -> None:
-        self.rules.chooser = chooser
-        self.rules.contexts, self.rules.fired, self.rules.refused = [], [], []
 
     def _play(self, position: Position, move: Move) -> Turn:
         state = position.state
@@ -480,6 +570,8 @@ class ProofEngine(GaldrEngine):
     def menu(self, position: Position, seat: str, addressee: str = "") -> list[str]:
         """The ids of the actions on offer to a seat that talks to a cast member.
 
+        The session is left as it is, also whom its seats talk to.
+
         Args:
             position: Where the session stands.
             seat: The player character.
@@ -490,9 +582,55 @@ class ProofEngine(GaldrEngine):
         seats = deepcopy(position.seats)
         if addressee:
             seats.talked_to(self._seat_key(state, seat), addressee)
+        before = self._seats.get(state.session_id)
         self._seats[state.session_id] = seats
-        node = self.scenario.nodes[state.current_node_id]
-        return [action.id for action in self.available_actions(state, node, seat)]
+        try:
+            node = self.scenario.nodes[state.current_node_id]
+            return [action.id for action in self.available_actions(state, node, seat)]
+        finally:
+            if before is None:
+                del self._seats[state.session_id]
+            else:
+                self._seats[state.session_id] = before
+
+    def moves(self, node: str, menu: Iterable[str], seat: str, addressee: str,
+              texts: Sequence[str]) -> list[Move]:
+        """Every input that can change something, from a seat that talks to a cast member.
+
+        Args:
+            node: The node the group stands in.
+            menu: The actions on offer to the seat (``menu``).
+            seat: The player character.
+            addressee: Whom its line names; empty for nobody.
+            texts: What is said with an action that keeps the words.
+
+        Returns:
+            The actions, a line that means nothing here and the walks. An
+            action limited to certain cast members is said to each of those
+            present.
+        """
+        present = self.rules.addressees(node)
+        actions = {action.id: action for action in self.rules.scene(node).actions}
+        listed: list[Move] = []
+        for name in menu:
+            action = actions[name]
+            members = [m for m in action.addressees if m in present] \
+                if action.addressees else [addressee]
+            listed += [Move("act", seat, action=name, text=text, addressee=member)
+                       for text in (texts if keeps_line(action) else [""]) for member in members]
+        listed.append(Move("line", seat, addressee=addressee))
+        listed += [Move("walk", seat, to=to) for to in sorted(self.rules.ways_out(node))]
+        return listed
+
+    def breaks(self, state: GameState, due: Iterable[Invariant]) -> list[Invariant]:
+        """Which of some invariants a session breaks where it stands."""
+        due = [one for one in due if one.kind == "never" or one.node == state.current_node_id]
+        if not due:
+            return []
+        ctx = self.rules.context(state, state.current_node_id)
+        self.rules.contexts.pop()  # it is none of the turn's
+        return [one for one in due
+                if ctx.holds(one.source, Frame(STATE)) == (one.kind == "never")]
 
 
 def _finished[T](turn: Coroutine[Any, Any, T]) -> T:

@@ -1,0 +1,492 @@
+"""The random walker: whole evenings played by personas, on the session's own dice.
+
+Where the exhaustive walker sees every way once, this one plays the game as a
+table does: each run is a session of its own with its own dice seed, played
+through ``process_turn`` on the mock services, so the telling runs too. A
+``Persona`` is a rule for what to do next. The share of its runs that reach an
+end is the odds of that end for a table that plays like it, and for no other.
+
+A run stops at the first thing that must not happen: a turn that stops with
+an error, a trigger chain the engine had to stop, or a ``never`` or an ``at``
+of ``proofs.yaml`` that does not hold. It is then written as a turn journal
+(``galdr.runtime.journal``), and ``replay`` plays that journal again and
+comes to the same failure.
+
+Every choice comes from ``random.Random.random`` with the base seed, the
+persona and the run's number as its seed, so a run is the same on every
+machine and does not change when more runs are asked for.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import random
+from collections import Counter
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from statistics import median_high
+
+from pydantic import BaseModel, Field
+
+from galdr.core.state import GameState
+from galdr.core.turn import InputEvent, TurnResult
+from galdr.pkg.compiler import CheckedPackage
+from galdr.pkg.proofs import seat_actors
+from galdr.prove.table import (
+    Invariant,
+    Move,
+    ProofEngine,
+    Told,
+    invariants,
+    player_lines,
+    quiet,
+)
+from galdr.regi.guards import GuardKind
+from galdr.runtime.journal import TurnRecord, compare_turns, record_turn, replay_event
+
+__all__ = ["PERSONAS", "ActionHits", "Failed", "Failure", "Persona", "PersonaRuns", "RandomPlay",
+           "SceneHits", "Spread", "play_at_random", "replay"]
+
+# How often a seat names whom it talks to, and how often it says yes to a read-back.
+_NAMES = 0.5
+_YES = 0.75
+
+
+class _Luck:
+    """Choices from one stream of ``random()``."""
+
+    def __init__(self, *key: object) -> None:
+        self._random = random.Random("/".join(map(str, key))).random
+
+    def chance(self, share: float) -> bool:
+        return self._random() < share
+
+    def below(self, number: int) -> int:
+        return int(self._random() * number)
+
+    def one[T](self, options: Sequence[T]) -> T:
+        return options[self.below(len(options))]
+
+
+def _what(move: Move) -> tuple[str, str, str]:
+    """What a move does, whoever says it, to whomever."""
+    return (move.kind, move.action, move.to)
+
+
+@dataclass
+class _Past:
+    """What a run has done: how often in each scene, and what last."""
+
+    tried: Counter[tuple[str, tuple[str, str, str]]] = field(default_factory=Counter)
+    last: tuple[str, str, str] | None = None
+
+
+def _anything(moves: list[Move], node: str, past: _Past, luck: _Luck) -> list[Move]:
+    del node, past, luck
+    return moves
+
+
+def _least_tried(moves: list[Move], node: str, past: _Past, luck: _Luck) -> list[Move]:
+    del luck
+    least = min(past.tried[node, _what(move)] for move in moves)
+    return [move for move in moves if past.tried[node, _what(move)] == least]
+
+
+def _talk(moves: list[Move], node: str, past: _Past, luck: _Luck) -> list[Move]:
+    del node, past
+    return [move for move in moves if move.kind == "line"] if luck.chance(0.5) else moves
+
+
+def _again(moves: list[Move], node: str, past: _Past, luck: _Luck) -> list[Move]:
+    del node
+    same = [move for move in moves if _what(move) == past.last]
+    return same if same and luck.chance(0.75) else moves
+
+
+@dataclass(frozen=True)
+class Persona:
+    """A way to play.
+
+    Attributes:
+        name: What the report calls it.
+        about: What it does.
+        choose: The moves it picks from, each with the same chance, given
+            those on offer.
+    """
+
+    name: str
+    about: str
+    choose: Callable[[list[Move], str, _Past, _Luck], list[Move]]
+
+
+PERSONAS = (
+    Persona("wanderer", "takes anything on offer", _anything),
+    Persona("explorer", "takes what it has tried least often in the scene", _least_tried),
+    Persona("talker", "says something that means nothing there every other turn", _talk),
+    Persona("lingerer", "does the same thing again three times out of four", _again),
+)
+
+
+class Failure(BaseModel):
+    """What must not happen, and happened.
+
+    Attributes:
+        code: ``turn_fails``, ``trigger_loop``, ``never`` or ``at``.
+        scene: The scene, as ``evening/scene``.
+        message: What it is.
+    """
+
+    code: str
+    scene: str
+    message: str
+
+
+class Spread(BaseModel):
+    """An amount over several runs.
+
+    Attributes:
+        middle: The middle run's; of two in the middle, the larger.
+        most: The largest.
+    """
+
+    middle: int
+    most: int
+
+    def __str__(self) -> str:
+        return f"{self.middle} (at most {self.most})"
+
+
+class PersonaRuns(BaseModel):
+    """What a persona's runs came to.
+
+    Attributes:
+        persona: Its name.
+        about: What it does.
+        runs: How many it played.
+        ended: How many reached each end.
+        unfinished: How many were still going at the turn limit.
+        failed: How many stopped at a failure.
+        turns: The turns of the runs that ended; None when none did, here
+            and below.
+        written: Characters of authored speech in them.
+        replies: Replies the narrator generates in them.
+        words: The most words those replies hold together.
+    """
+
+    persona: str
+    about: str
+    runs: int
+    ended: dict[str, int] = Field(default_factory=dict)
+    unfinished: int = 0
+    failed: int = 0
+    turns: Spread | None = None
+    written: Spread | None = None
+    replies: Spread | None = None
+    words: Spread | None = None
+
+
+class ActionHits(BaseModel):
+    """How often an action was taken, in all runs together.
+
+    Attributes:
+        action: The action; empty for the checks of other effects.
+        taken: How many times.
+        tiers: How many times its checks gave each tier.
+    """
+
+    action: str
+    taken: int
+    tiers: dict[str, int] = Field(default_factory=dict)
+
+
+class SceneHits(BaseModel):
+    """What the runs did in a scene.
+
+    Attributes:
+        scene: The scene.
+        runs: How many runs entered it.
+        actions: Each of its actions, those nobody took with 0.
+    """
+
+    scene: str
+    runs: int
+    actions: list[ActionHits]
+
+
+class Failed(BaseModel):
+    """One failure, and the runs that came to it.
+
+    Attributes:
+        failure: The failure.
+        runs: How many runs stopped at it.
+        first: The first of them, as persona and number.
+        journal: Its journal's path; empty when none was written.
+    """
+
+    failure: Failure
+    runs: int
+    first: str
+    journal: str = ""
+
+
+class RandomPlay(BaseModel):
+    """What the personas met.
+
+    Attributes:
+        seed: The base seed.
+        turns: The turn limit of a run.
+        personas: Each persona's runs.
+        scenes: What was met in each scene.
+        failures: What must not happen and did.
+    """
+
+    seed: int
+    turns: int
+    personas: list[PersonaRuns]
+    scenes: list[SceneHits]
+    failures: list[Failed]
+
+
+class _Session:
+    """One session on the prover's engine, watched for what must not happen."""
+
+    def __init__(self, engine: ProofEngine, checks: list[Invariant], seed: int | None) -> None:
+        self.engine = engine
+        self.checks = checks
+        self.state = engine.create_session(rng_seed=seed)
+        self.records: list[TurnRecord] = []
+        self.failure: Failure | None = None
+        engine.entered = lambda state, node: self._hold(state)
+
+    @property
+    def ended(self) -> bool:
+        return self.state.current_node_id in self.engine.scenario.end_nodes
+
+    async def turn(self, event: InputEvent) -> TurnResult | None:
+        """Play a turn and record it; one that stops with an error gives None."""
+        state, engine = self.state, self.engine
+        engine.fresh(None)
+        from_node = state.current_node_id
+        try:
+            result = await engine.process_turn(state.session_id, event)
+        except Exception as exc:  # noqa: BLE001  what stops it here stops it at the table
+            self._fail("turn_fails", from_node, f"{type(exc).__name__}: {exc}")
+            self.records.append(record_turn(TurnResult(
+                session_id=state.session_id, event=event, node_id=from_node), state, from_node))
+            return None
+        self.records.append(record_turn(result, state, from_node))
+        for guard in result.guard_events:
+            if guard.kind == GuardKind.TRIGGER_CHAIN:
+                self._fail("trigger_loop", guard.node_id, guard.sentence)
+        self._hold(state)
+        return result
+
+    def _hold(self, state: GameState) -> None:
+        for broken in self.engine.breaks(state, self.checks):
+            self._fail(broken.kind, state.current_node_id, broken.what)
+
+    def _fail(self, code: str, node: str, message: str) -> None:
+        """Keep the first failure."""
+        if self.failure is None:
+            self.failure = Failure(code=code, scene=self.engine.rules.scene_refs[node],
+                                   message=message)
+
+
+@dataclass
+class _Run:
+    """One run, played to its end, its failure or the turn limit."""
+
+    session: _Session
+    turns: int
+    told: Told
+
+
+class _Runner:
+    """Plays the runs and counts what they meet."""
+
+    def __init__(self, checked: CheckedPackage, engine: ProofEngine, seed: int,
+                 turns: int) -> None:
+        self.engine = engine
+        self.seed = seed
+        self.turns = turns
+        self.seats = seat_actors(checked.package.party)
+        self.texts = player_lines(checked)
+        self.checks = invariants(checked, engine.rules.node_ids)
+        self.entered: Counter[str] = Counter()
+        self.taken: Counter[tuple[str, str]] = Counter()
+        self.tiers: dict[tuple[str, str], Counter[str]] = {}
+
+    async def run(self, persona: Persona, number: int) -> _Run:
+        """Play one run."""
+        luck = _Luck(self.seed, persona.name, number)
+        session = _Session(self.engine, self.checks, luck.below(2**32))
+        past, told, turns = _Past(), Told(), 0
+        visited: set[str] = set()
+        event = InputEvent.start()
+        while True:
+            result = await session.turn(event)
+            if result is not None:
+                told += self.engine.said
+                visited |= {*result.path, session.state.current_node_id}
+                self._count(result)
+            if session.failure is not None or session.ended or turns >= self.turns:
+                break
+            event = self._next(session, event.seat, persona, past, luck)
+            turns += 1
+        self.entered.update(visited)
+        self.engine.forget(session.state.session_id)
+        return _Run(session, turns, told)
+
+    def _next(self, session: _Session, last_seat: str, persona: Persona, past: _Past,
+              luck: _Luck) -> InputEvent:
+        """What the persona does now; the seat the engine asked something answers first."""
+        engine, state = self.engine, session.state
+        node = state.current_node_id
+        waiting = engine.waiting(state.session_id)
+        if waiting is not None:
+            return Move("line", last_seat).event().model_copy(update={
+                "text": self._answer(waiting.candidates, luck)})
+        present = list(engine.rules.addressees(node))
+        seat = luck.one(self.seats)
+        member = luck.one(present) if present and luck.chance(_NAMES) else ""
+        menu = engine.menu(engine.position(state), seat, member)
+        moves = engine.moves(node, menu, seat, member, self.texts)
+        move = luck.one(persona.choose(moves, node, past, luck))
+        past.tried[node, _what(move)] += 1
+        past.last = _what(move)
+        if move.kind == "act" and move.addressee != member and luck.chance(_NAMES):
+            move = replace(move, addressee="")  # the engine then asks whom, or knows
+        return move.event().model_copy(update={"confirmed": False})
+
+    def _answer(self, candidates: dict[str, list[str]], luck: _Luck) -> str:
+        """An answer to the engine's question: a name, a yes or a no."""
+        if candidates:
+            return luck.one(list(candidates.values()))[0]
+        words = self.engine.lang.pack
+        return luck.one(words.yes_words if luck.chance(_YES) else words.no_words)
+
+    def _count(self, result: TurnResult) -> None:
+        refs, resolution = self.engine.rules.scene_refs, result.resolution
+        if resolution is not None and resolution.action is not None and not resolution.asked:
+            self.taken[refs[resolution.from_node], resolution.action.id] += 1
+        for ctx in self.engine.rules.contexts:
+            for made in ctx.made:
+                given = self.tiers.setdefault((ctx.scene_ref, made.action), Counter())
+                given[made.result.tier] += 1
+
+    def scenes(self) -> list[SceneHits]:
+        """What was met in each scene, in the package's order, the best tier first."""
+        order = self.engine.ruleset.tier_ids
+        listed = []
+        for node, ref in self.engine.rules.scene_refs.items():
+            names = [action.id for action in self.engine.rules.scene(node).actions]
+            if (ref, "") in self.tiers:
+                names.append("")
+            hits = []
+            for name in names:
+                given = self.tiers.get((ref, name), Counter())
+                hits.append(ActionHits(action=name, taken=self.taken[ref, name],
+                                       tiers={tier: given[tier] for tier in order if given[tier]}))
+            listed.append(SceneHits(scene=ref, runs=self.entered[node], actions=hits))
+        return listed
+
+
+def _spread(values: list[int]) -> Spread | None:
+    return Spread(middle=median_high(values), most=max(values)) if values else None
+
+
+async def _play(runner: _Runner, runs: int, journals: Path | None) -> RandomPlay:
+    refs = runner.engine.rules.scene_refs
+    played: list[PersonaRuns] = []
+    failures: list[Failed] = []
+    for persona in PERSONAS:
+        ends: Counter[str] = Counter()
+        ended: list[_Run] = []
+        failed = 0
+        for number in range(1, runs + 1):
+            run = await runner.run(persona, number)
+            session = run.session
+            if session.failure is not None:
+                failed += 1
+                path = _save(session.records, journals, f"{persona.name}-{number}")
+                same = next((one for one in failures if one.failure == session.failure), None)
+                if same is not None:
+                    same.runs += 1
+                else:
+                    failures.append(Failed(failure=session.failure, runs=1, journal=path,
+                                           first=f"{persona.name} {number}"))
+            elif session.ended:
+                ended.append(run)
+                ends[refs[session.state.current_node_id]] += 1
+        played.append(PersonaRuns(
+            persona=persona.name, about=persona.about, runs=runs, ended=dict(ends.most_common()),
+            unfinished=runs - failed - len(ended), failed=failed,
+            turns=_spread([run.turns for run in ended]),
+            written=_spread([run.told.written for run in ended]),
+            replies=_spread([run.told.replies for run in ended]),
+            words=_spread([run.told.words for run in ended])))
+    return RandomPlay(seed=runner.seed, turns=runner.turns, personas=played,
+                      scenes=runner.scenes(), failures=failures)
+
+
+def _save(records: list[TurnRecord], folder: Path | None, name: str) -> str:
+    """Write a run's journal and give its path; empty when there is no folder for it."""
+    if folder is None:
+        return ""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{name}.jsonl"
+    path.write_text("".join(record.model_dump_json() + "\n" for record in records),
+                    encoding="utf-8", newline="\n")
+    return str(path)
+
+
+def play_at_random(checked: CheckedPackage, engine: ProofEngine, *, seed: int = 0,
+                   runs: int = 100, turns: int = 100, journals: Path | None = None) -> RandomPlay:
+    """Let every persona play a package.
+
+    Args:
+        checked: The package with its proofs and test lines.
+        engine: An engine on the same package.
+        seed: The base seed.
+        runs: How many runs each persona plays.
+        turns: The most turns of a run.
+        journals: The folder failed runs are written to; None writes none.
+
+    Returns:
+        What they met.
+    """
+    with quiet():
+        return asyncio.run(_play(_Runner(checked, engine, seed, turns), runs, journals))
+
+
+def replay(checked: CheckedPackage, engine: ProofEngine,
+           records: list[TurnRecord]) -> Failure | None:
+    """Play a failed run's journal again.
+
+    Args:
+        checked: The package with its proofs.
+        engine: An engine on the same package.
+        records: The run's records, in order.
+
+    Returns:
+        The failure it comes to, or None when nothing goes wrong.
+
+    Raises:
+        ReplayMismatch: A turn came out differently from its record, as when
+            the package has changed since.
+        ValueError: The records are empty or belong to several sessions.
+    """
+    if len({record.session_id for record in records}) != 1:
+        raise ValueError("the journal of a run holds the turns of one session")
+
+    async def play() -> Failure | None:
+        session = _Session(engine, invariants(checked, engine.rules.node_ids), records[0].seed)
+        for number, record in enumerate(records):
+            await session.turn(replay_event(record))
+            compare_turns(number, record, session.records[-1])
+        engine.forget(session.state.session_id)
+        return session.failure
+
+    with quiet():
+        return asyncio.run(play())

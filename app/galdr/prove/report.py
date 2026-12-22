@@ -2,8 +2,9 @@
 
 The report states its limits. A walk that was cut says so first, and
 everything it did not meet is then ``open`` and never called impossible. The
-odds of a check are exact, but the odds of a way are not given, since they
-depend on what the players choose.
+odds of a check are exact. The odds of an end depend on what the players
+choose, so they are given only as the share of a named persona's runs, and
+what no run met is coverage and no proof.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from pydantic import BaseModel, Field
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.proofs import seat_actors
 from galdr.prove.proofs import Finding, Proof, find, groups, prove
+from galdr.prove.random_walker import RandomPlay
 from galdr.prove.reads import Bounds
 from galdr.prove.table import ProofEngine, quiet
 from galdr.prove.walker import Walk
@@ -119,6 +121,7 @@ class Report(BaseModel):
         odds: What each check can give.
         scenes: What was seen of each scene.
         loops: The scenes the group can go round between, one list per round.
+        random: What the personas met; None when they did not play.
         limits: What the report does not say, one sentence each.
     """
 
@@ -132,22 +135,26 @@ class Report(BaseModel):
     odds: list[Odds]
     scenes: list[SceneSeen]
     loops: list[list[str]]
+    random: RandomPlay | None = None
     limits: list[str]
 
     @property
     def ok(self) -> bool:
-        """Whether every proof is proven and nothing is an error."""
+        """Whether every proof is proven, nothing is an error and no run failed."""
         return all(proof.status == "proven" for proof in self.proofs) \
-            and all(finding.level != "error" for finding in self.findings)
+            and all(finding.level != "error" for finding in self.findings) \
+            and not (self.random is not None and self.random.failures)
 
 
-def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Report:
+def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
+           random: RandomPlay | None = None) -> Report:
     """Write down what a walk shows.
 
     Args:
         checked: The package.
         engine: The engine it was walked on.
         walk: The walk.
+        random: What the personas met, if they played.
 
     Returns:
         The report.
@@ -182,6 +189,7 @@ def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Report:
         odds=list(_odds(engine, walk)),
         scenes=scenes,
         loops=_loops(engine, walk),
+        random=random,
         limits=list(_limits(checked, walk)),
     )
 
@@ -234,8 +242,9 @@ def _limits(checked: CheckedPackage, walk: Walk) -> Iterable[str]:
                "in every ability; which one it gets depends on the whole way there.")
     if walk.spans:
         yield f"Rolled at their lowest and highest only: {', '.join(sorted(walk.spans))}."
-    yield ("The odds are those of single checks. The odds of a way through the game depend on "
-           "what the players choose, and are given only for a named persona.")
+    yield ("The odds are those of single checks. The odds of an end depend on what the players "
+           "choose: the shares under random play hold for that persona only.")
+    yield ("Random play is coverage: that no run met something does not say it cannot happen.")
     yield ("Nothing a model says or understands is part of this: galdr test tries the lines "
            "players say.")
 
@@ -287,14 +296,52 @@ def render(found: Report) -> str:
             else "only passed through"))
     for loop in found.loops:
         lines.append(f"  The group can go round between {', '.join(loop)}")
+    if found.random is not None:
+        lines += _random(found.random)
     lines += ["", "Limits of this report", *(f"  {limit}" for limit in found.limits), ""]
     verdict = "OK" if found.ok else "NOT PROVED"
     warnings = sum(finding.level == "warning" for finding in found.findings)
+    failures = len(found.random.failures) if found.random is not None else 0
     lines.append(f"{verdict}: {sum(p.status == 'proven' for p in found.proofs)} of "
                  f"{_count(len(found.proofs), 'proof')} proven, "
                  f"{_count(len(found.findings) - warnings, 'error')}, "
-                 f"{_count(warnings, 'warning')}")
+                 f"{_count(warnings, 'warning')}"
+                 + (f", {_count(failures, 'failure')} in random play" if failures else ""))
     return "\n".join(lines) + "\n"
+
+
+def _random(play: RandomPlay) -> list[str]:
+    """What the personas met, as text."""
+    lines = ["", f"Random play, seed {play.seed}, at most {_count(play.turns, 'turn')} a run"]
+    for one in play.personas:
+        shares = [*one.ended.items(), ("not ended", one.unfinished), ("failed", one.failed)]
+        ends = ", ".join(f"{name} {number * 100 / one.runs:.3g} %"
+                         for name, number in shares if number)
+        lines.append(f"  {one.persona}, {_count(one.runs, 'run')} ({one.about}): {ends}")
+        for which, amount in (("the middle", "middle"), ("the most", "most")):
+            if one.turns is None or one.written is None or one.replies is None or one.words is None:
+                continue
+            turns, written, replies, words = (
+                getattr(spread, amount) for spread in (one.turns, one.written, one.replies,
+                                                       one.words))
+            lines.append(f"          {which}: {_count(turns, 'turn')}, {written} characters written, "
+                         f"{_count(replies, 'generated reply', 'generated replies')} of at most "
+                         f"{words} words in all")
+    for failed in play.failures:
+        lines.append(f"  FAILED {failed.failure.code} in {failed.failure.scene}: "
+                     f"{failed.failure.message} ({_count(failed.runs, 'run')}, first "
+                     f"{failed.first})")
+        if failed.journal:
+            lines.append(f"          play it again: --replay {failed.journal}")
+    lines += ["", "Met in random play"]
+    for scene in play.scenes:
+        lines.append(f"  {scene.scene}: {_count(scene.runs, 'run')}")
+        for hits in scene.actions:
+            tiers = ", ".join(f"{tier} {number}" for tier, number in hits.tiers.items())
+            lines.append(f"          {hits.action or 'other checks'}"
+                         + (f" {hits.taken}" if hits.action else "")
+                         + (f" ({tiers})" if tiers else ""))
+    return lines
 
 
 def _steps(way: list[str]) -> list[str]:

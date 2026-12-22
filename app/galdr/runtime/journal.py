@@ -295,7 +295,7 @@ class ReplayMismatch(Exception):
     """A replayed turn came out differently from its journal record."""
 
 
-def _replay_event(record: TurnRecord) -> InputEvent:
+def replay_event(record: TurnRecord) -> InputEvent:
     """The input to send again for a record, with the record's seat.
 
     A resolved action is chosen by id, and a line that matched nothing is
@@ -322,6 +322,27 @@ def _replay_event(record: TurnRecord) -> InputEvent:
         kind=InputKind.SAY, text=record.text, seat=record.seat, match_input=False,
         addressee=record.addressee, walk_to=record.walk_to, refused=bool(record.stopped),
     )
+
+
+def compare_turns(number: int, record: TurnRecord, again: TurnRecord) -> None:
+    """Check a replayed turn against its record.
+
+    Args:
+        number: The turn's place in the journal, from 0.
+        record: The turn as it was played.
+        again: The turn as it was replayed.
+
+    Raises:
+        ReplayMismatch: The die faces, effects, nodes, matched action or
+            stopped action differ.
+    """
+    for field in ("matched", "draws", "effects", "from_node", "to_node", "path", "blocked",
+                  "stopped"):
+        if getattr(again, field) != getattr(record, field):
+            raise ReplayMismatch(
+                f"turn {number} ({record.kind} {record.text!r}): {field} was "
+                f"{getattr(record, field)!r}, replay gave {getattr(again, field)!r}"
+            )
 
 
 async def replay_journal(
@@ -351,15 +372,8 @@ async def replay_journal(
     state = engine.create_session(rng_seed=records[0].seed)
     for number, record in enumerate(records):
         from_node = state.current_node_id
-        result = await engine.process_turn(state.session_id, _replay_event(record))
-        again = record_turn(result, state, from_node)
-        for field in ("matched", "draws", "effects", "from_node", "to_node", "path", "blocked",
-                      "stopped"):
-            if getattr(again, field) != getattr(record, field):
-                raise ReplayMismatch(
-                    f"turn {number} ({record.kind} {record.text!r}): {field} was "
-                    f"{getattr(record, field)!r}, replay gave {getattr(again, field)!r}"
-                )
+        result = await engine.process_turn(state.session_id, replay_event(record))
+        compare_turns(number, record, record_turn(result, state, from_node))
         if record.masked and notes is not None:
             kept = result.resolution.kept if result.resolution is not None else []
             if kept:

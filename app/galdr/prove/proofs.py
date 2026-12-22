@@ -20,8 +20,8 @@ from pydantic import BaseModel, Field
 
 from galdr.pkg.compiler import CheckedPackage, CompiledPackage
 from galdr.prove.reads import all_effects
-from galdr.prove.table import ProofEngine
-from galdr.prove.walker import Edge, Met, Walk, keeps_line
+from galdr.prove.table import ProofEngine, invariants, keeps_line
+from galdr.prove.walker import Edge, Met, Walk
 from galdr.rules.effects import outcome_effects
 from galdr.story.triggers import trigger_key
 
@@ -94,9 +94,8 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> list[Proo
     unmet: Status = "open" if walk.unseen else "proven"
     judged: list[Proof] = []
 
-    def lasting(kind: str, what: str, name: tuple[object, ...]) -> Proof:
+    def lasting(kind: str, what: str, met: Met | None) -> Proof:
         """A proof that holds as long as nothing broke it."""
-        met = walk.broken.get(name)
         if met is not None:
             return Proof(kind=kind, what=what, status="broken", note=met.note,
                          way=_way(walk, met))
@@ -117,11 +116,9 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> list[Proo
             status: Status = "proven" if not dead else "open" if walk.unseen else "broken"
             judged.append(Proof(kind="no_dead_actions", status=status, note=", ".join(
                 f"{action} in {ref}" for ref, action in dead)))
-        for index, source in enumerate(proofs.never):
-            judged.append(lasting("never", source, ("never", index)))
-        for ref, source in proofs.at.items():
-            proof = lasting("at", f"{ref}: {source}", ("at", ref))
-            if node_ids[ref] not in walk.entered and not walk.unseen:
+        for one in invariants(checked, node_ids):
+            proof = lasting(one.kind, one.what, walk.broken.get(one))
+            if one.node and one.node not in walk.entered and not walk.unseen:
                 proof = proof.model_copy(update={
                     "status": "broken", "note": "no way leads there, so it says nothing"})
             judged.append(proof)
@@ -129,7 +126,7 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> list[Proo
     state = checked.package.state
     secrets = [*(f"flag.{name}" for name, flag in state.flags.items() if flag.secret),
                *(f"counter.{name}" for name, counter in state.counters.items() if counter.secret)]
-    judged += [lasting("prompt_independent_of", path, ("prompt", path))
+    judged += [lasting("prompt_independent_of", path, walk.leaked.get(path))
                for path in dict.fromkeys([*named, *secrets])]
     return judged
 
