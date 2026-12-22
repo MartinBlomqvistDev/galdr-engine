@@ -15,7 +15,8 @@ An encounter is played for real only on the session's own dice. For a turn
 whose dice a chooser decides it is put up and not played: the group stands in
 it until a ``leave`` ends it by one of its exits, each of which is taken as
 possible, so what follows an exit is played by the real engine and only that
-the exit can be reached is assumed.
+the exit can be reached is assumed. The clock and the actions a game gives an
+encounter are followed there (``galdr.prove.fights``).
 
 ``every`` plays one input once for each way its dice can fall: one draw per
 tier of each check, and one per total of each other roll. A roll with more
@@ -50,6 +51,7 @@ from galdr.pkg.compiler import CheckedPackage, load_package
 from galdr.pkg.expressions import STATE
 from galdr.pkg.game import PackageGame, scene_view
 from galdr.pkg.schemas import Action, Check, CheckArgs, nested
+from galdr.prove import fights
 from galdr.rules.checks import CheckResult, TierOdds, resolve_check, tier_odds
 from galdr.rules.context import Frame, LiveContext, Rolled
 from galdr.rules.effects import run
@@ -58,7 +60,6 @@ from galdr.rules.rng import ForcedRng
 from galdr.rules.store import WEIGHT_PREFIX
 from galdr.services.interfaces import LLMService
 from galdr.services.mock_service import MockAIService
-from galdr.story import runner
 from galdr.story.seats import Seats
 
 __all__ = [
@@ -263,12 +264,15 @@ class ChosenContext(LiveContext):
         action: The action whose check or effects run; empty outside one.
         odds_read: Some condition reads a check's odds, so the same tier at
             two scores is two ways to go on.
+        apart: Some rule tells the player characters apart, so each of them
+            is played; otherwise one acts for all.
     """
 
     chooser: Chooser | None = None
     made: list[Made] = field(default_factory=list)
     action: str = ""
     odds_read: bool = False
+    apart: bool = True
 
     def check(self, args: CheckArgs | Check, frame: Frame) -> CheckResult:
         """Resolve a check with the tier the chooser picks.
@@ -340,10 +344,12 @@ class ProofRules(PackageRules):
         contexts: The contexts since ``contexts`` was last emptied, in order.
         action: The action being resolved, handed to each context.
         odds_read: Some condition reads a check's odds, handed to each context.
+        apart: Some rule tells the player characters apart, handed to each context.
         fired: The keys of the triggers that ran since it was last emptied.
         refused: The triggers a scene's ``enter_when`` stopped since then,
             each with the node it led to.
-        assumes: Encounters are not played, and each exit is taken as possible.
+        assumes: Encounters are not played, and each exit is taken as possible
+            (``galdr.prove.fights``).
     """
 
     def __init__(self, *args: Any) -> None:
@@ -353,6 +359,7 @@ class ProofRules(PackageRules):
         self.contexts: list[ChosenContext] = []
         self.action = ""
         self.odds_read = False
+        self.apart = True
         self.fired: list[str] = []
         self.refused: list[tuple[str, str]] = []
 
@@ -369,28 +376,29 @@ class ProofRules(PackageRules):
     def _begin(self, ctx: LiveContext, encounter_id: str) -> None:
         """Begin an encounter, or only put it up when its exits are assumed."""
         if self.assumes:
-            runner.stand(ctx, encounter_id)
+            assert isinstance(ctx, ChosenContext)
+            fights.begin(ctx, encounter_id)
         else:
             super()._begin(ctx, encounter_id)
 
     def available(self, state: GameState, node: NarrativeNode, seat: str = "",
                   addressee: str | None = None) -> list[NodeAction]:
-        """The actions on offer, or the exits of an encounter that is not played."""
+        """The actions on offer, or the ways on in an encounter that is not played."""
         if self.assumes and state.mode is not None:
-            exits = self.book.encounter(state.mode.id).exits
-            return [NodeAction(id=name, label=name) for name in exits]
+            ctx = self.context(state, node.id, speaker=self.speaker(seat), addressee=addressee)
+            return [NodeAction(id=name, label=name) for name in fights.ways(ctx)]
         return super().available(state, node, seat, addressee)
 
     def resolve(self, state: GameState, node_id: str, action_id: str, *, line: str, seat: str,
                 addressee: str | None = None) -> Resolution:
         """Resolve an action, with its id on the contexts it uses."""
-        if self.assumes and state.mode is not None:
-            ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line,
-                               addressee=addressee)
-            runner.leave(ctx, action_id)
-            return self._arrive(state, node_id, seat, ctx, None)
         self.action = action_id
         try:
+            if self.assumes and state.mode is not None:
+                ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line,
+                                   addressee=addressee)
+                dice = fights.take(ctx, action_id)
+                return self._arrive(state, node_id, seat, ctx, dice)
             return super().resolve(state, node_id, action_id, line=line, seat=seat,
                                    addressee=addressee)
         finally:
@@ -401,7 +409,7 @@ class ProofRules(PackageRules):
         """A context whose dice the chooser decides, kept in ``contexts``."""
         ctx = ChosenContext(self.book, state, self.scene_refs[node_id], run, speaker=speaker,
                             line=line, addressee=addressee, chooser=self.chooser,
-                            action=self.action, odds_read=self.odds_read)
+                            action=self.action, odds_read=self.odds_read, apart=self.apart)
         self.contexts.append(ctx)
         return ctx
 
@@ -412,12 +420,15 @@ class Move:
 
     Attributes:
         kind: ``act`` for an action, ``walk`` for a walk to a room, ``line``
-            for a line that means nothing the scene can do, ``leave`` for the
-            assumed end of an encounter, ``start`` for the start of the
-            evening.
+            for a line that means nothing the scene can do, ``round`` for the
+            next round of an encounter that is not played, ``leave`` for its
+            assumed end, ``start`` for the start of the evening.
         seat: The player character who says it, or empty.
-        action: The action's id, or that of the encounter which is left.
-        to: The node a walk leads to, or the exit an encounter is left by.
+        action: The action's id, or that of the encounter which is left or
+            goes on. One of an encounter that is not played is
+            ``encounters/<id>/<action>``.
+        to: The node a walk leads to, the exit an encounter is left by, or
+            the number of the round that begins.
         text: The words said, for an action that keeps them.
         addressee: The cast member talked to, when one was named.
     """
@@ -435,6 +446,7 @@ class Move:
         words = f' "{self.text}"' if self.text else ""
         what = {"start": "start", "act": f"{self.action}{words}", "walk": f"walk to {self.to}",
                 "leave": f"the encounter {self.action} ends by {self.to}",
+                "round": f"round {self.to} of {self.action} begins",
                 "line": "a line that means nothing here"}[self.kind]
         return f"{who}{what}{to}"
 
@@ -445,8 +457,9 @@ class Move:
         if self.kind == "act":
             return InputEvent(kind=InputKind.CHOOSE, action_id=self.action, text=self.text,
                               seat=self.seat, addressee=self.addressee, confirmed=True)
-        if self.kind == "leave":
-            return InputEvent(kind=InputKind.CHOOSE, action_id=self.to, seat=self.seat,
+        if self.kind in ("leave", "round"):
+            way = self.to if self.kind == "leave" else f"{fights.FOUGHT}{self.action}"
+            return InputEvent(kind=InputKind.CHOOSE, action_id=way, seat=self.seat,
                               addressee=self.addressee)
         return InputEvent(kind=InputKind.SAY, text=NOTHING, seat=self.seat, match_input=False,
                           walk_to=self.to, addressee=self.addressee)
@@ -696,15 +709,22 @@ class ProofEngine(GaldrEngine):
             action limited to certain cast members is said to each of those
             present. Where a ``match: any`` action is alone on the menu, a
             meta phrase is still a line that no action takes. In an encounter
-            they are the mode's actions, or its exits when it is not played,
-            and nobody walks.
+            they are the mode's actions, or the ways on when it is not played
+            (``galdr.prove.fights``), and nobody walks.
         """
         node = state.current_node_id
         if state.mode is not None:
-            return [*(Move("leave", seat, state.mode.id, name, addressee=addressee)
-                      if self.rules.assumes
-                      else Move("act", seat, name, addressee=addressee) for name in menu),
-                    Move("line", seat, addressee=addressee)]
+            fight = state.mode
+
+            def move(name: str) -> Move:
+                if not self.rules.assumes or fights.own_action(name) is not None:
+                    return Move("act", seat, name, addressee=addressee)
+                if name.startswith(fights.FOUGHT):
+                    return Move("round", seat, fight.id, str(fight.round + 1),
+                                addressee=addressee)
+                return Move("leave", seat, fight.id, name, addressee=addressee)
+
+            return [*map(move, menu), Move("line", seat, addressee=addressee)]
         present = self.rules.addressees(node)
         actions = {action.id: action for action in self.rules.scene(node).actions}
         listed: list[Move] = []

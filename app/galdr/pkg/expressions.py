@@ -58,6 +58,8 @@ A mode's states also read ``current``, the combatant whose turn it is; the
 ``start`` state runs before there is an order, so its effects do not, and a
 rule reads the parameters it is given. A game's other expressions read none of
 it, which lets the prover leave hit points out of what tells two states apart.
+The exceptions are an encounter's clock and its own actions
+(``EncounterWalker``) and the tactics tables, which read both.
 
 Inside effects, ``if`` is a condition, a ``roll``'s ``plus`` and an ``add``
 amount are whole numbers, and a ``set`` value is the variable's literal
@@ -85,7 +87,8 @@ wherever it stands, so ``galdr validate`` finds it before a turn does.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, NamedTuple, get_args
@@ -149,6 +152,7 @@ from galdr.pkg.schemas import (
     TacticStep,
     TacticTable,
     effect_name,
+    nested,
 )
 
 if TYPE_CHECKING:
@@ -187,6 +191,10 @@ ACTION = "action"
 OUTCOME = "outcome"
 RULE = "rule"  # in an encounter, before or beside anyone's turn
 MODE = "mode"  # in an encounter, on the turn of ``current``
+# The same two where a game says what happens in its encounter: flags and counters are read too.
+ROUND = "round"
+TURN = "turn"
+IN_ENCOUNTER = (RULE, MODE, ROUND, TURN)
 _GLOBAL = frozenset({"flag", "counter", "scene", "memory", "mode"})
 
 # The functions that read the session which this engine version can play, in a
@@ -205,6 +213,10 @@ SET_IN_RULES = frozenset({"hp", "initiative", "death_s", "death_f"})
 # The effects a ruleset's rules, actions and modes can use, and an item's actions.
 RULE_EFFECTS = frozenset({"set", "if", "for_each", "roll", "call", "check", "apply", "remove",
                           "spend", "restore", "place", "engage"})
+# The effects of an encounter's clock and of its own actions.
+ENCOUNTER_EFFECTS = (RULE_EFFECTS - {"check"}) | {"add", "line", "direct", "exit"}
+# Those among them that reach out of the fight, into the game.
+GAME_EFFECTS = frozenset({"set", "add", "line", "direct", "exit"})
 # What a rule's parameter holds.
 PARAM_TYPES: dict[str, GelType] = {
     "actor": id_of("actor"), "item": id_of("item"), "zone": id_of("zone"),
@@ -365,6 +377,13 @@ def with_zones(decls: Declarations, zones: Collection[str]) -> Declarations:
     return decls.model_copy(update={"ids": {**decls.ids, "zone": tuple(sorted(set(zones)))}})
 
 
+def with_combatants(decls: Declarations, encounters: Iterable[EncounterFile]) -> Declarations:
+    """Declarations where an actor is also anyone who stands in one of some encounters."""
+    listed = {one.id or one.ref for encounter in encounters for one in encounter.combatants}
+    actors = (*decls.ids.get("actor", ()), *sorted(listed))
+    return decls.model_copy(update={"ids": {**decls.ids, "actor": actors}})
+
+
 def mode_declarations(decls: Declarations, ruleset: Ruleset,
                       items: Collection[str] = ()) -> Declarations:
     """What a ruleset's rules and modes read, beside what a package declares.
@@ -451,9 +470,10 @@ def scope_for(decls: Declarations, place: str) -> Scope:
     """The names an expression reads at a kind of place, such as an action or an outcome."""
     if place == STATE:
         return Scope(decls, _GLOBAL)
-    if place in (RULE, MODE):
-        scope = Scope(decls, frozenset({"mode", "encounter", "ruleset"}))
-        return scope if place == RULE \
+    if place in IN_ENCOUNTER:
+        scope = Scope(decls, frozenset({"mode", "encounter", "ruleset"})
+                      | (_GLOBAL if place in (ROUND, TURN) else frozenset()))
+        return scope if place in (RULE, ROUND) \
             else scope.bind_context("current", Decl(type=id_of("actor")))
     readable = _GLOBAL | {"check"} if place == OUTCOME else _GLOBAL
     scope = Scope(decls, readable)
@@ -482,7 +502,8 @@ def local_scope(decls: Declarations, place: str, locals_: tuple[Local, ...] = ()
 
     Args:
         decls: The package's declarations.
-        place: ``STATE``, ``ACTION``, ``OUTCOME``, ``RULE`` or ``MODE``.
+        place: ``STATE``, ``ACTION``, ``OUTCOME``, ``RULE``, ``MODE``,
+            ``ROUND`` or ``TURN``.
         locals_: Names bound earlier in the rule, in order.
 
     Returns:
@@ -864,6 +885,8 @@ class RuleWalker(_Walker):
 
     ruleset: Ruleset | None = None
     played: frozenset[str] = PLAYED_IN_MODE
+    allowed: frozenset[str] = RULE_EFFECTS
+    where: str = "in a rule or an item's action"
 
     @property
     def rules(self) -> Ruleset:
@@ -876,9 +899,9 @@ class RuleWalker(_Walker):
         """The effects of a rule: only those a ruleset can use so far."""
         for index, effect in enumerate(effects):
             name = effect_name(effect)
-            if name not in RULE_EFFECTS:
+            if name not in self.allowed:
                 self.issue(doc, (*path, index), "err.not_playable",
-                           f"the effect {name} cannot stand in a rule or an item's action yet.")
+                           f"the effect {name} cannot stand {self.where} yet.")
             here = (*path, index, name)
             for args in (effect.spend, effect.restore):
                 if args is not None:
@@ -936,7 +959,8 @@ class RuleWalker(_Walker):
                 message=f"{what} '{name}' does not exist.", suggestion=suggest(name, list(names)),
             ))
 
-    def slots(self, doc: SourceDoc, path: DataPath, slots: Mapping[str, Slot]) -> tuple[Local, ...]:
+    def slots(self, doc: SourceDoc, path: DataPath, slots: Mapping[str, Slot],
+              place: str = MODE) -> tuple[Local, ...]:
         """The slots of an action: each goes over a list of actors, items or zones.
 
         Returns:
@@ -946,7 +970,7 @@ class RuleWalker(_Walker):
         for name, slot in slots.items():
             here = (*path, name)
             try:
-                over = check_expression(slot.from_, self.scope(MODE, bound), None, Sink.BRANCH)
+                over = check_expression(slot.from_, self.scope(place, bound), None, Sink.BRANCH)
             except ExprError as exc:
                 self.report(doc, (*here, "from"), slot.from_, exc, "from")
                 continue
@@ -959,12 +983,12 @@ class RuleWalker(_Walker):
                                    slot.from_, over))
             local = Param(name, Decl(type=over.type.of))
             try:
-                self.scope(MODE, (*bound, local))
+                self.scope(place, (*bound, local))
             except ExprError as exc:
                 self.report(doc, here, name, exc, "the slot")
                 continue
             bound = (*bound, local)
-            self.condition(doc, (*here, "where"), slot.where, MODE, rolls=bound)
+            self.condition(doc, (*here, "where"), slot.where, place, rolls=bound)
         return bound
 
     def items(self, doc: SourceDoc, items: Mapping[str, Item]) -> None:
@@ -983,10 +1007,10 @@ class RuleWalker(_Walker):
         for table_id, table in tables.items():
             for index, row in enumerate(table.rows):
                 here = (table_id, "rows", index)
-                self.condition(doc, (*here, "when"), row.when, MODE)
+                self.condition(doc, (*here, "when"), row.when, TURN)
                 aimed: tuple[Local, ...] = () if row.target is None else (AIMED,)
                 if row.target is not None:
-                    self.condition(doc, (*here, "target", "among"), row.target.among, MODE,
+                    self.condition(doc, (*here, "target", "among"), row.target.among, TURN,
                                    rolls=aimed)
                 for number, step in enumerate(row.do):
                     self.tactic(doc, (*here, "do", number), step, aimed)
@@ -999,9 +1023,9 @@ class RuleWalker(_Walker):
                 if state.choose is not None for action in ruleset.menus.get(state.choose.menu, ())]
         self.known(doc, (*path, "action"), "the action for someone no player plays", step.action,
                    menu)
-        self.condition(doc, (*path, "when"), step.when, MODE, rolls=aimed)
+        self.condition(doc, (*path, "when"), step.when, TURN, rolls=aimed)
         if step.toward is not None:
-            self.expression(doc, (*path, "toward"), step.toward, MODE, PARAM_TYPES["zone"],
+            self.expression(doc, (*path, "toward"), step.toward, TURN, PARAM_TYPES["zone"],
                             Sink.BRANCH, aimed)
         if step.item is not None:
             self.known(doc, (*path, "item"), "the item", step.item, self.decls.ids.get("item", ()))
@@ -1032,10 +1056,10 @@ class RuleWalker(_Walker):
         return {local[1].type.name for local in bound if not isinstance(local, str)}
 
     def legal(self, doc: SourceDoc, path: DataPath, legal_when: Mapping[str, str],
-              slots: tuple[Local, ...]) -> None:
+              slots: tuple[Local, ...], place: str = MODE) -> None:
         """The conditions of ``legal_when``, which read what the choice is aimed at."""
         for reason, source in legal_when.items():
-            self.condition(doc, (*path, reason), source, MODE, rolls=slots)
+            self.condition(doc, (*path, reason), source, place, rolls=slots)
 
     def cost(self, doc: SourceDoc, path: DataPath, cost: Mapping[str, int],
              charges: ItemCharges | None = None) -> None:
@@ -1181,6 +1205,84 @@ def _asked(ruleset: Ruleset, args: CheckArgs) -> list[tuple[str, str]]:
     return faults
 
 
+class EncounterWalker(RuleWalker):
+    """Checks an encounter's clock and its own actions.
+
+    Their conditions read the game's flags and counters beside what a mode
+    reads. What they write and say reads nothing of the fight but the round
+    and who acts, so that ``galdr prove`` can follow it without playing the
+    fight.
+    """
+
+    def __init__(self, decls: Declarations, words: TemplateWords | None, ruleset: Ruleset,
+                 told: Declarations) -> None:
+        super().__init__(decls, words, ruleset=ruleset, allowed=ENCOUNTER_EFFECTS,
+                         where="in an encounter")
+        self.told = told.model_copy(update={"variables": {
+            **told.variables, "mode.round": decls.variables["mode.round"]}})
+
+    def encounter(self, doc: SourceDoc, encounter: EncounterFile) -> None:
+        """The clock and the actions of one encounter."""
+        if encounter.clock is not None:
+            self.effects(doc, encounter.clock.on_round_start, ("clock", "on_round_start"), ROUND)
+        for index, action in enumerate(encounter.extra_actions or ()):
+            here = ("extra_actions", index)
+            self.condition(doc, (*here, "available_when"), action.available_when, TURN)
+            self.cost(doc, (*here, "cost"), action.cost)
+            slots = self.slots(doc, (*here, "slots"), action.slots, TURN)
+            self.legal(doc, (*here, "legal_when"), action.legal_when, slots, TURN)
+            if action.check is not None:
+                for key in ("advantage_when", "disadvantage_when"):
+                    self.condition(doc, (*here, "check", key), getattr(action.check, key), TURN,
+                                   rolls=slots)
+            self.effects(doc, action.do, (*here, "do"), TURN, slots)
+            for tier, listed in action.outcomes.items():
+                self.effects(doc, listed, (*here, "outcomes", tier), TURN, slots)
+
+    def set_value(self, doc: SourceDoc, path: DataPath, target: str, value: Any, place: str,
+                  rolls: tuple[Local, ...]) -> None:
+        """A ``set`` on a flag or a counter of the game, as in a scene."""
+        _Walker.set_value(self, doc, path, target, value, place, rolls)
+
+    def assignment(self, doc: SourceDoc, path: DataPath, target: str, source: str,
+                   place: str, rolls: tuple[Local, ...]) -> None:
+        """A value for a flag or a counter of the game."""
+        with self._told():
+            super().assignment(doc, path, target, source, place, ())
+
+    def templates(self, doc: SourceDoc, path: DataPath, text: str | None, place: str,
+                  sink: Sink, rolls: tuple[Local, ...] = ()) -> CheckedTemplate | None:
+        """Words that are said, or told to the narrator."""
+        with self._told():
+            return super().templates(doc, path, text, place, sink, ())
+
+    @contextmanager
+    def _told(self) -> Iterator[None]:
+        """Check something against what the game knows, the round and who acts."""
+        fight, self.decls, before = self.decls, self.told, len(self.sites)
+        try:
+            yield
+        finally:
+            self.decls = fight
+        for site in self.sites[before:]:
+            for node in nodes_of(site.checked.tree):
+                if isinstance(node, TCall) and node.func in PLAYED_IN_MODE - PLAYED:
+                    self.issues.append(PackageIssue(
+                        code="err.not_playable", file=site.file, line=site.line, message=(
+                            f"the function {node.func} reads the fight, which nothing an "
+                            "encounter sets or says can do.")))
+
+    def for_each(self, doc: SourceDoc, path: DataPath, args: ForEachArgs, place: str,
+                 rolls: tuple[Local, ...]) -> None:
+        """A ``for_each``: who it goes over depends on the fight, so the game is none of it."""
+        for effect in nested(args.do):
+            if effect_name(effect) in GAME_EFFECTS:
+                self.issue(doc, path, "err.invalid", (
+                    f"the effect {effect_name(effect)} stands outside for_each in an encounter, "
+                    "so that galdr prove can follow it."))
+        super().for_each(doc, path, args, place, rolls)
+
+
 def check_expressions(
     docs: dict[str, SourceDoc],
     game: GameFile,
@@ -1243,6 +1345,15 @@ def check_expressions(
         used = RuleWalker(mode_declarations(decls, ruleset, items), words, ruleset=ruleset)
         used.items(docs["content/items.yaml"], items)
         more_sites, more_issues = used.found()
+        sites, issues = [*sites, *more_sites], [*issues, *more_issues]
+    for rel, encounter in (encounters or {}).values():
+        if ruleset is None or (encounter.clock is None and encounter.extra_actions is None):
+            continue
+        own = with_zones(with_combatants(mode_declarations(decls, ruleset, items or {}),
+                                         [encounter]), encounter.zones or ())
+        fought = EncounterWalker(own, words, ruleset, decls)
+        fought.encounter(docs[rel], encounter)
+        more_sites, more_issues = fought.found()
         sites, issues = [*sites, *more_sites], [*issues, *more_issues]
     for table_id, (table, zones) in (tactics or {}).items():
         assert ruleset is not None

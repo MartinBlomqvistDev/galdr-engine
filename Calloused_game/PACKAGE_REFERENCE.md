@@ -279,7 +279,7 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 | `call` | [CallArgs] | none | Run a named rule. |
 | `goto` | text | none | Go to a scene: `name` in the same folder or `evening/name` from `scenes/`. |
 | `start` | [StartArgs] | none | Start an encounter. |
-| `exit` | map from key to any value | none | Leave a mode. |
+| `exit` | id | none | End the encounter by one of its exits, once the effects beside this one have run. It stands in an encounter's `clock` and `extra_actions`. |
 | `schedule` | map from key to any value | none | Schedule effects for later. |
 | `line` | [LineArgs] | none | Written words for a cast member. |
 | `direct` | [DirectArgs] | none | Extra direction for the narrator. |
@@ -645,8 +645,10 @@ Effects that run when a condition holds after a turn.
 | `surprised` | [Surprised] | none | Who is taken by surprise, read once as it begins from the state of the game. |
 | `zones` | map from id to [Zone] | none | The places in it. Without them everyone is within reach of everyone else, and nobody moves. |
 | `start_positions` | [StartPositions] | none | Where the player characters stand as it begins; needed when there are zones. |
+| `clock` | [EncounterClock] | none | What happens as each round begins, such as a voice that counts down. |
+| `extra_actions` | list of [EncounterAction] | none | What the players can do in this encounter only; it stands last on their menu. |
 | `max_rounds` | whole number | required | The encounter leaves by `timeout` when this many rounds have passed. |
-| `exits` | map from id to [EncounterExit] | required | Where each exit of the mode leads. Every mode has `timeout`. |
+| `exits` | map from id to [EncounterExit] | required | Where each exit leads: those of the mode, of which every mode has `timeout`, and any that an `exit` effect of the encounter names. |
 
 ### Combatant
 
@@ -660,6 +662,32 @@ Someone in an encounter beside the player characters, who are always in it.
 | `side` | `party` or `hostile` | none | Its side in this encounter; its stat block's when left out. |
 | `zone` | text | none | Where it stands as the encounter begins: one of the encounter's zones, or an expression on the state of the game that gives one. Needed when there are zones. |
 
+### EncounterAction
+
+Something the players can do in one encounter, beside what the ruleset lets them.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | id | required | The action's id, one that no action of the ruleset has. |
+| `label` | text | required | The menu's words. May name a slot, as in `Bar {{ slot.to }}`. |
+| `examples` | list of text | required | Lines that mean the action; they may name a slot. |
+| `narration` | text | required | What the action means, told to the narrator; it may name a slot. |
+| `available_when` | text | none | The action is offered while this holds. It reads the game's flags and counters, `current`, who acts, and the encounter, as in `zone(current) == 'pit'`. |
+| `slots` | map from id to [Slot] | empty | What it is aimed at, by name. |
+| `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. |
+| `cost` | map from id to whole number | empty | What it costs of the turn, such as `action: 1`; nothing when left out, and then the turn goes on. |
+| `check` | [Check] | none | A check the one who acts makes; needs `outcomes`. |
+| `outcomes` | map from id to list of [Effect] | empty | Effects per tier or per group `success` and `failure`; the most specific wins. |
+| `do` | list of [Effect] | empty | Effects of an action without a check. An encounter's effects are `set` and `add` on the game's flags and counters, `line`, `exit`, and those of a ruleset's rule. |
+
+### EncounterClock
+
+What happens in an encounter as time passes, whoever's turn it is.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `on_round_start` | list of [Effect] | required | Effects run as each round begins, the first one too; `mode.round` is its number. They are those of an encounter's own action, and `current` is nobody. |
+
 ### EncounterExit
 
 One way an encounter ends.
@@ -668,6 +696,15 @@ One way an encounter ends.
 | --- | --- | --- | --- |
 | `goto` | text | required | The scene it leads to, as `evening/scene`. |
 | `do` | list of [Effect] | empty | Effects run before the scene is entered; they cannot read the combatants. |
+
+### Slot
+
+What an action is aimed at: the menu offers the action once for each that fits.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `from` | text | required | A list of actors, items or zones, such as `combatants`, `current.items` or `zones`. |
+| `where` | text | none | Which of them fit; it reads the slot, and those before it, by name. |
 
 ### StartPositions
 
@@ -802,15 +839,6 @@ How many times a device can be used.
 | --- | --- | --- | --- |
 | `max` | whole number | required | The most charges it holds. |
 | `start` | whole number | none | What it starts with; `max` if none. |
-
-### Slot
-
-What an action is aimed at: the menu offers the action once for each that fits.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `from` | text | required | A list of actors, items or zones, such as `combatants`, `current.items` or `zones`. |
-| `where` | text | none | Which of them fit; it reads the slot, and those before it, by name. |
 
 ## `content/tactics.yaml`, and `tactics.yaml` in a ruleset
 

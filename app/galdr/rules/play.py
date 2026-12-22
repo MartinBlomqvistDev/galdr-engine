@@ -38,7 +38,7 @@ from galdr.core.nodes import NodeAction
 from galdr.core.state import Character, GameState
 from galdr.pkg.expressions import ACTION, OUTCOME, STATE
 from galdr.pkg.lang import normalize_phrase
-from galdr.pkg.schemas import Action, Effect, SceneFile, effect_name, nested
+from galdr.pkg.schemas import Action, Effect, RuleAction, SceneFile, effect_name, nested
 from galdr.rules.actors import party_actors
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import held_by
@@ -287,10 +287,10 @@ class PackageRules:
                 for choice in runner.barred(ctx)}
 
     def mode_action(self, ctx: LiveContext, choice: runner.Choice) -> NodeAction:
-        """A choice in an encounter, in the language package's words or the device's own."""
+        """A choice in an encounter, in its own words or, for the ruleset's, the language's."""
         lang, items = self.book.lang, self.book.items
-        words = lang.action(choice.name) if not choice.item else next(
-            one for one in items[choice.item].actions if one.id == choice.name)
+        words = lang.action(choice.name) if isinstance(choice.action, RuleAction) \
+            else choice.action
         slots, others = {}, {}
         party, cast = self.book.compiled.party, self.book.compiled.cast.members
         assert ctx.state.mode is not None
@@ -477,8 +477,8 @@ class PackageRules:
         ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line,
                            addressee=addressee)
         if state.mode is not None:
-            runner.act(ctx, action_id)
-            return self._arrive(state, node_id, seat, ctx, None)
+            dice = runner.act(ctx, action_id)
+            return self._arrive(state, node_id, seat, ctx, dice)
         action = self._action(node_id, action_id)
         dice = None
         listed = action.do

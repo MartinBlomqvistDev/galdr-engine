@@ -50,4 +50,7 @@ states:
     advance: turn
     route:
       - {when: mode.round > encounter.max_rounds, exit: timeout}
+      # An encounter's clock can have felled someone as the round began.
+      - {when: "all(e in enemies: e.out)", exit: victory}
+      - {when: "all(p in party: p.out)", exit: defeat}
       - {else: turn_start}

@@ -70,6 +70,7 @@ _COMPARED = ("==", "!=", "<", "<=", ">", ">=")
 # roll's plus and a for_each's list, decides what the effects after it do.
 _DECIDES = ("when", "available_when", "enter_when", "if", "advantage_when", "disadvantage_when",
             "in", "plus")
+_TACTICS = "content/tactics.yaml"
 
 
 @dataclass(frozen=True)
@@ -130,7 +131,7 @@ def all_effects(package: CompiledPackage) -> Iterator[tuple[str, Effect]]:
 
     Yields:
         The scene, as ``evening/scene``, ``encounters/<id>`` for an
-        encounter's exits, or empty for the hooks of ``state.yaml``, and the
+        encounter's exits, clock and actions, or empty for the hooks of ``state.yaml``, and the
         effect.
     """
     hooks = package.state.hooks
@@ -144,8 +145,10 @@ def all_effects(package: CompiledPackage) -> Iterator[tuple[str, Effect]]:
             for effect in nested(listed):
                 yield ref, effect
     for ident, encounter in (package.encounters or {}).items():
-        for way in encounter.exits.values():
-            for effect in nested(way.do):
+        clock = encounter.clock.on_round_start if encounter.clock is not None else []
+        for listed in (*(way.do for way in encounter.exits.values()), clock,
+                       *(action.effects for action in encounter.extra_actions or ())):
+            for effect in nested(listed):
                 yield f"encounters/{ident}", effect
 
 
@@ -328,7 +331,10 @@ def reads(checked: CheckedPackage) -> Reads:
         What two sessions must have in common to go on alike.
     """
     package = checked.package
-    conditions = [site.checked.tree for site in checked.sites if site.path[-1] in _DECIDES]
+    # A tactics table decides what is done in a fight, which the walk does not play.
+    conditions = [site.checked.tree for site in checked.sites
+                  if (site.path[-1] in _DECIDES or site.path[:-1][-1:] == ("legal_when",))
+                  and site.file != _TACTICS]
     conditions += [site.checked.tree for site in checked.checks.sites]
     unset = {f"flag.{name}" for name, flag in package.state.flags.items()
              if package.state.flag_start == "legacy_unset" and flag.type in ("bool", "enum")}
@@ -347,8 +353,10 @@ def reads(checked: CheckedPackage) -> Reads:
     declared += [f"counter.{name}" for name in package.state.counters]
     variables = [path for path in declared if path in names]
     kept_by = {effect.keep_line.speaker for effect in effects if effect.keep_line is not None}
-    rolled = any(action.check is not None
-                 for scene in package.scenes.values() for action in scene.actions)
+    rolled = any(action.check is not None for place in (
+        *(scene.actions for scene in package.scenes.values()),
+        *(encounter.extra_actions or () for encounter in (package.encounters or {}).values()),
+    ) for action in place)
     checks = rolled or any(effect.check is not None for effect in effects)
     crystallizes = any(effect.crystallize is not None for effect in effects)
     several = package.party is not None and len(package.party.pcs) > 1
@@ -366,7 +374,8 @@ def reads(checked: CheckedPackage) -> Reads:
         turns=_turns_read_in(checked) if TURNS in names else [],
         visited=sorted(package.scenes if len(named) < len(asked) else {str(ref) for ref in named}),
         speaker=several and (
-            bool({"speaker", "actor", "addressee"} & names or weights or kept_by & names)
+            bool({"speaker", "actor", "addressee", "current"} & names or weights
+                 or kept_by & names)
             or (checks and (crystallizes or _scores_differ(package)))),
         addressee="addressee" in names,
         odds=bool({"check.odds_permille", "check.band"} & names),

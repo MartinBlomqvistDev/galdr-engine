@@ -216,7 +216,8 @@ def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
             encounter=ident,
             begun=sorted(scene for begun, scene in walk.begun if begun == ident),
             possible=[name for name in encounter.exits if (ident, name) in walk.possible],
-            assumed=[name for name in encounter.exits if (ident, name) not in walk.possible],
+            assumed=[name for name in encounter.exits
+                     if (ident, name) in walk.left and (ident, name) not in walk.possible],
         ) for ident, encounter in (checked.package.encounters or {}).items()],
         loops=_loops(engine, walk),
         random=random,
@@ -271,7 +272,9 @@ def _limits(checked: CheckedPackage, walk: Walk, proofs: list[Proof]) -> Iterabl
                    "was not played.")
     if walk.begun:
         yield ("The walk did not play the encounters: it took each to end by every one of its "
-               "exits, also by one its rules may never reach. What it met only on a way through "
+               "mode's exits, also by one its rules may never reach. It ran an encounter's clock "
+               "and took its own actions round by round, wherever nothing outside the fight "
+               "forbids it. What it met only on a way through "
                "an encounter leaves a proof open until a random run has met it too; the "
                "warnings, the ways and the scenes count every exit as possible. A way round an "
                "encounter goes before a shorter one through it, where the turns count as one. "
@@ -411,6 +414,7 @@ def _random(play: RandomPlay) -> list[str]:
         lines.append(f"  the encounter {one.encounter}: begun {_count(one.begun, 'time')}, ended by "
                      f"{', '.join(met) or 'no exit'}"
                      + (f", never by {', '.join(never)}" if never else ""))
+        lines += [f"          {name} {number}" for name, number in one.actions.items()]
     return lines
 
 

@@ -44,6 +44,11 @@ most ``limits.steps_per_turn`` states before it waits or passes the turn on;
 the ruleset's check (``galdr.rules.modes``) finds a mode that goes round for
 ever before anyone plays it.
 
+An encounter can have a ``clock``, whose effects run as each round begins, and
+``extra_actions``, which stand last on the menu a player is given there. An
+``exit`` effect in either ends the encounter once the effects beside it have
+run.
+
 An exit ends the encounter, then runs its effects, and names the scene it
 leads to as a ``goto`` does.
 """
@@ -60,8 +65,9 @@ from galdr.core.state import CombatantState, EncounterState, GameState
 from galdr.expr.dice_grammar import Dice
 from galdr.expr.evaluator import Value, evaluate
 from galdr.expr.typecheck import INT
-from galdr.pkg.expressions import MODE, PARAM_TYPES, RULE, SIDES, STATE, Param
+from galdr.pkg.expressions import MODE, PARAM_TYPES, ROUND, RULE, SIDES, STATE, TURN, Param
 from galdr.pkg.schemas import (
+    EncounterAction,
     ItemAction,
     ModeChoose,
     ModeFile,
@@ -69,14 +75,15 @@ from galdr.pkg.schemas import (
     RuleAction,
     TurnOrder,
 )
+from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import expire
 from galdr.rules.context import Frame, LiveContext, RuleBook
-from galdr.rules.effects import EffectError, conditions_over, report
+from galdr.rules.effects import EffectError, conditions_over, outcome_effects, report
 from galdr.rules.modes import START
 from galdr.rules.tactics import CHOICE, drawn, fitting, plan
 
 __all__ = ["CHARGES", "CHOICE", "TIMEOUT", "TURN_ORDER", "Choice", "act", "barred", "begin",
-           "leave", "lost", "menu", "stand"]
+           "leave", "left_by_exit", "lost", "menu", "stand"]
 
 # What a device's action costs of the device, beside its cost of the turn.
 CHARGES = "charges"
@@ -95,9 +102,9 @@ class Choice:
     Attributes:
         id: The action, then what each of its slots holds, as in
             ``attack/rapier/guard``; a device's begins with the device.
-        action: What the ruleset or the device says it does.
-        name: The action's own id, whose words the language package or the
-            device has.
+        action: What the ruleset, the device or the encounter says it does.
+        name: The action's own id. The language package has the words of one
+            of the ruleset's; any other has its own.
         item: The device; empty for one of the ruleset's actions.
         slots: What each slot holds, by its name.
         frame: The names its effects read.
@@ -106,7 +113,7 @@ class Choice:
     """
 
     id: str
-    action: RuleAction | ItemAction
+    action: RuleAction | ItemAction | EncounterAction
     name: str
     item: str
     slots: dict[str, str]
@@ -166,15 +173,20 @@ def _awaited(ctx: LiveContext) -> Iterator[Choice]:
     waiting = state.await_
     if waiting is None:
         raise EffectError(f"the encounter {fight.id} waits for nobody in its state '{fight.at}'")
-    return _open(ctx, waiting.menu)
+    yield from _open(ctx, waiting.menu)
+    for action in ctx.book.extra_actions[fight.id]:
+        yield from _choices(ctx, action, action.id)
 
 
-def act(ctx: LiveContext, action_id: str) -> None:
+def act(ctx: LiveContext, action_id: str) -> CheckResult | None:
     """Resolve the action of the player who is waited for, and play on.
 
     Args:
         ctx: The rules context of the turn.
         action_id: The id of a choice that ``menu`` gives.
+
+    Returns:
+        The check of an encounter's own action; None for any other.
 
     Raises:
         EffectError: The action is not on offer, or the mode breaks off.
@@ -183,8 +195,9 @@ def act(ctx: LiveContext, action_id: str) -> None:
     if choice is None:
         raise EffectError(f"the action {action_id} is not on offer in this encounter")
     _, state = _standing(ctx)
-    _take(ctx, choice)
-    _play(ctx, _onward(ctx, state))
+    dice = _take(ctx, choice)
+    _play(ctx, None if left_by_exit(ctx) else _onward(ctx, state))
+    return dice
 
 
 def lost(book: RuleBook, state: GameState) -> str:
@@ -298,17 +311,18 @@ def _open(ctx: LiveContext, name: str) -> Iterator[Choice]:
                     yield from _choices(ctx, one, one.id, item)
 
 
-def _choices(ctx: LiveContext, action: RuleAction | ItemAction, name: str,
+def _choices(ctx: LiveContext, action: RuleAction | ItemAction | EncounterAction, name: str,
              item: str = "") -> Iterator[Choice]:
     """An action once for each combination of what its slots go over.
 
     One that is not possible now has its reason. One that is, and that the
     actor cannot pay for, is no choice at all.
     """
-    if not ctx.holds(action.available_when, Frame(MODE)):
+    place = TURN if isinstance(action, EncounterAction) else MODE
+    if not ctx.holds(action.available_when, Frame(place)):
         return
     paid = all(_left(ctx, part, item) >= cost for part, cost in action.cost.items())
-    ways: list[tuple[dict[str, str], Frame]] = [({}, Frame(MODE))]
+    ways: list[tuple[dict[str, str], Frame]] = [({}, Frame(place))]
     for slot_name, slot in action.slots.items():
         longer = []
         for held, frame in ways:
@@ -371,8 +385,8 @@ def _left(ctx: LiveContext, part: str, item: str) -> int:
     return ctx.state.mode.combatants[actor].budget.get(part, 0)
 
 
-def _take(ctx: LiveContext, choice: Choice) -> None:
-    """Pay for a choice and run its effects."""
+def _take(ctx: LiveContext, choice: Choice) -> CheckResult | None:
+    """Pay for a choice, make its check if it has one, and run its effects."""
     actor = _acting(ctx)
     assert ctx.state.mode is not None
     for part, cost in choice.action.cost.items():
@@ -382,7 +396,33 @@ def _take(ctx: LiveContext, choice: Choice) -> None:
             report(ctx, "charge_spent", item=ctx.book.items[choice.item].name, now=left)
         else:
             ctx.state.mode.combatants[actor].budget[part] = left
-    ctx.apply(choice.action.do, choice.frame)
+    action = choice.action
+    if not isinstance(action, EncounterAction) or action.check is None:
+        ctx.apply(action.do, choice.frame)
+        return None
+    dice = ctx.check(action.check, choice.frame)
+    ctx.apply(outcome_effects(action.outcomes, dice.tier, dice.success), choice.frame)
+    return dice
+
+
+def left_by_exit(ctx: LiveContext) -> bool:
+    """End the encounter by the exit an ``exit`` effect has named, if one has."""
+    name = ctx.output.leaving
+    if name is None:
+        return False
+    ctx.output.leaving = None
+    leave(ctx, name)
+    return True
+
+
+def _new_round(ctx: LiveContext, fight: EncounterState) -> bool:
+    """Run an encounter's clock as a round begins; whether that ended the encounter."""
+    ctx.output.rounds.append((fight.id, fight.round))
+    clock = ctx.book.encounter(fight.id).clock
+    if clock is None:
+        return False
+    ctx.apply(clock.on_round_start, Frame(ROUND))
+    return left_by_exit(ctx)
 
 
 def _play(ctx: LiveContext, name: str | None) -> None:
@@ -407,6 +447,8 @@ def _play(ctx: LiveContext, name: str | None) -> None:
         ctx.apply(state.do, Frame(RULE if name == START else MODE))
         if name == START:
             fight.order = _order(ctx, fight, mode.turn_order)
+            if _new_round(ctx, fight):
+                return
         if state.await_ is not None:
             seat = ctx.evaluate(state.await_.seat, Frame(MODE), PARAM_TYPES["actor"])
             if not isinstance(seat, str) or seat not in ctx.state.party:
@@ -417,7 +459,10 @@ def _play(ctx: LiveContext, name: str | None) -> None:
             _by_table(ctx, state.choose)
         if state.advance is not None:
             trail.clear()
+            before = fight.round
             _pass_on(ctx, fight)
+            if before < fight.round <= encounter.max_rounds and _new_round(ctx, fight):
+                return
         name = _onward(ctx, state)
         if name is not None and fight.round > encounter.max_rounds:
             leave(ctx, TIMEOUT)

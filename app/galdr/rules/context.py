@@ -64,18 +64,26 @@ from galdr.expr.typecheck import (
 )
 from galdr.guardrails.filter import ContentFilter
 from galdr.pkg.expressions import (
-    MODE,
+    IN_ENCOUNTER,
     PARAM_TYPES,
-    RULE,
     SURPRISED,
     Local,
     declarations,
     in_reading_order,
     local_scope,
     mode_declarations,
+    with_combatants,
     with_zones,
 )
-from galdr.pkg.schemas import Check, CheckArgs, Item, Proficiencies, TacticTable, Zone
+from galdr.pkg.schemas import (
+    Check,
+    CheckArgs,
+    EncounterAction,
+    Item,
+    Proficiencies,
+    TacticTable,
+    Zone,
+)
 from galdr.rules.actors import Creatures, target_actor
 from galdr.rules.checks import CheckError, CheckResult, Roller, resolve_check
 from galdr.rules.conditions import RollSum, has, roll_sum
@@ -151,6 +159,9 @@ class TurnOutput:
         goto: The scene the last ``goto`` named, or the one an encounter's exit leads to; or None.
         start: The encounter a ``start`` named, which begins when the effects have run.
         left: The encounter that ended and the exit it left by, or None.
+        leaving: The exit an ``exit`` effect names, which the encounter ends
+            by once the effects beside it have run; or None.
+        rounds: The rounds that began, each with its encounter.
         rolls: The dice rolled for anything but a scene's check, in order.
         directions: Extra direction for the narrator.
         facts: What the rules decided in an encounter, in the language
@@ -167,6 +178,8 @@ class TurnOutput:
     goto: str | None = None
     start: str | None = None
     left: tuple[str, str] | None = None
+    leaving: str | None = None
+    rounds: list[tuple[str, int]] = field(default_factory=list)
     rolls: list[Rolled] = field(default_factory=list)
     directions: list[str] = field(default_factory=list)
     facts: list[str] = field(default_factory=list)
@@ -257,7 +270,12 @@ class RuleBook:
                 one.model_copy(update={"slots": in_reading_order(one.slots)})
                 for one in item.actions]})
             for ident, item in (compiled.items or {}).items()}
-        self.mode_decls = mode_declarations(self.decls, self.ruleset, self.items)
+        self.extra_actions: Mapping[str, list[EncounterAction]] = {
+            ident: [one.model_copy(update={"slots": in_reading_order(one.slots)})
+                    for one in encounter.extra_actions or ()]
+            for ident, encounter in (compiled.encounters or {}).items()}
+        self.mode_decls = with_combatants(mode_declarations(self.decls, self.ruleset, self.items),
+                                          (compiled.encounters or {}).values())
         self.tactics: Mapping[str, TacticTable] = {
             **self.ruleset.tactics, **(compiled.tactics or {})}
         self.creatures = Creatures(compiled)
@@ -269,7 +287,7 @@ class RuleBook:
 
     def scope(self, frame: Frame) -> Scope:
         """The names an expression reads where it stands."""
-        decls = self.mode_decls if frame.place in (RULE, MODE) else self.decls
+        decls = self.mode_decls if frame.place in IN_ENCOUNTER else self.decls
         return local_scope(decls, frame.place, frame.locals_)
 
     def expression(self, source: str, frame: Frame, expected: GelType | None) -> Checked:

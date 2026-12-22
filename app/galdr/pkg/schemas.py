@@ -371,7 +371,10 @@ class Effect(StrictModel):
         description="Go to a scene: `name` in the same folder or `evening/name` from `scenes/`.",
     )
     start: StartArgs | None = Field(default=None, description="Start an encounter.")
-    exit: dict[str, JsonValue] | None = Field(default=None, description="Leave a mode.")
+    exit: Id | None = Field(default=None, description=(
+        "End the encounter by one of its exits, once the effects beside this one have run. It "
+        "stands in an encounter's `clock` and `extra_actions`."
+    ))
     schedule: dict[str, JsonValue] | None = Field(
         default=None, description="Schedule effects for later.",
     )
@@ -1383,6 +1386,61 @@ class Surprised(StrictModel):
     )
 
 
+class EncounterClock(StrictModel):
+    """What happens in an encounter as time passes, whoever's turn it is."""
+
+    on_round_start: list[Effect] = Field(min_length=1, description=(
+        "Effects run as each round begins, the first one too; `mode.round` is its number. They "
+        "are those of an encounter's own action, and `current` is nobody."
+    ))
+
+
+class EncounterAction(StrictModel):
+    """Something the players can do in one encounter, beside what the ruleset lets them."""
+
+    id: Id = Field(description="The action's id, one that no action of the ruleset has.")
+    label: Text = Field(description="The menu's words. May name a slot, as in `Bar {{ slot.to }}`.")
+    examples: list[Text] = Field(
+        min_length=1, description="Lines that mean the action; they may name a slot.",
+    )
+    narration: Text = Field(description=(
+        "What the action means, told to the narrator; it may name a slot."
+    ))
+    available_when: Expr | None = Field(default=None, description=(
+        "The action is offered while this holds. It reads the game's flags and counters, "
+        "`current`, who acts, and the encounter, as in `zone(current) == 'pit'`."
+    ))
+    slots: dict[Id, Slot] = Field(default_factory=dict, description="What it is aimed at, by name.")
+    legal_when: LegalWhen = Field(default_factory=dict)
+    cost: dict[Id, Annotated[int, Field(ge=1)]] = Field(default_factory=dict, description=(
+        "What it costs of the turn, such as `action: 1`; nothing when left out, and then the "
+        "turn goes on."
+    ))
+    check: Check | None = Field(default=None, description=(
+        "A check the one who acts makes; needs `outcomes`."
+    ))
+    outcomes: dict[Id, list[Effect]] = Field(default_factory=dict, description=(
+        "Effects per tier or per group `success` and `failure`; the most specific wins."
+    ))
+    do: list[Effect] = Field(default_factory=list, description=(
+        "Effects of an action without a check. An encounter's effects are `set` and `add` on the "
+        "game's flags and counters, `line`, `exit`, and those of a ruleset's rule."
+    ))
+
+    @model_validator(mode="after")
+    def _does_something(self) -> EncounterAction:
+        if (self.check is not None) != bool(self.outcomes):
+            raise ValueError("a check and outcomes come together")
+        if bool(self.do) == bool(self.outcomes):
+            raise ValueError("an action has effects under do, or a check with outcomes")
+        return self
+
+    @property
+    def effects(self) -> list[Effect]:
+        """Every effect it can have, whatever its check gives; nested ones are not listed."""
+        return [*self.do, *(one for listed in self.outcomes.values() for one in listed)]
+
+
 class EncounterFile(StrictModel):
     """`encounters/<id>.yaml`: an encounter, which a `start` effect begins."""
 
@@ -1404,12 +1462,21 @@ class EncounterFile(StrictModel):
     start_positions: StartPositions | None = Field(default=None, description=(
         "Where the player characters stand as it begins; needed when there are zones."
     ))
+    clock: EncounterClock | None = Field(default=None, description=(
+        "What happens as each round begins, such as a voice that counts down."
+    ))
+    extra_actions: list[EncounterAction] | None = Field(default=None, min_length=1, description=(
+        "What the players can do in this encounter only; it stands last on their menu."
+    ))
     max_rounds: int = Field(
         ge=1, description="The encounter leaves by `timeout` when this many rounds have passed.",
     )
     exits: dict[Id, EncounterExit] = Field(
         min_length=1,
-        description="Where each exit of the mode leads. Every mode has `timeout`.",
+        description=(
+            "Where each exit leads: those of the mode, of which every mode has `timeout`, and any "
+            "that an `exit` effect of the encounter names."
+        ),
     )
 
 

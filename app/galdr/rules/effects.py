@@ -359,6 +359,12 @@ def _call(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     return frame
 
 
+def _exit(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    """Name the exit the encounter ends by; ``galdr.story.runner`` then leaves by it."""
+    ctx.output.leaving = effect.exit
+    return frame
+
+
 def _apply(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     """Give an actor a condition; it is reported when the actor did not have it."""
     args, fight = effect.apply, ctx.state.mode
@@ -623,6 +629,7 @@ REGISTRY: dict[str, Handler] = {
     "roll": _roll,
     "check": _check,
     "keep_line": _keep_line,
+    "exit": _exit,
 }
 
 
@@ -673,6 +680,9 @@ def unplayable(effects: Sequence[Effect], ruleset: Ruleset, pcs: Collection[str]
         name = effect_name(effect)
         if name in RULES_ONLY:
             yield f"{name} stands in a ruleset's rules and in an item's actions, not in a scene"
+            continue
+        if name == "exit":
+            yield "exit stands in an encounter's clock and in its own actions, not in a scene"
             continue
         if name not in REGISTRY:
             yield f"the effect {name} cannot be played yet"

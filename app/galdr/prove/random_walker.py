@@ -34,6 +34,7 @@ from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, InputKind, Signal, TurnResolution, TurnResult
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.proofs import seat_actors
+from galdr.prove.fights import FOUGHT
 from galdr.prove.table import (
     Invariant,
     Move,
@@ -242,11 +243,16 @@ class EncounterHits(BaseModel):
         encounter: The encounter's id.
         begun: How many times it was begun.
         exits: How many times it ended by each of its exits, those never met too.
+        rounds: The highest round it came to.
+        actions: How many times each of its own actions was taken, those
+            nobody took too.
     """
 
     encounter: str
     begun: int = 0
     exits: dict[str, int]
+    rounds: int = 0
+    actions: dict[str, int] = Field(default_factory=dict)
 
 
 class RandomPlay(BaseModel):
@@ -275,11 +281,26 @@ class RandomPlay(BaseModel):
                          for name, number in one.exits.items() if number)
 
     @property
+    def fought(self) -> frozenset[tuple[str, str]]:
+        """What some run did in the encounters, as ``galdr.prove.walker.Walk.possible`` holds it."""
+        return self.exits | frozenset(way for one in self.encounters for way in (
+            *((f"{FOUGHT}{one.encounter}", str(number)) for number in range(1, one.rounds + 1)),
+            *self._actions(one)))
+
+    @staticmethod
+    def _actions(one: EncounterHits) -> list[tuple[str, str]]:
+        return [(f"{FOUGHT}{one.encounter}", name) for name, number in one.actions.items()
+                if number]
+
+    @property
     def met(self) -> frozenset[tuple[str, str]]:
-        """The scenes some run came to, each with an empty name and with every action taken there."""
-        return frozenset((one.scene, name) for one in self.scenes for name in (
+        """The scenes some run came to, each with an empty name and with every action taken there.
+
+        An encounter's own actions are among them, by ``encounters/<id>``.
+        """
+        return frozenset([*((one.scene, name) for one in self.scenes for name in (
             "" if one.runs else None, *(hits.action for hits in one.actions if hits.taken))
-            if name is not None)
+            if name is not None), *(way for one in self.encounters for way in self._actions(one))])
 
     def broke(self, one: Invariant) -> bool:
         """Whether some run stopped at a broken invariant; a run stops at its first failure."""
@@ -389,7 +410,9 @@ class _Runner:
         self.taken: Counter[tuple[str, str]] = Counter()
         self.tiers: dict[tuple[str, str], Counter[str]] = {}
         self.encounters = {
-            ident: EncounterHits(encounter=ident, exits=dict.fromkeys(encounter.exits, 0))
+            ident: EncounterHits(
+                encounter=ident, exits=dict.fromkeys(encounter.exits, 0),
+                actions={action.id: 0 for action in encounter.extra_actions or ()})
             for ident, encounter in (checked.package.encounters or {}).items()}
 
     async def run(self, persona: Persona, number: int) -> _Run:
@@ -415,8 +438,17 @@ class _Runner:
             if result is not None:
                 told += self.engine.said
                 visited |= set(result.path)
+            for ctx in self.engine.rules.contexts:
+                for ident, come in ctx.output.rounds:
+                    hits = self.encounters[ident]
+                    hits.rounds = max(hits.rounds, come)
             if before is None:  # what is done in an encounter is none of the scene's actions
                 self._count(result)
+            elif result is not None and result.resolution is not None \
+                    and result.resolution.action is not None:
+                name = result.resolution.action.id.partition("/")[0]
+                if name in self.encounters[before.id].actions:
+                    self.encounters[before.id].actions[name] += 1
             if session.failure is not None or session.ended or turns >= self.turns:
                 break
             event = self._next(session, event.seat, persona, past, luck)

@@ -156,7 +156,7 @@ def _prove(args: argparse.Namespace) -> int:
         journals=args.path.expanduser().resolve() / "build" / "failed") if args.runs else None
     seen = walk(checked, engine, Limits(states=args.states, turns=args.turns), lambda done, known: (
         _write(sys.stderr, f"{done} states played, {known} known\n")),
-        played.exits if played is not None else frozenset())
+        played.fought if played is not None else frozenset())
     found = report(checked, engine, seen, played)
     _write(sys.stdout, render(found))
     return 0 if found.ok else 1

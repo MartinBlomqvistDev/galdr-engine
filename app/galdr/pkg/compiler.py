@@ -85,7 +85,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -126,10 +126,13 @@ from galdr.pkg.schemas import (
     ID_PATTERN,
     SCENE_REF_PATTERN,
     CastFile,
+    Effect,
+    EncounterAction,
     EncounterFile,
     GameFile,
     IntentsFile,
     Item,
+    ItemAction,
     ItemsFile,
     LangOverrideFile,
     LangPackFile,
@@ -148,6 +151,7 @@ from galdr.pkg.schemas import (
     TacticsFile,
     TacticTable,
     VoicesFile,
+    nested,
 )
 from galdr.rules.rulesets import Ruleset, load_ruleset
 from galdr.rules.spatial import reached
@@ -495,14 +499,18 @@ class _Resolver:
             return  # the issues on the language and its override say why
         for message in ruleset_word_issues(lang, self.ruleset):
             self.issues.append(_issue(doc, ("language",), "err.missing_lang_key", f"{message}."))
-        for item_id, item in (self.loaded.items.items if self.loaded.items else {}).items():
-            for index, action in enumerate(item.actions):
-                for reason in action.legal_when:
-                    for message in reason_issues(lang, [reason]):
-                        self.issues.append(_issue(
-                            self.loaded.docs["content/items.yaml"],
-                            (item_id, "actions", index, "legal_when", reason),
-                            "err.missing_lang_key", f"{message}."))
+        own: list[tuple[str, DataPath, ItemAction | EncounterAction]] = [
+            ("content/items.yaml", (item_id, "actions", index), action)
+            for item_id, item in (self.loaded.items.items if self.loaded.items else {}).items()
+            for index, action in enumerate(item.actions)]
+        own += [(rel, ("extra_actions", index), action)
+                for rel, encounter in self.loaded.encounters.values()
+                for index, action in enumerate(encounter.extra_actions or ())]
+        for rel, here, action in own:
+            for reason in action.legal_when:
+                self.issues += [_issue(self.loaded.docs[rel], (*here, "legal_when", reason),
+                                       "err.missing_lang_key", f"{message}.")
+                                for message in reason_issues(lang, [reason])]
 
     def spoken_names(self, doc: SourceDoc, present: list[str], cast: CastFile) -> None:
         """Stop two present cast members whose spoken names begin with the same word (decision 32)."""
@@ -646,13 +654,7 @@ class _Resolver:
                 except ExprError as exc:
                     self.issues.append(_issue(doc, (item_id, "damage"), exc.code, f"{exc}"))
             for index, action in enumerate(item.actions):
-                here = (item_id, "actions", index)
-                for key, texts in (("label", [action.label]), ("examples", action.examples),
-                                   ("narration", [action.narration])):
-                    for text in texts:
-                        self.issues += [
-                            _issue(doc, (*here, key), "err.template", f"{message}.")
-                            for message in slot_issues(text, action.slots)]
+                self.slot_words(doc, (item_id, "actions", index), action)
         return items
 
     def _unknown(
@@ -802,6 +804,44 @@ class _Resolver:
                                       set(types))
         return blocks
 
+    def happenings(self, doc: SourceDoc, encounter: EncounterFile, data: dict[str, Any]) -> None:
+        """Resolve an encounter's clock and its own actions: names, checks, words and exits."""
+        listed: list[tuple[DataPath, list[Any], Sequence[Effect]]] = []
+        if encounter.clock is not None:
+            listed.append((("clock", "on_round_start"), data["clock"]["on_round_start"],
+                           encounter.clock.on_round_start))
+        taken = {**dict.fromkeys(self.loaded.items.items if self.loaded.items else (), "an item"),
+                 **dict.fromkeys(self.ruleset.actions if self.ruleset is not None else (),
+                                 "an action of the ruleset")}
+        for index, action in enumerate(encounter.extra_actions or ()):
+            here, dumped = ("extra_actions", index), data["extra_actions"][index]
+            if action.id in taken:
+                self.issues.append(_issue(doc, (*here, "id"), "err.duplicate_id", (
+                    f"'{action.id}' is {taken[action.id]} already, so the action needs another "
+                    "id.")))
+            taken[action.id] = "another action of the encounter"
+            self.slot_words(doc, here, action)
+            if action.check is not None:
+                self.check(doc, dumped["check"], (*here, "check"), dumped["outcomes"],
+                           (*here, "outcomes"))
+            listed.append(((*here, "do"), dumped["do"], action.do))
+            listed += [((*here, "outcomes", tier), dumped["outcomes"][tier], effects)
+                       for tier, effects in action.outcomes.items()]
+        for path, dumped_effects, effects in listed:
+            self.effects(doc, dumped_effects, path, "")
+            for effect in nested(effects):
+                if effect.exit is not None and effect.exit not in encounter.exits:
+                    self._unknown(doc, path, "the exit", effect.exit, set(encounter.exits))
+
+    def slot_words(self, doc: SourceDoc, here: DataPath,
+                   action: ItemAction | EncounterAction) -> None:
+        """The slots an action's own words name are slots it has."""
+        for key, texts in (("label", [action.label]), ("examples", action.examples),
+                           ("narration", [action.narration])):
+            for text in texts:
+                self.issues += [_issue(doc, (*here, key), "err.template", f"{message}.")
+                                for message in slot_issues(text, action.slots)]
+
     def tables(self) -> dict[str, TacticTable]:
         """The tactics tables someone in the game can act by: the ruleset's, then its own."""
         own = self.loaded.tactics.tables if self.loaded.tactics is not None else {}
@@ -881,6 +921,9 @@ class _Resolver:
             taken[ident] = "a combatant"
         self.zones(doc, encounter, taken)
         mode = self.ruleset.modes.get(encounter.mode) if self.ruleset is not None else None
+        named = {effect.exit for effect in nested([
+            *(encounter.clock.on_round_start if encounter.clock is not None else ()),
+            *(one for action in encounter.extra_actions or () for one in action.effects)])}
         if self.ruleset is not None and mode is None:
             self._unknown(doc, ("mode",), f"the mode of {self.ruleset.ref}", encounter.mode,
                           set(self.ruleset.modes))
@@ -890,9 +933,10 @@ class _Resolver:
                     self.issues.append(_issue(doc, ("exits",), "err.missing_field", (
                         f"the mode {encounter.mode} can end in '{name}', which needs an exit.")))
             for name in encounter.exits:
-                if name not in mode.exits:
+                if name not in mode.exits and name not in named:
                     self._unknown(doc, ("exits", name), f"the exit of the mode {encounter.mode}",
                                   name, set(mode.exits))
+        self.happenings(doc, encounter, data)
         for name, way in data["exits"].items():
             way["goto"] = self.scene_ref(doc, ("exits", name, "goto"), way["goto"], "")
             self.effects(doc, way["do"], ("exits", name, "do"), "")

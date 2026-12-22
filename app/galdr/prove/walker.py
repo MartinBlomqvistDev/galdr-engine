@@ -9,11 +9,13 @@ the way to a state is a shortest one, counted in turns.
 
 An encounter is one state of its own, and the walk goes on from it by each of
 its exits, whether or not its rules can reach that exit. It is not played, so
-the turns taken in it count as one. An exit no random run has met is assumed,
-and one that was met can still be out of reach on this way: what happens in an
-encounter depends on how it was begun. A way that assumes fewer exits goes
-before one through fewer encounters, and that before a shorter one, so what was
-met on a way through an encounter cannot be met on a way round it.
+the turns taken in it count as one. One with a clock or with actions of its
+own is gone through round by round (``galdr.prove.fights``). An exit, a round
+or an action of its own that no random run has met is assumed, and one that
+was met can still be out of reach on this way: what happens in an encounter
+depends on how it was begun. A way that assumes less goes before one with less
+of a fight in it, and that before a shorter one, so what was met on a way
+through an encounter cannot be met on a way round it.
 
 A walk stops at ``Limits``: at that many states no more are kept, and a way
 that long is not followed further. ``Walk.cut`` says so. Nothing is then
@@ -35,6 +37,7 @@ from typing import Any
 from galdr.core.state import GameState
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.proofs import seat_actors
+from galdr.prove.fights import FOUGHT, own_action, told_apart
 from galdr.prove.reads import TURNS, Reads, reads
 from galdr.prove.table import (
     Branch,
@@ -152,11 +155,15 @@ class Walk:
         reads: What told places apart.
         limits: How far the walk could go.
         seats: The seats that were played.
-        possible: The exits random play has met, by encounter and exit.
+        possible: What random play has met in the encounters: the exits, by
+            encounter and exit, and, by ``encounters/<id>``, the actions of
+            their own that were taken and the numbers of the rounds.
         places: The places, in the order they were reached.
         edges: The turns between them.
         entered: The nodes entered, those the group only passed through too.
-        taken: The actions taken, by scene and action.
+        taken: The actions taken, by scene and action, or by
+            ``encounters/<id>`` for one of an encounter's own.
+        left: The encounters ended, by encounter and exit.
         begun: The encounters begun, by id.
         fired: The triggers that ran, by key.
         walked: The exits taken, by scene and the node they lead to.
@@ -191,6 +198,7 @@ class Walk:
     edges: list[Edge] = field(default_factory=list)
     entered: dict[str, Met] = field(default_factory=dict)
     taken: dict[tuple[str, str], Met] = field(default_factory=dict)
+    left: dict[tuple[str, str], Met] = field(default_factory=dict)
     begun: dict[tuple[str, str], Met] = field(default_factory=dict)
     fired: dict[str, Met] = field(default_factory=dict)
     walked: dict[tuple[str, str], Met] = field(default_factory=dict)
@@ -243,17 +251,27 @@ class Walk:
         return steps[::-1]
 
     def assumes(self, move: Move) -> bool:
-        """Whether a move leaves an encounter by an exit that random play has not met."""
-        return move.kind == "leave" and (move.action, move.to) not in self.possible
+        """Whether a move goes a way in an encounter that random play has not met."""
+        way = fought(move)
+        return way is not None and way not in self.possible
 
     def assumed(self, before: tuple[int, int], move: Move) -> tuple[int, int]:
         """``Place.assumed`` of a place a move leads to, from that of the place before it."""
-        return before[0] + self.assumes(move), before[1] + (move.kind == "leave")
+        return before[0] + self.assumes(move), before[1] + (fought(move) is not None)
 
     def told(self, met: Met | int) -> list[str]:
         """The turns that lead there as a report says them."""
         return [f"{step}, assumed" if self.assumes(step.move) else str(step)
                 for step in self.way(met)]
+
+
+def fought(move: Move) -> tuple[str, str] | None:
+    """The way a move goes in an encounter that is not played, as ``Walk.possible`` holds it."""
+    if move.kind == "leave":
+        return move.action, move.to
+    if move.kind == "round":
+        return f"{FOUGHT}{move.action}", move.to
+    return own_action(move.action) if move.kind == "act" else None
 
 
 def _is_weight(path: str) -> bool:
@@ -276,6 +294,7 @@ class _Walker:
         seats = seat_actors(self.package.party)
         self.walk = Walk(self.reads, limits, seats if self.reads.speaker else seats[:1],
                          possible)
+        self.rules.apart = self.reads.speaker or len(seats) < 2
         self.texts = [*player_lines(checked), *self.reads.words]
         # A scene's opening is read once, and it decides whom the table talks
         # to next when a cast member speaks in it.
@@ -333,7 +352,7 @@ class _Walker:
                 place.open = True
                 continue
             for move in self._moves(index, position):
-                if move.kind == "leave":
+                if fought(move) is not None:
                     self._later(self.walk.assumed(place.assumed, move), place.turns + 1,
                                 index, position, move)
                 else:
@@ -409,8 +428,7 @@ class _Walker:
                 else self.engine.scenario.start_node
             self._fails(node, exc, self._met())
             if move.kind == "act":
-                self.walk.taken.setdefault((self.rules.scene_refs[node], move.action),
-                                           self._met())
+                self.walk.taken.setdefault(self._action(node, move.action), self._met())
             return None
 
     def _play(self, index: int, position: Position, move: Move) -> None:
@@ -460,6 +478,10 @@ class _Walker:
         self._count(state)
         return len(walk.places) - 1
 
+    def _action(self, node: str, name: str) -> tuple[str, str]:
+        """An action by its scene, or by the encounter it is one of."""
+        return own_action(name) or (self.rules.scene_refs[node], name)
+
     def _record(self, met: Met, turn: Turn) -> None:
         """Note what a turn did."""
         walk, refs = self.walk, self.rules.scene_refs
@@ -467,15 +489,18 @@ class _Walker:
         move = met.step.move if met.step is not None else Move("start")
         resolution = turn.result.resolution
         if move.kind == "act" and resolution is not None and resolution.action is not None:
-            walk.taken.setdefault((ref, move.action), met)
+            taken = self._action(turn.from_node, move.action)
+            walk.taken.setdefault(taken, met)
             if resolution.dice is not None:
-                walk.given.setdefault((ref, move.action), set()).add(resolution.dice.tier)
+                walk.given.setdefault(taken, set()).add(resolution.dice.tier)
             if resolution.blocked:
                 walk.refused.setdefault((ref, move.action, refs[resolution.blocked]), met)
         fight, left = turn.position.state.mode, turn.result.left
         if fight is not None:
             walk.begun.setdefault(
                 (fight.id, refs[turn.position.state.current_node_id]), met)
+        for way in left:
+            walk.left.setdefault(way, met)
         if left and resolution is not None and resolution.blocked:
             walk.refused.setdefault((ref, f"encounters/{'/'.join(left[0])}",
                                      refs[resolution.blocked]), met)
@@ -529,7 +554,8 @@ class _Walker:
         parts: list[Any] = [state.current_node_id, *sorted(state.fired_triggers)]
         if state.mode is not None:
             began = state.mode.fired  # which triggers the turn has left when it ends
-            parts += [state.mode.id, None if began is None else tuple(sorted(began))]
+            parts += [state.mode.id, None if began is None else tuple(sorted(began)),
+                      *told_apart(self.rules.book, state)]
         for path in found.variables:
             for actor in state.party if path in found.weights else [None]:
                 value = self.store.read(state, path, actor)
@@ -654,8 +680,9 @@ def walk(checked: CheckedPackage, engine: ProofEngine, limits: Limits | None = N
         limits: How far to go; the default ``Limits`` when None.
         progress: Told now and then how many states have been walked on from
             and how many are known.
-        possible: The exits of encounters known to be possible, by encounter
-            and exit (``RandomPlay.exits``); any other is assumed.
+        possible: What is known to be possible in the encounters, as
+            ``Walk.possible`` holds it (``RandomPlay.fought``); the rest is
+            assumed.
 
     Returns:
         What the walk met.

@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 from galdr.expr.dice_grammar import Dice
 from galdr.expr.lexer import ExprError
-from galdr.pkg.expressions import AIMED, MODE, PARAM_TYPES, TARGET
+from galdr.pkg.expressions import AIMED, PARAM_TYPES, TARGET, TURN
 from galdr.rules.context import Frame, LiveContext
 from galdr.rules.spatial import distance, steps
 
@@ -78,13 +78,13 @@ def plan(ctx: LiveContext, actor: str, table: TacticTable, among: str | None,
         The row and its target; None when no row can be done.
     """
     for row in table.rows:
-        if not ctx.holds(row.when, Frame(MODE)):
+        if not ctx.holds(row.when, Frame(TURN)):
             continue
         if row.target is None:
-            if any(fitting(ctx, actor, step, Frame(MODE), choices) for step in row.do):
+            if any(fitting(ctx, actor, step, Frame(TURN), choices) for step in row.do):
                 return Plan(row, None)
             continue
-        enemies = ctx.evaluate("enemies", Frame(MODE))
+        enemies = ctx.evaluate("enemies", Frame(TURN))
         assert isinstance(enemies, tuple)
         fit = []
         for one in map(str, enemies):
@@ -148,8 +148,8 @@ def drawn[T](ctx: LiveContext, equal: Sequence[T]) -> T:
 def _aimed(target: str | None) -> Frame:
     """The names a row reads once it is aimed at someone."""
     if target is None:
-        return Frame(MODE)
-    return Frame(MODE).bind(AIMED, target)
+        return Frame(TURN)
+    return Frame(TURN).bind(AIMED, target)
 
 
 def _best(ctx: LiveContext, actor: str, target: TacticTarget, fit: list[str]) -> list[str]:

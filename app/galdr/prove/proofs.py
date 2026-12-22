@@ -18,7 +18,7 @@ that can be repeated for ever).
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import replace
 from typing import Literal
@@ -27,10 +27,12 @@ from pydantic import BaseModel, Field
 
 from galdr.expr.templates import Hole, parse_template
 from galdr.pkg.compiler import CheckedPackage, CompiledPackage
+from galdr.pkg.schemas import Action, EncounterAction
+from galdr.prove.fights import FOUGHT, SUPPOSED
 from galdr.prove.random_walker import RandomPlay
 from galdr.prove.reads import all_effects, variables_in
-from galdr.prove.table import ProofEngine, invariants, keeps_line
-from galdr.prove.walker import Edge, Met, Walk
+from galdr.prove.table import Move, ProofEngine, invariants, keeps_line
+from galdr.prove.walker import Edge, Met, Walk, fought
 from galdr.rules.effects import outcome_effects
 from galdr.story.triggers import trigger_key
 
@@ -85,20 +87,36 @@ def _doubt(walk: Walk, met: Met, seen: bool) -> str:
         met: Where the walk met something.
         seen: Whether some random run met the same, which settles it.
     """
-    left = [step.move for step in walk.way(met) if step.move.kind == "leave"]
-    if seen or not left:
+    way = walk.way(met)
+    left = [step.move for step in way if fought(step.move) is not None]
+    supposed = [f"{given.removeprefix(SUPPOSED)} there" for step in way for given in step.gave
+                if given.startswith(SUPPOSED)]
+    if seen or not (left or supposed):
         return ""
-    unmet = [move for move in left if walk.assumes(move)]
-    ends = " and ".join(dict.fromkeys(
-        f"{move.action} can end by {move.to}" for move in unmet or left))
+    unmet = [*(_can(move) for move in left if walk.assumes(move)), *supposed]
+    ends = " and ".join(dict.fromkeys(unmet or map(_can, left)))
     return f"if {ends}, which no random run met" if unmet \
         else f"if {ends} on that way; no random run got that far"
 
 
+def _can(move: Move) -> str:
+    """What has to be possible in an encounter for a move that is not played there."""
+    if move.kind == "leave":
+        return f"{move.action} can end by {move.to}"
+    if move.kind == "round":
+        return f"{move.action} can come to round {move.to}"
+    _, encounter, action = move.action.split("/")
+    return f"{action} can be taken in {encounter}"
+
+
 def _dead(checked: CheckedPackage, walk: Walk) -> list[tuple[str, str]]:
-    """The actions no seat could take in any state the walk reached, scene by scene."""
-    return [(ref, action.id) for ref, scene in checked.package.scenes.items() if not scene.end
-            for action in scene.actions if (ref, action.id) not in walk.taken]
+    """The actions no seat could take in any state the walk reached: the scenes', then the fights'."""
+    listed = [(ref, action.id) for ref, scene in checked.package.scenes.items() if not scene.end
+              for action in scene.actions]
+    listed += [(f"{FOUGHT}{ident}", action.id)
+               for ident, encounter in (checked.package.encounters or {}).items()
+               for action in encounter.extra_actions or ()]
+    return [one for one in listed if one not in walk.taken]
 
 
 def _alive(walk: Walk, ran: AbstractSet[tuple[str, str]]) -> list[str]:
@@ -308,19 +326,21 @@ def _never_met(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iter
         if ref not in reached:
             yield warning("unreached", ref, "no way leads to this scene")
     begun = {ident for ident, _ in walk.begun}
-    for ident in package.encounters or {}:
+    for ident, encounter in (package.encounters or {}).items():
         place = f"encounters/{ident}"
         if ident not in begun:
             yield warning("unreached", place, "no way begins this encounter")
         else:
             yield from (warning("dead_line", place, message)
                         for message in _unsaid(package, walk, place))
+            yield from (warning("dead_exit", place, f"nothing ends it by {name}")
+                        for name in encounter.exits if (ident, name) not in walk.left)
+            yield from _outcomes(engine, walk, place, encounter.extra_actions or (), warning)
     for ref, action in _dead(checked, walk):
-        if ref in reached:
+        if ref in reached or ref.removeprefix(FOUGHT) in begun:
             yield warning("dead_action", ref, f"nobody can ever take {action}")
     for message in _unsaid(package, walk, ""):
         yield warning("dead_line", "", f"state.yaml: {message}")
-    ruleset = engine.rules.book.ruleset
     for ref in reached:
         scene = package.scenes[ref]
         for trigger in scene.triggers:
@@ -331,16 +351,24 @@ def _never_met(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iter
                 yield warning("closed_exit", ref, f"the exit to {exit_} never opens")
         yield from (warning("dead_line", ref, message)
                     for message in _unsaid(package, walk, ref))
-        for action in scene.actions:
-            given = walk.given.get((ref, action.id))
-            if action.check is None or given is None:
-                continue
-            tiers = [tier for tier in ruleset.tiers(action.check.use) if tier.id in given]
-            used = [outcome_effects(action.outcomes, tier.id, tier.group == "success")
-                    for tier in tiers]
-            for name, listed in action.outcomes.items():
-                if not any(listed is effects for effects in used):
-                    yield warning("dead_outcome", ref, f"{action.id} never gives {name}")
+        yield from _outcomes(engine, walk, ref, scene.actions, warning)
+
+
+def _outcomes(engine: ProofEngine, walk: Walk, place: str,
+              actions: Iterable[Action | EncounterAction],
+              warning: Callable[[str, str, str], Finding]) -> Iterable[Finding]:
+    """The outcomes no check of the actions taken in a place gives."""
+    ruleset = engine.rules.book.ruleset
+    for action in actions:
+        given = walk.given.get((place, action.id))
+        if action.check is None or given is None:
+            continue
+        tiers = [tier for tier in ruleset.tiers(action.check.use) if tier.id in given]
+        used = [outcome_effects(action.outcomes, tier.id, tier.group == "success")
+                for tier in tiers]
+        for name, listed in action.outcomes.items():
+            if not any(listed is effects for effects in used):
+                yield warning("dead_outcome", place, f"{action.id} never gives {name}")
 
 
 def _unsaid(package: CompiledPackage, walk: Walk, ref: str) -> Iterable[str]:

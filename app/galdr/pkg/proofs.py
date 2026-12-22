@@ -144,6 +144,8 @@ class _Checker:
                    if action.expand is None]
         actions += [((ident, action.id), action.slots) for ident, item in items.items()
                     for action in item.actions]
+        actions += [((action.id,), action.slots) for encounter in encounters.values()
+                    for action in encounter.extra_actions or ()]
         return ["/".join([*path, *held]) for path, slots in actions
                 for held in product(dict.fromkeys(there), repeat=len(slots))]
 
