@@ -83,6 +83,24 @@ def test_every_effect_a_fight_may_hold_can_be_played():
     assert ENCOUNTER_EFFECTS >= GAME_EFFECTS
 
 
+def test_an_own_action_with_a_check_that_cannot_be_played_is_refused(tmp_path):
+    contest = ACTION.replace("{use: ability_check, ability: dexterity, dc: 13}",
+                             "{use: contest, ability: dexterity}")
+    assert contest != ACTION
+    with pytest.raises(PackageError, match="action 'nodstopp': a contest needs actors"):
+        Table(_game(tmp_path, contest, encounter=STOPPED))
+
+
+@pytest.mark.parametrize("condition", [
+    "zone(flag.vem) == zone(current)", "has(flag.vem, 'prone')", "mod(flag.vem, 'dexterity') > 0",
+    "distance(current, flag.vem) == 0", "engaged_with(current, flag.vem)"])
+def test_a_condition_on_a_flag_that_names_nobody_does_not_hold(tmp_path, condition):
+    action = ACTION.replace("    cost:", f'    available_when: "{condition}"\n    cost:')
+    table = Table(_game(tmp_path, action, encounter=STOPPED))
+    begun = table.choose("anfall", seat="Ada")
+    assert not begun.error and table.state.mode is not None and "nodstopp" not in _menu(begun)
+
+
 # -- the clock ---------------------------------------------------------------------
 
 

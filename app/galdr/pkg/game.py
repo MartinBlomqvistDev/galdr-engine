@@ -213,6 +213,7 @@ class _View:
 
     def _check_game(self) -> None:
         """Refuse what of game.yaml, state.yaml and cast.yaml this version cannot play."""
+        from galdr.rules.effects import unplayable_check
         from galdr.rules.store import TIME_FLAG, StateStore, StoreError
 
         if self.game.reads:
@@ -246,6 +247,10 @@ class _View:
                                 "on_enter")
         for encounter_id, encounter in (self.compiled.encounters or {}).items():
             file = f"encounters/{encounter_id}.yaml"
+            for action in encounter.extra_actions or ():
+                for reason in unplayable_check(self.ruleset, action.check.use) \
+                        if action.check is not None else ():
+                    self.refuse(file, f"action '{action.id}': {reason}")
             for name, way in encounter.exits.items():
                 where = f"exit '{name}'"
                 self._effects(way.do, file, where)

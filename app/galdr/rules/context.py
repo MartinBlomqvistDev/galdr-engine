@@ -561,7 +561,12 @@ class LiveContext:
         return min(pc.charges.get(item, spec.max if spec.start is None else spec.start), spec.max)
 
     def call(self, func: str, args: tuple[Value, ...]) -> Value:
-        """A function that reads the session; ``PLAYED`` (expressions.py) names those played."""
+        """A function that reads the session; ``PLAYED`` (expressions.py) names those played.
+
+        Asked of nobody, such as an actor flag nobody has set, it has no value.
+        """
+        if None in args:
+            raise ExprError("expr.unset", f"{func} was asked of none.")
         if func == "visited" and len(args) == 1 and isinstance(args[0], str):
             place = self.state.world.locations.get(args[0].rpartition("/")[2])
             return place is not None and place.visited
