@@ -95,7 +95,8 @@ class LocationState(BaseModel):
     # The visits as the game counts them: a package's ``besok_`` counter
     # writes here too, so one entry may count twice.
     visit_count: int = 0
-    # How many times the engine has entered the scene.
+    # How many times the scene has been told: entered, and not left at once by a
+    # trigger. A package's scene reads its written opening the first time.
     entries: int = 0
 
 

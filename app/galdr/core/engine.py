@@ -561,7 +561,7 @@ class GaldrEngine:
         return target or ""
 
     def _revisit(self, state: GameState, node: NarrativeNode) -> bool:
-        """Whether entering a package's scene was a revisit: its opening is said only once."""
+        """Whether a package's scene has been told before: its opening is said only once."""
         if self.package is None or self.scenario.narrator_input != "outcome":
             return False
         place = state.world.locations.get(node.id)
@@ -1281,6 +1281,8 @@ class GaldrEngine:
             node = self.scenario.get_node(turn.steps[-1].node_id)
             assert node is not None
             legs[-1].passed = True
+            if legs[-1].cause != _LegCause.START:  # not told, so its opening is still to be read
+                state.world.locations[node_id].entries -= 1
             legs.append(self._enter(state, node, _LegCause.TRIGGER, result))
             legs += self._follow_auto(state, node, result)
 

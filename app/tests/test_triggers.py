@@ -275,3 +275,22 @@ def test_two_scenes_that_send_each_other_on_do_it_once_a_turn(tmp_path):
     result = table.choose("vanta")
     assert result.path == ["hall", "start"]  # each trigger fires once a turn
     assert result.guard_events == []
+
+
+def test_the_opening_of_a_scene_a_trigger_passed_through_is_read_when_the_group_stops(tmp_path):
+    table = Table(package(tmp_path, {
+        "start": "title: Kajen\nactions: [{id: ga, label: Gå in, do: [{goto: hall}]}]\n",
+        "hall": (
+            "title: Hallen\nopening: [{narrator: En hall.}]\n"
+            "actions: [{id: ut, label: Gå ut, do: [{goto: start}]}]\n"
+            "triggers: [{id: ut, when: 'not flag.sett',"
+            " do: [{set: {flag.sett: true}}, {goto: start}]}]\n"),
+    }, state="flags:\n  sett: {type: bool, default: false}\n"))
+    passed = table.choose("ga")
+    assert passed.path == ["hall", "start"] and "En hall." not in _lines(passed)
+    place = table.state.world.locations["hall"]
+    assert place.visited and place.visit_count == 1  # what conditions read counts it
+    assert _lines(table.choose("ga")) == ["En hall."]
+    assert place.visit_count == 2
+    table.choose("ut")
+    assert "En hall." not in _lines(table.choose("ga"))  # and it is read once
