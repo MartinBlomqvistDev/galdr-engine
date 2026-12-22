@@ -376,13 +376,13 @@ Take a condition from an actor; nothing happens when it does not have it.
 
 ### RestoreArgs
 
-Give an actor back a part of its turn, never more than the ruleset's `actor.budget`.
+Give an actor back a part of its turn or all of it, to the ruleset's `actor.budget`.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `target` | text | required | Whose, an actor. |
-| `resource` | id | required | One of the ruleset's `actor.budget`, such as `action`. |
-| `amount` | whole number or text | none | How many; all when left out. |
+| `resource` | id | none | One of the ruleset's `actor.budget`, such as `action`; every part when left out. |
+| `amount` | whole number or text | none | How many of the `resource`; all when left out. |
 
 ### RollArgs
 
@@ -407,13 +407,14 @@ Save the session in a named slot.
 
 ### SpendArgs
 
-Spend a part of an actor's turn; it never goes below nothing.
+Spend a part of an actor's turn, or all that is left; it never goes below nothing.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `target` | text | required | Whose, an actor. |
-| `resource` | id | required | One of the ruleset's `actor.budget`, such as `action`. |
-| `amount` | whole number or text | `1` | How many. |
+| `resource` | id | none | One of the ruleset's `actor.budget`, such as `action`; all that is left of every part when left out. |
+| `amount` | whole number or text | `1` | How many of the `resource`. |
+| `keep` | list of id | none | Without a `resource`: the parts that are left as they are. |
 
 ### StartArgs
 

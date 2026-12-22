@@ -230,7 +230,8 @@ def _given_back(book: RuleBook, ident: str) -> set[str]:
     while left:
         for effect in nested([left.pop()]):
             if effect.restore is not None:
-                given.add(effect.restore.resource)
+                given |= {effect.restore.resource} if effect.restore.resource is not None \
+                    else set(book.ruleset.info.actor.budget)
             if effect.call is not None and effect.call.rule not in called:
                 called.add(effect.call.rule)
                 left += rules[effect.call.rule].do

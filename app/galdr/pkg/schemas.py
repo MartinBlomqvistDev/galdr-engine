@@ -183,19 +183,43 @@ class RemoveArgs(StrictModel):
 
 
 class SpendArgs(StrictModel):
-    """Spend a part of an actor's turn; it never goes below nothing."""
+    """Spend a part of an actor's turn, or all that is left; it never goes below nothing."""
 
     target: Expr = Field(description="Whose, an actor.")
-    resource: Id = Field(description="One of the ruleset's `actor.budget`, such as `action`.")
-    amount: int | Expr = Field(default=1, description="How many.")
+    resource: Id | None = Field(default=None, description=(
+        "One of the ruleset's `actor.budget`, such as `action`; all that is left of every part "
+        "when left out."
+    ))
+    amount: int | Expr = Field(default=1, description="How many of the `resource`.")
+    keep: list[Id] | None = Field(default=None, min_length=1, description=(
+        "Without a `resource`: the parts that are left as they are."
+    ))
+
+    @model_validator(mode="after")
+    def _of_what(self) -> SpendArgs:
+        if self.resource is None and self.amount != 1:
+            raise ValueError("an amount is of one resource, so name it")
+        if self.resource is not None and self.keep is not None:
+            raise ValueError("keep goes with spending all that is left, so name no resource")
+        return self
 
 
 class RestoreArgs(StrictModel):
-    """Give an actor back a part of its turn, never more than the ruleset's `actor.budget`."""
+    """Give an actor back a part of its turn or all of it, to the ruleset's `actor.budget`."""
 
     target: Expr = Field(description="Whose, an actor.")
-    resource: Id = Field(description="One of the ruleset's `actor.budget`, such as `action`.")
-    amount: int | Expr | None = Field(default=None, description="How many; all when left out.")
+    resource: Id | None = Field(default=None, description=(
+        "One of the ruleset's `actor.budget`, such as `action`; every part when left out."
+    ))
+    amount: int | Expr | None = Field(default=None, description=(
+        "How many of the `resource`; all when left out."
+    ))
+
+    @model_validator(mode="after")
+    def _of_what(self) -> RestoreArgs:
+        if self.resource is None and self.amount is not None:
+            raise ValueError("an amount is of one resource, so name it")
+        return self
 
 
 class PlaceArgs(StrictModel):
@@ -2118,9 +2142,14 @@ class RulesetFile(StrictModel):
         default_factory=ActorSpec, description="What the ruleset adds to the actors of a mode.",
     )
 
+    @property
+    def bands_alone(self) -> bool:
+        """Whether there are range bands and nothing says which a weapon has, or the reverse."""
+        return bool(self.range_bands) != (self.weapon_range is not None)
+
     @model_validator(mode="after")
     def _bands(self) -> RulesetFile:
-        if bool(self.range_bands) != (self.weapon_range is not None):
+        if self.bands_alone:
             raise ValueError("range_bands and weapon_range come together")
         if self.weapon_range is not None:
             for band in (self.weapon_range.melee, self.weapon_range.ranged):

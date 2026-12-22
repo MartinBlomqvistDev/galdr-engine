@@ -200,10 +200,8 @@ def _name(ctx: LiveContext, ident: str) -> str:
     return str(ctx.field("actor", ident, "name"))
 
 
-def _set_field(ctx: LiveContext, path: str, source: Any, frame: Frame) -> None:
+def _set_field(ctx: LiveContext, ident: str, name: str, value: int) -> None:
     """A ruleset's ``set`` on a field of a combatant."""
-    owner, _, name = path.partition(".")
-    ident, value = _actor(ctx, owner, frame), _number(ctx, source, frame)
     if name == "hp":
         _set_hp(ctx, ident, value)
         return
@@ -244,12 +242,16 @@ def _set_hp(ctx: LiveContext, ident: str, value: int) -> None:
 
 
 def _set(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
-    store = ctx.book.store
-    for path, source in (effect.set or {}).items():
-        if frame.place in (RULE, MODE):
-            _set_field(ctx, path, source, frame)
-            continue
-        value = _value(ctx, path, source, frame)
+    """Give variables their values; each is worked out from how things were before any changed."""
+    store, given = ctx.book.store, effect.set or {}
+    if frame.place in (RULE, MODE):
+        fields = [(_actor(ctx, path.partition(".")[0], frame), path.partition(".")[2],
+                   _number(ctx, source, frame)) for path, source in given.items()]
+        for ident, field, value in fields:
+            _set_field(ctx, ident, field, value)
+        return frame
+    values = {path: _value(ctx, path, source, frame) for path, source in given.items()}
+    for path, value in values.items():
         if path.startswith("counter."):
             old = store.read(ctx.state, path, ctx.speaker)
             _write_counter(ctx, path, value, value > old)
@@ -270,8 +272,9 @@ def _set(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
 
 def _add(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     store = ctx.book.store
-    for path, source in (effect.add or {}).items():
-        amount = source if isinstance(source, int) else _value(ctx, path, source, frame)
+    amounts = {path: source if isinstance(source, int) else _value(ctx, path, source, frame)
+               for path, source in (effect.add or {}).items()}
+    for path, amount in amounts.items():
         old = store.read(ctx.state, path, ctx.speaker)
         _write_counter(ctx, path, old + amount, amount > 0)
     return frame
@@ -428,7 +431,13 @@ def _change_budget(ctx: LiveContext, args: SpendArgs | RestoreArgs, frame: Frame
                    sign: int) -> None:
     """Spend a part of an actor's turn or give it back, between nothing and all of it."""
     combatant = _combatant(ctx, _actor(ctx, args.target, frame))
-    most = ctx.book.ruleset.info.actor.budget[args.resource]
+    parts = ctx.book.ruleset.info.actor.budget
+    if args.resource is None:
+        kept = args.keep or () if isinstance(args, SpendArgs) else ()
+        combatant.budget.update({part: most if sign > 0 else 0
+                                 for part, most in parts.items() if part not in kept})
+        return
+    most = parts[args.resource]
     amount = most if args.amount is None else max(0, _number(ctx, args.amount, frame))
     now = combatant.budget.get(args.resource, 0) + sign * amount
     combatant.budget[args.resource] = max(0, min(most, now))

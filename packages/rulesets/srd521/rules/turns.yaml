@@ -40,9 +40,7 @@ rules:
   refresh_turn:
     params: {who: actor}
     do:
-      - restore: {target: who, resource: action}
-      - restore: {target: who, resource: move}
-      - restore: {target: who, resource: reaction}
+      - restore: {target: who}
   # Made at the start of the turn at 0 hit points. A natural 20 gives 1 hit
   # point back, and the turn goes on; a natural 1 counts as two failures.
   death_save:

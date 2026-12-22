@@ -58,6 +58,7 @@ __all__ = [
     "Quant",
     "Text",
     "Unary",
+    "free_names",
     "parse",
     "template_expressions",
 ]
@@ -381,6 +382,15 @@ def _measure(node: Node) -> tuple[int, int]:
         deepest = max(deepest, depth)
         stack.extend((child, depth + 1) for child in _children(current))
     return deepest, count
+
+
+def free_names(node: Node) -> set[str]:
+    """The names an expression reads from outside itself: all but its quantifiers' variables."""
+    if isinstance(node, Name):
+        return {node.name}
+    if isinstance(node, Quant):
+        return free_names(node.coll) | (free_names(node.body) - {node.var})
+    return set().union(*map(free_names, _children(node)))
 
 
 def parse(source: str) -> Node:

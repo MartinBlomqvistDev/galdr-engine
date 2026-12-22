@@ -7,12 +7,14 @@ from pathlib import Path
 import pytest
 from galdr.pkg.compiler import load_compiled, load_package, write_compiled
 from galdr.pkg.loader import PackageError
+from galdr.pkg.schemas import GameRulesFile
 from galdr.prove.playtest import check_ruleset, run_tests
 from galdr.prove.table import open_table
-from galdr.rules.rulesets import game_ruleset, load_ruleset
+from galdr.rules.modes import rule_issues
+from galdr.rules.rulesets import Ruleset, game_ruleset, load_ruleset
 
 from tests.small_game import Table, spoken
-from tests.test_combat import FACES, STRID, _menu, _path, _told
+from tests.test_combat import BLOCKS, FACES, STRID, _menu, _path, _told
 from tests.test_encounter_clock import _proved
 from tests.test_encounters import _force
 from tests.test_zones import ARMED, ZONED
@@ -192,6 +194,82 @@ def test_a_game_sets_what_a_turn_holds(tmp_path):
     assert _seat(table) == "bo"
 
 
+# A second, smaller thing to do each turn, beside the action.
+BONUS = HEAD + """\
+actor:
+  budget: {bonus: 1}
+  derived:
+    can_go_on: {type: bool, expr: "self.can_act and (self.budget.action > 0 or self.budget.bonus > 0)"}
+menus:
+  combat_actions: [attack, ducka, pass_turn]
+actions:
+  ducka:
+    label: Ducka
+    examples: [jag duckar]
+    narration: Rollpersonen duckar.
+    cost: {bonus: 1}
+    do: [{apply: {target: current, condition: dodging, until: turn_start}}]
+"""
+
+
+def test_a_game_adds_a_part_of_the_turn(tmp_path):
+    table = _fight(_game(tmp_path, BONUS), [3, 3, 3])
+    table.choose("attack/varja/vakt", seat="Ada")
+    assert _seat(table) == "ada" and _menu(table) == ["ducka", "pass_turn"]
+    table.choose("ducka", seat="Ada")
+    assert _seat(table) == "bo"
+    # Whoever stands over does so with all of the turn, and has it back the next.
+    table.choose("pass_turn", seat="Bo")
+    assert _seat(table) == "ada" and table.state.mode.round == 2
+    table.choose("attack/varja/vakt", seat="Ada")
+    assert "ducka" in _menu(table)
+
+
+def test_a_rule_reads_how_things_were_before_it_set_anything(tmp_path):
+    # Written with the longer first, and read back by the alphabet.
+    rules = FLAT + """\
+  byt:
+    params: {who: actor}
+    do: [{set: {who.initiative: who.hp, who.hp: 3, who.death_s: who.hp}}]
+actions:
+  dodge: {cost: {action: 1}, do: [{call: {rule: byt, with: {who: current}}}]}
+"""
+    table = _fight(_game(tmp_path, rules), [])
+    table.choose("dodge", seat="Ada")
+    ada = table.state.mode.combatants["ada"]
+    assert (ada.initiative, table.state.party["ada"].hp, ada.death_s) == (10, 3, 10)
+
+
+def test_an_action_in_place_of_the_rulesets_has_slots_and_words_of_its_own(tmp_path):
+    rules = HEAD + """\
+actions:
+  attack:
+    label: "Hugg {{ slot.vem }}"
+    examples: ["jag hugger {{ slot.vem }}"]
+    narration: "Rollpersonen hugger {{ slot.vem }}."
+    slots: {vem: {from: combatants, where: vem.side != current.side and not vem.out}}
+    cost: {action: 1}
+    do: [{call: {rule: stabilise, with: {who: vem}}}]
+menus: {npc_actions: [dodge, pass_turn, multiattack, attack]}
+"""
+    path = _game(tmp_path, rules)
+    (path / "content" / "tactics.yaml").write_text(
+        "schema: galdr/tactics@2\ndefault:\n  rows:\n    - do: [{action: dodge}]\n",
+        encoding="utf-8")
+    assert _menu(_fight(path, []))[0] == "attack/vakt"
+
+
+def test_a_slot_is_told_from_a_name_a_quantifier_gives(tmp_path):
+    rules = RUSH.replace("""\
+      target: {from: combatants, where: target.side != current.side and not target.out}
+""", """\
+      vem: {from: combatants, where: "any(ann in combatants: ann.hp > vem.hp)"}
+      ann: {from: combatants, where: ann != vem}
+""").replace("slot.target", "slot.vem")
+    menu = _menu(_fight(_game(tmp_path, rules), []))
+    assert [one for one in menu if one.startswith("rusa")] == ["rusa/vakt/ada", "rusa/vakt/bo"]
+
+
 def test_a_game_sets_when_someone_is_out_of_the_fight(tmp_path):
     out = "self.hp <= 4 or has(self, 'dead') or has(self, 'surrendered')"
     rules = FLAT + f'actor: {{derived: {{out: {{type: bool, expr: "{out}"}}}}}}\n'
@@ -332,6 +410,19 @@ def test_the_rulesets_cases_are_tried_on_the_ruleset_and_not_on_what_a_game_make
      "own rules need.")),
     (HEAD + "actions: {attack: {do: [{call: {rule: stabilise, with: {who: current}}}]}}\n",
      "rules.yaml: sv-SE: actions.attack: 'Slå {{ slot.target }} med {{ slot.weapon }}' has no slot"),
+    # A key and a word in a text are no use of a name, and neither are the lists of kinds.
+    (HEAD + "actor: {budget: {actions: 2}}\n",
+     "rules.yaml: the ruleset has no part of a turn 'actions' to replace"),
+    (FLAT + "  damage:\n    params: {who: actor}\n    do: [{restore: {target: who}}]\n",
+     "rules.yaml: the ruleset has no rule 'damage' to replace"),
+    (HEAD + "damage_types: [blugeoning]\n",
+     "rules.yaml: the ruleset has no kind of damage 'blugeoning' to replace"),
+    (HEAD + "weapon_categories: [simpel]\n",
+     "rules.yaml: the ruleset has no kind of weapon 'simpel' to replace"),
+    # An action that passes nothing would leave a player's turn where it is.
+    (HEAD + "actions: {pass_turn: {label: Vänta, examples: [jag väntar], narration: Väntan.}}\n",
+     ("rulesets/srd521/modes/combat.yaml: with what rules.yaml changes, every action in "
+      "combat_actions has an available_when")),
     # What no longer fits what is left as it was.
     (FLAT.replace("weapon: item, nonlethal: bool}", "weapon: item}").replace(
         "nonlethal: nonlethal", "nonlethal: false"),
@@ -347,6 +438,39 @@ def test_the_rulesets_cases_are_tried_on_the_ruleset_and_not_on_what_a_game_make
 def test_a_change_that_could_not_be_played_stops_the_load(tmp_path, rules, message):
     found = _refused(tmp_path, rules)
     assert [one for one in found if one.startswith(message)], found
+
+
+@pytest.mark.parametrize(("old", "new", "message"), [
+    ("next: check\n      other", "next: chek\n      other", "the state 'chek' does not exist."),
+    ("{else: advance}", "{else: turn}", "goes round without"),
+])
+def test_a_fault_in_a_games_own_mode_is_said_where_it_is(tmp_path, old, new, message):
+    assert TURNS.count(old) == 1
+    found = _refused(tmp_path, TURNS.replace(old, new),
+                     encounter=STRID.replace("mode: combat", "mode: duell"))
+    assert any(one.startswith("rules.yaml: ") and message in one for one in found), found
+
+
+def test_a_rule_names_only_who_is_in_every_encounter(tmp_path):
+    rules = TURNS.replace("when: not current.can_act", "when: \"has('kapten', 'dead')\"")
+    blocks = BLOCKS + "kapten: {name: kaptenen, hp: {fixed: 9}, ac: 12, initiative: {fixed: 5}}\n"
+    duel = STRID.replace("mode: combat", "mode: duell")
+    path = _game(tmp_path, rules, blocks=blocks,
+                 encounter=duel.replace("  - {ref: vakt}\n", "  - {ref: vakt}\n  - {ref: kapten}\n"))
+    load_package(path)
+    (path / "encounters" / "annan.yaml").write_text(duel.replace("id: strid", "id: annan"),
+                                                     encoding="utf-8")
+    with pytest.raises(PackageError, match="'kapten' is not declared"):
+        load_package(path)
+
+
+def test_range_bands_and_the_range_of_a_weapon_come_together(tmp_path):
+    ruleset = load_ruleset("srd521@1.0.0")
+    bare = Ruleset(ruleset.info.model_copy(update={"range_bands": {}, "weapon_range": None}),
+                   ruleset.abilities_file, ruleset.checks, ruleset.folder, ruleset.files)
+    own = GameRulesFile.model_validate({"schema": "galdr/game_rules@1", "range_bands": {"nara": 1}})
+    assert any("range_bands and weapon_range come together." in one.message
+               for one in rule_issues(bare.changed_by(own)))
 
 
 def test_an_action_without_words_that_the_ruleset_lacks_stops_the_load(tmp_path):

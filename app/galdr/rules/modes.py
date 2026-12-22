@@ -100,6 +100,9 @@ class _Check:
                 "a check is made against an armour class, so unarmoured must give that of someone "
                 "whose file has none."))
         info = self.ruleset.info
+        if info.bands_alone:
+            self.issue(*self.stated("range_bands"), "err.missing_field",
+                       "range_bands and weapon_range come together.")
         for kind in ("melee", "ranged"):
             band = getattr(info.weapon_range, kind, None)
             if band is not None:
@@ -275,7 +278,8 @@ class _Check:
         if awaited and listed and not always:
             self.issue(doc, path, "err.dead_end", (
                 f"every action in {name} has an available_when, slots, a legal_when, a cost or "
-                "expands; a player whose turn it is needs one that is always there."
+                "expands, or does nothing; a player whose turn it is needs one that is always "
+                "there."
             ))
 
     def ways(self, doc: SourceDoc, path: DataPath, mode: ModeSpec) -> None:
@@ -309,9 +313,9 @@ class _Check:
 
 
 def _always(action: RuleAction) -> bool:
-    """Whether an action is on offer whatever has happened."""
+    """Whether an action is on offer whatever has happened, and does something."""
     return action.available_when is None and action.expand is None \
-        and not action.slots and not action.cost and not action.legal_when
+        and not action.slots and not action.cost and not action.legal_when and bool(action.do)
 
 
 def _reached(start: str, onward: Callable[[str], Iterable[str]]) -> set[str]:

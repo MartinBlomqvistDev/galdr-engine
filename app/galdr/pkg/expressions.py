@@ -90,12 +90,12 @@ import re
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from itertools import pairwise
 from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
 from galdr.expr.dice_grammar import parse_dice
 from galdr.expr.evaluator import PURE
-from galdr.expr.lexer import ExprError, Kind, tokenize
+from galdr.expr.lexer import ExprError
+from galdr.expr.parser import free_names, parse
 from galdr.expr.templates import CheckedHole, CheckedTemplate, TemplateWords, check_template
 from galdr.expr.typecheck import (
     BOOL,
@@ -385,9 +385,14 @@ def with_zones(decls: Declarations, zones: Collection[str]) -> Declarations:
     return decls.model_copy(update={"ids": {**decls.ids, "zone": tuple(sorted(set(zones)))}})
 
 
-def with_combatants(decls: Declarations, encounters: Iterable[EncounterFile]) -> Declarations:
-    """Declarations where an actor is also anyone who stands in one of some encounters."""
-    listed = {one.id or one.ref for encounter in encounters for one in encounter.combatants}
+def with_combatants(decls: Declarations, encounters: Iterable[EncounterFile], *,
+                    in_all: bool = False) -> Declarations:
+    """Declarations where an actor is also anyone who stands in one of some encounters.
+
+    With ``in_all``, only those who stand in every one of them.
+    """
+    each = [{one.id or one.ref for one in encounter.combatants} for encounter in encounters]
+    listed = set.intersection(*each) if in_all and each else set().union(*each)
     actors = (*decls.ids.get("actor", ()), *sorted(listed))
     return decls.model_copy(update={"ids": {**decls.ids, "actor": actors}})
 
@@ -938,8 +943,11 @@ class RuleWalker(_Walker):
 
     def resource(self, doc: SourceDoc, path: DataPath, args: SpendArgs | RestoreArgs) -> None:
         """What a ``spend`` or a ``restore`` names is a part of the turn."""
-        self.known(doc, (*path, "resource"), "the part of a turn", args.resource,
-                   self.rules.info.actor.budget)
+        parts = self.rules.info.actor.budget
+        if args.resource is not None:
+            self.known(doc, (*path, "resource"), "the part of a turn", args.resource, parts)
+        for index, part in enumerate(getattr(args, "keep", None) or ()):
+            self.known(doc, (*path, "keep", index), "the part of a turn", part, parts)
 
     def condition_of(self, doc: SourceDoc, path: DataPath, args: ApplyArgs | RemoveArgs) -> None:
         """What an ``apply`` or a ``remove`` names is a condition, with what it asks for."""
@@ -1174,13 +1182,9 @@ def in_reading_order(slots: Mapping[str, Slot]) -> dict[str, Slot]:
     A compiled package holds them by the alphabet, whatever their order was
     where they were written and checked.
     """
-    reads: dict[str, set[str]] = {}
-    for name, slot in slots.items():
-        tokens = [token for source in (slot.from_, slot.where or "true")
-                  for token in tokenize(source)]
-        reads[name] = {token.text for before, token in pairwise([None, *tokens])
-                       if token is not None and token.kind is Kind.NAME
-                       and (before is None or before.text != ".")} - {name}
+    reads = {name: {read for source in (slot.from_, slot.where or "true")
+                    for read in free_names(parse(source))} - {name}
+             for name, slot in slots.items()}
     left, ordered = dict(slots), {}
     while left:
         name = next((one for one in left if not reads[one] & set(left)), next(iter(left)))

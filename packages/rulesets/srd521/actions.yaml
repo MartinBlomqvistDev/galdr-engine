@@ -77,5 +77,4 @@ actions:
       - apply: {target: current, condition: dodging, until: turn_start}
   pass_turn:
     do:
-      - spend: {target: current, resource: action, amount: current.budget.action}
-      - spend: {target: current, resource: move, amount: current.budget.move}
+      - spend: {target: current, keep: [reaction]}

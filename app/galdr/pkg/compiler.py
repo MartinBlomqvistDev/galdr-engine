@@ -98,6 +98,7 @@ from pydantic import Field, ValidationError
 
 from galdr.expr.dice_grammar import parse_dice
 from galdr.expr.lexer import ExprError
+from galdr.expr.parser import parse, template_expressions
 from galdr.pkg.expressions import (
     Site,
     check_expressions,
@@ -270,17 +271,34 @@ def _dump(model: StrictModel) -> dict[str, Any]:
     return model.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 
-def _words(value: Any) -> Iterator[str]:
-    """Every name in some JSON data: the words of its keys and its texts."""
+# Fields that hold words for people, where a name is no use of it.
+_PROSE = frozenset({"direction", "examples", "label", "name", "narration", "spoken_aliases", "text",
+                    "title", "word"})
+
+
+def _names(value: Any, key: str = "") -> Iterator[str]:
+    """Every name some JSON data uses: the ids and the names in its expressions and its costs.
+
+    What an entry is called where it is given is no use of it, and neither is
+    a word in a written text; a ``{{ hole }}`` in one is.
+    """
     if isinstance(value, dict):
-        for key, held in value.items():
-            yield from _words(key)
-            yield from _words(held)
+        for name, held in value.items():
+            if key == "cost":
+                yield name
+            yield from _names(held, name)
     elif isinstance(value, list):
         for held in value:
-            yield from _words(held)
+            yield from _names(held, key)
     elif isinstance(value, str):
-        yield from re.findall(r"\w+", value)
+        sources = [source for _, source in template_expressions(value)] if "{{" in value \
+            else [] if key in _PROSE else [value]
+        for source in sources:
+            try:
+                parse(source)
+            except ExprError:
+                continue
+            yield from re.findall(r"\w+", source)
 
 
 def _yaml(value: Any) -> str:
@@ -527,14 +545,13 @@ class _Resolver:
         if self.ruleset is None:
             return
         try:
-            lang = with_rule_words(
-                load_lang(self.game.language, override.override if override else None),
-                self.loaded.rules)
+            lang = load_lang(self.game.language, override.override if override else None)
         except PackageError:
             return  # the issues on the language and its override say why
         plain = load_ruleset(self.game.ruleset.use)
         for message in ruleset_word_issues(lang, plain):
             self.issues.append(_issue(doc, ("language",), "err.missing_lang_key", f"{message}."))
+        lang = with_rule_words(lang, self.loaded.rules)
         if self.loaded.rules is not None and not self.issues:
             self.issues += [_issue(self.loaded.docs[GAME_RULES], (), "err.missing_lang_key",
                                    f"{message}.")
@@ -574,7 +591,7 @@ class _Resolver:
                              loaded.reads, self.ruleset)
         self.issues += rule_issues(self.ruleset, with_combatants(
             mode_declarations(decls, self.ruleset, items),
-            [encounter for _, encounter in loaded.encounters.values()]))
+            [encounter for _, encounter in loaded.encounters.values()], in_all=True))
 
     def unused(self, content: Mapping[str, Any]) -> None:
         """Stop a name that ``rules.yaml`` adds and nothing in the package uses."""
@@ -583,6 +600,9 @@ class _Resolver:
             return
         base = load_ruleset(self.game.ruleset.use)
         parts: dict[DataPath, tuple[str, Collection[str], Collection[str]]] = {
+            ("damage_types",): ("kind of damage", own.damage_types, base.info.damage_types),
+            ("weapon_categories",): (
+                "kind of weapon", own.weapon_categories, base.info.weapon_categories),
             ("actor", "budget"): ("part of a turn", own.actor.budget, base.info.actor.budget),
             ("actor", "derived"): ("derived value", own.actor.derived, base.info.actor.derived),
             ("range_bands",): ("range band", own.range_bands, base.info.range_bands),
@@ -593,19 +613,20 @@ class _Resolver:
             ("modes",): ("mode", own.modes, base.modes),
         }
         changes = content["rules"]
-        used = {*_words({key: part for key, part in content.items() if key != "rules"}),
-                *_words(changes.get("weapon_range"))}
+        used = {*_names({key: part for key, part in content.items() if key != "rules"}),
+                *_names(changes.get("weapon_range"))}
         for path in parts:
             entries = changes
             for key in path:
                 entries = entries[key]
-            # What an entry holds, without its own name.
-            used.update(_words(list(entries.values())))
+            if isinstance(entries, dict):
+                used.update(_names(list(entries.values())))
         for path, (what, added, there) in parts.items():
-            for name in added:
+            for index, name in enumerate(added):
                 if name not in there and name not in used:
+                    at = index if isinstance(added, list) else name
                     self.issues.append(_issue(
-                        self.loaded.docs[GAME_RULES], (*path, name), "err.unknown_ref",
+                        self.loaded.docs[GAME_RULES], (*path, at), "err.unknown_ref",
                         f"the ruleset has no {what} '{name}' to replace, and nothing in the game "
                         "uses one.", suggestion=suggest(name, set(there))))
 
@@ -1237,7 +1258,9 @@ class _Resolver:
         }
         modes = self.ruleset.modes if self.ruleset is not None else {}
         most = loaded.game.limits.steps_per_turn
-        for name in sorted({one.mode for _, one in loaded.encounters.values()} & set(modes)):
+        # A mode with a fault can lead nowhere, or round for ever.
+        for name in sorted({one.mode for _, one in loaded.encounters.values()} & set(modes)) \
+                if not self.issues else ():
             if modes[name].most_steps > most:
                 self.issues.append(_issue(
                     docs["game.yaml"], ("limits", "steps_per_turn"), "err.invalid",

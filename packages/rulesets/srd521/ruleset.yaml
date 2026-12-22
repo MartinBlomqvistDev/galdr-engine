@@ -78,3 +78,6 @@ actor:
     out: {type: bool, expr: "self.hp == 0 or has(self, 'dead') or has(self, 'surrendered')"}
     can_act: {type: bool, expr: "not self.out and not has(self, 'incapacitated')"}
     can_move: {type: bool, expr: "self.can_act and not has(self, 'grappled') and not has(self, 'restrained')"}
+    # A player's turn goes on while there is an action left to take, and in a
+    # game that says so also while there is somewhere left to go.
+    can_go_on: {type: bool, expr: "self.can_act and self.budget.action > 0 or not ruleset.turn_ends_with_action and self.can_move and self.budget.move > 0 and len(zones) > 1"}
