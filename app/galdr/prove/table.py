@@ -561,10 +561,13 @@ class ProofEngine(GaldrEngine):
         """The action that waits for an answer in a session, if one does."""
         return self._pending.get(session_id)
 
-    def fresh(self, chooser: Chooser | None) -> None:
-        """Forget what the last turn's rules did, and set who decides the next one's dice."""
+    def fresh(self, chooser: Chooser | None, *, assumes: bool = False) -> None:
+        """Forget what the last turn's rules did, and set who decides the next one's dice.
+
+        With ``assumes`` an encounter is put up and not played.
+        """
         self.rules.chooser = chooser
-        self.rules.assumes = chooser is not None
+        self.rules.assumes = assumes
         self.rules.contexts, self.rules.fired, self.rules.refused = [], [], []
         self.unasked = ""
 
@@ -578,7 +581,7 @@ class ProofEngine(GaldrEngine):
 
     def begin(self, chooser: Chooser | None, seed: int = 0) -> Turn:
         """Start a session and enter the first scene."""
-        self.fresh(chooser)
+        self.fresh(chooser, assumes=chooser is not None)
         state = self.create_session(rng_seed=seed)
         del self.sessions[state.session_id]
         return self._play(Position(state), Move("start"))
@@ -589,12 +592,13 @@ class ProofEngine(GaldrEngine):
         Args:
             position: Where the session stands; it is left as it is.
             move: The input.
-            chooser: Decides the dice; None leaves them to the session.
+            chooser: Decides the dice, and an encounter is then put up and not
+                played; None leaves them to the session.
 
         Returns:
             The turn.
         """
-        self.fresh(chooser)
+        self.fresh(chooser, assumes=chooser is not None)
         copy = Position(position.state.model_copy(deep=True), deepcopy(position.seats))
         return self._play(copy, move)
 

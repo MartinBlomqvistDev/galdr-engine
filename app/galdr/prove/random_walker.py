@@ -274,6 +274,20 @@ class RandomPlay(BaseModel):
         return frozenset((one.encounter, name) for one in self.encounters
                          for name, number in one.exits.items() if number)
 
+    @property
+    def met(self) -> frozenset[tuple[str, str]]:
+        """The scenes some run came to, each with an empty name and with every action taken there."""
+        return frozenset((one.scene, name) for one in self.scenes for name in (
+            "" if one.runs else None, *(hits.action for hits in one.actions if hits.taken))
+            if name is not None)
+
+    def broke(self, one: Invariant) -> bool:
+        """Whether some run stopped at a broken invariant; a run stops at its first failure."""
+        return any(failed.failure.code == one.kind and
+                   (failed.failure.message == one.what
+                    or failed.failure.message.startswith(f"{one.what} ("))
+                   for failed in self.failures)
+
 
 class _Session:
     """One session on the prover's engine, watched for what must not happen."""

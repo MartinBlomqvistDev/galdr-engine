@@ -13,9 +13,9 @@ from galdr.pkg.loader import PackageError
 from galdr.prove.random_walker import RandomPlay, play_at_random
 from galdr.prove.report import Report, render, report
 from galdr.prove.table import Branch, Move, ProofEngine, open_table
-from galdr.prove.walker import Walk, walk
+from galdr.prove.walker import Limits, Walk, walk
 
-from tests.test_encounters import FACES, STRID, _force, _game
+from tests.test_encounters import FACES, PARTY, STRID, _force, _game
 from tests.test_walker import messages
 
 START = """\
@@ -73,10 +73,11 @@ def test_the_walk_goes_on_from_every_exit_and_says_which_it_assumed(tmp_path):
 
 
 @pytest.mark.parametrize(("kind", "proofs", "without"), [
-    ("reachable", "reachable: [kvall1/efter]", "only if strid can end by victory"),
-    ("never", "never: [flag.fara]", "broken only if strid can end by victory"),
+    ("reachable", "reachable: [kvall1/efter]", "if strid can end by victory"),
+    ("never", "never: [flag.fara]", "broken if strid can end by victory"),
+    ("at", "at: {kvall1/efter: not flag.slut}", "entered if strid can end by victory"),
     ("no_dead_actions", "no_dead_actions: true",
-     "lat_bli in kvall1/efter only if strid can end by victory"),
+     "lat_bli in kvall1/efter if strid can end by victory"),
 ])
 def test_a_proof_that_hangs_on_an_exit_no_run_met_is_open(tmp_path, kind, proofs, without):
     path = _game(tmp_path, encounter=SEGER, start=STANGD, efter=EFTER, state=STATE)
@@ -91,7 +92,7 @@ def test_a_proof_that_hangs_on_an_exit_no_run_met_is_open(tmp_path, kind, proofs
     ("never", "never: [flag.fara]", "broken"),
     ("no_dead_actions", "no_dead_actions: true", "proven"),
 ])
-def test_an_exit_random_play_has_met_carries_a_proof(tmp_path, kind, proofs, with_it):
+def test_what_a_random_run_met_beyond_an_encounter_carries_a_proof(tmp_path, kind, proofs, with_it):
     path = _game(tmp_path, start=STANGD, efter=EFTER, state=STATE)
     _, found, _ = _proved(path, runs=5, proofs=f"{proofs}\n")
     assert _proof(found, kind) == (with_it, "")
@@ -99,7 +100,91 @@ def test_an_exit_random_play_has_met_carries_a_proof(tmp_path, kind, proofs, wit
     assert _proof(found, kind)[0] == "open"
 
 
-def test_a_longer_way_that_assumes_nothing_goes_before_a_shorter_that_does(tmp_path):
+def test_an_exit_met_in_one_encounter_proves_nothing_of_another_way_into_it(tmp_path):
+    """Vera can be beaten when she comes in without hit points, and never when she is unhurt."""
+    start = """\
+title: Gården
+actions:
+  - {id: skada, label: Skada, do: [{damage: {amount: 20, target: vera}}, {set: {flag.slut: true}}]}
+  - {id: anfall, label: Anfall, do: [{start: {encounter: strid}}]}
+  - id: hemligt
+    label: Den hemliga gången
+    available_when: flag.fara and not flag.slut
+    do: [{goto: efter}]
+"""
+    encounter = """\
+schema: galdr/encounter@2
+id: strid
+mode: combat
+combatants: [{ref: vera, side: hostile}]
+max_rounds: 1
+exits:
+  victory: {goto: kvall1/start, do: [{set: {flag.fara: true}}]}
+  defeat: {goto: kvall1/start}
+  timeout: {goto: kvall1/start}
+"""
+    path = _game(tmp_path, start=start, efter=EFTER.replace(
+        "location: dit\n", ""), state=STATE, encounter=encounter)
+    _, found, played = _proved(path, runs=5, proofs=(
+        "reachable: [kvall1/efter]\nno_dead_actions: true\n"
+        "never: [flag.fara and not flag.slut, flag.fara and flag.slut]\n"))
+    assert ("strid", "victory") in played.exits
+    doubt = "if strid can end by victory on that way; no random run got that far"
+    unhurt, hurt = [proof for proof in found.proofs if proof.kind == "never"]
+    assert _proof(found, "reachable") == ("open", doubt)
+    assert (unhurt.status, unhurt.note) == ("open", f"broken {doubt}")
+    assert (hurt.status, hurt.note) == ("broken", "")
+    status, note = _proof(found, "no_dead_actions")
+    assert status == "open" and f"hemligt in kvall1/start {doubt}" in note
+
+
+def test_an_end_only_an_exit_no_run_met_leads_to_is_an_error(tmp_path):
+    path = _game(tmp_path, encounter=SEGER, start=STANGD, state=STATE,
+                 efter="title: Slut\nend: true\nlocation: dit\n")
+    _, found, _ = _proved(path, runs=5)
+    [stuck] = [finding for finding in found.findings if finding.code == "no_end"]
+    assert (stuck.level, stuck.scene) == ("error", "kvall1/start")
+    assert stuck.message == "no end can be reached from here by the exits random play has met"
+    assert not found.ok
+    # With an exit some run has met on the way, nothing is wrong.
+    path = _game(tmp_path / "b", start=STANGD, state=STATE,
+                 efter="title: Slut\nend: true\nlocation: dit\n")
+    _, found, _ = _proved(path, runs=5)
+    assert found.ok
+
+
+def test_a_walk_that_was_cut_names_the_scene_an_encounter_was_begun_in(tmp_path):
+    checked, game = open_table(_game(tmp_path, start=START, efter=EFTER, state=STATE))
+    engine = ProofEngine(game)
+    seen = walk(checked, engine, Limits(states=1))
+    assert seen.cut
+    assert [one.begun for one in report(checked, engine, seen).encounters] == [["kvall1/start"]]
+
+
+def test_a_playthrough_that_forces_a_tier_plays_the_encounter_it_begins(tmp_path):
+    start = """\
+title: Gården
+actions:
+  - id: smyg
+    label: Smyga förbi
+    check: {use: ability_check, ability: dexterity, dc: 12}
+    outcomes: {pass: [{goto: efter}], fail: [{start: {encounter: strid}}]}
+"""
+    path = _game(tmp_path, start=start, efter=EFTER, state=STATE, party=PARTY.replace(
+        "  bo: {name: Bo, hp_max: 10}\n", ""), encounter=STRID.replace("rounds: 2", "rounds: 1"))
+    (path / "tests" / "playthroughs").mkdir(parents=True)
+    (path / "tests" / "playthroughs" / "strid.yaml").write_text("""\
+schema: galdr/playthrough@2
+seed: 1
+players: 1
+steps:
+  - {say: Smyga förbi, force: {tier: fail}, expect: {tier: fail}}
+  - {say: Avstå, expect: {action: pass_turn, scene: kvall1/efter}}
+""", encoding="utf-8")
+    assert main(["test", str(path)]) == 0
+
+
+def test_a_way_without_an_encounter_goes_before_a_shorter_through_one(tmp_path):
     """A walk round by another action reaches the scene without the encounter."""
     start = STANGD + """\
   - id: leta
@@ -116,7 +201,8 @@ def test_a_longer_way_that_assumes_nothing_goes_before_a_shorter_that_does(tmp_p
     do: [{goto: efter}]
 """
     path = _game(tmp_path, encounter=SEGER, start=start, efter=EFTER, state=STATE)
-    _, found, _ = _proved(path, proofs="reachable: [kvall1/efter]\n")
+    seen, found, _ = _proved(path, proofs="reachable: [kvall1/efter]\n")
+    assert max(place.assumed for place in seen.places) == (1, 1)
     proof = next(proof for proof in found.proofs if proof.kind == "reachable")
     assert proof.status == "proven" and not proof.note
     assert [step.rpartition(": ")[2] for step in proof.way] == ["start", "leta", "smyg", "ut"]
@@ -127,7 +213,7 @@ def test_an_encounter_no_way_begins_and_an_exit_that_is_refused_are_warnings(tmp
     seen, found, _ = _proved(_game(tmp_path / "a", start=shut, efter=EFTER.replace(
         "flag.fara: true", "flag.slut: true"), state=STATE))
     assert not seen.begun and "no way begins this encounter" in messages(found, "unreached")
-    assert "strid: no way begins it" in render(found)
+    assert "strid: the walk met no way to begin it" in render(found)
     _, found, _ = _proved(_game(tmp_path / "b", start=START, state=STATE, encounter=STRID.replace(
         "    do: [{set: {flag.slut: true}}]\n", ""), efter=f"enter_when: flag.fara\n{EFTER}"))
     assert messages(found, "refused") == [

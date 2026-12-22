@@ -9,10 +9,11 @@ the way to a state is a shortest one, counted in turns.
 
 An encounter is one state of its own, and the walk goes on from it by each of
 its exits, whether or not its rules can reach that exit. It is not played, so
-the turns taken in it count as one. An exit that random play has met is known
-to be possible; any other is assumed. A way that assumes fewer exits goes
-before a shorter one, so what was met on a way that assumes something cannot
-be met without.
+the turns taken in it count as one. An exit no random run has met is assumed,
+and one that was met can still be out of reach on this way: what happens in an
+encounter depends on how it was begun. A way that assumes fewer exits goes
+before one through fewer encounters, and that before a shorter one, so what was
+met on a way through an encounter cannot be met on a way round it.
 
 A walk stops at ``Limits``: at that many states no more are kept, and a way
 that long is not followed further. ``Walk.cut`` says so. Nothing is then
@@ -88,13 +89,13 @@ class Place:
         before: The place a shortest way comes from; None at the start.
         step: The last turn of that way.
         turns: Its length, the start of the evening not counted.
-        assumed: How many exits of encounters it assumes to be possible.
+        assumed: How many exits no random run has met it takes, and how many
+            encounters it goes through.
         told: What is said on it.
         ended: The evening is over here.
         open: The walk did not go on from here, or not in every way: a limit
             was reached.
         position: The session; None once the walk has gone on from it.
-        encounter: The encounter the group stands in; empty in the scenes.
     """
 
     node: str
@@ -105,8 +106,7 @@ class Place:
     ended: bool
     open: bool = False
     position: Position | None = None
-    encounter: str = ""
-    assumed: int = 0
+    assumed: tuple[int, int] = (0, 0)
 
 
 @dataclass(frozen=True)
@@ -191,7 +191,7 @@ class Walk:
     edges: list[Edge] = field(default_factory=list)
     entered: dict[str, Met] = field(default_factory=dict)
     taken: dict[tuple[str, str], Met] = field(default_factory=dict)
-    begun: dict[str, Met] = field(default_factory=dict)
+    begun: dict[tuple[str, str], Met] = field(default_factory=dict)
     fired: dict[str, Met] = field(default_factory=dict)
     walked: dict[tuple[str, str], Met] = field(default_factory=dict)
     given: dict[tuple[str, str], set[str]] = field(default_factory=dict)
@@ -246,6 +246,10 @@ class Walk:
         """Whether a move leaves an encounter by an exit that random play has not met."""
         return move.kind == "leave" and (move.action, move.to) not in self.possible
 
+    def assumed(self, before: tuple[int, int], move: Move) -> tuple[int, int]:
+        """``Place.assumed`` of a place a move leads to, from that of the place before it."""
+        return before[0] + self.assumes(move), before[1] + (move.kind == "leave")
+
     def told(self, met: Met | int) -> list[str]:
         """The turns that lead there as a report says them."""
         return [f"{step}, assumed" if self.assumes(step.move) else str(step)
@@ -295,7 +299,8 @@ class _Walker:
         self.asked: set[tuple[Any, ...]] = set()
         # What is left to do, the way that assumes least and is shortest first:
         # a place to go on from, or an exit to leave its encounter by.
-        self.queue: list[tuple[int, int, bool, int, int, Position | None, Move | None]] = []
+        self.queue: list[tuple[
+            tuple[int, int], int, bool, int, int, Position | None, Move | None]] = []
         self.queued = 0
         self.playing: tuple[int | None, Move, Branch] = (None, Move("start"), Branch())
 
@@ -329,7 +334,7 @@ class _Walker:
                 continue
             for move in self._moves(index, position):
                 if move.kind == "leave":
-                    self._later(place.assumed + self.walk.assumes(move), place.turns + 1,
+                    self._later(self.walk.assumed(place.assumed, move), place.turns + 1,
                                 index, position, move)
                 else:
                     self._play(index, position, move)
@@ -338,8 +343,8 @@ class _Walker:
                 self.progress(walked, len(self.walk.places))
         return self.walk
 
-    def _later(self, assumed: int, turns: int, index: int, position: Position | None = None,
-               move: Move | None = None) -> None:
+    def _later(self, assumed: tuple[int, int], turns: int, index: int,
+               position: Position | None = None, move: Move | None = None) -> None:
         """Queue a place to go on from, or a move to play from it.
 
         A move leads to a place as many turns away as its entry says, and a
@@ -442,7 +447,7 @@ class _Walker:
             (source or walk.places[0]).open = True
             return None
         self.indexes[key] = len(walk.places)
-        assumed = (source.assumed if source is not None else 0) + walk.assumes(step.move)
+        assumed = walk.assumed(source.assumed if source is not None else (0, 0), step.move)
         turns = source.turns + 1 if source is not None else 0
         self._later(assumed, turns, len(walk.places))
         told = self.engine.told(turn.telling)
@@ -451,7 +456,7 @@ class _Walker:
             turns=turns, assumed=assumed,
             told=source.told + told if source is not None else told,
             ended=state.current_node_id in self.engine.scenario.end_nodes,
-            position=turn.position, encounter=state.mode.id if state.mode is not None else ""))
+            position=turn.position))
         self._count(state)
         return len(walk.places) - 1
 
@@ -469,7 +474,8 @@ class _Walker:
                 walk.refused.setdefault((ref, move.action, refs[resolution.blocked]), met)
         fight, left = turn.position.state.mode, turn.result.left
         if fight is not None:
-            walk.begun.setdefault(fight.id, met)
+            walk.begun.setdefault(
+                (fight.id, refs[turn.position.state.current_node_id]), met)
         if left and resolution is not None and resolution.blocked:
             walk.refused.setdefault((ref, f"encounters/{'/'.join(left[0])}",
                                      refs[resolution.blocked]), met)

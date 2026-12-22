@@ -116,7 +116,8 @@ class EncounterSeen(BaseModel):
 
     Attributes:
         encounter: The encounter's id.
-        begun: The scenes it was begun in; empty when no way begins it.
+        begun: The scenes it was begun in; empty when the walk met no way to
+            begin it.
         possible: The exits random play has met.
         assumed: The other exits, which it was taken to end by all the same.
     """
@@ -182,7 +183,8 @@ def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
         The report.
     """
     with quiet():
-        proofs, findings = prove(checked, engine, walk), find(checked, engine, walk)
+        proofs = prove(checked, engine, walk, random)
+        findings = find(checked, engine, walk, random)
     refs = engine.rules.scene_refs
     ends: dict[str, int] = {}
     states: dict[str, int] = {}
@@ -212,7 +214,7 @@ def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
         scenes=scenes,
         encounters=[EncounterSeen(
             encounter=ident,
-            begun=sorted({refs[place.node] for place in walk.places if place.encounter == ident}),
+            begun=sorted(scene for begun, scene in walk.begun if begun == ident),
             possible=[name for name in encounter.exits if (ident, name) in walk.possible],
             assumed=[name for name in encounter.exits if (ident, name) not in walk.possible],
         ) for ident, encounter in (checked.package.encounters or {}).items()],
@@ -269,10 +271,11 @@ def _limits(checked: CheckedPackage, walk: Walk, proofs: list[Proof]) -> Iterabl
                    "was not played.")
     if walk.begun:
         yield ("The walk did not play the encounters: it took each to end by every one of its "
-               "exits, also by one its rules may never reach. A proof that hangs on an exit no "
-               "random run met is open; the warnings, the ways and the scenes count every exit "
-               "as possible. The turns in an encounter count as one on a way, and only random "
-               "play can find what goes wrong in it.")
+               "exits, also by one its rules may never reach. What it met only on a way through "
+               "an encounter leaves a proof open until a random run has met it too; the "
+               "warnings, the ways and the scenes count every exit as possible. A way round an "
+               "encounter goes before a shorter one through it, where the turns count as one. "
+               "Only random play can find what goes wrong in an encounter.")
     if any(action.confirm for scene in package.scenes.values() for action in scene.actions):
         yield ("An action that asks for a yes has got it: the ways count neither the question "
                "nor the turn for the answer.")
@@ -356,7 +359,7 @@ def render(found: Report) -> str:
             f"begun in {', '.join(one.begun)}; "
             f"ended by {', '.join(one.possible) or 'no exit'} in random play"
             + (f", only assumed to end by {', '.join(one.assumed)}" if one.assumed else "")
-            if one.begun else "no way begins it"))
+            if one.begun else "the walk met no way to begin it"))
     if found.random is not None:
         lines += _random(found.random)
     lines += ["", "Limits of this report", *(f"  {limit}" for limit in found.limits), ""]

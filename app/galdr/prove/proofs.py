@@ -4,8 +4,10 @@ A proof is ``proven``, ``broken`` or ``open``. It is open when the walk may
 not have seen everything (``Walk.unseen``): a scene nobody reached may still be
 reachable, and a condition that never held may still hold further on. What
 was met is met, however much was seen. The walk does not play an encounter: it
-takes each exit as possible. A proof that hangs on an exit no random run has
-met is therefore ``open`` too, whether it would be proven or broken by it.
+takes each exit as possible, and which exits are depends on how the encounter
+was begun. What it met only on a way through an encounter is therefore ``open``
+too, whether it would prove or break something, until a random run, which plays
+its encounters, has met the same.
 
 Beside the proofs the walk is searched for what an author wants to know:
 errors that stop an evening (a turn that fails, a narrator that cannot be
@@ -17,6 +19,7 @@ that can be repeated for ever).
 from __future__ import annotations
 
 from collections.abc import Iterable
+from collections.abc import Set as AbstractSet
 from dataclasses import replace
 from typing import Literal
 
@@ -24,6 +27,7 @@ from pydantic import BaseModel, Field
 
 from galdr.expr.templates import Hole, parse_template
 from galdr.pkg.compiler import CheckedPackage, CompiledPackage
+from galdr.prove.random_walker import RandomPlay
 from galdr.prove.reads import all_effects, variables_in
 from galdr.prove.table import ProofEngine, invariants, keeps_line
 from galdr.prove.walker import Edge, Met, Walk
@@ -73,11 +77,22 @@ class Finding(BaseModel):
     way: list[str] = Field(default_factory=list)
 
 
-def _assumed(walk: Walk, met: Met) -> str:
-    """What must be possible for a way to be, when random play has not met it; else empty."""
-    unmet = dict.fromkeys(f"{step.move.action} can end by {step.move.to}"
-                          for step in walk.way(met) if walk.assumes(step.move))
-    return f"only if {' and '.join(unmet)}, which no random run met" if unmet else ""
+def _doubt(walk: Walk, met: Met, seen: bool) -> str:
+    """What a way through an encounter leaves open; empty when nothing.
+
+    Args:
+        walk: The walk.
+        met: Where the walk met something.
+        seen: Whether some random run met the same, which settles it.
+    """
+    left = [step.move for step in walk.way(met) if step.move.kind == "leave"]
+    if seen or not left:
+        return ""
+    unmet = [move for move in left if walk.assumes(move)]
+    ends = " and ".join(dict.fromkeys(
+        f"{move.action} can end by {move.to}" for move in unmet or left))
+    return f"if {ends}, which no random run met" if unmet \
+        else f"if {ends} on that way; no random run got that far"
 
 
 def _dead(checked: CheckedPackage, walk: Walk) -> list[tuple[str, str]]:
@@ -86,34 +101,37 @@ def _dead(checked: CheckedPackage, walk: Walk) -> list[tuple[str, str]]:
             for action in scene.actions if (ref, action.id) not in walk.taken]
 
 
-def _alive(walk: Walk) -> list[str]:
-    """The actions that were taken only on ways that assume something, with what they assume."""
-    return [f"{action} in {ref} {assumed}" for (ref, action), met in walk.taken.items()
-            if (assumed := _assumed(walk, met))]
+def _alive(walk: Walk, ran: AbstractSet[tuple[str, str]]) -> list[str]:
+    """The actions that were taken only beyond an encounter, with what that leaves open."""
+    return [f"{action} in {ref} {doubt}" for (ref, action), met in walk.taken.items()
+            if (doubt := _doubt(walk, met, (ref, action) in ran))]
 
 
-def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> list[Proof]:
+def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
+          random: RandomPlay | None = None) -> list[Proof]:
     """Judge the proofs of ``proofs.yaml``, and that no prompt depends on a secret.
 
     Args:
         checked: The package with its proofs.
         engine: The engine it was walked on.
         walk: The walk.
+        random: What the personas met, if they played.
 
     Returns:
         The proofs, in the file's order; the secrets last.
     """
     proofs = checked.checks.proofs
+    ran = random.met if random is not None else frozenset()
     node_ids = engine.rules.node_ids
     unmet: Status = "open" if walk.unseen else "proven"
     judged: list[Proof] = []
 
-    def lasting(kind: str, what: str, met: Met | None) -> Proof:
+    def lasting(kind: str, what: str, met: Met | None, seen: bool = False) -> Proof:
         """A proof that holds as long as nothing broke it."""
         if met is not None:
-            assumed = _assumed(walk, met)
-            note = "; ".join(filter(None, (met.note, f"broken {assumed}" if assumed else "")))
-            return Proof(kind=kind, what=what, status="open" if assumed else "broken",
+            doubt = _doubt(walk, met, seen)
+            note = "; ".join(filter(None, (met.note, f"broken {doubt}" if doubt else "")))
+            return Proof(kind=kind, what=what, status="open" if doubt else "broken",
                          note=note, way=walk.told(met))
         return Proof(kind=kind, what=what, status=unmet, note=walk.unseen)
 
@@ -121,9 +139,9 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> list[Proo
         for ref in proofs.reachable:
             met = walk.entered.get(node_ids[ref])
             if met is not None:
-                assumed = _assumed(walk, met)
-                judged.append(Proof(kind="reachable", what=ref, note=assumed,
-                                    status="open" if assumed else "proven",
+                doubt = _doubt(walk, met, (ref, "") in ran)
+                judged.append(Proof(kind="reachable", what=ref, note=doubt,
+                                    status="open" if doubt else "proven",
                                     way=walk.told(met)))
             else:
                 judged.append(Proof(kind="reachable", what=ref,
@@ -131,16 +149,21 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> list[Proo
                                     note=walk.unseen or "no way leads there"))
         if proofs.no_dead_actions:
             dead = [f"{action} in {ref}" for ref, action in _dead(checked, walk)]
-            alive = _alive(walk)
+            alive = _alive(walk, ran)
             status: Status = "broken" if dead and not walk.unseen else \
                 "open" if dead or alive else "proven"
             judged.append(Proof(kind="no_dead_actions", status=status,
                                 note=", ".join([*dead, *alive])))
         for one in invariants(checked, node_ids):
-            proof = lasting(one.kind, one.what, walk.broken.get(one))
-            if one.node and one.node not in walk.entered and not walk.unseen:
+            proof = lasting(one.kind, one.what, walk.broken.get(one),
+                            random is not None and random.broke(one))
+            entered = walk.entered.get(one.node)
+            if one.node and entered is None and not walk.unseen:
                 proof = proof.model_copy(update={
                     "status": "broken", "note": "no way leads there, so it says nothing"})
+            elif entered is not None and proof.status == "proven" and (doubt := _doubt(
+                    walk, entered, (engine.rules.scene_refs[one.node], "") in ran)):
+                proof = proof.model_copy(update={"status": "open", "note": f"entered {doubt}"})
             judged.append(proof)
     said = _said_aloud(checked, walk)
     named = proofs.prompt_independent_of if proofs is not None else []
@@ -178,25 +201,28 @@ def _said_aloud(checked: CheckedPackage, walk: Walk) -> dict[str, Met]:
     return found
 
 
-def find(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> list[Finding]:
+def find(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
+         random: RandomPlay | None = None) -> list[Finding]:
     """What is wrong with a game, and what is worth a look, errors first.
 
     Args:
         checked: The package.
         engine: The engine it was walked on.
         walk: The walk.
+        random: What the personas met, if they played.
 
     Returns:
         The findings. When the walk was cut, one that says something is never
         met says so.
     """
-    found = [*_stops(checked, engine, walk), *_never_met(checked, engine, walk),
+    found = [*_stops(checked, engine, walk, random is not None), *_never_met(checked, engine, walk),
              *_player_lines(checked, engine, walk), *_gains(walk, engine)]
     return sorted(found, key=lambda finding: finding.level != "error")
 
 
-def _stops(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iterable[Finding]:
-    """What stops an evening, or a turn."""
+def _stops(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
+           ran: bool) -> Iterable[Finding]:
+    """What stops an evening, or a turn; ``ran`` when random play has tried the exits."""
     refs = engine.rules.scene_refs
 
     def error(code: str, scene: str, message: str, met: Met | int) -> Finding:
@@ -219,9 +245,15 @@ def _stops(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iterable
             f"{action} takes any line, but {met.note} then, and it has no examples for the "
             "matcher to tell its lines by"), met)
     if any(scene.end for scene in checked.package.scenes.values()):
-        for index in _stuck(walk):
+        stuck = _stuck(walk, walk.edges)
+        for index in stuck:
             yield error("no_end", refs[walk.places[index].node],
                         "no end can be reached from here", index)
+        for index in _stuck(walk, [edge for edge in walk.edges
+                                   if not walk.assumes(edge.step.move)]) if ran else []:
+            if index not in stuck and not walk.places[index].assumed[0]:
+                yield error("no_end", refs[walk.places[index].node], (
+                    "no end can be reached from here by the exits random play has met"), index)
     for met in walk.rounds.values():
         yield Finding(level="warning", code="round", scene=_scene_of(walk, engine, met),
                       message=f"one turn goes round: {met.note}", way=walk.told(met))
@@ -240,13 +272,13 @@ def _scene_of(walk: Walk, engine: ProofEngine, met: Met) -> str:
     return engine.rules.scene_refs[node]
 
 
-def _stuck(walk: Walk) -> list[int]:
-    """The first place in each scene that no end can be reached from.
+def _stuck(walk: Walk, edges: Iterable[Edge]) -> list[int]:
+    """The first place in each scene that no end can be reached from by some turns.
 
     A place the walk did not go on from may lead to an end.
     """
     back: dict[int, list[int]] = {}
-    for edge in walk.edges:
+    for edge in edges:
         back.setdefault(edge.target, []).append(edge.source)
     left = [i for i, place in enumerate(walk.places) if place.ended or place.open]
     good = set(left)
@@ -275,9 +307,10 @@ def _never_met(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iter
     for ref in package.scenes:
         if ref not in reached:
             yield warning("unreached", ref, "no way leads to this scene")
+    begun = {ident for ident, _ in walk.begun}
     for ident in package.encounters or {}:
         place = f"encounters/{ident}"
-        if ident not in walk.begun:
+        if ident not in begun:
             yield warning("unreached", place, "no way begins this encounter")
         else:
             yield from (warning("dead_line", place, message)
