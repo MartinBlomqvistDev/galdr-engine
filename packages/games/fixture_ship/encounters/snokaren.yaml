@@ -1,0 +1,31 @@
+schema: galdr/encounter@2
+# Somebody rummages on deck. The way there goes over the gangway, so whoever
+# wants to stop him has to come close, and leaving him again has a price.
+id: snokaren
+mode: combat
+zones:
+  kaj: {name: kajen, adjacent: [landgang]}
+  landgang: {name: landgången, spoken_aliases: [plankan], adjacent: [kaj, dack]}
+  dack: {name: däcket, adjacent: [landgang]}
+combatants:
+  - {ref: snokare, zone: dack}
+# Whoever counts the crates stands at the foot of the gangway already.
+start_positions:
+  party: "if counter.larar >= 1 then 'landgang' else 'kaj'"
+max_rounds: 4
+exits:
+  victory:
+    goto: kvall1/kajen
+    do:
+      - {set: {flag.snokaren_har_gatt: true}}
+      - line: {cast: styrman, text: "Bra. Honom ser vi inte mer i natt."}
+  defeat:
+    goto: kvall1/kajen
+    do:
+      - heal: {target: hanna, amount: 8}
+      - line: {cast: styrman, text: "Sitt still en stund. Han fick inte med sig något."}
+  timeout:
+    goto: kvall1/kajen
+    do:
+      - {set: {flag.snokaren_har_gatt: true}}
+      - line: {cast: styrman, text: "Han hoppade över till grannskutan. Låt honom vara."}

@@ -11,6 +11,9 @@ cases:
   - {scene: kvall1/kajen, text: "Kan vi räkna en gång till?", state: {counter.larar: 2}, expect: rakna_lararna}
   - {scene: kvall1/kajen, text: "Jag räknar lårarna", state: {counter.larar: 3}, expect: none,
      note: All three rows are counted.}
+  - {scene: kvall1/kajen, text: "Hejda snokaren där uppe!", expect: hejda_snokaren}
+  - {scene: kvall1/kajen, text: "Vi hejdar snokaren", state: {flag.snokaren_har_gatt: true}, expect: none,
+     note: The snooper has gone.}
   - {scene: kvall1/kajen, text: "Vad blåser det för vind i kväll?", expect: none}
   - {scene: kvall1/kajen, text: "Berätta vem som tog lårarna", expect: none,
      note: "The word matcher takes it for the count, since lårarna is the only word it knows."}

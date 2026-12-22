@@ -202,8 +202,9 @@ def test_a_counter_is_told_apart_only_as_far_as_a_rule_can_tell(tmp_path):
 def test_a_move_is_a_shortest_way_and_leads_where_it_says():
     checked, played = open_table(GAMES / "fixture_ship")
     engine = ProofEngine(played)
-    # Every exit of the encounter is assumed, or the one that sets a flag has been met.
-    for possible, most in ((frozenset(), (1, 1)), (frozenset({("dodlage", "timeout")}), (0, 1))):
+    # Every exit of both encounters is assumed, or the ones that set a flag have been met.
+    met = frozenset({("dodlage", "timeout"), ("snokaren", "timeout")})
+    for possible, most in ((frozenset(), (2, 2)), (met, (0, 2))):
         seen = walk(checked, engine, possible=possible)
         ways = [(place.assumed, place.turns) for place in seen.places]
         assert ways == sorted(ways)

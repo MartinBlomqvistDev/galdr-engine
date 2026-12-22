@@ -8,6 +8,10 @@ flags:
     type: bool
     default: false
     narrator: {"true": "Tullarna har stått vid relingen och gått igen."}
+  snokaren_har_gatt:
+    type: bool
+    default: false
+    narrator: {"true": "Snokaren har lämnat skutan."}
   loggrad: {type: text, default: "", player_text: true, max_words: 12}
   loggskrivare: {type: actor, default: none}
 counters:

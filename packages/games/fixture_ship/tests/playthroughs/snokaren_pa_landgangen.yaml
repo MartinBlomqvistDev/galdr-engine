@@ -1,0 +1,36 @@
+schema: galdr/playthrough@2
+# Hanna goes up the gangway, meets the snooper there, backs down again with him
+# at her heels and beats him on the quay.
+seed: 7
+steps:
+  - say: Jag hejdar snokaren
+    force: {faces: [15]}
+    expect: {action: hejda_snokaren, scene: kvall1/kajen}
+  - say: Jag slår snokaren
+    # He is on deck, two zones away. She is told so, and the turn is still hers.
+    expect: {spoken: ["[narrator] Det går inte just nu: det når inte dit härifrån."]}
+  - say: Jag går till landgången
+    expect: {action: move/landgang}
+  - say: Jag avstår
+    # He comes down to her and misses.
+    force: {faces: [3]}
+    expect: {action: pass_turn}
+  - say: Jag slår snokaren
+    # She misses, and so does he.
+    force: {faces: [2, 4]}
+    expect: {action: attack/batshake/snokare}
+  - say: Jag går till kajen
+    # His knife follows her: the attack roll and the damage.
+    force: {faces: [14, 2]}
+    expect: {action: move/kaj}
+  - say: Jag avstår
+    # He goes after her and misses.
+    force: {faces: [5]}
+    expect: {action: pass_turn}
+  - say: Jag slår snokaren
+    force: {faces: [16, 5]}
+    expect:
+      action: attack/batshake/snokare
+      scene: kvall1/kajen
+      set: {flag.snokaren_har_gatt: true}
+      lines: [{cast: styrman, text: "Bra. Honom ser vi inte mer i natt."}]

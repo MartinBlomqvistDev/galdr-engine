@@ -5,6 +5,12 @@ styrman:
   side: party
   hp: {fixed: 14}
   initiative: {fixed: 12}
+snokare:
+  name: snokaren
+  hp: {fixed: 4}
+  ac: 11
+  initiative: {fixed: 8}
+  items: [kniv]
 tullare:
   name: tullaren
   hp: {fixed: 5}

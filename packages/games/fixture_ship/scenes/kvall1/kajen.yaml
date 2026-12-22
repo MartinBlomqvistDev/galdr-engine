@@ -30,6 +30,13 @@ actions:
     available_when: counter.larar < 3
     do:
       - {add: {counter.larar: 1}}
+  - id: hejda_snokaren
+    label: Hejda snokaren
+    examples: [jag hejdar snokaren, vi hejdar snokaren]
+    narration: "En snokare rotar bland tågvirket uppe på däcket, och någon går mot landgången för att hejda honom."
+    available_when: not flag.snokaren_har_gatt
+    do:
+      - {start: {encounter: snokaren}}
 triggers:
   - id: tidvattnet
     when: scene.player_turns >= 4

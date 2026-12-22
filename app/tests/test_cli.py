@@ -106,7 +106,7 @@ def test_validate_stops_what_this_engine_version_cannot_play(tmp_path, capsys):
 def test_validate_warns_of_an_encounter_nobody_fights(tmp_path, capsys):
     package_dir = tmp_path / "fixture_ship"
     shutil.copytree(FIXTURE_SHIP, package_dir, ignore=shutil.ignore_patterns("build"))
-    [path] = (package_dir / "encounters").iterdir()
+    path = package_dir / "encounters" / "dodlage.yaml"
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace("{ref: tullare,", "{side: party, ref: tullare,"), encoding="utf-8")
     assert main(["validate", str(package_dir)]) == 0

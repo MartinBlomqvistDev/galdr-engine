@@ -116,7 +116,8 @@ def test_the_lint_warns_for_a_scene_where_every_action_leads_on(tmp_path):
     shutil.copytree(FIXTURE_SHIP, target, ignore=shutil.ignore_patterns("build"))
     quay = target / "scenes" / "kvall1" / "kajen.yaml"
     text = quay.read_text(encoding="utf-8")
-    for stays in ("- {set: {flag.luckan_fast: true}}", "- {add: {counter.larar: 1}}"):
+    for stays in ("- {set: {flag.luckan_fast: true}}", "- {add: {counter.larar: 1}}",
+                  "- {start: {encounter: snokaren}}"):
         assert stays in text
         text = text.replace(stays, "- {goto: dacket}")
     quay.write_text(text, encoding="utf-8")
