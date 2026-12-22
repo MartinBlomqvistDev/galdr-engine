@@ -12,6 +12,9 @@ of the fight, into flags and counters, and that it follows:
 - an ``exit`` effect ends the encounter there, and an exit that only such an
   effect names is not taken as possible without it.
 
+Where a scene asks who is down or dead, each way out is taken for every way the
+player characters can stand after it (``galdr.prove.standing``).
+
 A condition can read the fight too, such as where someone stands. What the
 walk cannot know may then be either way (``settled``), so an action is on
 offer unless something the walk knows forbids it, and an ``if`` goes both
@@ -46,8 +49,7 @@ from galdr.expr.typecheck import (
 from galdr.pkg.expressions import (
     GAME_EFFECTS,
     MODE,
-    PLAYED,
-    PLAYED_IN_MODE,
+    OF_THE_FIGHT,
     ROUND,
     TURN,
     Param,
@@ -61,7 +63,7 @@ from galdr.story import runner
 if TYPE_CHECKING:
     from galdr.prove.table import ChosenContext
 
-__all__ = ["FOUGHT", "SUPPOSED", "begin", "burdened", "follows", "own_action", "settled", "take",
+__all__ = ["FOUGHT", "SUPPOSED", "WITH", "begin", "burdened", "follows", "own_action", "settled", "take",
            "told_apart", "ways"]
 
 # What the ids of a round and of an encounter's own action begin with; no
@@ -69,6 +71,8 @@ __all__ = ["FOUGHT", "SUPPOSED", "begin", "burdened", "follows", "own_action", "
 FOUGHT = "encounters/"
 # What the walk notes on a turn where it went both ways on something in the fight.
 SUPPOSED = "supposing "
+# What stands between an exit and how the player characters come out by it.
+WITH = " with "
 # What a condition can read that the walk knows during an encounter; ``current``
 # too, while someone is taken to act.
 _KNOWN = ("flag", "counter", "scene", "memory", "ruleset", "encounter")
@@ -101,13 +105,14 @@ def ways(ctx: ChosenContext) -> list[str]:
 
     Returns:
         The encounter's own actions, as ``encounters/<id>/<action>``, the
-        next round, as ``encounters/<id>``, and the exits by their names.
+        next round, as ``encounters/<id>``, and the exits by their names, with
+        how the player characters come out of it where a scene asks.
     """
     fight = ctx.state.mode
     assert fight is not None
     encounter, place = ctx.book.encounter(fight.id), f"{FOUGHT}{fight.id}"
     if not follows(ctx.book, fight.id):
-        return list(encounter.exits)
+        return [way for name in encounter.exits for way in _out(ctx, name)]
     last = fight.round == encounter.max_rounds
     own = [f"{place}/{action.id}" for action in ctx.book.extra_actions[fight.id]
            if _possible(ctx, action)]
@@ -116,7 +121,26 @@ def ways(ctx: ChosenContext) -> list[str]:
     if last:
         leads.add(runner.TIMEOUT)
     return [*own, *([] if last else [place]),
-            *(name for name in encounter.exits if name in leads)]
+            *(way for name in encounter.exits if name in leads for way in _out(ctx, name))]
+
+
+def _out(ctx: ChosenContext, name: str) -> list[str]:
+    """The ways out by an exit, one for each way the player characters can stand after it."""
+    if ctx.standing is None:
+        return [name]
+    return [f"{name}{WITH}{how}" for how in ctx.standing.ways(ctx.book.ruleset, ctx.state)]
+
+
+def _leave(ctx: ChosenContext) -> None:
+    """End the encounter if an ``exit`` effect says so, however the player characters stand."""
+    if ctx.output.leaving is not None and ctx.standing is not None:
+        assert ctx.chooser is not None
+        found = ctx.standing.ways(ctx.book.ruleset, ctx.state)
+        first, *others = found
+        picked = ctx.chooser.pick("how they stand", [
+            first, *(f"{SUPPOSED}it leaves {how}" for how in others)])
+        ctx.standing.put(ctx.state, found[list(found)[picked or 0]])
+    runner.left_by_exit(ctx)
 
 
 def take(ctx: ChosenContext, name: str) -> CheckResult | None:
@@ -128,6 +152,9 @@ def take(ctx: ChosenContext, name: str) -> CheckResult | None:
     fight = ctx.state.mode
     assert fight is not None
     if not name.startswith(FOUGHT):
+        name, _, how = name.partition(WITH)
+        if ctx.standing is not None:
+            ctx.standing.put(ctx.state, ctx.standing.ways(ctx.book.ruleset, ctx.state)[how])
         runner.leave(ctx, name)
         return None
     if name == f"{FOUGHT}{fight.id}":
@@ -146,7 +173,7 @@ def take(ctx: ChosenContext, name: str) -> CheckResult | None:
             if settled(ctx, getattr(action.check, key), frame) is None}), frame)
         effects = outcome_effects(action.outcomes, dice.tier, dice.success)
     _follow(ctx, effects, frame)
-    runner.left_by_exit(ctx)
+    _leave(ctx)
     return dice
 
 
@@ -169,7 +196,7 @@ def _new_round(ctx: ChosenContext) -> None:
     clock = ctx.book.encounter(fight.id).clock
     if clock is not None:
         _follow(ctx, clock.on_round_start, Frame(ROUND))
-        runner.left_by_exit(ctx)
+        _leave(ctx)
 
 
 def _possible(ctx: ChosenContext, action: EncounterAction) -> bool:
@@ -436,6 +463,6 @@ def _known(ctx: ChosenContext, tree: TExpr) -> bool:
         if isinstance(node, TDerived | TLocal) \
                 or (isinstance(node, TField) and node.name != "name"):
             return False
-        if isinstance(node, TCall) and node.func in PLAYED_IN_MODE - PLAYED:
+        if isinstance(node, TCall) and node.func in OF_THE_FIGHT:
             return False
     return True

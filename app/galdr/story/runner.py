@@ -514,6 +514,8 @@ def leave(ctx: LiveContext, name: str) -> None:
     fight = ctx.state.mode
     assert fight is not None
     way = ctx.book.encounter(fight.id).exits[name]
+    ctx.output.stood = {actor: (pc.hp, tuple(pc.conditions))
+                        for actor, pc in ctx.state.party.items()}
     said = len(ctx.output.lines)
     # Down first: a check here is one in the scene, with none of the fight's conditions.
     ctx.state.mode = None

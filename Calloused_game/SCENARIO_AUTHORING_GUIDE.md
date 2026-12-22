@@ -86,7 +86,7 @@ Ruleset names, abilities, skills and outcome tiers are checked against the rules
 
 ### Expressions
 
-Conditions, a `set` or `add` value that is not a literal, a roll's `plus` and every `{{ }}` hole are written in GEL, the engine's expression language. The compiler type-checks each one and reports an error with its file, line and column. GEL has whole numbers, `true` and `false`, text in single or double quotes and `none`, the actor that is no one. The operators are `+`, `-`, `*`, `//` and `%` on whole numbers (there are no fractions), the comparisons `==`, `!=`, `<`, `<=`, `>` and `>=`, which do not chain, `in` and `not in`, `and`, `or` and `not`, and `if c then a else b`. `all(x in party: ...)`, `any(...)` and `count(...)` run over a list. The functions are `min`, `max`, `clamp`, `abs` and `len`, and those that ask the world: `mod(actor, ability)` (the ability modifier), `prof`, `proficient`, `has`, `has_item`, `visited`, `distance`, `engaged_with`, `zone` and `cover`. Of the last group this engine version plays `visited` everywhere, and `mod`, `has(actor, condition)`, `distance`, `engaged_with` and `zone` where something is read in an encounter: in a device's actions, a tactics table, an encounter's clock and own actions, and `rules.yaml`; any other call stops validation with `err.not_playable`, in `proofs.yaml` too. An expression is at most 2000 characters, 256 parts and 32 levels deep.
+Conditions, a `set` or `add` value that is not a literal, a roll's `plus` and every `{{ }}` hole are written in GEL, the engine's expression language. The compiler type-checks each one and reports an error with its file, line and column. GEL has whole numbers, `true` and `false`, text in single or double quotes and `none`, the actor that is no one. The operators are `+`, `-`, `*`, `//` and `%` on whole numbers (there are no fractions), the comparisons `==`, `!=`, `<`, `<=`, `>` and `>=`, which do not chain, `in` and `not in`, `and`, `or` and `not`, and `if c then a else b`. `all(x in party: ...)`, `any(...)` and `count(...)` run over a list. The functions are `min`, `max`, `clamp`, `abs` and `len`, and those that ask the world: `mod(actor, ability)` (the ability modifier), `prof`, `proficient`, `has`, `has_item`, `visited`, `distance`, `engaged_with`, `zone` and `cover`. Of the last group this engine version plays `visited` everywhere, and `mod`, `has(actor, condition)`, `distance`, `engaged_with` and `zone` where something is read in an encounter: in a device's actions, a tactics table, an encounter's clock and own actions, and `rules.yaml`. Outside the fights `has` plays too, for a condition that outlasts one, and of a player character `name`, `hp` and `hp_max` can be read there (After a fight below). Any other call stops validation with `err.not_playable`, in `proofs.yaml` too. An expression is at most 2000 characters, 256 parts and 32 levels deep.
 
 A name is a path in a namespace or a bare name. `flag.<id>` and `counter.<id>` are the package's state, `scene.id` and `scene.player_turns` the scene being played, and `memory.<package>.<name>` what an earlier package exported. In an action `speaker`, `actor` and `addressee` are bound. Each is `none` while nobody has spoken or nobody is spoken to, and a condition that then reads its `name` does not hold. An action's outcomes can also read `check.odds_permille`, the chance the check had in thousandths (0 to 1000), and `check.band`. A quantifier's variable and a named roll result are bare names inside their rule; there is no `local.`, and a bare name may not take the name of a namespace, `party` or a name already bound. Text compared with an enum flag or an id is checked against its values, so a misspelt value is an error with the closest one.
 
@@ -222,6 +222,39 @@ What the rules do is the SRD's, with the changes listed in `packages/rulesets/sr
 | `opportunity_attacks` | `true`: whoever leaves melee is struck at; or `false`, and then nobody can withdraw either, since there is nothing to gain by it | `true` |
 
 The narrator is told what happened in words and never in numbers: who hit whom with what, how hurt the target now looks, that a hit did no harm, who went where, and which conditions came or went. In an encounter with zones it is also told, every turn, who stands in each zone. `galdr play` prints the same facts after the turn. Conditions end with the encounter. Only death stays, on a player character and on a cast member with a stat block, and `heal` in a scene does not wake the dead.
+
+#### After a fight
+
+A fight can leave a player character at 0 hit points or dead by any of its exits, also when the others win. What happens then is for the game to say. The engine does nothing by itself: a player whose character is dead can go on talking and choosing actions until a scene closes them.
+
+An exit's effects can wake someone who is down. `heal` names a player character by id, and the condition here lets it reach that one only when they are down:
+
+```yaml
+exits:
+  victory:
+    goto: kvall1/kajen
+    do:
+      - if: "any(pc in party: pc == 'hanna' and pc.hp == 0)"
+        then:
+          - heal: {target: hanna, amount: 1}
+          - line: {cast: styrman, text: "Vakna. De har gått."}
+```
+
+A scene can close an action, or open one, with `speaker.hp` and `has(speaker, 'dead')`:
+
+```yaml
+actions:
+  - id: klattra
+    label: Klättra ombord
+    available_when: speaker.hp > 0
+  - id: vaka
+    label: Vaka hos den döde
+    available_when: "any(pc in party: has(pc, 'dead')) and speaker.hp > 0"
+```
+
+Both can be read wherever a scene, a hook in `state.yaml`, an exit or `proofs.yaml` has a condition. `has` takes only a condition that outlasts the fight there, which under `srd521` is `dead`. A cast member's hit points and conditions cannot be read yet. No effect brings the dead back or puts a new character in their place yet, so a game with death in it needs another scene to go to, or something the dead can still do.
+
+`galdr prove` warns when random play came out of a fight with someone down or dead and the next scene lets them act as if nothing had happened. It names the first scene that does. There is no warning when the exit heals them, when the game ends there, or when `hp`, or `has` for someone dead, is read: in the exit or in a hook that settles it for the rest of the evening, in a scene for that scene alone. The warning knows only what the random evenings met.
 
 The words for what a player can do in an encounter, such as "jag avstår", are the language package's `actions`, and those of a device, of an encounter's own action and of an action in `rules.yaml` are the game's. The `spoken_aliases` of a weapon, a player character and a cast member count too: with `spoken_aliases: [haken]` on the boathook, "Jag slår tullaren Holm med haken" is the same attack. A game that wants other words for one of the ruleset's actions writes the action again in its `rules.yaml`, with words. Without a model the word matcher needs a line close to the menu's words: "Jag slår tullaren Holm med båtshaken" is an attack, and "Jag slår Ek" is nothing.
 
@@ -361,7 +394,7 @@ Four things are still the ruleset's alone: the abilities, the skills, the kinds 
 `galdr prove` plays the package on the engine's own rules, without a model, before anyone sits down at the table. It needs nothing from you to find these, each with the shortest way there:
 
 - Errors: a turn that stops with an error, a state where the narrator cannot be asked, triggers or routes that send the group round for ever, a state no end can be reached from, and an action with `match: any` and no `examples` that shares the menu with another action. For an action that keeps a player's line, also a missing `tests/lines.yaml`, a `plain` line that does not come through and an `unsafe` line that does.
-- Warnings: a scene nobody can reach, an action nobody can ever take, a trigger that never fires, an exit that never opens, an encounter nothing begins or that no random evening came out of, a written line or an outcome that never comes, a scene whose `enter_when` refuses the group, one turn that goes round through the same scene, and an action the group can repeat without end while it adds to a counter, a weight or the items.
+- Warnings: a scene nobody can reach, an action nobody can ever take, a trigger that never fires, an exit that never opens, an encounter nothing begins or that no random evening came out of, a fight that leaves someone down or dead when nothing says what happens then, a written line or an outcome that never comes, a scene whose `enter_when` refuses the group, one turn that goes round through the same scene, and an action the group can repeat without end while it adds to a counter, a weight or the items.
 
 `proofs.yaml` says what must hold in your game:
 
@@ -380,7 +413,7 @@ The conditions read what a trigger's `when` reads and are checked when a scene h
 
 A proof is proven, broken or open. It is open when the walk may not have met everything, and the report gives the reason: the walk was cut (`--states`, `--turns`), a turn stopped with an error, a roll was played at its lowest and highest only, or a rule reads a player's own words in some other way than comparing them with a written text. A roll is played that way when it has more than 100 totals, or when it would give one turn more than 1000 ways to go.
 
-The walk does not play an encounter. It takes it to end by each of its exits and goes on from there. When the encounter has a clock or actions of its own, the walk goes through it round by round: it runs the clock and takes each of those actions, with every outcome, wherever nothing outside the fight forbids it. What such a condition reads in the fight itself, such as where someone stands, may then be either way, and a check can go as it would with any condition someone can get there. Which exits it can really end by depends on how it began, for example on how hurt a cast member was, and only the random evenings below play it for real. What the walk met only on a way through an encounter therefore proves or breaks nothing until a random evening has met it too. The proof is open until then, and its note names the exits, the rounds and the encounter's own actions: "if dodlage can end by victory, which no random run met". If the game is right, more runs (`--runs`) may settle it. When an end can be reached only by an exit no random evening met, that is an error. The report lists for each encounter where it begins, the exits that were met and those that were only assumed.
+The walk does not play an encounter. It takes it to end by each of its exits and goes on from there. When the encounter has a clock or actions of its own, the walk goes through it round by round: it runs the clock and takes each of those actions, with every outcome, wherever nothing outside the fight forbids it. What such a condition reads in the fight itself, such as where someone stands, may then be either way, and a check can go as it would with any condition someone can get there. In a game whose scenes read hit points or conditions, it takes each way out once for every way the player characters can come out of it, such as "defeat with hanna at 0 hit points". A `never` or an `at` that reads them is judged between the fights and not during one. Which exits it can really end by depends on how it began, for example on how hurt a cast member was, and only the random evenings below play it for real. What the walk met only on a way through an encounter therefore proves or breaks nothing until a random evening has met it too. The proof is open until then, and its note names the exits, the rounds and the encounter's own actions: "if dodlage can end by victory, which no random run met". If the game is right, more runs (`--runs`) may settle it. When an end can be reached only by an exit no random evening met, that is an error. The report lists for each encounter where it begins, the exits that were met and those that were only assumed.
 
 The report also lists every check with its exact odds per tier and the word the odds are read as, the lowest and highest value of each counter in each scene, and how much is said on the way to each end. Before the walk four personas play whole evenings at random: the wanderer takes anything on offer, the explorer what it has tried least, the talker says something that means nothing at least every other turn and the lingerer does the same thing again at least three times out of four while it can. The report gives how often each of them reached each end, how long the middle and the longest evening were, how many times each action was taken and how each encounter ended. These figures hold for that persona and are no proof. A run that fails is written to `build/failed/`, and `galdr prove <package> --replay <journal>` plays it again up to the turn that fails. The folder holds the failures of the last call only. `--runs` sets how many evenings each persona plays and `--seed` which ones.
 

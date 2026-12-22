@@ -39,6 +39,7 @@ from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.proofs import seat_actors
 from galdr.prove.fights import FOUGHT, own_action, told_apart
 from galdr.prove.reads import TURNS, Reads, reads
+from galdr.prove.standing import standing
 from galdr.prove.table import (
     Branch,
     Invariant,
@@ -188,6 +189,7 @@ class Walk:
             scene it led to; an encounter's exit is ``encounters/<id>/<exit>``.
         shared: The ``match: any`` actions without examples that shared a menu.
         spans: The rolls played at their lowest and highest only.
+        partial: Not every number of hit points a fight can leave was tried.
         counters: The lowest and highest value of each counter in each scene.
     """
 
@@ -217,6 +219,7 @@ class Walk:
     refused: dict[tuple[str, str, str], Met] = field(default_factory=dict)
     shared: dict[tuple[str, str], Met] = field(default_factory=dict)
     spans: set[str] = field(default_factory=set)
+    partial: bool = False
     counters: dict[str, dict[str, tuple[int, int]]] = field(default_factory=dict)
 
     @property
@@ -233,6 +236,8 @@ class Walk:
             return "not met, but a turn stopped with an error on the way"
         if self.spans:
             return "not met, but some rolls were played at their lowest and highest only"
+        if self.partial:
+            return "not met, but only some of the ways a fight can leave the party were tried"
         if self.reads.free:
             return (f"not met, but a rule reads a player's own words in "
                     f"{', '.join(self.reads.free)}, and only a few lines were tried")
@@ -292,9 +297,13 @@ class _Walker:
         self.progress = progress
         self.reads = reads(checked)
         self.rules.odds_read = self.reads.odds
+        self.standing = self.rules.standing = standing(checked, self.rules.book.ruleset)
         seats = seat_actors(self.package.party)
+        # What hurts or heals whoever speaks makes who that is matter.
+        self.reads.speaker |= self.standing is not None and len(seats) > 1
         self.walk = Walk(self.reads, limits, seats if self.reads.speaker else seats[:1],
-                         possible)
+                         possible,
+                         partial=self.standing is not None and self.standing.partial)
         self.rules.apart = self.reads.speaker or len(seats) < 2
         self.texts = [*player_lines(checked), *self.reads.words]
         # A scene's opening is read once, and it decides whom the table talks
@@ -564,6 +573,8 @@ class _Walker:
         if self.rules.scene_refs[state.current_node_id] in found.turns:
             turns = state.turns_in_node
             parts.append(found.bounds[TURNS].of(turns) if TURNS in found.bounds else turns)
+        if self.standing is not None:
+            parts += self.standing.told(state)
         for ref in found.visited:
             room = state.world.locations.get(ref.rpartition("/")[2])
             parts.append(room is not None and room.visited)
@@ -590,7 +601,8 @@ class _Walker:
         several = len(state.party) > 1
         for actor, pc in state.party.items():
             whose = f" of {actor}" if several else ""
-            yield f"hit points{whose}", pc.hp
+            if self.standing is None or not self.standing.hp:
+                yield f"hit points{whose}", pc.hp
             yield f"items{whose}", sum(item.quantity for item in pc.inventory)
             for path in self.measured:
                 if _is_weight(path):

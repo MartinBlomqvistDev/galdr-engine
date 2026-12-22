@@ -56,8 +56,10 @@ begins is an expression on the state of the game that gives one of the
 encounter's zones.
 A mode's states also read ``current``, the combatant whose turn it is; the
 ``start`` state runs before there is an order, so its effects do not, and a
-rule reads the parameters it is given. A game's other expressions read none of
-it, which lets the prover leave hit points out of what tells two states apart.
+rule reads the parameters it is given. A game's other expressions read of it
+only how a player character is when no fight is on: ``hp``, ``hp_max`` and
+``has()`` with a condition that lasts. The prover tells two states apart by
+them only in a game that reads them (``galdr.prove.standing``).
 The exceptions are an encounter's clock and its own actions
 (``EncounterWalker``) and the tactics tables, which read both.
 
@@ -168,6 +170,7 @@ __all__ = [
     "IN_ENCOUNTER",
     "ITEM_KINDS",
     "MODE",
+    "OF_THE_FIGHT",
     "OUTCOME",
     "PARAM_TYPES",
     "PLAYED",
@@ -208,8 +211,11 @@ _GLOBAL = frozenset({"flag", "counter", "scene", "memory", "mode"})
 # The functions that read the session which this engine version can play, in a
 # scene and in a ruleset's rules and modes. A scene's conditions do not read a
 # score with ``mod``: the prover does not tell two states apart by the scores.
-PLAYED = frozenset({"visited"})
-PLAYED_IN_MODE = PLAYED | {"mod", "has", "distance", "engaged_with", "zone"}
+# In a scene ``has`` reads the conditions that last, such as death.
+PLAYED = frozenset({"visited", "has"})
+# Those that read the fight itself while there is one.
+OF_THE_FIGHT = frozenset({"mod", "has", "distance", "engaged_with", "zone"})
+PLAYED_IN_MODE = PLAYED | OF_THE_FIGHT
 
 # The sides of an encounter; the player characters are always on ``party``.
 SIDES: tuple[str, ...] = get_args(Side)
@@ -346,14 +352,23 @@ def declarations(
             "scene": tuple(sorted(scene_refs)), "cast": tuple(cast.members), "actor": pcs,
             "ability": tuple(ruleset.abilities) if ruleset is not None else (),
             "skill": tuple(ruleset.skills) if ruleset is not None else (),
+            "condition": outlasting(ruleset) if ruleset is not None else (),
         },
         fields={
-            "actor": {"name": Decl(type=TEXT)},
+            "actor": {"name": Decl(type=TEXT), "hp": Decl(type=INT, low=0),
+                      "hp_max": Decl(type=INT, low=1)},
             "cast": {"name": Decl(type=TEXT)},
             "roll": {"total": Decl(type=INT)},
         },
         unexported=tuple(unexported),
     )
+
+
+def outlasting(ruleset: Ruleset) -> tuple[str, ...]:
+    """The conditions someone can have when no fight is on: those that last, and what they imply."""
+    found = {one for name, condition in ruleset.conditions.items() if condition.lasting
+             for one in brought(ruleset.conditions, name)}
+    return tuple(name for name in ruleset.conditions if name in found)
 
 
 def actor_fields(ruleset: Ruleset) -> dict[str, Decl]:
@@ -1242,8 +1257,10 @@ class EncounterWalker(RuleWalker):
                  told: Declarations) -> None:
         super().__init__(decls, words, ruleset=ruleset, allowed=ENCOUNTER_EFFECTS,
                          where="in an encounter")
-        self.told = told.model_copy(update={"variables": {
-            **told.variables, "mode.round": decls.variables["mode.round"]}})
+        # Hit points are the fight's as long as it is on.
+        self.told = told.model_copy(update={
+            "variables": {**told.variables, "mode.round": decls.variables["mode.round"]},
+            "fields": {**told.fields, "actor": {"name": told.fields["actor"]["name"]}}})
 
     def encounter(self, doc: SourceDoc, encounter: EncounterFile) -> None:
         """The clock and the actions of one encounter."""
@@ -1290,7 +1307,7 @@ class EncounterWalker(RuleWalker):
             self.decls = fight
         for site in self.sites[before:]:
             for node in nodes_of(site.checked.tree):
-                if isinstance(node, TCall) and node.func in PLAYED_IN_MODE - PLAYED:
+                if isinstance(node, TCall) and node.func in OF_THE_FIGHT:
                     self.issues.append(PackageIssue(
                         code="err.not_playable", file=site.file, line=site.line, message=(
                             f"the function {node.func} reads the fight, which nothing an "

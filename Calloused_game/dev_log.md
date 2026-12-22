@@ -1619,6 +1619,20 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** a game cannot give a combatant numbers of its own, such as mana or morale, or add to or take from an attack roll or an armour class other than by advantage and disadvantage. Contests and group checks do not play in a rule, a rule cannot ask a player something halfway, nobody joins or leaves a fight in the middle, there are two sides, and a table cannot aim at a friend. The abilities, the skills, the die and the outcome tiers are the ruleset's, so a game with others needs a ruleset of its own.
 
+## 2026-12-22: Who is down or dead after a fight
+
+**Why:** a player character can come out of a fight at 0 hit points or dead, and the evening went on as if nothing had happened. What happens then is the author's to write, and the engine warns when it is forgotten.
+
+**Change, the engine:**
+
+- A scene, a hook, an exit and a proof can read `speaker.hp`, `hp_max` and `has(speaker, 'dead')`, so an action can be closed to someone who is down, or opened because somebody has died. Outside a fight `has` takes only a condition that outlasts one.
+- `galdr prove` warns when random play came out of a fight with someone down or dead and a scene then lets them act as before, with nothing in the exit, the scene or a hook that reads it.
+- In a game that reads this, the walk takes every way out of an encounter once for each way the player characters can come out of it. A way no random evening met leaves the proof open and is named in its note. A game that reads none of it is walked as before.
+
+**Checks:** 1,953 tests in 78 modules; 1,946 pass and 7 are skipped without the game files kept outside the repository, and all pass with them. The 320 seeded evenings of CALLOUSED are the same as before the part, and so is its content hash. The report of `galdr prove` on `fixture_ship` is the same, line for line; with the healing taken out of one of its exits it gives the warning.
+
+**Not yet:** no effect brings the dead back or gives a player a new character, and the hit points and conditions of a cast member cannot be read in a scene. When a scene deals damage in a game that reads hit points, what the walk did not meet stays open, since it tries only some of the numbers a fight can leave.
+
 ---
 
 ## Pending / Next

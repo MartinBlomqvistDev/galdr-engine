@@ -235,7 +235,8 @@ def find(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
     """
     found = [*_stops(checked, engine, walk, random is not None), *_never_met(checked, engine, walk),
              *_player_lines(checked, engine, walk), *_gains(walk, engine),
-             *(_unended(random) if random is not None else ())]
+             *(_unended(random) if random is not None else ()),
+             *(_forgotten(random) if random is not None else ())]
     return sorted(found, key=lambda finding: finding.level != "error")
 
 
@@ -246,6 +247,20 @@ def _unended(random: RandomPlay) -> Iterable[Finding]:
             yield Finding(level="warning", code="never_ends", scene=f"{FOUGHT}{one.encounter}",
                           message=("no random evening that began it came out of it in "
                                    f"{random.turns} turns"))
+
+
+def _forgotten(random: RandomPlay) -> Iterable[Finding]:
+    """The player characters a fight left down or dead, whom the game says nothing of after it."""
+    for encounter in random.encounters:
+        for one in encounter.fallen:
+            times = "once" if one.times == 1 else f"{one.times} times"
+            asked = f"has(speaker, '{one.how}')" if one.how else "speaker.hp"
+            mend = "" if one.how else "let the exit heal whoever is down, or "
+            yield Finding(level="warning", code="fallen", scene=f"{FOUGHT}{encounter.encounter}",
+                          message=(
+                f"random play ended it {times} by {one.exit} with {one.who} "
+                f"{one.how or 'at 0 hit points'}, and {one.scene} then lets {one.who} act as "
+                f"before: {mend}say there or in the exit what happens, with {asked}"))
 
 
 def _stops(checked: CheckedPackage, engine: ProofEngine, walk: Walk,

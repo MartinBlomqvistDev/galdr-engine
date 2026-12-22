@@ -47,11 +47,13 @@ from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, InputKind, TurnResolution, TurnResult
 from galdr.expr import ExprError
 from galdr.expr.dice_grammar import Dice
+from galdr.expr.typecheck import BOOL
 from galdr.pkg.compiler import CheckedPackage, CompiledPackage, compiled_json, load_package
 from galdr.pkg.expressions import STATE
 from galdr.pkg.game import PackageGame, scene_view
 from galdr.pkg.schemas import Action, Check, CheckArgs, nested
 from galdr.prove import fights
+from galdr.prove.standing import Standing, asks
 from galdr.rules.checks import CheckResult, Roller, TierOdds, resolve_check, tier_odds
 from galdr.rules.context import Frame, LiveContext, Rolled
 from galdr.rules.effects import run
@@ -266,6 +268,8 @@ class ChosenContext(LiveContext):
             two scores is two ways to go on.
         apart: Some rule tells the player characters apart, so each of them
             is played; otherwise one acts for all.
+        standing: What the scenes read of how a fight leaves the player
+            characters; None when they read nothing of it.
     """
 
     chooser: Chooser | None = None
@@ -273,6 +277,7 @@ class ChosenContext(LiveContext):
     action: str = ""
     odds_read: bool = False
     apart: bool = True
+    standing: Standing | None = None
 
     def check(self, args: CheckArgs | Check, frame: Frame) -> CheckResult:
         """Resolve a check with the tier the chooser picks.
@@ -354,6 +359,8 @@ class ProofRules(PackageRules):
         action: The action being resolved, handed to each context.
         odds_read: Some condition reads a check's odds, handed to each context.
         apart: Some rule tells the player characters apart, handed to each context.
+        standing: What the scenes read of how a fight leaves the player
+            characters, handed to each context.
         begun: The encounters begun since it was last emptied, each with its scene.
         fired: The keys of the triggers that ran since it was last emptied.
         refused: The triggers a scene's ``enter_when`` stopped since then,
@@ -370,6 +377,7 @@ class ProofRules(PackageRules):
         self.action = ""
         self.odds_read = False
         self.apart = True
+        self.standing: Standing | None = None
         self.begun: list[tuple[str, str]] = []
         self.fired: list[str] = []
         self.refused: list[tuple[str, str]] = []
@@ -421,7 +429,8 @@ class ProofRules(PackageRules):
         """A context whose dice the chooser decides, kept in ``contexts``."""
         ctx = ChosenContext(self.book, state, self.scene_refs[node_id], run, speaker=speaker,
                             line=line, addressee=addressee, chooser=self.chooser,
-                            action=self.action, odds_read=self.odds_read, apart=self.apart)
+                            action=self.action, odds_read=self.odds_read, apart=self.apart,
+                            standing=self.standing)
         self.contexts.append(ctx)
         return ctx
 
@@ -759,13 +768,17 @@ class ProofEngine(GaldrEngine):
         An ability weight is each player character's own, so a condition
         that reads one is judged for every one of them: a ``never`` breaks
         when it holds for anyone, an ``at`` when it does not hold for all. A
-        condition that cannot be worked out is broken too.
+        condition that cannot be worked out is broken too. One that reads
+        hit points or a condition someone has is judged when no fight is on.
         """
         node, found = state.current_node_id, []
         before = len(self.rules.contexts)
         contexts: dict[str, ChosenContext] = {}
         for one in due:
             if one.kind == "at" and one.node != node:
+                continue
+            if state.mode is not None and any(asks(
+                    self.rules.book.expression(one.source, Frame(STATE), BOOL).tree)):
                 continue
             whose = list(state.party) if f"counter.{WEIGHT_PREFIX}" in one.source \
                 else list(state.party)[:1]

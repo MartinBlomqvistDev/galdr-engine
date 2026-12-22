@@ -23,7 +23,7 @@ from __future__ import annotations
 import asyncio
 import random
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from statistics import median_high
@@ -34,7 +34,8 @@ from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, InputKind, Signal, TurnResolution, TurnResult
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.proofs import seat_actors
-from galdr.prove.fights import FOUGHT
+from galdr.prove.fights import FOUGHT, WITH
+from galdr.prove.standing import EVERYWHERE, minded, standing
 from galdr.prove.table import (
     Invariant,
     Move,
@@ -236,6 +237,25 @@ class Failed(BaseModel):
     journal: str = ""
 
 
+class Fallen(BaseModel):
+    """A player character a fight left down or dead, whom the game says nothing of after it.
+
+    Attributes:
+        exit: The exit the fight ended by.
+        who: The player character.
+        how: The condition that keeps it from healing, such as ``dead``;
+            empty for one at 0 hit points without any.
+        scene: The first scene that lets it act as before.
+        times: How many times it was so.
+    """
+
+    exit: str
+    who: str
+    how: str
+    scene: str
+    times: int = 0
+
+
 class EncounterHits(BaseModel):
     """What the personas met of one encounter, which they play on real dice.
 
@@ -246,6 +266,9 @@ class EncounterHits(BaseModel):
         rounds: The highest round it came to.
         actions: How many times each of its own actions was taken, those
             nobody took too.
+        stood: The exits with how the player characters came out by them, as
+            the walk names both; empty when no scene asks.
+        fallen: Those it left down or dead, and the game forgot.
     """
 
     encounter: str
@@ -253,6 +276,8 @@ class EncounterHits(BaseModel):
     exits: dict[str, int]
     rounds: int = 0
     actions: dict[str, int] = Field(default_factory=dict)
+    stood: list[str] = Field(default_factory=list)
+    fallen: list[Fallen] = Field(default_factory=list)
 
 
 class RandomPlay(BaseModel):
@@ -284,6 +309,7 @@ class RandomPlay(BaseModel):
     def fought(self) -> frozenset[tuple[str, str]]:
         """What some run did in the encounters, as ``galdr.prove.walker.Walk.possible`` holds it."""
         return self.exits | frozenset(way for one in self.encounters for way in (
+            *((one.encounter, name) for name in one.stood),
             *((f"{FOUGHT}{one.encounter}", str(number)) for number in range(1, one.rounds + 1)),
             *self._actions(one)))
 
@@ -406,6 +432,8 @@ class _Runner:
         self.seats = seat_actors(checked.package.party)
         self.texts = player_lines(checked)
         self.checks = invariants(checked, engine.rules.node_ids)
+        self.standing = standing(checked, engine.rules.book.ruleset)
+        self.minded = minded(checked)
         self.entered: Counter[str] = Counter()
         self.taken: Counter[tuple[str, str]] = Counter()
         self.tiers: dict[tuple[str, str], Counter[str]] = {}
@@ -423,6 +451,7 @@ class _Runner:
         if session.state is None:
             return _Run(session, turns, told)
         visited: set[str] = set()
+        came: dict[str, tuple[str, str]] = {}
         event = InputEvent.start()
         while True:
             before = session.state.mode
@@ -442,6 +471,7 @@ class _Runner:
                 for ident, come in ctx.output.rounds:
                     hits = self.encounters[ident]
                     hits.rounds = max(hits.rounds, come)
+            self._stood(session, came)
             if before is None:  # what is done in an encounter is none of the scene's actions
                 self._count(result)
             elif result is not None and result.resolution is not None \
@@ -456,6 +486,58 @@ class _Runner:
         self.entered.update(visited)
         session.close()
         return _Run(session, turns, told)
+
+    def _stood(self, session: _Session, came: dict[str, tuple[str, str]]) -> None:
+        """Note how a fight left the player characters, and whom the game then forgets.
+
+        Args:
+            session: The run, after a turn.
+            came: The encounter and the exit each one who is down or dead came
+                out by; kept from turn to turn.
+        """
+        state, rules = session.state, self.engine.rules
+        assert state is not None
+        conditions = rules.book.ruleset.conditions
+
+        def barred(names: Iterable[str]) -> str:
+            return next((name for name in names if conditions[name].bars_healing), "")
+
+        for ctx in rules.contexts:
+            if ctx.output.left is None:
+                continue
+            ident, exit_ = ctx.output.left
+            stood = self.encounters[ident].stood
+            if self.standing is not None:
+                how = self.standing.name(rules.book.ruleset, state, ctx.output.stood)
+                if (name := f"{exit_}{WITH}{how}") not in stood:
+                    stood.append(name)
+            came.update({actor: ctx.output.left for actor, (hp, held) in ctx.output.stood.items()
+                         if not hp or barred(held)})
+        if state.mode is not None or session.ended or session.failure is not None:
+            return
+        forgot: dict[tuple[str, str, str], str] = {}
+        for actor, (ident, exit_) in list(came.items()):
+            pc = state.party[actor]
+            how = barred(pc.conditions)
+            if pc.hp and not how:
+                del came[actor]
+                continue
+            if any(hp or (has and how) for hp, has in (
+                    self.minded.get(place, (False, False))
+                    for place in (EVERYWHERE, session.scene, f"{FOUGHT}{ident}/{exit_}"))):
+                continue
+            seat = next(seat for seat in self.seats if rules.speaker(seat) == actor)
+            if not self.engine.menu(self.engine.position(state), seat):
+                continue
+            del came[actor]
+            forgot.setdefault((ident, exit_, how), actor)
+        for (ident, exit_, how), who in forgot.items():
+            fallen = self.encounters[ident].fallen
+            same = next((one for one in fallen if (one.exit, one.how) == (exit_, how)), None)
+            if same is None:
+                same = Fallen(exit=exit_, who=who, how=how, scene=session.scene)
+                fallen.append(same)
+            same.times += 1
 
     def _next(self, session: _Session, last_seat: str, persona: Persona, past: _Past,
               luck: _Luck) -> InputEvent:

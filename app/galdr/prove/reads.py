@@ -18,9 +18,10 @@ from the package's checked expressions:
   name is read, a flag nothing has set.
 
 Everything else can differ between two sessions the walker counts as one:
-what the narrator is told, a counter nobody reads, hit points, a device's
-charges. So can the conditions someone has: those of an encounter are gone
-before its exit's effects run, and one that lasts does nothing to a roll.
+what the narrator is told, a counter nobody reads, a device's charges. So can
+hit points and the conditions someone has, unless something outside the fights
+reads them (``galdr.prove.standing``): those of an encounter are gone before
+its exit's effects run, and one that lasts does nothing to a roll.
 
 A counter that is only compared with fixed numbers and only ever goes up (or
 is set to a fixed number) needs no telling apart above the highest of those
