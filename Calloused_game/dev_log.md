@@ -1468,6 +1468,24 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** no runner writes a group save. A line without a seat in a party of several has no speaker, so an effect on `speaker` stops at it. A scene a trigger passes through counts as visited though its opening was not said.
 
+## 2026-12-22: The prover: galdr prove and galdr test
+
+**Why:** a dramatist could check that a package compiles, but learned only at the table that a scene could not be reached, that a trigger sent the group round for ever or that a rule could not be worked out. The two test files that walk CALLOUSED belong to one game, and a new game would have needed its own (plan, step 8, TESTER-09, TESTER-10, TESTER-16, MODELL-30).
+
+**Change:**
+
+- The written opening of a scene that a trigger sends the group through at once is read the first time the group stops there. The previous entry listed it as not done.
+- `GaldrEngine.resolve_input` holds steps 1 to 4 of a turn, and the telling comes after it. The rule book holds where the dice come from: in play always the session's own, and no profile, package or option for play can set them.
+- `galdr prove` walks every way a package can be played on the engine's own rules, in every state a rule can tell apart and with every tier a check can give. It judges `proofs.yaml`, gives the exact odds of each check and reports errors and warnings with the shortest way to each. What the walk may not have met is called open and never impossible.
+- Four personas then play whole evenings with seeded dice. A run that fails is written as a journal, and `galdr prove --replay` plays it to the turn that fails.
+- `galdr test` plays a package's playthroughs with forced dice and written narrator replies, scores the lines players may say and resolves the ruleset's own cases. A line is read through the same steps as in play. A runtime profile calls a model only when it is named.
+- `galdr validate` reads `proofs.yaml` and `tests/` and checks every scene, action, variable and expression in them.
+- `tests/test_packages.py` validates, proves and tests every folder in `packages/games`, so a new game needs no test file in the engine.
+
+**Checks:** 1410 tests in 68 modules pass with evening 1's folder named; without it 1403 pass and 7 are skipped. CALLOUSED's goldens and the migrated evening 1 goldens are unchanged, and 320 seeded playthroughs of CALLOUSED on mock services, half from the scenario file and half from the package, give the same narrator requests, segments, dice and state as before. fixture_ship has 9 of 9 proofs proven. Evening 1 has 11 states and no errors, and every scene is reached. CALLOUSED has 28 states and no errors. Two of its actions can never be taken: `take_fragment` in terminal_resistance, which waits for a flag that starts unset, and `stand_alone` in lo_aftermath, which needs Lo's trust to be 0. 15 of its actions can be repeated without end, each adding to an ability weight; none of them moves the pressure or gives an item.
+
+**Not yet:** CALLOUSED has no `proofs.yaml`, so its pressure rules are still tested by `test_pressure_budget.py` and `test_scenario_graph.py`. The walk plays no line that nobody is named for and no evening for fewer players than the party holds, and the report says so. After `crystallize` it takes a character to have any score of the creation array. Encounters, combat personas and Heroic Inspiration come in step 9.
+
 ---
 
 ## Pending / Next
