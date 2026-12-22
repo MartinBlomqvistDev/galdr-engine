@@ -13,6 +13,8 @@ from galdr.pkg.lang import load_lang
 from galdr.runtime import text_runner
 from galdr.runtime.journal import read_journal
 
+from tests.small_game import package
+
 ROOT = Path(__file__).resolve().parents[2]
 CALLOUSED = ROOT / "app" / "scenarios" / "calloused_prologue.json"
 CALLOUSED_PACKAGE = ROOT / "packages" / "games" / "calloused"
@@ -70,6 +72,34 @@ def test_seats_and_the_journal(tmp_path):
     assert [(r.seat, r.text) for r in records[1:]] == [
         ("Ines", "survey_the_crater"), ("Kestrel", "call_to_lo"),
     ]
+
+
+KAJEN = """\
+title: Kajen
+actions:
+  - {id: lyft, label: Lyft, examples: [jag lyfter], outcomes: {success: [{goto: slut}],
+     failure: [{goto: slut}]}, check: {use: skill_check, ability: strength, dc: 10}}
+"""
+
+
+def test_a_line_without_a_name_in_a_party_of_several_asks_who_speaks(tmp_path):
+    game = package(tmp_path, {"start": KAJEN, "slut": "title: Slut\nend: true\n"},
+                   players=("Ada", "Bo"), game="narrator_input: outcome\n")
+    journal = tmp_path / "text.jsonl"
+    text, result = _play(["jag lyfter", "Cia: jag lyfter", "Bo: jag lyfter"], game,
+                         journal_path=journal)
+    asked = "[vem säger det? Börja raden med namn och kolon: Ada eller Bo]\n"
+    assert text.count(asked) == 2
+    assert [(r.seat, r.text) for r in read_journal(journal)] == [("", ""), ("Bo", "jag lyfter")]
+    assert result.ended
+
+
+def test_a_question_about_the_menu_needs_no_name(tmp_path):
+    game = package(tmp_path, {"start": KAJEN, "slut": "title: Slut\nend: true\n"},
+                   players=("Ada", "Bo"),
+                   game="narrator_input: outcome\n")
+    text, _ = _play(["vad kan vi göra", "sluta"], game)
+    assert "Ni kan: Lyft." in text and "vem säger det" not in text
 
 
 def _priced_mock(tmp_path: Path, fallback: str) -> Path:

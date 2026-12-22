@@ -521,6 +521,26 @@ class GaldrEngine:
             self._seat_key(state, seat), "", self.rules.addressees(node.id))
         return self.rules.available(state, node, seat, addressee)
 
+    def who_speaks(self, state: GameState, event: InputEvent) -> list[str]:
+        """The player characters to choose between when a line says for none of several.
+
+        The seat says who speaks: a button at the table, ``Name:`` in the text
+        runner. An action's check and its effects need to know, and the engine
+        never guesses. A meta command that the engine answers needs no name.
+
+        Args:
+            state: The session.
+            event: A player's line or choice.
+
+        Returns:
+            Their names, or an empty list when the input can be played as it is.
+        """
+        if self.rules is None or len(state.party) < 2 \
+                or self.rules.named(event.seat) is not None \
+                or self._meta_command(event) in ANSWERED_META:
+            return []
+        return [pc.name for pc in state.party.values()]
+
     def _seat_key(self, state: GameState, seat: str) -> str:
         """What a seat is known by between turns: its player character, however it was written.
 

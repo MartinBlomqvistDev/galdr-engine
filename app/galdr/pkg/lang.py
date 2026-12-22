@@ -99,6 +99,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     # Lines the text runner (galdr play) writes around the game.
     "engine_lines.play_title": _slots("title", "seed"),
     "engine_lines.play_options": _slots("options"),
+    "engine_lines.play_who": _slots("names"),
     "engine_lines.play_action": _slots("label"),
     "engine_lines.play_no_action": _NONE,
     "engine_lines.play_check": _slots("ability", "tier"),

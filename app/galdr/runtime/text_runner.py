@@ -9,7 +9,9 @@ format 1 scenario file::
 Each line typed is one turn. Several players share the keyboard by starting
 a line with a name and a colon, ``Ines: I force the hatch``; the name is the
 turn's seat, which the journal records and the ``outcome`` narrator input
-names as the actor. A quit word or the end of the input ends the session.
+names as the actor. In a game with several player characters a line that
+names none of them is no turn: the runner asks who says it. A quit word or
+the end of the input ends the session.
 
 Every line the runner writes itself comes from the game's language package
 (``engine_lines.play_*``), so a Swedish game is played without an English
@@ -230,7 +232,13 @@ async def play(
             break
         if not line.strip():
             continue
-        result = await engine.process_turn(state.session_id, parse_line(line), sink=sink)
+        event = parse_line(line)
+        if names := engine.who_speaks(state, event):
+            asked = lang.text("engine_lines.play_who",
+                              names=lang.words.join(names, lang.words.or_))
+            out.write(f"[{asked}]\n")
+            continue
+        result = await engine.process_turn(state.session_id, event, sink=sink)
         note = describe(result, lang)
         if note:
             out.write(note + "\n")

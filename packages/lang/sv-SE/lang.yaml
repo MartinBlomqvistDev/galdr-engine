@@ -24,6 +24,7 @@ engine_lines:
   # Skrivs av textköraren (galdr play) runt spelet.
   play_title: "{{ slot.title }} (frö {{ slot.seed }})"
   play_options: "val: {{ slot.options }}"
+  play_who: "vem säger det? Börja raden med namn och kolon: {{ slot.names }}"
   play_action: "handling: {{ slot.label }}"
   play_no_action: "ingen handling"
   play_check: "slag för {{ slot.ability }}: {{ slot.tier }}"
