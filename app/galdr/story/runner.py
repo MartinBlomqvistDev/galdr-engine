@@ -40,7 +40,7 @@ from galdr.rules.context import Frame, LiveContext, RuleBook
 from galdr.rules.effects import EffectError
 from galdr.rules.modes import START
 
-__all__ = ["TIMEOUT", "TURN_ORDER", "act", "begin", "lost", "menu"]
+__all__ = ["TIMEOUT", "TURN_ORDER", "act", "begin", "leave", "lost", "menu", "stand"]
 
 # The exit an encounter leaves by when its rounds are spent; every mode has it.
 TIMEOUT = "timeout"
@@ -58,12 +58,25 @@ def begin(ctx: LiveContext, encounter_id: str) -> None:
     Raises:
         EffectError: Another encounter is being played, or the mode breaks off.
     """
+    stand(ctx, encounter_id)
+    _play(ctx, START)
+
+
+def stand(ctx: LiveContext, encounter_id: str) -> None:
+    """Put an encounter up with its combatants, none of its states entered yet.
+
+    Args:
+        ctx: The rules context of the turn that began it.
+        encounter_id: The encounter.
+
+    Raises:
+        EffectError: Another encounter is being played.
+    """
     state = ctx.state
     if state.mode is not None:
         raise EffectError(f"the encounter {encounter_id} cannot begin during {state.mode.id}")
     state.mode = EncounterState(
         id=encounter_id, combatants=_combatants(ctx.book, state, encounter_id))
-    _play(ctx, START)
 
 
 def menu(ctx: LiveContext) -> list[str]:
@@ -191,7 +204,8 @@ def _play(ctx: LiveContext, name: str | None) -> None:
                 fight.turn, fight.round = 0, fight.round + 1
         name = _onward(ctx, state)
         if name is not None and fight.round > encounter.max_rounds:
-            name = _leave(ctx, TIMEOUT)
+            leave(ctx, TIMEOUT)
+            name = None
 
 
 def _onward(ctx: LiveContext, state: ModeState) -> str | None:
@@ -201,12 +215,20 @@ def _onward(ctx: LiveContext, state: ModeState) -> str | None:
     for way in state.route:
         if way.else_ is None and not ctx.holds(way.when, Frame(MODE)):
             continue
-        return _leave(ctx, way.exit) if way.exit is not None else way.goto or way.else_
+        if way.exit is not None:
+            leave(ctx, way.exit)
+            return None
+        return way.goto or way.else_
     raise AssertionError("a route ends with else")
 
 
-def _leave(ctx: LiveContext, name: str) -> None:
-    """End the encounter by an exit: its effects, then the scene it leads to."""
+def leave(ctx: LiveContext, name: str) -> None:
+    """End the encounter by an exit: its effects, then the scene it leads to.
+
+    Args:
+        ctx: The rules context of the turn that ended it.
+        name: The exit.
+    """
     fight = ctx.state.mode
     assert fight is not None
     way = ctx.book.encounter(fight.id).exits[name]

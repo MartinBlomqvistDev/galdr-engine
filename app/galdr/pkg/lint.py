@@ -7,7 +7,8 @@ every warning and still compile. Two lints exist so far: an action without
 that has none, and a scene where every action leads on, so the group cannot
 do anything there and stay (decision 38). An action leads on when every way
 it can end does: each tier of its check, the ones without effects among them,
-and both sides of an ``if``.
+and both sides of an ``if``. An action that begins an encounter keeps the
+group in the scene until the encounter ends, so it does not lead on.
 """
 
 from __future__ import annotations

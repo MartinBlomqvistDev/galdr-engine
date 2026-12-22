@@ -1,11 +1,18 @@
 """The exhaustive walker: every way a game can go, up to what its rules can tell apart.
 
-Breadth first from the start of the evening. In each state every seat takes
+The shortest way first, from the start of the evening. In each state every seat takes
 every action on its menu, walks to every room among the exits and says a line
 that means nothing there, with every tier a check can give. Two sessions are
 one state when they stand in the same scene, the same ``once`` triggers have
 fired and everything the rules read is the same (``galdr.prove.reads``), so
 the way to a state is a shortest one, counted in turns.
+
+An encounter is one state of its own, and the walk goes on from it by each of
+its exits, whether or not its rules can reach that exit. It is not played, so
+the turns taken in it count as one. An exit that random play has met is known
+to be possible; any other is assumed. A way that assumes fewer exits goes
+before a shorter one, so what was met on a way that assumes something cannot
+be met without.
 
 A walk stops at ``Limits``: at that many states no more are kept, and a way
 that long is not followed further. ``Walk.cut`` says so. Nothing is then
@@ -18,9 +25,10 @@ The walker records; ``galdr.prove.proofs`` says what it means.
 
 from __future__ import annotations
 
-from collections import deque
 from collections.abc import Callable, Iterator
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
+from heapq import heappop, heappush
 from typing import Any
 
 from galdr.core.state import GameState
@@ -80,11 +88,13 @@ class Place:
         before: The place a shortest way comes from; None at the start.
         step: The last turn of that way.
         turns: Its length, the start of the evening not counted.
+        assumed: How many exits of encounters it assumes to be possible.
         told: What is said on it.
         ended: The evening is over here.
         open: The walk did not go on from here, or not in every way: a limit
             was reached.
         position: The session; None once the walk has gone on from it.
+        encounter: The encounter the group stands in; empty in the scenes.
     """
 
     node: str
@@ -95,6 +105,8 @@ class Place:
     ended: bool
     open: bool = False
     position: Position | None = None
+    encounter: str = ""
+    assumed: int = 0
 
 
 @dataclass(frozen=True)
@@ -134,14 +146,18 @@ class Met:
 class Walk:
     """What an exhaustive walk met; every key is met first at its shortest way.
 
+    A way that assumes fewer exits of encounters counts as shorter.
+
     Attributes:
         reads: What told places apart.
         limits: How far the walk could go.
         seats: The seats that were played.
+        possible: The exits random play has met, by encounter and exit.
         places: The places, in the order they were reached.
         edges: The turns between them.
         entered: The nodes entered, those the group only passed through too.
         taken: The actions taken, by scene and action.
+        begun: The encounters begun, by id.
         fired: The triggers that ran, by key.
         walked: The exits taken, by scene and the node they lead to.
         given: The tiers each action's own check gave, by scene and action.
@@ -161,7 +177,7 @@ class Walk:
             the turn's whole way.
         refused: The actions, triggers and routes a scene's ``enter_when``
             stopped, by scene, what was stopped (empty for a route) and the
-            scene it led to.
+            scene it led to; an encounter's exit is ``encounters/<id>/<exit>``.
         shared: The ``match: any`` actions without examples that shared a menu.
         spans: The rolls played at their lowest and highest only.
         counters: The lowest and highest value of each counter in each scene.
@@ -170,10 +186,12 @@ class Walk:
     reads: Reads
     limits: Limits
     seats: list[str]
+    possible: AbstractSet[tuple[str, str]] = frozenset()
     places: list[Place] = field(default_factory=list)
     edges: list[Edge] = field(default_factory=list)
     entered: dict[str, Met] = field(default_factory=dict)
     taken: dict[tuple[str, str], Met] = field(default_factory=dict)
+    begun: dict[str, Met] = field(default_factory=dict)
     fired: dict[str, Met] = field(default_factory=dict)
     walked: dict[tuple[str, str], Met] = field(default_factory=dict)
     given: dict[tuple[str, str], set[str]] = field(default_factory=dict)
@@ -224,6 +242,15 @@ class Walk:
             index = self.places[index].before
         return steps[::-1]
 
+    def assumes(self, move: Move) -> bool:
+        """Whether a move leaves an encounter by an exit that random play has not met."""
+        return move.kind == "leave" and (move.action, move.to) not in self.possible
+
+    def told(self, met: Met | int) -> list[str]:
+        """The turns that lead there as a report says them."""
+        return [f"{step}, assumed" if self.assumes(step.move) else str(step)
+                for step in self.way(met)]
+
 
 def _is_weight(path: str) -> bool:
     return path.startswith(f"counter.{WEIGHT_PREFIX}")
@@ -233,7 +260,8 @@ class _Walker:
     """One walk; see the module."""
 
     def __init__(self, checked: CheckedPackage, engine: ProofEngine, limits: Limits,
-                 progress: Callable[[int, int], None] | None) -> None:
+                 progress: Callable[[int, int], None] | None,
+                 possible: AbstractSet[tuple[str, str]] = frozenset()) -> None:
         self.package = checked.package
         self.engine = engine
         self.rules = engine.rules
@@ -242,7 +270,8 @@ class _Walker:
         self.reads = reads(checked)
         self.rules.odds_read = self.reads.odds
         seats = seat_actors(self.package.party)
-        self.walk = Walk(self.reads, limits, seats if self.reads.speaker else seats[:1])
+        self.walk = Walk(self.reads, limits, seats if self.reads.speaker else seats[:1],
+                         possible)
         self.texts = [*player_lines(checked), *self.reads.words]
         # A scene's opening is read once, and it decides whom the table talks
         # to next when a cast member speaks in it.
@@ -264,7 +293,10 @@ class _Walker:
         self.indexes: dict[tuple[Any, ...], int] = {}
         self.known: set[tuple[Any, ...]] = set()
         self.asked: set[tuple[Any, ...]] = set()
-        self.queue: deque[int] = deque()
+        # What is left to do, the way that assumes least and is shortest first:
+        # a place to go on from, or an exit to leave its encounter by.
+        self.queue: list[tuple[int, int, bool, int, int, Position | None, Move | None]] = []
+        self.queued = 0
         self.playing: tuple[int | None, Move, Branch] = (None, Move("start"), Branch())
 
     def _opens(self, node: str) -> bool:
@@ -283,7 +315,10 @@ class _Walker:
                 self._arrive(None, Step(Move("start"), branch.gave), turn)
         walked = 0
         while self.queue:
-            index = self.queue.popleft()
+            *_, index, position, move = heappop(self.queue)
+            if move is not None and position is not None:
+                self._play(index, position, move)
+                continue
             place = self.walk.places[index]
             assert place.position is not None
             position, place.position = place.position, None
@@ -293,11 +328,26 @@ class _Walker:
                 place.open = True
                 continue
             for move in self._moves(index, position):
-                self._play(index, position, move)
+                if move.kind == "leave":
+                    self._later(place.assumed + self.walk.assumes(move), place.turns + 1,
+                                index, position, move)
+                else:
+                    self._play(index, position, move)
             walked += 1
             if self.progress is not None and walked % 500 == 0:
                 self.progress(walked, len(self.walk.places))
         return self.walk
+
+    def _later(self, assumed: int, turns: int, index: int, position: Position | None = None,
+               move: Move | None = None) -> None:
+        """Queue a place to go on from, or a move to play from it.
+
+        A move leads to a place as many turns away as its entry says, and a
+        place to those one turn further, so the move is played first. The
+        number of the entry keeps the order of those alike.
+        """
+        self.queued += 1
+        heappush(self.queue, (assumed, turns, move is None, self.queued, index, position, move))
 
     # Moves
 
@@ -313,9 +363,10 @@ class _Walker:
                 except Exception as exc:  # noqa: BLE001  it stops this seat's next turn
                     self._fails(node, exc, Met(index))
                     continue
-                self._look_at_menu(index, seat, menu)
+                if position.state.mode is None:
+                    self._look_at_menu(index, seat, menu)
                 moves.update(dict.fromkeys(
-                    self.engine.moves(node, menu, seat, member, self.texts)))
+                    self.engine.moves(position.state, menu, seat, member, self.texts)))
         return list(moves)
 
     def _look_at_menu(self, index: int, seat: str, menu: list[str]) -> None:
@@ -391,14 +442,16 @@ class _Walker:
             (source or walk.places[0]).open = True
             return None
         self.indexes[key] = len(walk.places)
-        self.queue.append(len(walk.places))
+        assumed = (source.assumed if source is not None else 0) + walk.assumes(step.move)
+        turns = source.turns + 1 if source is not None else 0
+        self._later(assumed, turns, len(walk.places))
         told = self.engine.told(turn.telling)
         walk.places.append(Place(
             node=state.current_node_id, before=index, step=step,
-            turns=source.turns + 1 if source is not None else 0,
+            turns=turns, assumed=assumed,
             told=source.told + told if source is not None else told,
             ended=state.current_node_id in self.engine.scenario.end_nodes,
-            position=turn.position))
+            position=turn.position, encounter=state.mode.id if state.mode is not None else ""))
         self._count(state)
         return len(walk.places) - 1
 
@@ -414,6 +467,12 @@ class _Walker:
                 walk.given.setdefault((ref, move.action), set()).add(resolution.dice.tier)
             if resolution.blocked:
                 walk.refused.setdefault((ref, move.action, refs[resolution.blocked]), met)
+        fight, left = turn.position.state.mode, turn.result.left
+        if fight is not None:
+            walk.begun.setdefault(fight.id, met)
+        if left and resolution is not None and resolution.blocked:
+            walk.refused.setdefault((ref, f"encounters/{'/'.join(left)}",
+                                     refs[resolution.blocked]), met)
         if move.kind == "walk" and resolution is not None and not resolution.blocked:
             walk.walked.setdefault((ref, move.to), met)
         for key in turn.fired:
@@ -461,7 +520,8 @@ class _Walker:
     def _key(self, position: Position) -> tuple[Any, ...]:
         """What tells this state from another; see ``galdr.prove.reads``."""
         state, found = position.state, self.reads
-        parts: list[Any] = [state.current_node_id, *sorted(state.fired_triggers)]
+        parts: list[Any] = [state.current_node_id, state.mode.id if state.mode else "",
+                            *sorted(state.fired_triggers)]
         for path in found.variables:
             for actor in state.party if path in found.weights else [None]:
                 value = self.store.read(state, path, actor)
@@ -501,6 +561,9 @@ class _Walker:
             for path in self.measured:
                 if _is_weight(path):
                     yield f"{path}{whose}", self.store.read(state, path, actor)
+        creatures = self.rules.book.creatures
+        for ident in creatures.lasting:
+            yield f"hit points of {ident}", creatures.hp(state, ident)
         for path in self.measured:
             if not _is_weight(path):
                 yield path, self.store.read(state, path)
@@ -573,7 +636,8 @@ class _Walker:
 
 
 def walk(checked: CheckedPackage, engine: ProofEngine, limits: Limits | None = None,
-         progress: Callable[[int, int], None] | None = None) -> Walk:
+         progress: Callable[[int, int], None] | None = None,
+         possible: AbstractSet[tuple[str, str]] = frozenset()) -> Walk:
     """Walk every way a game can go.
 
     Args:
@@ -582,9 +646,11 @@ def walk(checked: CheckedPackage, engine: ProofEngine, limits: Limits | None = N
         limits: How far to go; the default ``Limits`` when None.
         progress: Told now and then how many states have been walked on from
             and how many are known.
+        possible: The exits of encounters known to be possible, by encounter
+            and exit (``RandomPlay.exits``); any other is assumed.
 
     Returns:
         What the walk met.
     """
     with quiet():
-        return _Walker(checked, engine, limits or Limits(), progress).run()
+        return _Walker(checked, engine, limits or Limits(), progress, possible).run()

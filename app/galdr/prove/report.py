@@ -21,7 +21,7 @@ from galdr.prove.reads import Bounds
 from galdr.prove.table import ProofEngine, quiet
 from galdr.prove.walker import Walk
 
-__all__ = ["Odds", "Range", "Report", "SceneSeen", "Way", "render", "report"]
+__all__ = ["EncounterSeen", "Odds", "Range", "Report", "SceneSeen", "Way", "render", "report"]
 
 
 class Way(BaseModel):
@@ -111,6 +111,22 @@ class SceneSeen(BaseModel):
     counters: dict[str, Range] = Field(default_factory=dict)
 
 
+class EncounterSeen(BaseModel):
+    """What the walk took to be possible in one encounter, which it does not play.
+
+    Attributes:
+        encounter: The encounter's id.
+        begun: The scenes it was begun in; empty when no way begins it.
+        possible: The exits random play has met.
+        assumed: The other exits, which it was taken to end by all the same.
+    """
+
+    encounter: str
+    begun: list[str]
+    possible: list[str]
+    assumed: list[str]
+
+
 class Report(BaseModel):
     """Everything ``galdr prove`` says about a package.
 
@@ -124,6 +140,7 @@ class Report(BaseModel):
         ways: A shortest way to each end.
         odds: What each check can give.
         scenes: What was seen of each scene.
+        encounters: What was assumed of each encounter.
         loops: The scenes the group can go round between, one list per round.
         random: What the personas met; None when they did not play.
         limits: What the report does not say, one sentence each.
@@ -138,6 +155,7 @@ class Report(BaseModel):
     ways: list[Way]
     odds: list[Odds]
     scenes: list[SceneSeen]
+    encounters: list[EncounterSeen] = Field(default_factory=list)
     loops: list[list[str]]
     random: RandomPlay | None = None
     limits: list[str]
@@ -173,7 +191,7 @@ def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
         if place.ended:
             ends.setdefault(place.node, index)
     ways = [Way(scene=refs[node], turns=(place := walk.places[index]).turns,
-                steps=[str(step) for step in walk.way(index)], written=place.told.written,
+                steps=walk.told(index), written=place.told.written,
                 replies=place.told.replies, words=place.told.words)
             for node, index in ends.items()]
     scenes = [SceneSeen(scene=refs[node], states=count, counters={
@@ -192,6 +210,12 @@ def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
         ways=ways,
         odds=list(_odds(engine, walk)),
         scenes=scenes,
+        encounters=[EncounterSeen(
+            encounter=ident,
+            begun=sorted({refs[place.node] for place in walk.places if place.encounter == ident}),
+            possible=[name for name in encounter.exits if (ident, name) in walk.possible],
+            assumed=[name for name in encounter.exits if (ident, name) not in walk.possible],
+        ) for ident, encounter in (checked.package.encounters or {}).items()],
         loops=_loops(engine, walk),
         random=random,
         limits=list(_limits(checked, walk, proofs)),
@@ -243,6 +267,12 @@ def _limits(checked: CheckedPackage, walk: Walk, proofs: list[Proof]) -> Iterabl
         if package.game.players.min < len(seats):
             yield (f"All {len(seats)} player characters were at the table: an evening for fewer "
                    "was not played.")
+    if walk.begun:
+        yield ("The walk did not play the encounters: it took each to end by every one of its "
+               "exits, also by one its rules may never reach. A proof that hangs on an exit no "
+               "random run met is open; the warnings, the ways and the scenes count every exit "
+               "as possible. The turns in an encounter count as one on a way, and only random "
+               "play can find what goes wrong in it.")
     if any(action.confirm for scene in package.scenes.values() for action in scene.actions):
         yield ("An action that asks for a yes has got it: the ways count neither the question "
                "nor the turn for the answer.")
@@ -319,6 +349,14 @@ def render(found: Report) -> str:
             else "only passed through"))
     for loop in found.loops:
         lines.append(f"  The group can go round between {', '.join(loop)}")
+    if found.encounters:
+        lines += ["", "Encounters"]
+    for one in found.encounters:
+        lines.append(f"  {one.encounter}: " + (
+            f"begun in {', '.join(one.begun)}; "
+            f"ended by {', '.join(one.possible) or 'no exit'} in random play"
+            + (f", only assumed to end by {', '.join(one.assumed)}" if one.assumed else "")
+            if one.begun else "no way begins it"))
     if found.random is not None:
         lines += _random(found.random)
     lines += ["", "Limits of this report", *(f"  {limit}" for limit in found.limits), ""]
@@ -364,6 +402,12 @@ def _random(play: RandomPlay) -> list[str]:
             lines.append(f"          {hits.action or 'other checks'}"
                          + (f" {hits.taken}" if hits.action else "")
                          + (f" ({tiers})" if tiers else ""))
+    for one in play.encounters:
+        met = [f"{name} {number}" for name, number in one.exits.items() if number]
+        never = [name for name, number in one.exits.items() if not number]
+        lines.append(f"  the encounter {one.encounter}: begun {_count(one.begun, 'time')}, ended by "
+                     f"{', '.join(met) or 'no exit'}"
+                     + (f", never by {', '.join(never)}" if never else ""))
     return lines
 
 

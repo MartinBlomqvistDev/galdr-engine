@@ -11,6 +11,12 @@ A turn is played on a copy of a ``Position``: the session and whom each seat
 talks to, which is all the rules can read. Nothing is narrated and no model
 is called; ``Turn`` keeps what the turn decided and what was left to say.
 
+An encounter is played for real only on the session's own dice. For a turn
+whose dice a chooser decides it is put up and not played: the group stands in
+it until a ``leave`` ends it by one of its exits, each of which is taken as
+possible, so what follows an exit is played by the real engine and only that
+the exit can be reached is assumed.
+
 ``every`` plays one input once for each way its dice can fall: one draw per
 tier of each check, and one per total of each other roll. A roll with more
 than ``MOST_TOTALS`` totals, or one that would give the turn more than
@@ -35,6 +41,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from galdr.core.engine import GaldrEngine, Telling, _Beat, _Pending
+from galdr.core.nodes import NarrativeNode, NodeAction
 from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, InputKind, TurnResolution, TurnResult
 from galdr.expr import ExprError
@@ -44,13 +51,14 @@ from galdr.pkg.expressions import STATE
 from galdr.pkg.game import PackageGame, scene_view
 from galdr.pkg.schemas import Action, Check, CheckArgs, nested
 from galdr.rules.checks import CheckResult, TierOdds, resolve_check, tier_odds
-from galdr.rules.context import Frame, LiveContext
+from galdr.rules.context import Frame, LiveContext, Rolled
 from galdr.rules.effects import run
 from galdr.rules.play import PackageRules, Resolution, TriggerPass
 from galdr.rules.rng import ForcedRng
 from galdr.rules.store import WEIGHT_PREFIX
 from galdr.services.interfaces import LLMService
 from galdr.services.mock_service import MockAIService
+from galdr.story import runner
 from galdr.story.seats import Seats
 
 __all__ = [
@@ -314,6 +322,7 @@ class ChosenContext(LiveContext):
         if picked is None:
             return super().roll(dice, key)
         faces = _faces(dice, totals[picked])
+        self.output.rolls.append(Rolled(key, dice.sides, tuple(faces)))
         return dice.total(faces), faces
 
 
@@ -328,10 +337,12 @@ class ProofRules(PackageRules):
         fired: The keys of the triggers that ran since it was last emptied.
         refused: The triggers a scene's ``enter_when`` stopped since then,
             each with the node it led to.
+        assumes: Encounters are not played, and each exit is taken as possible.
     """
 
     def __init__(self, *args: Any) -> None:
         super().__init__(*args)
+        self.assumes = False
         self.chooser: Chooser | None = None
         self.contexts: list[ChosenContext] = []
         self.action = ""
@@ -349,9 +360,29 @@ class ProofRules(PackageRules):
                          zip(fired[before:], done.steps, strict=True) if step.blocked]
         return done
 
+    def _begin(self, ctx: LiveContext, encounter_id: str) -> None:
+        """Begin an encounter, or only put it up when its exits are assumed."""
+        if self.assumes:
+            runner.stand(ctx, encounter_id)
+        else:
+            super()._begin(ctx, encounter_id)
+
+    def available(self, state: GameState, node: NarrativeNode, seat: str = "",
+                  addressee: str | None = None) -> list[NodeAction]:
+        """The actions on offer, or the exits of an encounter that is not played."""
+        if self.assumes and state.mode is not None:
+            exits = self.book.encounter(state.mode.id).exits
+            return [NodeAction(id=name, label=name) for name in exits]
+        return super().available(state, node, seat, addressee)
+
     def resolve(self, state: GameState, node_id: str, action_id: str, *, line: str, seat: str,
                 addressee: str | None = None) -> Resolution:
         """Resolve an action, with its id on the contexts it uses."""
+        if self.assumes and state.mode is not None:
+            ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line,
+                               addressee=addressee)
+            runner.leave(ctx, action_id)
+            return self._arrive(state, node_id, seat, ctx, None)
         self.action = action_id
         try:
             return super().resolve(state, node_id, action_id, line=line, seat=seat,
@@ -375,11 +406,12 @@ class Move:
 
     Attributes:
         kind: ``act`` for an action, ``walk`` for a walk to a room, ``line``
-            for a line that means nothing the scene can do, ``start`` for
-            the start of the evening.
+            for a line that means nothing the scene can do, ``leave`` for the
+            assumed end of an encounter, ``start`` for the start of the
+            evening.
         seat: The player character who says it, or empty.
-        action: The action's id.
-        to: The node a walk leads to.
+        action: The action's id, or that of the encounter which is left.
+        to: The node a walk leads to, or the exit an encounter is left by.
         text: The words said, for an action that keeps them.
         addressee: The cast member talked to, when one was named.
     """
@@ -396,6 +428,7 @@ class Move:
         to = f" to {self.addressee}" if self.addressee else ""
         words = f' "{self.text}"' if self.text else ""
         what = {"start": "start", "act": f"{self.action}{words}", "walk": f"walk to {self.to}",
+                "leave": f"the encounter {self.action} ends by {self.to}",
                 "line": "a line that means nothing here"}[self.kind]
         return f"{who}{what}{to}"
 
@@ -406,6 +439,9 @@ class Move:
         if self.kind == "act":
             return InputEvent(kind=InputKind.CHOOSE, action_id=self.action, text=self.text,
                               seat=self.seat, addressee=self.addressee, confirmed=True)
+        if self.kind == "leave":
+            return InputEvent(kind=InputKind.CHOOSE, action_id=self.to, seat=self.seat,
+                              addressee=self.addressee)
         return InputEvent(kind=InputKind.SAY, text=NOTHING, seat=self.seat, match_input=False,
                           walk_to=self.to, addressee=self.addressee)
 
@@ -528,6 +564,7 @@ class ProofEngine(GaldrEngine):
     def fresh(self, chooser: Chooser | None) -> None:
         """Forget what the last turn's rules did, and set who decides the next one's dice."""
         self.rules.chooser = chooser
+        self.rules.assumes = chooser is not None
         self.rules.contexts, self.rules.fired, self.rules.refused = [], [], []
         self.unasked = ""
 
@@ -633,12 +670,12 @@ class ProofEngine(GaldrEngine):
             else:
                 self._seats[state.session_id] = before
 
-    def moves(self, node: str, menu: Iterable[str], seat: str, addressee: str,
+    def moves(self, state: GameState, menu: Iterable[str], seat: str, addressee: str,
               texts: Sequence[str]) -> list[Move]:
         """Every input that can change something, from a seat that talks to a cast member.
 
         Args:
-            node: The node the group stands in.
+            state: The session.
             menu: The actions on offer to the seat (``menu``).
             seat: The player character.
             addressee: Whom its line names; empty for nobody.
@@ -648,8 +685,16 @@ class ProofEngine(GaldrEngine):
             The actions, a line that means nothing here and the walks. An
             action limited to certain cast members is said to each of those
             present. Where a ``match: any`` action is alone on the menu, a
-            meta phrase is still a line that no action takes.
+            meta phrase is still a line that no action takes. In an encounter
+            they are the mode's actions, or its exits when it is not played,
+            and nobody walks.
         """
+        node = state.current_node_id
+        if state.mode is not None:
+            return [*(Move("leave", seat, state.mode.id, name, addressee=addressee)
+                      if self.rules.assumes
+                      else Move("act", seat, name, addressee=addressee) for name in menu),
+                    Move("line", seat, addressee=addressee)]
         present = self.rules.addressees(node)
         actions = {action.id: action for action in self.rules.scene(node).actions}
         listed: list[Move] = []

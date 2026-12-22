@@ -190,12 +190,15 @@ class PackageRules:
                 return done
         return done
 
-    @staticmethod
-    def _run(effects: list[Effect], ctx: LiveContext, frame: Frame) -> None:
-        """Run effects, and then the encounter they began until it waits for a player or ends."""
+    def _run(self, effects: list[Effect], ctx: LiveContext, frame: Frame) -> None:
+        """Run effects, and then begin the encounter they started."""
         run(effects, ctx, frame)
         if ctx.output.start is not None:
-            runner.begin(ctx, ctx.output.start)
+            self._begin(ctx, ctx.output.start)
+
+    def _begin(self, ctx: LiveContext, encounter_id: str) -> None:
+        """Begin an encounter and play it until it waits for a player or ends."""
+        runner.begin(ctx, encounter_id)
 
     def context(self, state: GameState, node_id: str, *, speaker: str | None = None,
                 line: str = "", addressee: str | None = None) -> LiveContext:

@@ -124,11 +124,12 @@ class Reads:
 
 
 def all_effects(package: CompiledPackage) -> Iterator[tuple[str, Effect]]:
-    """Every effect of a package with its scene, nested ones included.
+    """Every effect of a package with where it stands, nested ones included.
 
     Yields:
-        The scene, as ``evening/scene``, or empty for the hooks of
-        ``state.yaml``, and the effect.
+        The scene, as ``evening/scene``, ``encounters/<id>`` for an
+        encounter's exits, or empty for the hooks of ``state.yaml``, and the
+        effect.
     """
     hooks = package.state.hooks
     for listed in (hooks.on_session_start, hooks.on_scene_enter, hooks.after_turn):
@@ -140,6 +141,10 @@ def all_effects(package: CompiledPackage) -> Iterator[tuple[str, Effect]]:
         for listed in (scene.on_enter, *actions, *(trigger.do for trigger in scene.triggers)):
             for effect in nested(listed):
                 yield ref, effect
+    for ident, encounter in (package.encounters or {}).items():
+        for way in encounter.exits.values():
+            for effect in nested(way.do):
+                yield f"encounters/{ident}", effect
 
 
 def variables_in(trees: Iterable[TExpr]) -> set[str]:

@@ -46,12 +46,14 @@ from galdr.prove.table import (
 from galdr.regi.guards import GuardKind
 from galdr.runtime.journal import TurnRecord, compare_turns, record_turn, replay_event
 
-__all__ = ["PERSONAS", "ActionHits", "Failed", "Failure", "Persona", "PersonaRuns", "RandomPlay",
-           "SceneHits", "Spread", "play_at_random", "replay"]
+__all__ = ["PERSONAS", "ActionHits", "EncounterHits", "Failed", "Failure", "Persona",
+           "PersonaRuns", "RandomPlay", "SceneHits", "Spread", "play_at_random", "replay"]
 
 # How often a seat names whom it talks to, and how often it says yes to a read-back.
 _NAMES = 0.5
 _YES = 0.75
+# How often the one who speaks in an encounter is the player whose turn it is.
+_IN_TURN = 0.9
 
 
 class _Luck:
@@ -233,6 +235,20 @@ class Failed(BaseModel):
     journal: str = ""
 
 
+class EncounterHits(BaseModel):
+    """What the personas met of one encounter, which they play on real dice.
+
+    Attributes:
+        encounter: The encounter's id.
+        begun: How many times it was begun.
+        exits: How many times it ended by each of its exits, those never met too.
+    """
+
+    encounter: str
+    begun: int = 0
+    exits: dict[str, int]
+
+
 class RandomPlay(BaseModel):
     """What the personas met.
 
@@ -241,6 +257,7 @@ class RandomPlay(BaseModel):
         turns: The turn limit of a run.
         personas: Each persona's runs.
         scenes: What was met in each scene.
+        encounters: What was met of each encounter.
         failures: What must not happen and did.
     """
 
@@ -248,7 +265,14 @@ class RandomPlay(BaseModel):
     turns: int
     personas: list[PersonaRuns]
     scenes: list[SceneHits]
+    encounters: list[EncounterHits] = Field(default_factory=list)
     failures: list[Failed]
+
+    @property
+    def exits(self) -> frozenset[tuple[str, str]]:
+        """The exits some run ended an encounter by, by encounter and exit."""
+        return frozenset((one.encounter, name) for one in self.encounters
+                         for name, number in one.exits.items() if number)
 
 
 class _Session:
@@ -348,6 +372,9 @@ class _Runner:
         self.entered: Counter[str] = Counter()
         self.taken: Counter[tuple[str, str]] = Counter()
         self.tiers: dict[tuple[str, str], Counter[str]] = {}
+        self.encounters = {
+            ident: EncounterHits(encounter=ident, exits=dict.fromkeys(encounter.exits, 0))
+            for ident, encounter in (checked.package.encounters or {}).items()}
 
     async def run(self, persona: Persona, number: int) -> _Run:
         """Play one run."""
@@ -359,12 +386,20 @@ class _Runner:
         visited: set[str] = set()
         event = InputEvent.start()
         while True:
+            before = session.state.mode
             result = await session.turn(event)
+            left = result.left if result is not None else []
+            now = session.state.mode
+            if before is None and (left or now is not None):
+                self.encounters[left[0] if left else now.id].begun += 1
+            if left:
+                self.encounters[left[0]].exits[left[1]] += 1
             visited.add(session.state.current_node_id)
             if result is not None:
                 told += self.engine.said
                 visited |= set(result.path)
-            self._count(result)
+            if before is None:  # what is done in an encounter is none of the scene's actions
+                self._count(result)
             if session.failure is not None or session.ended or turns >= self.turns:
                 break
             event = self._next(session, event.seat, persona, past, luck)
@@ -385,9 +420,11 @@ class _Runner:
                 "text": self._answer(waiting.candidates, luck)})
         present = list(engine.rules.addressees(node))
         seat = luck.one(self.seats)
+        if state.mode is not None and luck.chance(_IN_TURN):
+            seat = state.mode.seat
         member = luck.one(present) if present and luck.chance(_NAMES) else ""
         menu = engine.menu(engine.position(state), seat, member)
-        moves = engine.moves(node, menu, seat, member, self.texts)
+        moves = engine.moves(state, menu, seat, member, self.texts)
         move = luck.one(persona.choose(moves, node, past, luck))
         past.tried[node, _what(move)] += 1
         past.last = _what(move)
@@ -475,7 +512,8 @@ async def _play(runner: _Runner, runs: int, journals: Path | None) -> RandomPlay
             replies=_spread([run.told.replies for run in ended]),
             words=_spread([run.told.words for run in ended])))
     return RandomPlay(seed=runner.seed, turns=runner.turns, personas=played,
-                      scenes=runner.scenes(), failures=failures)
+                      scenes=runner.scenes(), encounters=list(runner.encounters.values()),
+                      failures=failures)
 
 
 def _save(records: list[TurnRecord], folder: Path | None, name: str) -> str:

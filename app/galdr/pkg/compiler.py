@@ -761,6 +761,7 @@ class _Resolver:
         return check_files(
             loaded.checks, loaded.docs, decls, scenes, self.state, loaded.party,
             sorted(self.cast_ids), (self.game.players.min, self.game.players.max), self.ruleset,
+            encounters=bool(loaded.encounters),
         )
 
     def run(self) -> dict[str, Any]:

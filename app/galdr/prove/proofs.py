@@ -3,7 +3,9 @@
 A proof is ``proven``, ``broken`` or ``open``. It is open when the walk may
 not have seen everything (``Walk.unseen``): a scene nobody reached may still be
 reachable, and a condition that never held may still hold further on. What
-was met is met, however much was seen.
+was met is met, however much was seen. The walk does not play an encounter: it
+takes each exit as possible. A proof that hangs on an exit no random run has
+met is therefore ``open`` too, whether it would be proven or broken by it.
 
 Beside the proofs the walk is searched for what an author wants to know:
 errors that stop an evening (a turn that fails, a narrator that cannot be
@@ -71,14 +73,23 @@ class Finding(BaseModel):
     way: list[str] = Field(default_factory=list)
 
 
-def _way(walk: Walk, met: Met | int) -> list[str]:
-    return [str(step) for step in walk.way(met)]
+def _assumed(walk: Walk, met: Met) -> str:
+    """What must be possible for a way to be, when random play has not met it; else empty."""
+    unmet = dict.fromkeys(f"{step.move.action} can end by {step.move.to}"
+                          for step in walk.way(met) if walk.assumes(step.move))
+    return f"only if {' and '.join(unmet)}, which no random run met" if unmet else ""
 
 
 def _dead(checked: CheckedPackage, walk: Walk) -> list[tuple[str, str]]:
     """The actions no seat could take in any state the walk reached, scene by scene."""
     return [(ref, action.id) for ref, scene in checked.package.scenes.items() if not scene.end
             for action in scene.actions if (ref, action.id) not in walk.taken]
+
+
+def _alive(walk: Walk) -> list[str]:
+    """The actions that were taken only on ways that assume something, with what they assume."""
+    return [f"{action} in {ref} {assumed}" for (ref, action), met in walk.taken.items()
+            if (assumed := _assumed(walk, met))]
 
 
 def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> list[Proof]:
@@ -100,25 +111,31 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> list[Proo
     def lasting(kind: str, what: str, met: Met | None) -> Proof:
         """A proof that holds as long as nothing broke it."""
         if met is not None:
-            return Proof(kind=kind, what=what, status="broken", note=met.note,
-                         way=_way(walk, met))
+            assumed = _assumed(walk, met)
+            note = "; ".join(filter(None, (met.note, f"broken {assumed}" if assumed else "")))
+            return Proof(kind=kind, what=what, status="open" if assumed else "broken",
+                         note=note, way=walk.told(met))
         return Proof(kind=kind, what=what, status=unmet, note=walk.unseen)
 
     if proofs is not None:
         for ref in proofs.reachable:
             met = walk.entered.get(node_ids[ref])
             if met is not None:
-                judged.append(Proof(kind="reachable", what=ref, status="proven",
-                                    way=_way(walk, met)))
+                assumed = _assumed(walk, met)
+                judged.append(Proof(kind="reachable", what=ref, note=assumed,
+                                    status="open" if assumed else "proven",
+                                    way=walk.told(met)))
             else:
                 judged.append(Proof(kind="reachable", what=ref,
                                     status="open" if walk.unseen else "broken",
                                     note=walk.unseen or "no way leads there"))
         if proofs.no_dead_actions:
-            dead = _dead(checked, walk)
-            status: Status = "proven" if not dead else "open" if walk.unseen else "broken"
-            judged.append(Proof(kind="no_dead_actions", status=status, note=", ".join(
-                f"{action} in {ref}" for ref, action in dead)))
+            dead = [f"{action} in {ref}" for ref, action in _dead(checked, walk)]
+            alive = _alive(walk)
+            status: Status = "broken" if dead and not walk.unseen else \
+                "open" if dead or alive else "proven"
+            judged.append(Proof(kind="no_dead_actions", status=status,
+                                note=", ".join([*dead, *alive])))
         for one in invariants(checked, node_ids):
             proof = lasting(one.kind, one.what, walk.broken.get(one))
             if one.node and one.node not in walk.entered and not walk.unseen:
@@ -184,7 +201,7 @@ def _stops(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iterable
 
     def error(code: str, scene: str, message: str, met: Met | int) -> Finding:
         return Finding(level="error", code=code, scene=scene, message=message,
-                       way=_way(walk, met))
+                       way=walk.told(met))
 
     for (scene, message), met in walk.failed.items():
         yield error("turn_fails", scene, f"the turn stops with an error: {message}", met)
@@ -207,12 +224,15 @@ def _stops(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iterable
                         "no end can be reached from here", index)
     for met in walk.rounds.values():
         yield Finding(level="warning", code="round", scene=_scene_of(walk, engine, met),
-                      message=f"one turn goes round: {met.note}", way=_way(walk, met))
+                      message=f"one turn goes round: {met.note}", way=walk.told(met))
     for (scene, what, target), met in walk.refused.items():
         kind = "route" if not what else f"trigger {what.rpartition('#')[2]}" if "#" in what \
             else f"action {what}"
+        if what.startswith("encounters/"):
+            _, encounter, name = what.split("/")
+            kind = f"exit {name} of the encounter {encounter}"
         yield Finding(level="warning", code="refused", scene=scene, message=(
-            f"the {kind} leads to {target}, whose enter_when refused it"), way=_way(walk, met))
+            f"the {kind} leads to {target}, whose enter_when refused it"), way=walk.told(met))
 
 
 def _scene_of(walk: Walk, engine: ProofEngine, met: Met) -> str:
@@ -255,6 +275,13 @@ def _never_met(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iter
     for ref in package.scenes:
         if ref not in reached:
             yield warning("unreached", ref, "no way leads to this scene")
+    for ident in package.encounters or {}:
+        place = f"encounters/{ident}"
+        if ident not in walk.begun:
+            yield warning("unreached", place, "no way begins this encounter")
+        else:
+            yield from (warning("dead_line", place, message)
+                        for message in _unsaid(package, walk, place))
     for ref, action in _dead(checked, walk):
         if ref in reached:
             yield warning("dead_action", ref, f"nobody can ever take {action}")
@@ -287,13 +314,14 @@ def _unsaid(package: CompiledPackage, walk: Walk, ref: str) -> Iterable[str]:
     """The written lines of a scene that were never said, or not both ways.
 
     Lines are told apart by their words. A line of ``state.yaml``'s hooks, for
-    an empty ``ref``, may be said in any scene.
+    an empty ``ref``, and one of an encounter's exits may be said in any scene.
     """
+    anywhere = ref not in package.scenes
     texts = {effect.line.text: effect.line.fallback for scene, effect in all_effects(package)
              if scene == ref and effect.line is not None}
     for text, fallback in texts.items():
         said = {how for (scene, line), ways in walk.lines.items()
-                if line == text and ref in ("", scene) for how in ways}
+                if line == text and (anywhere or ref == scene) for how in ways}
         if fallback is None and not said:
             yield f"the line '{text}' is never said"
         if fallback is not None and "words" not in said:
@@ -317,7 +345,7 @@ def _player_lines(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> I
     inserts = [(ref, effect.line.text) for ref, effect in all_effects(package)
                if effect.line is not None and effect.line.fallback is not None]
     for ref in dict.fromkeys(ref for ref, _ in inserts):
-        scenes = [package.scenes[ref]] if ref else list(package.scenes.values())
+        scenes = [package.scenes[ref]] if ref in package.scenes else list(package.scenes.values())
         guards = [engine.rules.book.guard(scene) for scene in scenes]
         if not all(guard.check(lines.plain).passed for guard in guards):
             yield Finding(level="error", code="plain_line", scene=ref, message=(
@@ -343,7 +371,7 @@ def _gains(walk: Walk, engine: ProofEngine) -> Iterable[Finding]:
         listed = ", ".join(f"{name} by {change:+d}" for name, change in changes.items())
         yield Finding(level="warning", code="repeats", scene=scene, message=(
             f"{what} can be repeated without end, and it can change {listed}"),
-            way=_way(walk, met))
+            way=walk.told(met))
 
 
 def groups(count: int, edges: list[Edge]) -> list[int]:

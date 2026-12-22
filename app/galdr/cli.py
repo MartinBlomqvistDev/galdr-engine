@@ -149,11 +149,13 @@ def _prove(args: argparse.Namespace) -> int:
     engine = ProofEngine(game)
     if args.replay is not None:
         return _replay_run(checked, engine, args.replay)
-    seen = walk(checked, engine, Limits(states=args.states, turns=args.turns), lambda done, known: (
-        _write(sys.stderr, f"{done} states played, {known} known\n")))
+    # First, since the walk need not assume an exit of an encounter that a run has met.
     played = play_at_random(
         checked, engine, seed=args.seed, runs=args.runs,
         journals=args.path.expanduser().resolve() / "build" / "failed") if args.runs else None
+    seen = walk(checked, engine, Limits(states=args.states, turns=args.turns), lambda done, known: (
+        _write(sys.stderr, f"{done} states played, {known} known\n")),
+        played.exits if played is not None else frozenset())
     found = report(checked, engine, seen, played)
     _write(sys.stdout, render(found))
     return 0 if found.ok else 1
