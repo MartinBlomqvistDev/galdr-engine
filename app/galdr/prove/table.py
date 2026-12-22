@@ -36,7 +36,7 @@ import logging
 from collections.abc import Callable, Coroutine, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import prod
 from pathlib import Path
 from typing import Any, Protocol
@@ -47,7 +47,7 @@ from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, InputKind, TurnResolution, TurnResult
 from galdr.expr import ExprError
 from galdr.expr.dice_grammar import Dice
-from galdr.pkg.compiler import CheckedPackage, load_package
+from galdr.pkg.compiler import CheckedPackage, CompiledPackage, compiled_json, load_package
 from galdr.pkg.expressions import STATE
 from galdr.pkg.game import PackageGame, scene_view
 from galdr.pkg.schemas import Action, Check, CheckArgs, nested
@@ -794,6 +794,10 @@ def open_table(package_dir: Path) -> tuple[CheckedPackage, PackageGame]:
             cannot play.
     """
     checked = load_package(package_dir)
+    # Read back as the table plays it (``galdr.pkg.game.load_game``), so that a seed gives the
+    # same evening here: a compiled package holds every map by the alphabet.
+    checked = replace(checked, package=CompiledPackage.model_validate_json(
+        compiled_json(checked.package)))
     game = scene_view(checked.package)
     assert game.package is not None
     return checked, game.package

@@ -14,11 +14,13 @@ from galdr.prove.random_walker import play_at_random
 from galdr.prove.report import Report, render, report
 from galdr.prove.table import ProofEngine, open_table
 from galdr.prove.walker import Limits, Walk, walk
+from galdr.rules.conditions import has
 from galdr.rules.effects import REGISTRY
 from galdr.runtime.journal import TurnJournal, read_journal, replay_journal
+from galdr.story import runner
 
 from tests.small_game import Table, spoken
-from tests.test_combat import CAST, FACES, STRID, _path
+from tests.test_combat import BLOCKS, CAST, FACES, STRID, _path
 from tests.test_encounters import _force, _menu
 from tests.test_zones import ZONED
 
@@ -143,21 +145,74 @@ def test_an_encounter_can_end_before_its_first_turn(tmp_path):
     assert table.state.mode is None and result.left == [("strid", "stoppad")]
 
 
-def test_the_clock_can_fell_the_last_of_a_side(tmp_path):
+@pytest.mark.parametrize(("side", "way"), [("enemies", "victory"), ("party", "defeat")])
+@pytest.mark.parametrize("number", [1, 2])
+def test_the_clock_can_fell_the_last_of_a_side(tmp_path, monkeypatch, side, way, number):
+    clock = f"""\
+clock:
+  on_round_start:
+    - if: mode.round == {number}
+      then:
+        - for_each:
+            in: {side}
+            as: one
+            do: [{{call: {{rule: apply_damage, with: {{target: one, amount: 40, type: "'fire'", crit: false, nonlethal: false}}}}}}]
+"""
+    # Whoever would act first stands, and has no turn to take.
+    blocks = BLOCKS.replace("initiative: {fixed: 5}", "initiative: {fixed: 30}") \
+        if side == "party" else BLOCKS
+    acted = []
+    monkeypatch.setattr(runner, "_by_table", lambda ctx, how: acted.append(ctx.state.mode.round))
+    table = _begun(_game(tmp_path, clock, encounter=STRID, blocks=blocks))
+    result = table.choose("anfall", seat="Ada")
+    if number == 2:
+        table.choose("pass_turn", seat="Ada")
+        result = table.choose("pass_turn", seat="Bo")
+    assert number not in acted
+    assert result.left == [("strid", way)] and table.state.mode is None
+
+
+def test_the_clock_speaks_after_the_narrator_has_told_what_was_done(tmp_path):
+    table = _begun(_game(tmp_path, CLOCK, encounter=STRID))
+    for action, seat, line in [("anfall", "Ada", "4 varv kvar."), ("pass_turn", "Ada", None),
+                               ("pass_turn", "Bo", "3 varv kvar.")]:
+        result = table.choose(action, seat=seat)
+        kinds = [segment.source.value for segment in result.segments]
+        if line is None:
+            assert kinds == ["generated"]
+        else:
+            assert kinds == ["generated", "authored"] and spoken(result)[-1] == ("Vera", line)
+
+
+def test_what_the_clock_gives_until_the_end_of_a_turn_ends_with_that_turn(tmp_path):
     clock = """\
 clock:
   on_round_start:
     - if: mode.round == 2
       then:
         - for_each:
-            in: enemies
-            as: fiende
-            do: [{call: {rule: apply_damage, with: {target: fiende, amount: 40, type: "'fire'", crit: false, nonlethal: false}}}]
+            in: party
+            as: one
+            do: [{apply: {target: one, condition: prone, until: turn_end}}]
 """
     table = _begun(_game(tmp_path, clock, encounter=STRID))
-    table.choose("anfall", seat="Ada")
-    table.choose("pass_turn", seat="Ada")
-    assert table.choose("pass_turn", seat="Bo").left == [("strid", "victory")]
+    held = table.engine.rules.book.ruleset
+    for action, seat, prone in [("anfall", "Ada", []), ("pass_turn", "Ada", []),
+                                ("pass_turn", "Bo", ["ada", "bo"]), ("pass_turn", "Ada", ["bo"]),
+                                ("pass_turn", "Bo", [])]:
+        table.choose(action, seat=seat)
+        assert [one for one in ("ada", "bo") if has(held, table.state, one, "prone")] == prone
+
+
+def test_a_list_of_nobodys_holds_nothing(tmp_path):
+    clock = """\
+clock:
+  on_round_start:
+    - for_each: {in: flag.vem.items, as: sak, do: [{apply: {target: flag.vem, condition: prone}}]}
+"""
+    slots = ACTION.replace("    cost:", "    slots: {sak: {from: flag.vem.items}}\n    cost:")
+    begun = Table(_game(tmp_path, clock, slots)).choose("anfall", seat="Ada")
+    assert not begun.error and not any("nodstopp" in one for one in _menu(begun))
 
 
 # -- the encounter's own actions -----------------------------------------------------
@@ -337,7 +392,8 @@ def _ends(seen: Walk) -> dict[str, set[int]]:
 def test_the_walk_goes_round_by_round_and_only_the_last_can_run_out(tmp_path):
     proofs = "never:\n  - counter.varme > 3\n  - counter.varme == 3\n"
     seen, found = _proved(_game(tmp_path, CLOCK, encounter=ONCE, efter=AFTER), proofs)
-    assert _ends(seen)["victory"] == {1, 2, 3, 4}
+    # Victory and defeat lead to one scene, so the walk notes the one it tries first.
+    assert _ends(seen)["defeat"] == {1, 2, 3, 4}
     # The shortest way out by the last round goes through all of them.
     ran_out = [step.move for step in seen.way(seen.left["strid", "timeout"])]
     assert [move.to for move in ran_out if move.kind == "round"] == ["2", "3", "4"]

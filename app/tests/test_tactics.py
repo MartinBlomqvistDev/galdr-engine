@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from galdr.pkg.compiler import load_package
 from galdr.pkg.loader import PackageError
+from galdr.prove.table import ProofEngine, open_table
 from galdr.services.mock_service import MockAIService
 from galdr.story import runner
 
@@ -331,8 +332,158 @@ def test_a_stat_block_names_what_there_is(tmp_path, blocks, message):
 
 @pytest.mark.parametrize(("change", "message"), [
     (("tactics: default", "tactics: defualt"), "the tactics table 'defualt' does not exist."),
-    (("while: current.can_act", "while: current.can_fly"), "can_fly"),
+    (("while: \"current.can_act", "while: \"current.can_fly"), "can_fly"),
 ])
 def test_a_mode_names_a_table_and_conditions_that_exist(house, change, message):
     with pytest.raises(PackageError, match=message):
         house("modes/combat.yaml", change)
+
+
+# -- a game's own actions, by a table --------------------------------------------------
+
+SWEEP = """\
+schema: galdr/game_rules@1
+menus:
+  npc_actions: [attack, multiattack, svep, subdue, move, withdraw, dodge, use_item, pass_turn]
+actions:
+  svep:
+    label: Svepa
+    examples: [jag sveper]
+    narration: Rollpersonen sveper runt sig.
+    cost: {action: 1}
+    do:
+      - for_each:
+          in: enemies
+          as: one
+          do: [{call: {rule: apply_damage, with: {target: one, amount: 3, type: "'slashing'", crit: false, nonlethal: false}}}]
+"""
+
+
+def _ruled(path: Path, rules: str) -> Path:
+    (path / "rules.yaml").write_text(rules, encoding="utf-8")
+    return path
+
+
+def test_the_enemies_are_the_same_in_an_action_as_in_the_table_that_took_it(tmp_path):
+    table, _ = _round(_ruled(_tabled(tmp_path, "do: [{action: svep}]"), SWEEP), [])
+    assert [pc.hp for pc in table.state.party.values()] == [7, 7]
+    assert _mode(table).combatants["vakt"].hp == 7
+
+
+@pytest.mark.parametrize(("own", "foe"), [("van", "zeta"), ("zeta", "van")])
+def test_a_target_can_stand_in_any_of_an_actions_slots(tmp_path, own, foe):
+    rules = SWEEP.replace("    cost: {action: 1}\n", (
+        f"    slots: {{{own}: {{from: combatants, where: {own}.side == current.side}}, "
+        f"{foe}: {{from: combatants, where: {foe}.side != current.side}}}}\n    cost: {{action: 1}}\n"
+    )).partition("    do:\n")[0] + f"    do: [{{apply: {{target: {foe}, condition: prone}}}}]\n"
+    row = "target: {pick: lowest_hp}, do: [{action: svep}]"
+    _, told = _round(_ruled(_tabled(tmp_path, row), rules), [], bo=4)
+    assert told == ["Bo är nu på marken"]
+
+
+def test_a_device_is_nothing_a_table_can_take(tmp_path):
+    path = _ruled(_tabled(tmp_path, "do: [{action: use_item}]"), SWEEP)
+    with pytest.raises(PackageError, match="'use_item' does not exist"):
+        load_package(path)
+
+
+def test_a_step_comes_as_near_as_its_action_takes_one(tmp_path):
+    # An action of the game's own that goes two zones at once.
+    rules = SWEEP.partition("\nactions:")[0].replace("svep", "sprang") + """
+actions:
+  sprang:
+    label: "Språnga till {{ slot.to }}"
+    examples: ["jag språngar till {{ slot.to }}"]
+    narration: Rollpersonen språngar.
+    slots: {to: {from: zones}}
+    legal_when: {too_far: "distance(current, to) == 2"}
+    cost: {move: 1}
+    do: [{place: {target: current, zone: to}}]
+"""
+    far = ZONED.replace("zone: bro}", "zone: dack}")
+    row = "target: {pick: any}, do: [{action: sprang, toward: zone(target)}]"
+    table, _ = _round(_ruled(_tabled(tmp_path, row, encounter=far), rules), [1])
+    assert _stands(table)["vakt"] == "kaj"
+
+
+def test_a_table_can_name_someone_in_the_encounter(tmp_path):
+    two = STRID.replace("  - {ref: vakt}\n", "  - {ref: vakt}\n  - {ref: vakt, id: hesa, side: party}\n")
+    row = "target: {pick: any, among: \"target == 'hesa'\"}, do: [{action: attack, item: varja}]"
+    path = _tabled(tmp_path, row, encounter=two)
+    table = Table(path)
+    _force(table.engine, [*FACES, 2, 2, 2, 2, 2])
+    table.choose("anfall", seat="Ada")
+    table.choose("pass_turn", seat="Ada")
+    told = table.choose("pass_turn", seat="Bo").effects
+    assert [line for line in told if "missade" in line] == ["vakten missade vakten med värjan"]
+    with pytest.raises(PackageError, match="the actor 'hesan' is not declared"):
+        load_package(_tabled(tmp_path / "b", row.replace("hesa", "hesan"), encounter=two))
+
+
+def test_the_rest_of_a_row_is_left_when_the_last_of_the_other_side_has_fallen(tmp_path):
+    row = "do: [{action: svep}, {action: move, toward: \"'dack'\"}]"
+    path = _ruled(_tabled(tmp_path, row, encounter=ZONED), SWEEP)
+    table, _ = _round(path, [10], ada=3, bo=4)  # the 10 is Ada's death save
+    assert _stands(table)["vakt"] == "dack"  # Bo stands, so it goes on
+    path = _ruled(_tabled(tmp_path / "b", row, encounter=ZONED), SWEEP)
+    table = Table(path)
+    _force(table.engine, FACES)
+    table.choose("anfall", seat="Ada")
+    table.state.party["ada"].hp = table.state.party["bo"].hp = 3
+    table.choose("pass_turn", seat="Ada")
+    ended = table.choose("pass_turn", seat="Bo")
+    assert ended.left == [("strid", "defeat")]
+    assert not any("däcket" in line for line in ended.effects)
+
+
+@pytest.mark.parametrize("condition", [
+    "current.hp // (target.hp - 1) >= 2", "clamp(current.hp, 8, target.hp) > 1"])
+def test_a_condition_that_cannot_be_worked_out_does_not_hold(tmp_path, condition):
+    rows = (f"target: {{pick: lowest_hp, among: \"{condition}\"}}, do: [{{action: attack}}]\n"
+            "do: [{action: dodge}]")
+    path = _tabled(tmp_path, rows)
+    text = (path / "content" / "tactics.yaml").read_text(encoding="utf-8")
+    table = Table(path)
+    _force(table.engine, FACES)
+    table.choose("anfall", seat="Ada")
+    table.choose("pass_turn", seat="Ada")
+    table.state.party["ada"].hp = table.state.party["bo"].hp = 1
+    _mode(table).combatants["vakt"].hp = 1
+    assert condition in text
+    result = table.choose("pass_turn", seat="Bo")
+    assert not result.error
+    assert [one.id for one in _mode(table).combatants["vakt"].conditions] == ["dodging"]
+
+
+def test_a_turn_that_breaks_off_leaves_the_encounter_as_it_was(tmp_path, monkeypatch):
+    table = Table(_tabled(tmp_path, SWORD))
+    _force(table.engine, [*FACES, 1, 18, 4])
+    table.choose("anfall", seat="Ada")
+    table.choose("pass_turn", seat="Ada")
+    before = table.state.model_copy(deep=True)
+    whole = runner._by_table
+
+    def broken(ctx, how):
+        whole(ctx, how)
+        raise ZeroDivisionError
+
+    monkeypatch.setattr(runner, "_by_table", broken)
+    with pytest.raises(ZeroDivisionError):
+        table.engine.rules.resolve(table.state, table.state.current_node_id, "pass_turn",
+                                   line="", seat="Bo")
+    assert table.state == before and _mode(table).seat == "bo"
+
+
+def test_the_same_seed_gives_the_same_moves_in_a_test_as_in_play(tmp_path):
+    # Two ways as short, written in another order than the alphabet's.
+    yard = ZONED.replace("{ref: vakt, zone: bro}", "{ref: vakt, zone: dack}").partition("zones:")
+    zones = """zones:
+  kaj: {name: kajen, adjacent: [trappa, bro]}
+  trappa: {name: trappan, adjacent: [kaj, dack]}
+  bro: {name: bron, adjacent: [kaj, dack]}
+  dack: {name: däcket, adjacent: [trappa, bro]}
+"""
+    rest = yard[2][yard[2].index("start_positions:"):] if "start_positions:" in yard[2] else ""
+    path = _tabled(tmp_path, STEPS, encounter=yard[0] + zones + rest)
+    proved = ProofEngine(open_table(path)[1]).rules.book.zones("strid")
+    assert list(proved) == list(Table(path).engine.rules.book.zones("strid"))

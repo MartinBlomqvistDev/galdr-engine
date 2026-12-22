@@ -31,6 +31,7 @@ scene is tried after them, and a refusal there keeps the effects.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -54,6 +55,22 @@ if TYPE_CHECKING:
     from galdr.pkg.lang import Lang
 
 __all__ = ["PackageRules", "Resolution", "TriggerPass"]
+
+
+@contextmanager
+def _whole(state: GameState) -> Iterator[None]:
+    """Play a turn of an encounter whole, or leave the session as it was.
+
+    A turn that breaks off halfway could stand on one combatant and wait for
+    the player of another.
+    """
+    before = state.model_copy(deep=True)
+    try:
+        yield
+    except Exception:
+        for name in type(state).model_fields:
+            setattr(state, name, getattr(before, name))
+        raise
 
 
 @dataclass
@@ -201,7 +218,8 @@ class PackageRules:
 
     def _begin(self, ctx: LiveContext, encounter_id: str) -> None:
         """Begin an encounter and play it until it waits for a player or ends."""
-        runner.begin(ctx, encounter_id)
+        with _whole(ctx.state):
+            runner.begin(ctx, encounter_id)
 
     def context(self, state: GameState, node_id: str, *, speaker: str | None = None,
                 line: str = "", addressee: str | None = None) -> LiveContext:
@@ -477,7 +495,8 @@ class PackageRules:
         ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line,
                            addressee=addressee)
         if state.mode is not None:
-            dice = runner.act(ctx, action_id)
+            with _whole(state):
+                dice = runner.act(ctx, action_id)
             return self._arrive(state, node_id, seat, ctx, dice)
         action = self._action(node_id, action_id)
         dice = None

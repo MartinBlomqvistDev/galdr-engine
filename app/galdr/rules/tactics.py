@@ -9,6 +9,8 @@ done is the turn (``plan``):
   at least one of its steps could be done to now, the one ``pick`` says;
 - at least one of its steps can be done now.
 
+A condition that has no value, or that divides by zero, does not hold.
+
 Then its steps are taken in order, each looked up anew (``fitting``), so that a
 step towards someone and a blow at them serve both far away and close by. One
 that cannot be done when its turn comes is skipped.
@@ -78,7 +80,7 @@ def plan(ctx: LiveContext, actor: str, table: TacticTable, among: str | None,
         The row and its target; None when no row can be done.
     """
     for row in table.rows:
-        if not ctx.holds(row.when, Frame(TURN)):
+        if not _holds(ctx, row.when, Frame(TURN)):
             continue
         if row.target is None:
             if any(fitting(ctx, actor, step, Frame(TURN), choices) for step in row.do):
@@ -89,12 +91,20 @@ def plan(ctx: LiveContext, actor: str, table: TacticTable, among: str | None,
         fit = []
         for one in map(str, enemies):
             frame = _aimed(one)
-            if ctx.holds(among, frame) and ctx.holds(row.target.among, frame) \
+            if _holds(ctx, among, frame) and _holds(ctx, row.target.among, frame) \
                     and any(fitting(ctx, actor, step, frame, choices) for step in row.do):
                 fit.append(one)
         if fit:
             return Plan(row, drawn(ctx, _best(ctx, actor, row.target, fit)))
     return None
+
+
+def _holds(ctx: LiveContext, source: str | None, frame: Frame) -> bool:
+    """Whether a table's condition holds; one that cannot be worked out does not."""
+    try:
+        return ctx.holds(source, frame)
+    except ExprError:
+        return False
 
 
 def fitting(ctx: LiveContext, actor: str, step: TacticStep, frame: Frame,
@@ -110,17 +120,20 @@ def fitting(ctx: LiveContext, actor: str, step: TacticStep, frame: Frame,
 
     Returns:
         The choices; none when the step cannot be done now. Of those that go
-        to a zone, only the ones on a shortest way to where the step is headed.
+        to a zone, only the ones that come nearest to where the step is
+        headed, and nearer than the one acting stands.
     """
-    if not ctx.holds(step.when, frame):
+    if not _holds(ctx, step.when, frame):
         return []
     fit = []
     for choice in choices:
-        held = {choice.frame.kind(slot): value for slot, value in reversed(choice.slots.items())}
+        held: dict[str | None, list[str]] = {}
+        for slot, value in choice.slots.items():
+            held.setdefault(choice.frame.kind(slot), []).append(value)
         if choice.name == step.action and not choice.item \
-                and held.get("actor") in (None, frame.names.get(TARGET)) \
-                and (step.item is None or held.get("item") == step.item):
-            fit.append((held.get("zone"), choice))
+                and ("actor" not in held or frame.names.get(TARGET) in held["actor"]) \
+                and (step.item is None or step.item in held.get("item", ())):
+            fit.append((held.get("zone", [""])[0], choice))
     if step.toward is None or not fit:
         return [choice for _, choice in fit]
     fight = ctx.state.mode
@@ -128,16 +141,15 @@ def fitting(ctx: LiveContext, actor: str, step: TacticStep, frame: Frame,
     zones = ctx.book.zones(fight.id)
     try:
         goal = ctx.evaluate(step.toward, frame, PARAM_TYPES["zone"])
-    except ExprError as exc:
-        if exc.code != "expr.unset":
-            raise
+    except ExprError:
         return []
     here = fight.combatants[actor].zone
     if here is None or not isinstance(goal, str):
         return []
-    left = steps(zones, here, goal)
+    left = {zone: steps(zones, zone, goal) for zone in (here, *(zone for zone, _ in fit)) if zone}
+    nearest = min((far for far in left.values() if far is not None), default=None)
     return [choice for zone, choice in fit
-            if zone is not None and left is not None and steps(zones, zone, goal) == left - 1]
+            if nearest is not None and left.get(zone) == nearest != left[here]]
 
 
 def drawn[T](ctx: LiveContext, equal: Sequence[T]) -> T:

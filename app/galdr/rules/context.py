@@ -390,8 +390,9 @@ class LiveContext:
         named: The latest result of each named check in a rule, by its name.
         current: The combatant ``current`` names while the turn order is
             made; otherwise the one whose turn it is.
-        facing: The one whose enemies ``enemies`` names while its tactics
-            table is read; otherwise those on the side against the party.
+        facing: The one whose enemies ``enemies`` names while it acts by its
+            tactics table; otherwise those on the side against the party.
+        between: Whether an encounter's clock runs, between two turns.
         run: The effect interpreter; ``galdr.rules.effects.run``.
     """
 
@@ -407,6 +408,7 @@ class LiveContext:
     band: str | None = None
     current: str | None = None
     facing: str | None = None
+    between: bool = False
     named: dict[str, CheckResult] = field(default_factory=dict)
 
     @property
@@ -579,6 +581,8 @@ class LiveContext:
         fight = self.state.mode
         if fight is not None and all(isinstance(arg, str) for arg in args):
             named = [str(arg) for arg in args]
+            if not set(named) <= {*fight.combatants, *self.book.zones(fight.id)}:
+                raise ExprError("expr.unset", f"{func} was asked of someone who is not there.")
             if func == "distance":
                 return distance(self.book.zones(fight.id), fight, *named)
             if func == "engaged_with":
@@ -594,6 +598,18 @@ class LiveContext:
         """Evaluate an expression where it stands."""
         checked = self.book.expression(source, frame, expected)
         return evaluate(checked.tree, self, frame.names)
+
+    def each(self, source: str, frame: Frame) -> tuple[Decl, tuple[Value, ...]]:
+        """What a list holds, and what one of it is; a list with no value holds nothing."""
+        checked = self.book.expression(source, frame, None)
+        try:
+            over = evaluate(checked.tree, self, frame.names)
+        except ExprError as exc:
+            if exc.code != "expr.unset":
+                raise
+            over = ()
+        assert isinstance(over, tuple)
+        return self.book.item_decl(checked), over
 
     def holds(self, source: str | None, frame: Frame) -> bool:
         """Whether a condition holds; no condition holds, and an unset flag does not."""

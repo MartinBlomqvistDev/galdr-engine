@@ -32,7 +32,7 @@ def test_srd521_has_a_combat_mode_that_leaves_by_three_exits():
 
 
 @pytest.mark.parametrize(("file", "old", "new", "message"), [
-    (COMBAT, "    next: turn_start\n  turn_start:", "    next: turn_strat\n  turn_start:",
+    (COMBAT, "      - {else: turn_start}\n  turn_start:", "      - {else: turn_strat}\n  turn_start:",
      "the state 'turn_strat' does not exist."),
     (COMBAT, "menu: npc_actions", "menu: npc_action", "the menu 'npc_action' does not exist."),
     (COMBAT, "rule: roll_initiative", "rule: roll_initiatives",

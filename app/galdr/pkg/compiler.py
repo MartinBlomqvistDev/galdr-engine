@@ -944,8 +944,12 @@ class _Resolver:
         own = self.loaded.tactics.tables if self.loaded.tactics is not None else {}
         return {**(self.ruleset.tactics if self.ruleset is not None else {}), **own}
 
-    def tactics(self, blocks: dict[str, StatBlock]) -> dict[str, tuple[TacticTable, set[str]]]:
-        """The game's own tactics tables, each with the zones there are wherever it is used.
+    def tactics(self, blocks: dict[str, StatBlock]) -> dict[
+            str, tuple[TacticTable, set[str], list[EncounterFile]]]:
+        """The game's own tactics tables, each with where it is used.
+
+        With each go the zones there are in every encounter it is used in,
+        and those encounters.
 
         A weapon a table names has to be carried by someone who acts by it.
         """
@@ -954,7 +958,7 @@ class _Resolver:
         doc, cast = self.loaded.docs["content/tactics.yaml"], self.loaded.cast.members
         items = self.loaded.items.items if self.loaded.items is not None else {}
         every = {zone for _, one in self.loaded.encounters.values() for zone in one.zones or ()}
-        users: dict[str, list[tuple[StatBlock, set[str]]]] = {}
+        users: dict[str, list[tuple[StatBlock, EncounterFile]]] = {}
         for _, encounter in self.loaded.encounters.values():
             mode = self.ruleset.modes.get(encounter.mode)
             for one in encounter.combatants:
@@ -964,7 +968,7 @@ class _Resolver:
                 named = blocks[ref].tactics
                 for table in {named} if named is not None else {
                         state.choose.tactics for state in mode.states.values() if state.choose}:
-                    users.setdefault(table, []).append((blocks[ref], set(encounter.zones or ())))
+                    users.setdefault(table, []).append((blocks[ref], encounter))
         found = {}
         for table_id, table in self.loaded.tactics.tables.items():
             by = users.get(table_id, [])
@@ -976,7 +980,9 @@ class _Resolver:
                             doc, (table_id, "rows", index, "do", number, "item"),
                             "err.invalid_ref",
                             f"nobody who acts by {table_id} carries '{step.item}'."))
-            found[table_id] = (table, set.intersection(every, *(zones for _, zones in by)))
+            where = [one for _, one in by] or [one for _, one in self.loaded.encounters.values()]
+            found[table_id] = (table, every.intersection(*(one.zones or () for _, one in by)),
+                               where)
         return found
 
     def encounter(self, rel: str, encounter: EncounterFile,
@@ -1329,7 +1335,7 @@ class _Resolver:
         if items:
             content["items"] = {ident: _dump(item) for ident, item in items.items()}
         if tactics:
-            content["tactics"] = {ident: _dump(table) for ident, (table, _) in tactics.items()}
+            content["tactics"] = {ident: _dump(table) for ident, (table, *_) in tactics.items()}
         if loaded.rules is not None:
             content["rules"] = _dump(loaded.rules)
             self.unused(content)

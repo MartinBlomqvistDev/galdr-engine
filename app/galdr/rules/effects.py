@@ -371,7 +371,7 @@ def _apply(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     assert args is not None and fight is not None
     target = _actor(ctx, args.target, frame)
     of = _actor(ctx, args.of, frame) if args.of is not None else target
-    acting = fight.order[fight.turn] if fight.order else None
+    acting = fight.order[fight.turn] if fight.order and not ctx.between else None
     new = HeldCondition(
         id=args.condition, levels=args.levels, until=args.until,
         of=of if args.until is not None else "",
@@ -494,10 +494,8 @@ def _if(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
 def _for_each(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     args = effect.for_each
     assert args is not None
-    checked = ctx.book.expression(args.in_, frame, None)
-    items = evaluate(checked.tree, ctx, frame.names)
-    assert isinstance(items, tuple) and checked.type.of is not None
-    local = (args.as_, ctx.book.item_decl(checked))
+    decl, items = ctx.each(args.in_, frame)
+    local = (args.as_, decl)
     for item in items:
         run(args.do, ctx, frame.bind(local, item))
     return frame

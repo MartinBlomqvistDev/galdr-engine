@@ -16,7 +16,11 @@ states:
           do:
             - call: {rule: roll_initiative, with: {who: combatant}}
             - call: {rule: enter, with: {who: combatant}}
-    next: turn_start
+    # An encounter's clock can have felled someone as the first round began.
+    route:
+      - {when: "all(e in enemies: e.out)", exit: victory}
+      - {when: "all(p in party: p.out)", exit: defeat}
+      - {else: turn_start}
   turn_start:
     do:
       - call: {rule: refresh_turn, with: {who: current}}
@@ -37,7 +41,7 @@ states:
       menu: npc_actions
       tactics: default
       among: not target.out
-      while: current.can_act
+      while: "current.can_act and any(e in enemies: not e.out)"
     next: end_check
   end_check:
     route:
@@ -52,7 +56,7 @@ states:
     advance: turn
     route:
       - {when: mode.round > encounter.max_rounds, exit: timeout}
-      # An encounter's clock can have felled someone as the round began.
+      # The clock can have felled someone as this round began, too.
       - {when: "all(e in enemies: e.out)", exit: victory}
       - {when: "all(p in party: p.out)", exit: defeat}
       - {else: turn_start}

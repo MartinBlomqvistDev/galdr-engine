@@ -1028,7 +1028,8 @@ class RuleWalker(_Walker):
         """One step of a row in a tactics table."""
         ruleset = self.rules
         menu = [action for mode in ruleset.modes.values() for state in mode.states.values()
-                if state.choose is not None for action in ruleset.menus.get(state.choose.menu, ())]
+                if state.choose is not None for action in ruleset.menus.get(state.choose.menu, ())
+                if action not in ruleset.actions or ruleset.actions[action].expand is None]
         self.known(doc, (*path, "action"), "the action for someone no player plays", step.action,
                    menu)
         self.condition(doc, (*path, "when"), step.when, TURN, rolls=aimed)
@@ -1314,7 +1315,8 @@ def check_expressions(
     ruleset: Ruleset | None = None,
     encounters: dict[str, tuple[str, EncounterFile]] | None = None,
     items: Mapping[str, Item] | None = None,
-    tactics: Mapping[str, tuple[TacticTable, Collection[str]]] | None = None,
+    tactics: Mapping[str, tuple[TacticTable, Collection[str], Collection[EncounterFile]]]
+    | None = None,
 ) -> tuple[list[Site], list[PackageIssue]]:
     """Type-check every expression and template hole in a package.
 
@@ -1334,7 +1336,7 @@ def check_expressions(
         encounters: Its encounters by id, each with its file.
         items: Its items by id, whose actions read what a mode does.
         tactics: Its tactics tables by id, each with the zones there are
-            wherever someone acts by it.
+            wherever someone acts by it, and the encounters where someone does.
 
     Returns:
         Every checked expression with its place, one issue per expression
@@ -1374,10 +1376,10 @@ def check_expressions(
         fought.encounter(docs[rel], encounter)
         more_sites, more_issues = fought.found()
         sites, issues = [*sites, *more_sites], [*issues, *more_issues]
-    for table_id, (table, zones) in (tactics or {}).items():
+    for table_id, (table, zones, where) in (tactics or {}).items():
         assert ruleset is not None
-        read = RuleWalker(with_zones(mode_declarations(decls, ruleset, items or {}), zones), words,
-                          ruleset=ruleset)
+        read = RuleWalker(with_zones(with_combatants(
+            mode_declarations(decls, ruleset, items or {}), where), zones), words, ruleset=ruleset)
         read.tactics(docs["content/tactics.yaml"], {table_id: table})
         more_sites, more_issues = read.found()
         sites, issues = [*sites, *more_sites], [*issues, *more_issues]

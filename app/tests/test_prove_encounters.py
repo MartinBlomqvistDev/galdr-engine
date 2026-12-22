@@ -59,16 +59,16 @@ def _proof(found: Report, kind: str) -> tuple[str, str]:
 def test_the_walk_goes_on_from_every_exit_and_says_which_it_assumed(tmp_path):
     seen, found, played = _proved(_game(tmp_path, start=START, efter=EFTER, state=STATE), runs=5)
     assert played is not None and played.exits == {("strid", "timeout")}
-    # A defeat leads to the same state as a victory here, and of such turns the first is kept.
+    # A victory leads to the same state as a defeat here, and of such turns the first is kept.
     assert {edge.step.move.to for edge in seen.edges if edge.step.move.kind == "leave"} == {
-        "victory", "timeout"}
+        "defeat", "timeout"}
     assert [(one.begun, one.possible, one.assumed) for one in found.encounters] == [
-        (["kvall1/start"], ["timeout"], ["victory", "defeat"])]
+        (["kvall1/start"], ["timeout"], ["defeat", "victory"])]
     hits = played.encounters[0]
     assert hits.begun >= hits.exits["timeout"] > 0 == hits.exits["victory"] + hits.exits["defeat"]
     text = render(found)
     assert "strid: begun in kvall1/start; ended by timeout in random play, only assumed to end " \
-           "by victory, defeat" in text
+           "by defeat, victory" in text
     assert f"the encounter strid: begun {hits.begun} times, ended by timeout " in text
     assert "The walk did not play the encounters" in text
 
@@ -301,8 +301,8 @@ def test_the_sessions_own_dice_play_the_encounter_on_the_provers_table(tmp_path)
     assert put_up.position.state.mode.order == [] and not put_up.result.rolls
     menu = engine.menu(put_up.position, "ada")
     assert [str(move) for move in engine.moves(put_up.position.state, menu, "ada", "", [])] == [
-        "ada: the encounter strid ends by victory", "ada: the encounter strid ends by defeat",
-        "ada: the encounter strid ends by timeout", "ada: a line that means nothing here"]
+        "ada: the encounter strid ends by defeat", "ada: the encounter strid ends by timeout",
+        "ada: the encounter strid ends by victory", "ada: a line that means nothing here"]
 
 
 def test_a_playthrough_expects_the_rulesets_actions_only_in_a_game_with_encounters(tmp_path):

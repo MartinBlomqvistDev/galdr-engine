@@ -63,7 +63,7 @@ from operator import itemgetter
 
 from galdr.core.state import CombatantState, EncounterState, GameState
 from galdr.expr.dice_grammar import Dice
-from galdr.expr.evaluator import Value, evaluate
+from galdr.expr.evaluator import Value
 from galdr.expr.typecheck import INT
 from galdr.pkg.expressions import MODE, PARAM_TYPES, ROUND, RULE, SIDES, STATE, TURN, Param
 from galdr.pkg.schemas import (
@@ -326,10 +326,8 @@ def _choices(ctx: LiveContext, action: RuleAction | ItemAction | EncounterAction
     for slot_name, slot in action.slots.items():
         longer = []
         for held, frame in ways:
-            checked = ctx.book.expression(slot.from_, frame, None)
-            over = evaluate(checked.tree, ctx, frame.names)
-            assert isinstance(over, tuple)
-            local = Param(slot_name, ctx.book.item_decl(checked))
+            item_decl, over = ctx.each(slot.from_, frame)
+            local = Param(slot_name, item_decl)
             for value in dict.fromkeys(map(str, over)):
                 bound = frame.bind(local, value)
                 if ctx.holds(slot.where, bound):
@@ -355,20 +353,17 @@ def _by_table(ctx: LiveContext, how: ModeChoose) -> None:
 
     with _facing(ctx, actor):
         planned = plan(ctx, actor, table, how.among, possible())
-    if planned is None:
-        return
-    for step in planned.row.do:
-        if not ctx.holds(how.while_, Frame(MODE)):
-            return
-        with _facing(ctx, actor):
+        for step in planned.row.do if planned is not None else ():
+            if not ctx.holds(how.while_, Frame(MODE)):
+                return
             fit = fitting(ctx, actor, step, planned.frame, possible())
-        if fit:
-            _take(ctx, drawn(ctx, fit))
+            if fit:
+                _take(ctx, drawn(ctx, fit))
 
 
 @contextmanager
 def _facing(ctx: LiveContext, actor: str) -> Iterator[None]:
-    """Read ``enemies`` from an actor's side while its table is looked up."""
+    """Read ``enemies`` from an actor's side while it acts by its table."""
     ctx.facing = actor
     try:
         yield
@@ -416,13 +411,28 @@ def left_by_exit(ctx: LiveContext) -> bool:
 
 
 def _new_round(ctx: LiveContext, fight: EncounterState) -> bool:
-    """Run an encounter's clock as a round begins; whether that ended the encounter."""
+    """Run an encounter's clock as a round begins; whether that ended the encounter.
+
+    Its lines are said after the narrator has told what was done before it.
+    """
     ctx.output.rounds.append((fight.id, fight.round))
     clock = ctx.book.encounter(fight.id).clock
     if clock is None:
         return False
-    ctx.apply(clock.on_round_start, Frame(ROUND))
+    said = len(ctx.output.lines)
+    ctx.between = True
+    try:
+        ctx.apply(clock.on_round_start, Frame(ROUND))
+    finally:
+        ctx.between = False
+    _say_last(ctx, said)
     return left_by_exit(ctx)
+
+
+def _say_last(ctx: LiveContext, said: int) -> None:
+    """Move the lines said after the first ``said`` to those that close the turn."""
+    ctx.output.closing += ctx.output.lines[said:]
+    del ctx.output.lines[said:]
 
 
 def _play(ctx: LiveContext, name: str | None) -> None:
@@ -508,7 +518,7 @@ def leave(ctx: LiveContext, name: str) -> None:
     # Down first: a check here is one in the scene, with none of the fight's conditions.
     ctx.state.mode = None
     ctx.apply(way.do, Frame(STATE))
-    ctx.output.lines, ctx.output.closing = ctx.output.lines[:said], ctx.output.lines[said:]
+    _say_last(ctx, said)
     ctx.output.left = (fight.id, name)
     ctx.output.goto = way.goto
 
