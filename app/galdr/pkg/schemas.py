@@ -655,6 +655,24 @@ class Sources(StrictModel):
     )
 
 
+class Confirm(StrictModel):
+    """How a roll waits after it has been read back (decision 13)."""
+
+    mode: Literal["implicit", "explicit", "none"] = Field(
+        default="implicit",
+        description=(
+            "`implicit`: the die is rolled when nobody says anything, and the player who took the "
+            "action can stop it with \"wait\". `explicit`: the die is rolled when that player says "
+            "yes. `none`: it is rolled at once."
+        ),
+    )
+    window_ms: int = Field(
+        default=1200, ge=0,
+        description="How long the table is listened to before the die is rolled, in ms. A game "
+                    "played as text waits for a line instead.",
+    )
+
+
 class Announcer(StrictModel):
     """The voice that says what the rules decide, before the narrator tells it (decision 13)."""
 
@@ -671,6 +689,10 @@ class Announcer(StrictModel):
             "Whether a player hears how good the odds are before the die is rolled, in the "
             "ruleset's bands and never in numbers."
         ),
+    )
+    confirm: Confirm = Field(
+        default_factory=Confirm,
+        description="How a roll the player chose to make waits after it has been read back.",
     )
 
 
@@ -3218,11 +3240,24 @@ class StepExpect(StrictModel):
     )
 
 
+class WindowSaid(StrictModel):
+    """One line said while a roll waits."""
+
+    seat: int | None = Field(default=None, ge=1, description=(
+        "Who says it, from `seats`; the one who said the step's line when left out."
+    ))
+    say: Text = Field(description="The line.")
+
+
 class PlayStep(StrictModel):
     """One line at the table."""
 
     seat: int = Field(default=1, ge=1, description="Who says it, from `seats`.")
     say: Text = Field(description="The line.")
+    window: list[WindowSaid] = Field(default_factory=list, description=(
+        "What is said while a roll waits after its read-back, in order. The window closes when "
+        "nothing more is said."
+    ))
     force: ForcedDice | None = Field(
         default=None, description="The dice of the step; without it the seed decides.",
     )
@@ -3259,8 +3294,9 @@ class PlaythroughFile(StrictModel):
             raise ValueError(f"seats names the seats 1 to {self.players}, one line each")
         _unique(list(self.seats.values()), "the player character")
         for number, step in enumerate(self.steps, start=1):
-            if step.seat > self.players:
-                raise ValueError(f"step {number} is said by seat {step.seat} of {self.players}")
+            for seat in (step.seat, *(line.seat or step.seat for line in step.window)):
+                if seat > self.players:
+                    raise ValueError(f"step {number} is said by seat {seat} of {self.players}")
         return self
 
 

@@ -108,6 +108,8 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.menu_more": _NONE,
     "engine_lines.confirm": _slots("action"),
     "engine_lines.confirm_no": _NONE,
+    # Said once as the evening begins, in a game whose rolls wait after their read-back.
+    "engine_lines.roll_call_wait": _NONE,
     "engine_lines.which_addressee": _slots("names"),
     # Said when what a player asks for in an encounter is not possible now; the
     # reason is the ``reason_words`` a ruleset's or a device's action names.
@@ -116,6 +118,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.play_title": _slots("title", "seed"),
     "engine_lines.play_options": _slots("options"),
     "engine_lines.play_who": _slots("names"),
+    "engine_lines.play_window": _NONE,
     "engine_lines.play_action": _slots("label"),
     "engine_lines.play_no_action": _NONE,
     "engine_lines.play_check": _slots("ability", "tier"),

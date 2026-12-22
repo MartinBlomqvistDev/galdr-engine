@@ -54,7 +54,7 @@ from galdr.pkg.game import PackageGame, scene_view
 from galdr.pkg.schemas import Action, Check, CheckArgs, nested
 from galdr.prove import fights
 from galdr.prove.standing import Standing, asks
-from galdr.rules.announcer import Desk
+from galdr.rules.announcer import Desk, Waits
 from galdr.rules.checks import CheckResult, Roller, TierOdds, resolve_check, tier_odds
 from galdr.rules.context import Frame, LiveContext, Rolled
 from galdr.rules.effects import run
@@ -416,6 +416,9 @@ class ProofRules(PackageRules):
                 addressee: str | None = None, desk: Desk | None = None) -> Resolution:
         """Resolve an action, with its id on the contexts it uses."""
         self.action = action_id
+        # A turn that waits is played again, so nothing of the first attempt may count.
+        before = len(self.contexts)
+        chooser = dict(vars(self.chooser)) if self.chooser is not None else {}
         try:
             if self.assumes and state.mode is not None:
                 ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line,
@@ -424,6 +427,11 @@ class ProofRules(PackageRules):
                 return self._arrive(state, node_id, seat, ctx, dice)
             return super().resolve(state, node_id, action_id, line=line, seat=seat,
                                    addressee=addressee, desk=desk)
+        except Waits:
+            del self.contexts[before:]
+            if self.chooser is not None:
+                vars(self.chooser).update(chooser)
+            raise
         finally:
             self.action = ""
 
@@ -576,6 +584,7 @@ class ProofEngine(GaldrEngine):
         scenario = scene_view(package.compiled).scenario
         super().__init__(scenario, self.ai, self.ai, intent_llm=intent_llm, package=package,
                          **options)
+        self.waits = False  # the walks let every roll go
         self.rules: ProofRules = ProofRules(package.compiled, self.lang, package.scene_refs)
         self.entered: Callable[[GameState, str], None] | None = None
         self.said = Told()
@@ -620,7 +629,7 @@ class ProofEngine(GaldrEngine):
     def forget(self, session_id: str) -> None:
         """Drop a session that has been played to its end, and what the mock was asked."""
         for kept in (self.sessions, self._last_spoken, self._menu_shown, self._pending,
-                     self._seats, self._locks):
+                     self._windows, self._seats, self._locks):
             kept.pop(session_id, None)
         self.ai.requests.clear()
         self.ai.replies.clear()

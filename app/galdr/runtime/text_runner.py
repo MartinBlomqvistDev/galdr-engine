@@ -223,18 +223,32 @@ async def play(
             out.write(sentence + " ")
         out.write("\n")
 
+    announcer = game.package.compiled.game.announcer if game.package is not None else None
+    if announcer is not None and announcer.confirm.mode != "none":
+        out.write("[" + lang.text("engine_lines.roll_call_wait") + "]\n")
     separator = lang.pack.list_join.sep
+    queue: list[InputEvent] = []  # said while a roll waited, and played after it
     result = await engine.process_turn(state.session_id, InputEvent.start(), sink=sink)
     while not result.ended and not result.error:
-        if result.available_actions:
-            options = separator.join(a["label"] for a in result.available_actions)
-            out.write("  " + lang.text("engine_lines.play_options", options=options) + "\n")
-        line = await read_line()
-        if line is None or lang.is_phrase(line, "meta.quit"):
-            break
-        if not line.strip():
-            continue
-        event = parse_line(line)
+        queue += result.next
+        result.next = []
+        if queue and result.window is None:
+            event = queue.pop(0)
+        else:
+            if result.window is not None:
+                out.write("[" + lang.text("engine_lines.play_window") + "]\n")
+            elif result.available_actions:
+                options = separator.join(a["label"] for a in result.available_actions)
+                out.write("  " + lang.text("engine_lines.play_options", options=options) + "\n")
+            line = await read_line()
+            if line is None or lang.is_phrase(line, "meta.quit"):
+                break
+            if line.strip():
+                event = parse_line(line)
+            elif result.window is not None:
+                event = InputEvent.let_go()
+            else:
+                continue
         if names := engine.who_speaks(state, event):
             asked = lang.text("engine_lines.play_who",
                               names=lang.words.join(names, lang.words.or_))
@@ -242,7 +256,7 @@ async def play(
             continue
         result = await engine.process_turn(state.session_id, event, sink=sink)
         note = describe(result, lang)
-        if note:
+        if note and result.window is None:
             out.write(note + "\n")
     if result.error:
         out.write("[" + lang.text("engine_lines.play_error", code=result.error) + "]\n")

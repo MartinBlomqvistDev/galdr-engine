@@ -87,7 +87,7 @@ from galdr.pkg.schemas import (
     RuleAction,
     TurnOrder,
 )
-from galdr.rules.announcer import announce
+from galdr.rules.announcer import action_over, announce
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import beyond_healing, expire
 from galdr.rules.context import Frame, LiveContext, RuleBook
@@ -150,6 +150,7 @@ def begin(ctx: LiveContext, encounter_id: str) -> None:
         EffectError: Another encounter is being played, or the mode breaks off.
     """
     stand(ctx, encounter_id)
+    action_over(ctx)
     _play(ctx, START)
 
 
@@ -249,6 +250,7 @@ def act(ctx: LiveContext, action_id: str) -> CheckResult | None:
         raise EffectError(f"the action {action_id} is not on offer in this encounter")
     _, state = _standing(ctx)
     dice = _take(ctx, choice)
+    action_over(ctx)
     _play(ctx, None if left_by_exit(ctx) else _onward(ctx, state))
     return dice
 

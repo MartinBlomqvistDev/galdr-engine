@@ -20,6 +20,7 @@ engine_lines:
   menu_more: "Say more for more options."
   confirm: "{{ slot.action }}, is that right?"
   confirm_no: "Then we leave it."
+  roll_call_wait: "If I read back something you did not say, say wait before the die is rolled."
   which_addressee: "To whom, {{ slot.names }}?"
   # The answer when what a player asks for in a fight is not possible now; reason_words has the reason.
   illegal: "That can't be done right now: {{ slot.reason }}."
@@ -27,6 +28,7 @@ engine_lines:
   play_title: "{{ slot.title }} (seed {{ slot.seed }})"
   play_options: "options: {{ slot.options }}"
   play_who: "who says it? Start the line with a name and a colon: {{ slot.names }}"
+  play_window: "the roll waits, press Enter to roll"
   play_action: "action: {{ slot.label }}"
   play_no_action: "no action"
   play_check: "{{ slot.ability }} check: {{ slot.tier }}"

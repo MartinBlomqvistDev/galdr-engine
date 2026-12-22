@@ -45,6 +45,7 @@ from galdr.core.turn import (
     GuardEvent,
     InputEvent,
     InputKind,
+    Meant,
     NamedRoll,
     Segment,
     SegmentKind,
@@ -54,8 +55,10 @@ from galdr.core.turn import (
     TurnResolution,
     TurnResult,
     TurnUsage,
+    WindowLine,
     WrittenLine,
 )
+from galdr.core.window import Read, Waiting, hear
 from galdr.geo.geofence import GeoPoint, calculate_reverb, check_proximity
 from galdr.pkg.lang import Lang, load_lang, normalize_phrase
 from galdr.pkg.schemas import Matcher
@@ -81,9 +84,9 @@ from galdr.regi.guards import (
 from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
 from galdr.regi.tagstream import Piece, TagStream
 from galdr.rules.actors import hp_band
-from galdr.rules.announcer import Desk
+from galdr.rules.announcer import Desk, Waits
 from galdr.rules.checks import CheckResult, Roller, resolve_check
-from galdr.rules.context import TurnOutput
+from galdr.rules.context import SpokenLine, TurnOutput
 from galdr.rules.play import PackageRules
 from galdr.rules.rng import StreamRng
 from galdr.rules.rulesets import CLASSIC, load_ruleset
@@ -427,6 +430,10 @@ class GaldrEngine:
         self._menu_shown: dict[str, tuple[str, int]] = {}
         # The action each session waits for an answer about.
         self._pending: dict[str, _Pending] = {}
+        # The turn each session is in the middle of, while a roll in it waits for its player,
+        # and whether rolls wait at all: nobody can answer in a measurement or a walk.
+        self._windows: dict[str, Waiting] = {}
+        self.waits = True
         # Per session, in memory only: who each seat last talked to and who
         # last talked to the table (decision 32); a loaded session starts empty.
         self._seats: dict[str, Seats] = {}
@@ -521,7 +528,7 @@ class GaldrEngine:
             state.party = {actor: pc for actor, pc in state.party.items() if actor in actors}
         if self.rules is not None and (reason := lost(self.rules.book, state)):
             raise CheckpointError(f"the save stands in {reason}")
-        for memory in (self._pending, self._seats, self._last_spoken, self._shown,
+        for memory in (self._pending, self._windows, self._seats, self._last_spoken, self._shown,
                        self._menu_shown):
             memory.pop(state.session_id, None)
         self.sessions[state.session_id] = state
@@ -556,7 +563,8 @@ class GaldrEngine:
 
         The seat says who speaks: a button at the table, ``Name:`` in the text
         runner. An action's check and its effects need to know, and the engine
-        never guesses. A meta command that the engine answers needs no name.
+        never guesses. A meta command that the engine answers needs no name, nor does
+        what is said while a roll waits: it is then its player's.
 
         Args:
             state: The session.
@@ -565,7 +573,7 @@ class GaldrEngine:
         Returns:
             Their names, or an empty list when the input can be played as it is.
         """
-        if self.rules is None or len(state.party) < 2 \
+        if self.rules is None or len(state.party) < 2 or state.session_id in self._windows \
                 or self.rules.named(event.seat) is not None \
                 or self._meta_command(event) in ANSWERED_META:
             return []
@@ -712,8 +720,6 @@ class GaldrEngine:
             The changes in words, in order, the written lines, and those of
             the exit an encounter ended by.
         """
-        assert self.package is not None
-        voice = self.package.voice
         for kind, sentence in output.guards:
             result.guard_events.append(
                 GuardEvent(kind=kind, node_id=node_id, sentence=sentence, player_text=True)
@@ -726,15 +732,20 @@ class GaldrEngine:
             result.left.append(output.left)
         if output.shown is not None:
             self._shown[result.session_id] = output.shown
+        return ([self._describe(event) for event in output.events],
+                self._written(output.lines, node_id), self._written(output.closing, node_id))
+
+    def _written(self, lines: list[SpokenLine], node_id: str) -> list[WrittenLine]:
+        """The lines the effects said, each in the voice of who says it in a node."""
+        assert self.package is not None
         name = self.lang.text("announcer.name")
-        lines, closing = ([
+        return [
             WrittenLine(node_id=node_id, voice=self.package.announcer(node_id, name)
-                        if line.announced else voice(node_id, line.cast),
+                        if line.announced else self.package.voice(node_id, line.cast),
                         text=line.text, history=line.history, player_text=line.player_text,
                         announced=line.announced, last=line.last)
-            for line in said
-        ] for said in (output.lines, output.closing))
-        return [self._describe(event) for event in output.events], lines, closing
+            for line in lines
+        ]
 
     @property
     def listen_line(self) -> str:
@@ -775,6 +786,11 @@ class GaldrEngine:
         narration included, has finished. With a journal, every turn that ran
         is written to it as one line; a read is not.
 
+        In a game with an announcer the roll a player chose to make waits
+        when it has been read back (``TurnResult.window``). The next input is
+        then an answer to it (``galdr.core.window``), and the signal
+        ``window_closed`` says that nobody spoke.
+
         With a sink, each segment is handed to it as it comes: an authored
         segment with its text, a generated one with an iterator of guarded
         sentences that drives the narrator model as the sink reads it.
@@ -811,7 +827,7 @@ class GaldrEngine:
                 result = await self._run_turn(state, event, sink)
             result.usage.stt_seconds = clock.heard_seconds
             result.timing = clock.timing()
-            ran = result.resolution is not None or bool(result.path)
+            ran = result.resolution is not None or bool(result.path) or result.heard is not None
             if not result.error and ran:
                 await self._record(result, state, from_node)
             return result
@@ -945,6 +961,9 @@ class GaldrEngine:
         if event.kind != InputKind.SIGNAL and node.id in self.scenario.end_nodes:
             logger.info("Input after the end in %s ignored (session %s)", node.id, state.session_id)
             return Telling()
+        waiting = self._windows.get(state.session_id)
+        if waiting is not None and event.signal != Signal.START:
+            return self._in_window(state, node, waiting, event, result)
         if event.kind == InputKind.SIGNAL:
             if event.signal != Signal.START or state.started:
                 return Telling()
@@ -983,14 +1002,90 @@ class GaldrEngine:
         player_line = event.answer or self._player_line(state, event, node)
         player_index = len(state.dialog_history)
         state.record_dialog("player", player_line, node_id=node.id, seat=event.seat)
-        resolution, legs = await self._resolve_turn(state, node, event, result)
+        read = await self._read(state, node, event, result)
+        return self._play_on(state, node, Waiting(
+            event=event, read=read, player_line=player_line, player_index=player_index,
+            desk=Desk(declared=read.action.label if read.action is not None else "",
+                      confirm=self._confirm()),
+        ), result)
+
+    def _confirm(self) -> str:
+        """How a roll the player chose waits when it has been read back."""
+        announcer = self.package.compiled.game.announcer if self.package is not None else None
+        return announcer.confirm.mode if announcer is not None and self.waits else "none"
+
+    def _play_on(self, state: GameState, node: NarrativeNode, waiting: Waiting,
+                 result: TurnResult) -> Telling:
+        """Play a player's turn to its end, or to a roll that waits for its player."""
+        try:
+            resolution, legs = self._resolve_turn(state, node, waiting, result)
+        except Waits as asked:
+            return self._read_back(state, node, waiting, asked, result)
         mark("steps")
         result.resolution = resolution
+        result.next = waiting.later
         if resolution.asked:
             return Telling(said=[self._engine_segment(node, resolution.asked)])
         beats = _last_said(self._turn_beats(state, legs, resolution))
         self._hear_openings(state, beats)
-        return Telling(beats, player_line=player_line, player_index=player_index)
+        return Telling(beats, player_line=waiting.player_line, player_index=waiting.player_index)
+
+    def _read_back(self, state: GameState, node: NarrativeNode, waiting: Waiting, asked: Waits,
+                   result: TurnResult) -> Telling:
+        """Say what is about to be rolled, and keep the turn until its player has answered.
+
+        The session is as it was before the turn. What the turn has said
+        before the read-back is said once it goes on: until the roll is let
+        go none of it has happened.
+        """
+        read, new = waiting.read, asked.lines[asked.since:]
+        assert read.action is not None
+        waiting.desk.heard |= set(range(asked.since, len(asked.lines)))
+        waiting.roll = asked.roll.model_copy(update={"action": read.action.id})
+        waiting.lines = self._written(new, node.id)
+        self._windows[state.session_id] = waiting
+        result.resolution = TurnResolution(
+            action=read.action, method=read.method, confidence=read.confidence,
+            from_node=node.id, node_id=node.id, addressee_id=read.addressee or "",
+            asked=" ".join(line.text for line in new))
+        return Telling([_Beat(node=node, kind="lines", lines=waiting.lines)])
+
+    def _in_window(self, state: GameState, node: NarrativeNode, waiting: Waiting,
+                   event: InputEvent, result: TurnResult) -> Telling:
+        """Take what is said while a roll waits, by what it means (``galdr.core.window``).
+
+        None of it is a turn, and none of it enters the dialog history. The
+        turn that is played on, or stopped, is the one that asked for the roll.
+        """
+        assert waiting.roll is not None
+        meta = self._meta_command(event)
+        by = self._seat_key(state, event.seat) if event.seat.strip() else waiting.roll.by
+        meant = event.meant or hear(self.lang, waiting.roll, event, own=by == waiting.roll.by,
+                                    command=meta in (*ANSWERED_META, "meta.numbers"))
+        result.heard = WindowLine(meant=meant, text=event.text, seat=event.seat, roll=waiting.roll)
+        match meant:
+            case Meant.LATER:
+                waiting.later.append(event)
+                return Telling()
+            case Meant.NOTHING:
+                return Telling()
+            case Meant.AGAIN:
+                return Telling([_Beat(node=node, kind="lines", lines=waiting.lines)])
+            case Meant.COMMAND:
+                if meta == "meta.numbers":
+                    return Telling(said=[self._numbers(state, node)], remember=False)
+                return Telling(said=self._meta_answer(state, node, meta, event.seat)
+                               if meta is not None else [], remember=False)
+            case Meant.NEXT:
+                waiting.later.append(event)
+        del self._windows[state.session_id]
+        result.event = waiting.event
+        if meant == Meant.STOP:
+            assert waiting.read.action is not None
+            waiting.read = Read(method="wait", stopped=waiting.read.action.id)
+        else:
+            waiting.desk.let_go += 1
+        return self._play_on(state, node, waiting, result)
 
     async def _tell(self, state: GameState, telling: Telling, result: TurnResult,
                     sink: SegmentSink | None) -> None:
@@ -1212,6 +1307,8 @@ class GaldrEngine:
                 for a in self.available_actions(state, node, result.event.seat)
             ]
         result.effects = [e for e in result.effects if e]
+        waiting = self._windows.get(state.session_id)
+        result.window = waiting.roll if waiting is not None else None
         if remember and result.segments:
             self._last_spoken[state.session_id] = list(result.segments)
         result.usage.tts_characters = sum(len(s.text) for s in result.segments)
@@ -1236,6 +1333,7 @@ class GaldrEngine:
           matched, also in a node with opening text. Input that matched
           nothing follows the node's ``unmatched_input``: a generated reply,
           the scenario's listen line, or silence.
+          A roll the player stopped in an encounter gives the listen line.
         - A turn that enters nodes tells each of them but the ones a trigger
           moved the session on from, of which only the written lines are
           said. A node with opening text reads it on the first visit. When
@@ -1266,6 +1364,9 @@ class GaldrEngine:
         said_here += self._fight_beats(here)
         if not entered:
             answer = "" if resolution.action is not None else self._unmatched_input(here.node)
+            # In an encounter a stopped roll leaves the turn and the action to the player.
+            if resolution.stopped and state.mode is not None:
+                answer = "listen"
             if answer != "silence":
                 kind = "listen" if answer == "listen" else "reply"
                 beats.append(_Beat(node=here.node, kind=kind))
@@ -2196,56 +2297,32 @@ class GaldrEngine:
         )
         return "\n".join(filter(None, [geo_context, ambient]))
 
-    async def _resolve_turn(
-        self,
-        state: GameState,
-        node: NarrativeNode,
-        event: InputEvent,
-        result: TurnResult,
-    ) -> tuple[TurnResolution, list[_Leg]]:
-        """Steps 2 to 4: match the input, apply the mechanics, move between nodes.
-
-        The turn counts once in ``player_turns`` and in ``turns_in_node``,
-        which starts again from 0 when the turn enters another node. A turn
-        that begins in an encounter is not counted in ``turns_in_node``.
-
-        The target node's entry conditions are checked before the action's
-        consequences are applied. When they refuse the player, the turn stays
-        in the node, the branch's consequences are not applied, and the
-        blocked transition is logged and reported. The roll and the stat
-        weights still count: the player made the choice.
+    async def _read(self, state: GameState, node: NarrativeNode, event: InputEvent,
+                    result: TurnResult) -> Read:
+        """Step 2: what the input asks for.
 
         A ``choose`` input takes the available action with its id and skips
         matching; a ``say`` input goes through ``_match_action`` unless its
         ``match_input`` is False, which resolves it to no action. In an
-        encounter either can name something that is not possible now, such as
-        a blow at someone out of reach. The engine then says why, and the
-        turn is not spent.
+        encounter either can name something that is not possible now.
 
         Args:
-            state: The session state; it is changed in place.
+            state: The session state.
             node: The node the turn starts in.
             event: A ``say`` or ``choose`` input.
-            result: The turn result. Step latencies ``intent_match``,
-                ``mechanics`` and ``transition`` are added, and so are the
-                consequences, the entered node with its ``on_enter`` effects
-                and a blocked target.
+            result: The turn result; the step latency ``intent_match`` is added.
 
         Returns:
-            What the turn decided, and where it went, the node it started in
-            first.
+            What it was read as.
         """
-        step_times = result.step_latencies
-        in_encounter = state.mode is not None
-        begun_by = state.mode.fired if state.mode is not None else None
-        # Step 2: Intent matching
         t0 = time.perf_counter()
         addressee = self._addressee(state, node, event)
-        barred = self.rules.barred(state, node.id, event.seat) if self.rules is not None else {}
         confidence: float | None = None
         declined = ""
         walk_to = ""
         if event.kind == InputKind.CHOOSE:
+            barred = self.rules.barred(state, node.id, event.seat) \
+                if self.rules is not None else {}
             matched_action = next(
                 (a for a in (*self.available_actions(state, node, event.seat),
                              *(action for action, _ in barred.values()))
@@ -2263,10 +2340,58 @@ class GaldrEngine:
             matched_action, method, confidence, declined = await self._match_action(
                 event.text, node, state, result
             )
-        step_times["intent_match"] = (time.perf_counter() - t0) * 1000
+        result.step_latencies["intent_match"] = (time.perf_counter() - t0) * 1000
         if (self.rules is not None and matched_action is not None
                 and self._for_someone_else(state, node, event, matched_action)):
             matched_action, method, confidence = None, "none", None
+        return Read(action=matched_action, method=method, confidence=confidence,
+                    declined=declined, walk_to=walk_to, addressee=addressee)
+
+    def _resolve_turn(
+        self,
+        state: GameState,
+        node: NarrativeNode,
+        waiting: Waiting,
+        result: TurnResult,
+    ) -> tuple[TurnResolution, list[_Leg]]:
+        """Steps 3 and 4: apply the mechanics of what was asked for, move between nodes.
+
+        The turn counts once in ``player_turns`` and in ``turns_in_node``,
+        which starts again from 0 when the turn enters another node. A turn
+        that begins in an encounter is not counted in ``turns_in_node``.
+
+        The target node's entry conditions are checked before the action's
+        consequences are applied. When they refuse the player, the turn stays
+        in the node, the branch's consequences are not applied, and the
+        blocked transition is logged and reported. The roll and the stat
+        weights still count: the player made the choice.
+
+        In an encounter the input can name something that is not possible
+        now, such as a blow at someone out of reach. The engine then says
+        why, and the turn is not spent.
+
+        Args:
+            state: The session state; it is changed in place.
+            node: The node the turn starts in.
+            waiting: The turn: its input, what that was read as, and what
+                the table has heard of it so far.
+            result: The turn result. Step latencies ``mechanics`` and
+                ``transition`` are added, and so are the
+                consequences, the entered node with its ``on_enter`` effects
+                and a blocked target.
+
+        Returns:
+            What the turn decided, and where it went, the node it started in
+            first.
+
+        Raises:
+            Waits: A roll waits for its player; nothing has happened yet.
+        """
+        step_times = result.step_latencies
+        event, read, heard = waiting.event, waiting.read, waiting.desk.heard
+        matched_action, walk_to, addressee = read.action, read.walk_to, read.addressee
+        in_encounter = state.mode is not None
+        begun_by = state.mode.fired if state.mode is not None else None
 
         # Step 3: Mechanics
         t0 = time.perf_counter()
@@ -2280,21 +2405,26 @@ class GaldrEngine:
         kept: list[str] = []
         facts: list[str] = []
         dead: list[bool] = []
+        told: list[str] = []  # by the announcer, before a roll that waited
 
         if matched_action and self.rules is not None:
+            barred = self.rules.barred(state, node.id, event.seat)
             asked, addressee = self._ask_first(state, node, event, matched_action, addressee)
             if not asked and matched_action.id in barred:
                 asked = barred[matched_action.id][1]
             if asked:
                 return TurnResolution(
-                    action=matched_action, method=method, confidence=confidence,
+                    action=matched_action, method=read.method, confidence=read.confidence,
                     from_node=node.id, node_id=node.id, asked=asked,
                     addressee_id=addressee or "",
                 ), []
             resolved = self.rules.resolve(
                 state, node.id, matched_action.id, line=event.text, seat=event.seat,
-                addressee=addressee, desk=Desk(declared=matched_action.label),
+                addressee=addressee, desk=waiting.desk,
             )
+            said = resolved.output.lines
+            told = [said[place].announced for place in sorted(heard)]
+            resolved.output.lines = [line for place, line in enumerate(said) if place not in heard]
             dice_result = resolved.dice
             next_node_id = resolved.node_id
             blocked = resolved.blocked
@@ -2374,9 +2504,9 @@ class GaldrEngine:
 
         return TurnResolution(
             action=matched_action,
-            method=method,
-            confidence=confidence,
-            declined=declined,
+            method=read.method,
+            confidence=read.confidence,
+            declined=read.declined,
             dice=dice_result,
             facts=facts,
             trigger_facts=[fact for leg in legs for fact in leg.facts],
@@ -2391,22 +2521,25 @@ class GaldrEngine:
             if self.rules is not None and addressee is not None else "",
             addressee_id=addressee or "",
             walk_to=walk_to,
+            stopped=read.stopped,
             ruled_out=self._ruled_out(
-                [*action_lines, *closing, *(line for leg in legs
+                told, [*action_lines, *closing, *(line for leg in legs
                                             for line in (*leg.lines, *leg.closing))], dead),
         ), legs
 
-    def _ruled_out(self, lines: list[WrittenLine], dead: list[bool]) -> list[str]:
+    def _ruled_out(self, told: list[str], lines: list[WrittenLine],
+                   dead: list[bool]) -> list[str]:
         """What the narrator would contradict the announcer with (``guards.contradiction``).
 
         Args:
-            lines: Everything the turn's rules said.
+            told: The keys of what the announcer said before a roll that waited.
+            lines: Everything the turn's rules said after that.
             dead: Whether anybody was dead, after each part of the turn that
                 was played in an encounter.
         """
         if self.package is None or self.package.compiled.game.announcer is None:
             return []
-        said = {line.announced for line in lines}
+        said = {*told, *(line.announced for line in lines)}
         missed = bool(said & _FAILED) and not said & _SUCCEEDED
         return [*(["hit"] if missed else []), *(["death"] if dead and not any(dead) else [])]
 

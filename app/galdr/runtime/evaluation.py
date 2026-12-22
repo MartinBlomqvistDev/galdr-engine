@@ -611,6 +611,7 @@ async def evaluate_profile(
             loaded.scenario, services.narrate, services.tts, intent_llm=services.intent,
             package=loaded.package, **services.engine_options(),
         )
+        engine.waits = False  # nobody is there to let a roll go
         check_items(engine, intent, turns)
         result.intent = await _intent_rows(engine, profile, intent, seed)
         result.narration = await _turn_rows(engine, profile, turns, seed)

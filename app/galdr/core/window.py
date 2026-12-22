@@ -1,0 +1,122 @@
+"""The window before a roll: what is said between the read-back and the die (decision 13).
+
+In a game with an announcer, a roll that somebody at the table chose to make
+is read back first, and no die is drawn before the window that follows has
+closed. Until then nothing has happened in the game: the turn is taken back
+to where it began and played again when the roll is let go
+(``galdr.rules.announcer.Waits``).
+
+What a line in the window means is read here, before the engine's own
+commands and the matcher:
+
+- From the player whose roll it is, "wait" anywhere in the line, or a no at
+  the start of it, stops the roll. The action is not taken, but the line that
+  asked for it stays said. Only the first roll of what the player said can be
+  stopped, and only while no die has been drawn in the turn.
+- "One more time" has the action read back again. A question the engine
+  answers itself is answered, and the roll goes on waiting.
+- Nothing said, or a yes, lets the roll go. So does any other line, which is
+  then played as the next one.
+- From anybody else nothing stops or closes the window. What they say is
+  played after the roll.
+
+With ``announcer.confirm.mode`` set to ``explicit`` the roll goes only on a
+yes, and anything else has the action read back again.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from galdr.core.nodes import NodeAction
+from galdr.core.turn import InputEvent, InputKind, Meant, RollWindow, WrittenLine
+from galdr.pkg.lang import Lang, normalize_phrase
+from galdr.rules.announcer import Desk
+
+__all__ = ["Read", "Waiting", "hear"]
+
+
+@dataclass(frozen=True)
+class Read:
+    """What a line was read as, before anything of it happens.
+
+    Attributes:
+        action: The action, or None for a line that takes none.
+        method: How it was found (``TurnResolution.method``).
+        confidence: The intent model's confidence, when it decided and gave one.
+        declined: The action the intent model named below the confidence floor.
+        walk_to: The node the line walks the group to.
+        addressee: The cast member it talks to.
+        stopped: The action whose roll the player stopped.
+    """
+
+    action: NodeAction | None = None
+    method: str = "none"
+    confidence: float | None = None
+    declined: str = ""
+    walk_to: str = ""
+    addressee: str | None = None
+    stopped: str = ""
+
+
+@dataclass
+class Waiting:
+    """A player's turn, from the line to the end of its rolls.
+
+    Attributes:
+        event: The line or the choice.
+        read: What it was read as.
+        player_line: The line as the dialog history has it.
+        player_index: Where it stands there.
+        desk: What the announcer has said of the turn, and what its rolls were let go with.
+        roll: The roll that waits, while one does.
+        lines: The read-back of that roll.
+        later: What others said while it waited, and the line that let it go
+            without answering it.
+    """
+
+    event: InputEvent
+    read: Read
+    player_line: str
+    player_index: int
+    desk: Desk
+    roll: RollWindow | None = None
+    lines: list[WrittenLine] = field(default_factory=list)
+    later: list[InputEvent] = field(default_factory=list)
+
+
+def hear(lang: Lang, roll: RollWindow, event: InputEvent, *, own: bool, command: bool) -> Meant:
+    """What an input means while a roll waits.
+
+    Args:
+        lang: The game's language package.
+        roll: The roll.
+        event: The input.
+        own: It comes from the player whose roll it is.
+        command: It is one of the engine's own commands, which it answers itself.
+
+    Returns:
+        What to do with it.
+    """
+    said = event.text if event.kind == InputKind.SAY else ""
+    if event.kind == InputKind.SIGNAL or (event.kind == InputKind.SAY and not said.strip()):
+        return Meant.NOTHING if roll.mode == "explicit" and roll.stoppable else Meant.GO
+    stops = _stops(lang, said)
+    if not own:
+        return Meant.NOTHING if stops else Meant.LATER
+    if stops:
+        return Meant.STOP if roll.stoppable else Meant.GO
+    if lang.is_phrase(said, "meta.again") or lang.is_phrase(said, "meta.repeat"):
+        return Meant.AGAIN
+    if command:
+        return Meant.COMMAND
+    if said and lang.is_yes(said):
+        return Meant.GO
+    return Meant.AGAIN if roll.mode == "explicit" and roll.stoppable else Meant.NEXT
+
+
+def _stops(lang: Lang, line: str) -> bool:
+    """Whether a line says "wait" anywhere, or begins with a no."""
+    said = f" {normalize_phrase(line)} "
+    return any(f" {normalize_phrase(phrase)} " in said for phrase in lang.phrases("meta.retract")) \
+        or any(said.startswith(f" {normalize_phrase(word)} ") for word in lang.pack.no_words)

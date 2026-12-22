@@ -345,6 +345,7 @@ class _Session:
         self.records: list[TurnRecord] = []
         self.failure: Failure | None = None
         self.state: GameState | None = None
+        engine.waits = True  # as at the table, so its journal is replayed as one played there
         engine.entered = lambda state, node: self._hold(state)
         engine.fresh(None)
         start = engine.scenario.start_node
@@ -358,6 +359,7 @@ class _Session:
 
     def close(self) -> None:
         """Let the engine drop the session."""
+        self.engine.waits = False
         if self.state is not None:
             self.engine.forget(self.state.session_id)
 
@@ -475,12 +477,15 @@ class _Runner:
             if before is None:  # what is done in an encounter is none of the scene's actions
                 self._count(result)
             elif result is not None and result.resolution is not None \
-                    and result.resolution.action is not None:
+                    and result.resolution.action is not None and result.window is None:
                 name = result.resolution.action.id.partition("/")[0]
                 if name in self.encounters[before.id].actions:
                     self.encounters[before.id].actions[name] += 1
             if session.failure is not None or session.ended or turns >= self.turns:
                 break
+            if result is not None and result.window is not None:
+                event = InputEvent.let_go()
+                continue
             event = self._next(session, event.seat, persona, past, luck)
             turns += 1
         self.entered.update(visited)

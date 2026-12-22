@@ -40,6 +40,7 @@ The voice that says what the rules decide, before the narrator tells it (decisio
 | --- | --- | --- | --- |
 | `numbers_aloud` | `never` or `on_request` or `always` | `on_request` | When a player's roll is said in numbers: never, when a player asks for it, or with every roll. The narrator never has them. |
 | `odds` | `before_roll` or `never` | `before_roll` | Whether a player hears how good the odds are before the die is rolled, in the ruleset's bands and never in numbers. |
+| `confirm` | [Confirm] | see the model | How a roll the player chose to make waits after it has been read back. |
 
 ### Budget
 
@@ -61,6 +62,15 @@ The hour of the local clock each daylight phase begins at, without a position.
 | `afternoon` | whole number | `15` | Afternoon begins at this hour. |
 | `dusk` | whole number | `18` | Dusk begins at this hour. |
 | `night` | whole number | `21` | Night begins at this hour. |
+
+### Confirm
+
+How a roll waits after it has been read back (decision 13).
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `mode` | `implicit` or `explicit` or `none` | `implicit` | `implicit`: the die is rolled when nobody says anything, and the player who took the action can stop it with "wait". `explicit`: the die is rolled when that player says yes. `none`: it is rolled at once. |
+| `window_ms` | whole number | `1200` | How long the table is listened to before the die is rolled, in ms. A game played as text waits for a line instead. |
 
 ### DaylightPhases
 
@@ -1240,6 +1250,7 @@ One line at the table.
 | --- | --- | --- | --- |
 | `seat` | whole number | `1` | Who says it, from `seats`. |
 | `say` | text | required | The line. |
+| `window` | list of [WindowSaid] | empty | What is said while a roll waits after its read-back, in order. The window closes when nothing more is said. |
 | `force` | [ForcedDice] | none | The dice of the step; without it the seed decides. |
 | `mock_reply` | text | none | What the mock narrator answers, before the guards. |
 | `expect` | [StepExpect] | see the model | What the step gives. |
@@ -1263,6 +1274,15 @@ What a step gives. A field left out is not checked.
 | `lines` | list of [ExpectedLine] | empty | Written lines said in the step, in this order. |
 | `ended` | true or false | none | The step ends the evening. No step may follow it. |
 | `generated_segments_contain_no_digits` | true or false | none | No sentence the narrator made holds a digit. |
+
+### WindowSaid
+
+One line said while a roll waits.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `seat` | whole number | none | Who says it, from `seats`; the one who said the step's line when left out. |
+| `say` | text | required | The line. |
 
 ## `lang/<locale>.yaml` in a game
 

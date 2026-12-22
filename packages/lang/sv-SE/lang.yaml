@@ -20,6 +20,7 @@ engine_lines:
   menu_more: "Säg fler för fler val."
   confirm: "{{ slot.action }}, stämmer det?"
   confirm_no: "Då låter vi bli."
+  roll_call_wait: "Läser jag upp något ni inte sa, säg vänta innan tärningen slås."
   which_addressee: "Till vem, {{ slot.names }}?"
   # Svaret när det en spelare vill göra i en strid inte går just nu; skälet står under reason_words.
   illegal: "Det går inte just nu: {{ slot.reason }}."
@@ -27,6 +28,7 @@ engine_lines:
   play_title: "{{ slot.title }} (frö {{ slot.seed }})"
   play_options: "val: {{ slot.options }}"
   play_who: "vem säger det? Börja raden med namn och kolon: {{ slot.names }}"
+  play_window: "slaget väntar, tryck Enter för att slå"
   play_action: "handling: {{ slot.label }}"
   play_no_action: "ingen handling"
   play_check: "slag för {{ slot.ability }}: {{ slot.tier }}"

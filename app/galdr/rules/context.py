@@ -706,13 +706,18 @@ class LiveContext:
         """The value of a declared variable, or ``UNSET``."""
         return self.book.store.read(self.state, name, self.speaker)
 
+    def port(self) -> Rng:
+        """Where the turn's dice come from, counted when an announcer reads its rolls back."""
+        port = self.book.dice(self.state, self.book.compiled.game.dice)
+        return announcer.Counted(port, self.desk) if self.desk is not None else port
+
     def roll(self, dice: Dice, key: str) -> tuple[int, list[int]]:
         """Roll dice through the game's random number port; ``key`` names the purpose.
 
         The port keys a draw by its index in the session; the name is for
         the journal.
         """
-        rng = self.book.dice(self.state, self.book.compiled.game.dice)
+        rng = self.port()
         faces = [rng.draw(dice.sides) for _ in range(dice.count)]
         self.output.rolls.append(Rolled(key, dice.sides, tuple(faces)))
         return dice.total(faces), faces
@@ -732,8 +737,8 @@ class LiveContext:
         roller, terms = self.terms(args, frame)
         assert args.ability is not None
         self.read_back(args, roller, terms)
-        result = resolve_check(self.book.ruleset, args.use, args.ability, [roller],
-                               self.book.dice(self.state, self.book.compiled.game.dice), **terms)
+        result = resolve_check(self.book.ruleset, args.use, args.ability, [roller], self.port(),
+                               **terms)
         self.output.checks.append(result)
         self.verdict(result)
         return result
@@ -776,10 +781,10 @@ class LiveContext:
             "options": book.options,
         }
         announcer.read_back(self, args.use, ability, by, roller, target=aimed,
-                            weapon=str(held) if held is not None else None, **terms)
+                            weapon=str(held) if held is not None else None, name=args.name,
+                            **terms)
         result = resolve_check(
-            book.ruleset, args.use, ability, [roller],
-            self.book.dice(self.state, book.compiled.game.dice), crits=total.crits, **terms)
+            book.ruleset, args.use, ability, [roller], self.port(), crits=total.crits, **terms)
         announcer.show_dice(self, by, result)
         self.output.checks.append(result)
         self.output.rolls.append(Rolled(args.name, book.ruleset.checks.die, tuple(result.faces)))

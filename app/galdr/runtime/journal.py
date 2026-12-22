@@ -5,7 +5,9 @@ seat, the input, the matched action and how it was found, every die face,
 the tier, the effects, the nodes from and to, the guard events and the
 spoken segments. A question the engine asked before an action ran has a
 record of its own, and so has the answer, a no among them, and so has a
-choice in an encounter that was not possible when it was made. Player lines are
+choice in an encounter that was not possible when it was made. When a roll waits for
+its player, the read-back and everything said until the die is drawn have records
+too, each line with what it meant, so a replay needs no clock. Player lines are
 kept in full (decision 20), so journals belong outside the repository and
 must be masked before anything from them is published.
 
@@ -37,7 +39,9 @@ from galdr.core.turn import (
     GuardEvent,
     InputEvent,
     InputKind,
+    Meant,
     NamedRoll,
+    RollWindow,
     TurnResult,
     TurnTiming,
     TurnUsage,
@@ -118,6 +122,10 @@ class TurnRecord(BaseModel):
             not run in this turn.
         stopped: The action a no stopped.
         walk_to: The node the line walked the group to.
+        window: The roll that waited after the turn.
+        waited: The roll that waited as the line was said, which ``meant`` is about.
+        meant: What a line said while a roll waited was read as, such as
+            ``stop``; None for every other input.
         confidence: The intent model's confidence, when it decided and gave one.
         declined: The action the intent model named below the confidence
             floor, which the turn did not take; empty otherwise.
@@ -162,6 +170,9 @@ class TurnRecord(BaseModel):
     asked: str = ""
     stopped: str = ""
     walk_to: str = ""
+    window: RollWindow | None = None
+    waited: RollWindow | None = None
+    meant: Meant | None = None
     confidence: float | None = None
     declined: str = ""
     draws: list[JournalDraw] = Field(default_factory=list)
@@ -196,7 +207,10 @@ def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRec
     Returns:
         The record.
     """
-    event = result.event
+    event, heard = result.event, result.heard
+    if heard is not None:  # the record is of what was said while the roll waited
+        event = InputEvent.say(heard.text).model_copy(update={"seat": heard.seat}) \
+            if heard.text else InputEvent.close_window().model_copy(update={"seat": heard.seat})
     resolution = result.resolution
     fight = state.mode
     draws: list[JournalDraw] = []
@@ -228,6 +242,9 @@ def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRec
         asked=resolution.asked if resolution else "",
         stopped=resolution.stopped if resolution else "",
         walk_to=resolution.walk_to if resolution else "",
+        window=result.window,
+        waited=heard.roll if heard is not None else None,
+        meant=heard.meant if heard is not None else None,
         confidence=resolution.confidence if resolution else None,
         declined=resolution.declined if resolution else "",
         draws=draws,
@@ -339,8 +356,12 @@ def replay_event(record: TurnRecord) -> InputEvent:
     A resolved action is chosen by id, and a line that matched nothing is
     said again without matching, with the walk or the no it was read as, so
     the replay depends on no intent model: a journal recorded with one
-    replays on an engine that has none.
+    replays on an engine that has none. What was said while a roll waited
+    means again what it meant.
     """
+    if record.meant is not None:
+        return InputEvent.say(record.text).model_copy(
+            update={"seat": record.seat, "meant": record.meant})
     if record.kind == InputKind.SIGNAL.value:
         return InputEvent.start()
     if record.matched:
@@ -371,10 +392,10 @@ def compare_turns(number: int, record: TurnRecord, again: TurnRecord) -> None:
 
     Raises:
         ReplayMismatch: The die faces, effects, nodes, encounter, matched
-            action or stopped action differ.
+            action, stopped action or the roll that waits differ.
     """
     for field in ("matched", "draws", "rolls", "effects", "from_node", "to_node", "path",
-                  "blocked", "encounter", "left", "stopped"):
+                  "blocked", "encounter", "left", "stopped", "window"):
         if field == "rolls" and record.rolls is None:
             continue
         if getattr(again, field) != getattr(record, field):

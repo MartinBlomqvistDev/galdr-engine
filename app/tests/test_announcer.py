@@ -21,7 +21,8 @@ from tests.test_combat import FACES, _path
 from tests.test_encounters import _force
 from tests.test_tactics import SWORD, _tabled
 
-ANNOUNCER = "announcer: {}\n"
+# These rolls are let go at once; tests/test_window.py has those that wait.
+ANNOUNCER = "announcer: {confirm: {mode: none}}\n"
 
 
 def _aloud(path: Path, line: str = ANNOUNCER) -> Path:
@@ -115,7 +116,7 @@ def test_the_odds_are_what_the_faces_give(advantage, disadvantage):
 
 
 def test_the_odds_can_be_kept_from_the_table(tmp_path):
-    table, _ = _fight(_aloud(_path(tmp_path), "announcer: {odds: never}\n"), [3])
+    table, _ = _fight(_aloud(_path(tmp_path), "announcer: {odds: never, confirm: {mode: none}}\n"), [3])
     assert table.choose("attack/varja/vakt", seat="Ada").announced == [
         "readback", "attack_missed", "turn"]
 
@@ -176,11 +177,11 @@ def test_the_dice_are_said_in_numbers_when_somebody_asks_and_never_to_the_narrat
 
 
 def test_a_game_can_say_every_roll_in_numbers_or_none(tmp_path):
-    table, _ = _fight(_aloud(_path(tmp_path), "announcer: {numbers_aloud: always}\n"), [17, 3])
+    table, _ = _fight(_aloud(_path(tmp_path), "announcer: {numbers_aloud: always, confirm: {mode: none}}\n"), [17, 3])
     hit = table.choose("attack/varja/vakt", seat="Ada")
     assert _said(hit)[1:4] == ["Jämna odds.", "Tärningen visade 17. Totalt blev det 21.", "Träff."]
     assert "17" not in _heard_by_the_narrator(table)
-    path = _aloud(_path(tmp_path / "tyst"), "announcer: {numbers_aloud: never}\n")
+    path = _aloud(_path(tmp_path / "tyst"), "announcer: {numbers_aloud: never, confirm: {mode: none}}\n")
     table, _ = _fight(path, [17, 3])
     table.choose("attack/varja/vakt", seat="Ada")
     assert _said(table.say("vad slog jag", seat="Bo")) == [
@@ -221,9 +222,9 @@ override:
 
 
 def _hall(tmp_path: Path, call: str = "{key: rop, slots: {vem: speaker}}", *,
-          words: str = WORDS) -> Path:
+          words: str = WORDS, line: str = ANNOUNCER) -> Path:
     path = package(tmp_path, {"start": SCENE.replace("ROP", call)}, players=("Ada", "Bo"),
-                   game=f"\n{ANNOUNCER}")
+                   game=f"\n{line}")
     (path / "lang").mkdir(exist_ok=True)
     (path / "lang" / "sv-SE.yaml").write_text(words, encoding="utf-8")
     return path

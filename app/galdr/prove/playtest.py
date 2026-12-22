@@ -3,8 +3,10 @@
 - **Playthroughs** (``tests/playthroughs/``) are played line by line through
   ``process_turn`` with the mock narrator and the word matcher. A step can
   force the tier of its first check or every face the turn rolls; the rest of
-  the dice come from the playthrough's seed. Every step is checked, also after
-  one that went wrong.
+  the dice come from the playthrough's seed. When a roll waits after its
+  read-back, the step's ``window`` lines are said, and then the roll is let
+  go; what the lines leave to be played is played in the same step. Every step
+  is checked, also after one that went wrong.
 - **Lines** (``tests/intents.yaml``) are read as play reads them and not
   told: each on a session of its own that stands in the line's scene, with
   the variables the case names, through ``resolve_input``. So a meta phrase, a
@@ -30,7 +32,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from galdr.core.state import GameState
-from galdr.core.turn import InputEvent, SegmentSource, TurnResult
+from galdr.core.turn import GuardEvent, InputEvent, Segment, SegmentSource, TurnResult
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.game import PackageGame
 from galdr.pkg.proofs import NO_ACTION, literal_value, seat_actors
@@ -212,6 +214,7 @@ class _Player:
         """Play every step and give what was not as expected."""
         engine, problems, where = self.engine, [], "the start: "
         engine.fresh(None)
+        engine.waits = True
         state = None
         try:
             state = engine.create_session(rng_seed=self.play.seed)
@@ -225,6 +228,7 @@ class _Player:
                 problems += [where + problem async for problem in self._step(state, step)]
         except Exception as exc:  # noqa: BLE001  the report names what stopped the evening
             problems.append(f"{where}the turn stopped: {type(exc).__name__}: {exc}")
+        engine.waits = False
         if state is not None:
             engine.forget(state.session_id)
         return problems
@@ -245,11 +249,13 @@ class _Player:
         engine.fresh(tier)
         if faces is not None:
             engine.rules.book.dice = lambda state, mode: faces
+        left = [self._line(line.seat or step.seat, line.say) for line in step.window]
         try:
-            result = await engine.process_turn(
-                state.session_id, InputEvent.say(step.say).model_copy(update={"seat": seat}))
+            result = await self._said(state, self._line(step.seat, step.say), left)
         finally:
             engine.rules.book.dice = session_rng
+        for event in left:
+            yield f"no roll waited, so nobody could say {_said(event.text)} before it"
         if tier is not None and not tier.used:
             hint = "; an encounter's rolls are forced with faces" \
                 if state.mode is not None or result.left else ""
@@ -261,6 +267,41 @@ class _Player:
             yield "the narrator was not asked, so mock_reply was not said"
         for problem in (*self._silence(), *self._compare(state, step.expect, result, seat)):
             yield problem
+
+    def _line(self, seat: int, text: str) -> InputEvent:
+        """What a seat says."""
+        return InputEvent.say(text).model_copy(update={"seat": self.seats[seat]})
+
+    async def _said(self, state: GameState, event: InputEvent,
+                    window: list[InputEvent]) -> TurnResult:
+        """Play a line with what is said while its rolls wait, and what that leaves to be played.
+
+        Args:
+            state: The session.
+            event: The line.
+            window: What is said while a roll waits; each line said is taken out.
+
+        Returns:
+            The turn, with everything said on the way to it and after it.
+        """
+        turn: TurnResult | None = None
+        spoken: list[Segment] = []
+        announced: list[str] = []
+        guards: list[GuardEvent] = []
+        queue = [event]
+        while queue:
+            result = await self.engine.process_turn(state.session_id, queue.pop(0))
+            spoken += result.segments
+            announced += result.announced
+            guards += result.guard_events
+            if result.window is not None:
+                queue.insert(0, window.pop(0) if window else InputEvent.let_go())
+                continue
+            turn = turn or result
+            queue += result.next
+        assert turn is not None
+        return turn.model_copy(update={
+            "segments": spoken, "announced": announced, "guard_events": guards})
 
     def _compare(self, state: GameState, expect: StepExpect, result: TurnResult,
                  seat: str) -> Iterator[str]:

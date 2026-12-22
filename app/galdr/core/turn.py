@@ -28,6 +28,18 @@ class InputKind(str, Enum):
 class Signal(str, Enum):
     """Control signals a client can send."""
     START = "start"  # enter the session's current node; a read once started
+    WINDOW_CLOSED = "window_closed"  # nobody said anything while a roll waited
+
+
+class Meant(str, Enum):
+    """What an input meant while a roll waited (``galdr.core.window``)."""
+    GO = "go"            # the die is drawn
+    STOP = "stop"        # the roll is stopped, and the action is not taken
+    AGAIN = "again"      # the action is read back again, and the roll waits on
+    COMMAND = "command"  # a question the engine answers itself, and the roll waits on
+    NEXT = "next"        # the die is drawn, and the line is played after it
+    LATER = "later"      # another player's line, played after the roll, which waits on
+    NOTHING = "nothing"  # it changes nothing, and the roll waits on
 
 
 class InputEvent(BaseModel):
@@ -54,6 +66,7 @@ class InputEvent(BaseModel):
         refused: True for a line that a journal recorded as a no to the
             engine's question.
         walk_to: The node a line walked the group to, by a journal's record.
+        meant: What a line said while a roll waited was read as, by a journal's record.
         lat: Player latitude when on location, else None.
         lon: Player longitude when on location, else None.
     """
@@ -68,6 +81,7 @@ class InputEvent(BaseModel):
     addressee: str = ""
     refused: bool = False
     walk_to: str = ""
+    meant: Meant | None = None
     lat: float | None = None
     lon: float | None = None
 
@@ -93,6 +107,16 @@ class InputEvent(BaseModel):
     def start(cls) -> InputEvent:
         """Enter the session's current node."""
         return cls(kind=InputKind.SIGNAL, signal=Signal.START)
+
+    @classmethod
+    def close_window(cls) -> InputEvent:
+        """Nobody said anything while a roll waited."""
+        return cls(kind=InputKind.SIGNAL, signal=Signal.WINDOW_CLOSED)
+
+    @classmethod
+    def let_go(cls) -> InputEvent:
+        """The roll that waits is let go, whatever the game asks for, as with a key press."""
+        return cls(kind=InputKind.SIGNAL, signal=Signal.WINDOW_CLOSED, meant=Meant.GO)
 
 
 class SegmentSource(str, Enum):
@@ -257,8 +281,8 @@ class TurnResolution(BaseModel):
             an id or a written example, without a model), ``intent``,
             ``offline``, ``any`` (``match: any``), ``move`` (a walk to a
             room among the scene's exits, with no action), ``no`` (a no to
-            the engine's question, which is not counted as a turn), or
-            ``none`` when nothing matched.
+            the engine's question, which is not counted as a turn), ``wait``
+            (the player stopped the roll), or ``none`` when nothing matched.
         confidence: The intent model's confidence from 0 to 1, when the
             model decided and gave one.
         declined: The action the intent model named at a confidence below
@@ -284,10 +308,10 @@ class TurnResolution(BaseModel):
             to, when a game package's rules found one (decision 32).
         addressee_id: That cast member's id.
         walk_to: The node a walk led to, or was refused by.
-        stopped: The action a no stopped before it ran.
+        stopped: The action a no stopped before it ran, or whose roll was stopped.
         asked: What the engine said in place of running the action: the
-            read-back of a ``confirm``, whom a line is for, or why what the
-            player chose in an encounter is not possible now. The action
+            read-back of a ``confirm`` or of a roll that waits, whom a line
+            is for, or why what the player chose in an encounter is not possible now. The action
             did not run and the turn did not count.
         ruled_out: What the turn's outcome rules out, in a game with an
             announcer: ``hit`` or ``death`` (``guards.contradiction``).
@@ -312,6 +336,51 @@ class TurnResolution(BaseModel):
     stopped: str = ""
     asked: str = ""
     ruled_out: list[str] = Field(default_factory=list)
+
+
+class RollWindow(BaseModel):
+    """A roll that has been read back and waits for the player who makes it.
+
+    Attributes:
+        by: The player character who rolls.
+        action: The action the player took.
+        use: The check kind.
+        ability: The ability it adds, if any.
+        name: The roll's name in the ruleset's rules, such as ``hit``; empty
+            for a scene's check.
+        target: Whom an attack roll is made against.
+        band: The odds the player heard; empty when none were said.
+        stoppable: The player can stop it. Otherwise it was forced by
+            something that has already happened.
+        mode: ``implicit`` lets the roll go when nobody says anything,
+            ``explicit`` only on a yes.
+        window_ms: How long a client that listens waits.
+    """
+    by: str
+    action: str = ""
+    use: str
+    ability: str = ""
+    name: str = ""
+    target: str = ""
+    band: str = ""
+    stoppable: bool = True
+    mode: str = "implicit"
+    window_ms: int = 0
+
+
+class WindowLine(BaseModel):
+    """What was said while a roll waited, and what it meant.
+
+    Attributes:
+        meant: What it was read as.
+        text: The line; empty for the signal that nobody said anything.
+        seat: Who said it.
+        roll: The roll.
+    """
+    meant: Meant
+    text: str = ""
+    seat: str = ""
+    roll: RollWindow
 
 
 class NamedRoll(BaseModel):
@@ -352,6 +421,13 @@ class TurnResult(BaseModel):
         left: The encounters that ended in the turn, in order, each with the
             exit it left by.
         announced: The announcer's lines the turn said, in order, each by its key.
+        window: The roll that waits after the turn. Nothing of the action has
+            happened yet, and the next input is read as an answer to it.
+        heard: What was said while a roll waited, when this input was. When
+            it let the roll go or stopped it, ``event`` is the input that
+            asked for the action.
+        next: What was said while a roll waited and is still to be played,
+            in order, by the client that sent it.
         ended: True when the session stands on an end node.
         error: The code of why the turn could not run, such as
             ``session_not_found``; empty when it ran. Never spoken.
@@ -374,6 +450,9 @@ class TurnResult(BaseModel):
     rolls: list[NamedRoll] = Field(default_factory=list)
     left: list[tuple[str, str]] = Field(default_factory=list)
     announced: list[str] = Field(default_factory=list)
+    window: RollWindow | None = None
+    heard: WindowLine | None = None
+    next: list[InputEvent] = Field(default_factory=list)
     checkpoint: bool = False
     ended: bool = False
     error: str = ""

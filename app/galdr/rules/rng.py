@@ -43,7 +43,16 @@ class RngError(Exception):
 
 
 class Rng(Protocol):
-    """Where dice come from."""
+    """Where dice come from.
+
+    A turn that waits for a player is taken back and played again on the same
+    dice. ``take_back`` tells the port how many of its faces were drawn; one
+    that reads the session needs nothing, since the session was taken back.
+    """
+
+    def take_back(self, count: int) -> None:
+        """Give the last faces again."""
+        ...
 
     def draw(self, sides: int) -> int:
         """One face of a die with ``sides`` sides, from 1 to ``sides``."""
@@ -90,6 +99,9 @@ class KeyedRng:
         self.state.draw_index += 1
         return face
 
+    def take_back(self, count: int) -> None:
+        """Nothing: the faces come from the session."""
+
 
 class StreamRng:
     """Faces from the session's ``random.Random``, as format 1 rolls them."""
@@ -102,6 +114,9 @@ class StreamRng:
         face = self.state.rng.randint(1, sides)
         self.state.draw_index += 1
         return face
+
+    def take_back(self, count: int) -> None:
+        """Nothing: the faces come from the session."""
 
 
 class ForcedRng:
@@ -124,6 +139,12 @@ class ForcedRng:
             raise RngError(f"the forced face {face} does not fit a d{sides}")
         self.drawn.append(face)
         return face
+
+    def take_back(self, count: int) -> None:
+        """Put the last faces first in the list again."""
+        if count:
+            self.faces[:0] = self.drawn[-count:]
+            del self.drawn[-count:]
 
 
 def session_rng(state: GameState, mode: DiceMode) -> Rng:

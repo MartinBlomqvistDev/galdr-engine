@@ -31,7 +31,7 @@ scene is tried after them, and a refusal there keeps the effects.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -41,7 +41,7 @@ from galdr.pkg.expressions import ACTION, OUTCOME, STATE
 from galdr.pkg.lang import normalize_phrase
 from galdr.pkg.schemas import Action, Effect, SceneFile, effect_name, nested
 from galdr.rules.actors import party_actors
-from galdr.rules.announcer import Desk
+from galdr.rules.announcer import Desk, Waits
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import held_by
 from galdr.rules.context import Frame, LiveContext, RuleBook, TurnOutput
@@ -467,13 +467,29 @@ class PackageRules:
 
         Returns:
             The check, what the effects left and where the turn goes.
+
+        Raises:
+            Waits: A roll waits for its player; the session is as it was.
         """
         ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line,
                            addressee=addressee)
         ctx.desk = desk
+        waits = desk is not None and desk.confirm != "none"
+        if desk is not None:
+            desk.again()
+        try:
+            with _whole(state) if waits or state.mode is not None else nullcontext():
+                return self._resolved(ctx, node_id, action_id, seat)
+        except Waits:
+            assert desk is not None
+            self.book.dice(state, self.book.compiled.game.dice).take_back(desk.drawn)
+            raise
+
+    def _resolved(self, ctx: LiveContext, node_id: str, action_id: str, seat: str) -> Resolution:
+        """The body of ``resolve``, on the turn's context."""
+        state = ctx.state
         if state.mode is not None:
-            with _whole(state):
-                dice = runner.act(ctx, action_id)
+            dice = runner.act(ctx, action_id)
             return self._arrive(state, node_id, seat, ctx, dice)
         action = self._action(node_id, action_id)
         dice = None
