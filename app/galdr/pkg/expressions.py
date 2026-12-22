@@ -8,6 +8,7 @@ exported state of the packages it reads, into what an expression can read
   holds player text) or an actor id; ``counter.<id>``: a whole number;
 - ``scene.id`` and ``scene.player_turns``, the scene the players are in and
   their turns in it;
+- ``mode.active``, whether an encounter is being played;
 - ``check.odds_permille`` (0 to 1000) and ``check.band`` after a check
   (decision 33); the band ids come from the ruleset, so until rulesets are
   packages ``check.band`` has no values;
@@ -40,6 +41,16 @@ and ``disadvantage_when``, ``do``       ``actor``, ``addressee``
 an action's ``outcomes``                as ``do``, and ``check.``   branch
 ======================================  ==========================  =========
 
+A ruleset's rules and modes (``RuleWalker``) and nothing else read
+what an encounter holds (``mode_declarations``): ``mode.round``,
+``encounter.max_rounds``, the collections ``enemies`` (the side against the
+party) and ``combatants``, and an actor's ``side``, ``is_pc``, ``hp``,
+``hp_max``, ``initiative``, ``init_fixed`` and the ruleset's derived values.
+A mode's states also read ``current``, the combatant whose turn it is; the
+``start`` state runs before there is an order, so its effects do not, and a
+rule reads the parameters it is given. A game's own expressions read none of
+it, which lets the prover leave hit points out of what tells two states apart.
+
 Inside effects, ``if`` is a condition, a ``roll``'s ``plus`` and an ``add``
 amount are whole numbers, and a ``set`` value is the variable's literal
 value (true or false, an enum value, a whole number) or else an expression
@@ -66,8 +77,9 @@ wherever it stands, so ``galdr validate`` finds it before a turn does.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from galdr.expr.dice_grammar import parse_dice
 from galdr.expr.evaluator import PURE
@@ -80,6 +92,7 @@ from galdr.expr.typecheck import (
     Checked,
     Decl,
     Declarations,
+    Derived,
     GelType,
     Scope,
     Sink,
@@ -96,6 +109,7 @@ from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc
 from galdr.pkg.schemas import (
     ID_PATTERN,
     Action,
+    CallArgs,
     CastFile,
     Counter,
     Effect,
@@ -104,22 +118,35 @@ from galdr.pkg.schemas import (
     GameFile,
     KeepLineArgs,
     PartyFile,
+    RuleSpec,
     SceneFile,
     StateFile,
+    effect_name,
 )
-from galdr.rules.rulesets import Ruleset
+
+if TYPE_CHECKING:
+    from galdr.rules.rulesets import Ruleset
 
 __all__ = [
     "ACTION",
+    "ACTOR_FIELDS",
+    "MODE",
     "OUTCOME",
+    "PARAM_TYPES",
     "PLAYED",
+    "RULE",
+    "SIDES",
     "STATE",
+    "Param",
+    "RuleWalker",
     "Site",
     "check_conditions",
     "check_expressions",
     "declarations",
     "is_literal_value",
     "memory_declarations",
+    "mode_declarations",
+    "rule_declarations",
     "scope_for",
 ]
 
@@ -127,10 +154,33 @@ __all__ = [
 STATE = "state"
 ACTION = "action"
 OUTCOME = "outcome"
-_GLOBAL = frozenset({"flag", "counter", "scene", "memory"})
+RULE = "rule"  # in an encounter, before or beside anyone's turn
+MODE = "mode"  # in an encounter, on the turn of ``current``
+_GLOBAL = frozenset({"flag", "counter", "scene", "memory", "mode"})
 
-# The functions that read the session which this engine version can play.
+# The functions that read the session which this engine version can play, in a
+# scene and in a ruleset's rules and modes. A scene's conditions do not read a
+# score with ``mod``: the prover does not tell two states apart by the scores.
 PLAYED = frozenset({"visited"})
+PLAYED_IN_MODE = PLAYED | {"mod"}
+
+# The sides of an encounter; the player characters are always on ``party``.
+SIDES = ("party", "hostile")
+# What a mode reads of an actor, and which of it a rule may set.
+ACTOR_FIELDS: dict[str, Decl] = {
+    "name": Decl(type=TEXT),
+    "is_pc": Decl(type=BOOL),
+    "side": Decl(type=enum_of(SIDES, "actor.side")),
+    "hp": Decl(type=INT, low=0),
+    "hp_max": Decl(type=INT, low=1),
+    "initiative": Decl(type=INT),
+    "init_fixed": Decl(type=INT),
+}
+SET_IN_RULES = frozenset({"initiative"})
+# The effects a ruleset's rules, actions and modes can use so far.
+RULE_EFFECTS = frozenset({"set", "if", "for_each", "roll", "call"})
+# What a rule's parameter holds.
+PARAM_TYPES: dict[str, GelType] = {"actor": id_of("actor"), "int": INT, "bool": BOOL}
 
 ROLL = Decl(type=record_of("roll"))
 
@@ -219,6 +269,7 @@ def declarations(
     variables: dict[str, Decl] = {
         "scene.id": Decl(type=id_of("scene")),
         "scene.player_turns": Decl(type=INT, low=0),
+        "mode.active": Decl(type=BOOL),
         "check.odds_permille": Decl(type=INT, low=0, high=1000),
         "check.band": Decl(type=enum_of(
             tuple(ruleset.band_ids) if ruleset is not None else (), "check.band",
@@ -251,10 +302,52 @@ def declarations(
     )
 
 
+def mode_declarations(decls: Declarations, ruleset: Ruleset) -> Declarations:
+    """What a ruleset's rules and modes read, beside what a package declares.
+
+    Args:
+        decls: The package's declarations; ``rule_declarations`` where there
+            is no package.
+        ruleset: The ruleset, whose derived values an actor has.
+
+    Returns:
+        The declarations with the encounter's own names.
+    """
+    actors = Decl(type=list_of(id_of("actor")))
+    derived = {
+        name: Derived(type=PARAM_TYPES[value.type], expr=value.expr)
+        for name, value in ruleset.info.actor.derived.items()
+    }
+    return decls.model_copy(update={
+        "variables": {
+            **decls.variables,
+            "mode.round": Decl(type=INT, low=1),
+            "encounter.max_rounds": Decl(type=INT, low=1),
+            "enemies": actors,
+            "combatants": actors,
+        },
+        "fields": {**decls.fields, "actor": ACTOR_FIELDS},
+        "derived": {**decls.derived, "actor": derived},
+    })
+
+
+def rule_declarations(ruleset: Ruleset) -> Declarations:
+    """What a ruleset's rules and modes read on their own, without a game's variables."""
+    return mode_declarations(Declarations(
+        variables={"party": Decl(type=list_of(id_of("actor"))), "mode.active": Decl(type=BOOL)},
+        ids={"ability": tuple(ruleset.abilities), "skill": tuple(ruleset.skills)},
+        fields={"roll": {"total": Decl(type=INT)}},
+    ), ruleset)
+
+
 def scope_for(decls: Declarations, place: str) -> Scope:
-    """The names an expression reads at a kind of place: state, action or outcome."""
+    """The names an expression reads at a kind of place, such as an action or an outcome."""
     if place == STATE:
         return Scope(decls, _GLOBAL)
+    if place in (RULE, MODE):
+        scope = Scope(decls, frozenset({"mode", "encounter"}))
+        return scope if place == RULE \
+            else scope.bind_context("current", Decl(type=id_of("actor")))
     readable = _GLOBAL | {"check"} if place == OUTCOME else _GLOBAL
     scope = Scope(decls, readable)
     for name, kind in (("speaker", "actor"), ("actor", "actor"), ("addressee", "cast")):
@@ -262,9 +355,16 @@ def scope_for(decls: Declarations, place: str) -> Scope:
     return scope
 
 
+class Param(NamedTuple):
+    """A rule's parameter: unlike other bound names it may take a context name."""
+
+    name: str
+    decl: Decl
+
+
 # A name bound inside a rule: a roll's name, which reads as a roll result, or
 # a name with its own declaration, such as the item a ``for_each`` names.
-Local = str | tuple[str, Decl]
+Local = str | tuple[str, Decl] | Param
 
 
 def local_scope(decls: Declarations, place: str, locals_: tuple[Local, ...] = ()) -> Scope:
@@ -272,7 +372,7 @@ def local_scope(decls: Declarations, place: str, locals_: tuple[Local, ...] = ()
 
     Args:
         decls: The package's declarations.
-        place: ``STATE``, ``ACTION`` or ``OUTCOME``.
+        place: ``STATE``, ``ACTION``, ``OUTCOME``, ``RULE`` or ``MODE``.
         locals_: Names bound earlier in the rule, in order.
 
     Returns:
@@ -284,7 +384,8 @@ def local_scope(decls: Declarations, place: str, locals_: tuple[Local, ...] = ()
     scope = scope_for(decls, place)
     for local in locals_:
         name, decl = (local, ROLL) if isinstance(local, str) else local
-        scope = scope.bind_local(name, decl)
+        scope = scope.bind_param(name, decl) if isinstance(local, Param) \
+            else scope.bind_local(name, decl)
     return scope
 
 
@@ -326,6 +427,7 @@ class _Walker:
     words: TemplateWords | None = None
     sites: list[Site] = field(default_factory=list)
     issues: list[PackageIssue] = field(default_factory=list)
+    played: frozenset[str] = PLAYED
 
     def scope(self, place: str, rolls: tuple[Local, ...] = ()) -> Scope:
         return local_scope(self.decls, place, rolls)
@@ -383,7 +485,7 @@ class _Walker:
             self.issues.extend(
                 PackageIssue(code="err.not_playable", file=site.file, line=site.line,
                              message=f"the function {func} cannot be played yet.")
-                for func in sorted(called - PURE - PLAYED)
+                for func in sorted(called - PURE - self.played)
             )
         return self.sites, self.issues
 
@@ -419,6 +521,17 @@ class _Walker:
                        "a fallback is said when the player's words broke a guard, so it "
                        "inserts no player text.")
 
+    def set_value(self, doc: SourceDoc, path: DataPath, target: str, value: Any, place: str,
+                  rolls: tuple[Local, ...]) -> None:
+        """One ``set``: a literal is the compiler's to check, an expression is checked here."""
+        decl = self.decls.variables.get(target)
+        if decl is not None and not is_literal_value(decl, value):
+            self.assignment(doc, path, target, value, place, rolls)
+
+    def call(self, doc: SourceDoc, path: DataPath, args: CallArgs, place: str,
+             rolls: tuple[Local, ...]) -> None:
+        """A ``call``: only a ruleset's rules can be played with one, so a scene's is refused."""
+
     def assignment(self, doc: SourceDoc, path: DataPath, target: str, source: str,
                    place: str, rolls: tuple[str, ...]) -> None:
         decl = self.decls.variables.get(target)
@@ -436,9 +549,9 @@ class _Walker:
         for index, effect in enumerate(effects):
             here = (*path, index)
             for target, value in (effect.set or {}).items():
-                decl = self.decls.variables.get(target)
-                if decl is not None and not is_literal_value(decl, value):
-                    self.assignment(doc, (*here, "set", target), target, value, place, rolls)
+                self.set_value(doc, (*here, "set", target), target, value, place, rolls)
+            if effect.call is not None:
+                self.call(doc, (*here, "call"), effect.call, place, rolls)
             for target, amount in (effect.add or {}).items():
                 if isinstance(amount, str):
                     self.assignment(doc, (*here, "add", target), target, amount, place, rolls)
@@ -572,6 +685,68 @@ class _Walker:
         for member_id, member in cast.members.items():
             self.templates(doc, (member_id, "direction"), member.direction, STATE, Sink.MODEL)
             self.templates(doc, (member_id, "cover"), member.cover, STATE, Sink.MODEL)
+
+
+@dataclass
+class RuleWalker(_Walker):
+    """Checks the effects and expressions of a ruleset's rules, actions and modes.
+
+    Attributes:
+        rules: Every rule of the ruleset, which a ``call`` names.
+    """
+
+    rules: Mapping[str, RuleSpec] = field(default_factory=dict)
+    played: frozenset[str] = PLAYED_IN_MODE
+
+    def effects(self, doc: SourceDoc, effects: list[Effect], path: DataPath, place: str,
+                rolls: tuple[Local, ...] = ()) -> None:
+        """The effects of a rule: only those a ruleset can use so far."""
+        for index, effect in enumerate(effects):
+            name = effect_name(effect)
+            if name not in RULE_EFFECTS:
+                self.issue(doc, (*path, index), "err.not_playable",
+                           f"the effect {name} cannot stand in a ruleset yet.")
+        super().effects(doc, effects, path, place, rolls)
+
+    def set_value(self, doc: SourceDoc, path: DataPath, target: str, value: Any, place: str,
+                  rolls: tuple[Local, ...]) -> None:
+        """A ``set`` on a field of an actor the rule knows by name."""
+        owner, _, name = target.partition(".")
+        try:
+            known = check_expression(owner, self.scope(place, rolls), None, Sink.BRANCH).type
+        except ExprError as exc:
+            self.report(doc, path, target, exc, "set")
+            return
+        if known != id_of("actor") or name not in SET_IN_RULES:
+            self.issue(doc, path, "err.unknown_ref", (
+                f"a rule sets {' or '.join(sorted(SET_IN_RULES))} of an actor, not '{target}'."))
+            return
+        self.argument(doc, path, value, ACTOR_FIELDS[name].type, place, rolls)
+
+    def call(self, doc: SourceDoc, path: DataPath, args: CallArgs, place: str,
+             rolls: tuple[Local, ...]) -> None:
+        """A ``call``: the rule exists, and is given exactly what it asks for."""
+        rule = self.rules.get(args.rule)
+        if rule is None:
+            self.issue(doc, (*path, "rule"), "err.unknown_ref",
+                       f"the rule '{args.rule}' does not exist.")
+            return
+        if set(args.with_) != set(rule.params):
+            self.issue(doc, path, "err.invalid_ref", (
+                f"the rule {args.rule} takes {', '.join(rule.params) or 'nothing'}, "
+                f"not {', '.join(args.with_) or 'nothing'}."))
+            return
+        for name, value in args.with_.items():
+            self.argument(doc, (*path, "with", name), value, PARAM_TYPES[rule.params[name]],
+                          place, rolls)
+
+    def argument(self, doc: SourceDoc, path: DataPath, value: Any, kind: GelType, place: str,
+                 rolls: tuple[Local, ...]) -> None:
+        """A value for a parameter or a field: text is an expression, the rest a literal."""
+        if isinstance(value, str):
+            self.expression(doc, path, value, place, kind, Sink.BRANCH, rolls)
+        elif (kind, type(value)) not in ((INT, int), (BOOL, bool)):
+            self.issue(doc, path, "err.type_mismatch", f"{value!r} is not {kind.describe()}.")
 
 
 def check_expressions(

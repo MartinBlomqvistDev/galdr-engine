@@ -66,6 +66,8 @@ Expr = Annotated[str, StringConstraints(min_length=1)]
 VarRef = Annotated[str, StringConstraints(pattern=r"^(?:flag|counter)\.[a-z][a-z0-9_]*$")]
 CounterRef = Annotated[str, StringConstraints(pattern=r"^counter\.[a-z][a-z0-9_]*$")]
 FlagRef = Annotated[str, StringConstraints(pattern=r"^flag\.[a-z][a-z0-9_]*$")]
+# What ``set`` writes: a flag, a counter or, in a ruleset's rules, a field of an actor.
+SetRef = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")]
 LangKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$")]
 
 # The closed list of effects (plan, section 4.4). A missing mechanic becomes a
@@ -193,10 +195,13 @@ class Effect(StrictModel):
     `if` also takes `then` and, optionally, `else`.
     """
 
-    set: dict[VarRef, bool | int | str] | None = Field(
+    set: dict[SetRef, bool | int | str] | None = Field(
         default=None,
         min_length=1,
-        description="Set declared flags or counters: `{flag.name: value}`.",
+        description=(
+            "Set declared flags or counters: `{flag.name: value}`. A ruleset's rule sets a "
+            "field of an actor it is given: `{who.initiative: value}`."
+        ),
     )
     add: dict[CounterRef, int | Expr] | None = Field(
         default=None,
@@ -280,6 +285,14 @@ class Effect(StrictModel):
         elif self.then is not None or self.else_ is not None:
             raise ValueError("'then' and 'else' belong to an 'if' effect")
         return self
+
+
+def effect_name(effect: Effect) -> str:
+    """The one effect name an effect has."""
+    return next(
+        name for name in EFFECT_NAMES
+        if getattr(effect, "if_" if name == "if" else name) is not None
+    )
 
 
 def nested(effects: Iterable[Effect]) -> Iterator[Effect]:
@@ -1328,6 +1341,14 @@ class Guards(StrictModel):
     )
 
 
+class RuleActionWords(StrictModel):
+    """What the menu, the matcher and the narrator read of a ruleset's action."""
+
+    label: Text = Field(description="The menu's words for the action.")
+    examples: list[Text] = Field(min_length=1, description="Lines that mean the action.")
+    narration: Text = Field(description="What the action means, told to the narrator.")
+
+
 class LangPackFile(StrictModel):
     """`packages/lang/<locale>/lang.yaml`: every word the engine itself says or matches."""
 
@@ -1361,6 +1382,10 @@ class LangPackFile(StrictModel):
     odds_bands: dict[Id, Text] = Field(
         min_length=1,
         description="The word for each odds band, by the band's id; the ruleset sets the bands' limits.",
+    )
+    actions: dict[Id, RuleActionWords] = Field(
+        default_factory=dict,
+        description="The words for each action of a ruleset's modes, by the action's id.",
     )
     weather: WeatherWords = Field(description="The weather in words.")
     guards: Guards = Field(description="The output guards' words.")
@@ -1402,6 +1427,21 @@ class RulesetOption(StrictModel):
         return self
 
 
+class DerivedValue(StrictModel):
+    """A value of an actor worked out from its fields."""
+
+    type: Literal["bool", "int"] = Field(description="What the expression gives.")
+    expr: Expr = Field(description="The expression over `self`, such as `self.hp == 0`.")
+
+
+class ActorSpec(StrictModel):
+    """What a ruleset adds to the actors of a mode."""
+
+    derived: dict[Id, DerivedValue] = Field(
+        default_factory=dict, description="Values read like a field, such as `current.out`.",
+    )
+
+
 class RulesetFile(StrictModel):
     """`ruleset.yaml`: the ruleset's identity, source and options."""
 
@@ -1414,6 +1454,9 @@ class RulesetFile(StrictModel):
         description="The work the rules come from. A ruleset with a source needs `ATTRIBUTION.md`.",
     )
     options: dict[Id, RulesetOption] = Field(default_factory=dict, description="Options by id.")
+    actor: ActorSpec = Field(
+        default_factory=ActorSpec, description="What the ruleset adds to the actors of a mode.",
+    )
 
 
 class ScoreRange(StrictModel):
@@ -1623,6 +1666,151 @@ class RulesetTestsFile(StrictModel):
         alias="schema", description="Always `galdr/ruleset-tests@1`.",
     )
     cases: list[RulesetCase] = Field(min_length=1, description="The cases.")
+
+
+class RuleSpec(StrictModel):
+    """A named rule, which a `call` effect runs."""
+
+    params: dict[Id, Literal["actor", "int", "bool"]] = Field(
+        default_factory=dict, description="What the rule is given, by name.",
+    )
+    do: list[Effect] = Field(min_length=1, description="The rule's effects.")
+
+
+class RulesFile(StrictModel):
+    """`rules/<name>.yaml`: named rules. A rule may call others, never itself again."""
+
+    schema_: Literal["galdr/rules@1"] = Field(alias="schema", description="Always `galdr/rules@1`.")
+    rules: dict[Id, RuleSpec] = Field(min_length=1, description="The rules by name.")
+
+
+class RuleAction(StrictModel):
+    """Something an actor can do on its turn in a mode; its words are in the language package."""
+
+    available_when: Expr | None = Field(
+        default=None, description="The action is offered while this holds.",
+    )
+    do: list[Effect] = Field(default_factory=list, description="The action's effects.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _takes_no_line_unread(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "match" in data:
+            raise ValueError("match: any cannot stand on an action in a mode (decision 36)")
+        return data
+
+
+class ActionsFile(StrictModel):
+    """`actions.yaml`: what actors can do in a mode, and the menus that offer it."""
+
+    schema_: Literal["galdr/actions@1"] = Field(
+        alias="schema", description="Always `galdr/actions@1`.",
+    )
+    menus: dict[Id, Annotated[list[Id], Field(min_length=1)]] = Field(
+        min_length=1, description="The actions each menu offers, in order.",
+    )
+    actions: dict[Id, RuleAction] = Field(min_length=1, description="The actions by id.")
+
+
+class TurnOrder(StrictModel):
+    """In what order the combatants act; it is made when the `start` state has run."""
+
+    key: Expr = Field(description="Each combatant's place, highest first, read as `current`.")
+    tiebreak: list[Expr] = Field(
+        default_factory=list, description="What decides between equals, highest first, in turn.",
+    )
+    final_tiebreak: Literal["keyed_draw"] = Field(
+        default="keyed_draw",
+        description="Combatants still equal are drawn between, and the journal keeps the draw.",
+    )
+    group_identical: bool = Field(
+        default=False, description="Combatants with the same stat block act after one another.",
+    )
+
+
+class ModeRoute(StrictModel):
+    """One way on from a state: `{when, goto}`, `{when, exit}` or, last, `{else: state}`."""
+
+    when: Expr | None = Field(default=None, description="The way is taken when this holds.")
+    goto: Id | None = Field(default=None, description="The next state.")
+    exit: Id | None = Field(default=None, description="The exit the encounter leaves by.")
+    else_: Id | None = Field(
+        default=None, alias="else", description="The next state when no way before it was taken.",
+    )
+
+    @model_validator(mode="after")
+    def _one_way(self) -> ModeRoute:
+        if self.else_ is not None:
+            if self.when is not None or self.goto is not None or self.exit is not None:
+                raise ValueError("'else' stands alone")
+        elif self.when is None or (self.goto is None) == (self.exit is None):
+            raise ValueError("a way has 'when' and either 'goto' or 'exit', or it is 'else'")
+        return self
+
+
+class ModeAwait(StrictModel):
+    """The state waits for a player."""
+
+    seat: Expr = Field(description="The player character whose seat is waited for.")
+    menu: Id = Field(description="The menu the seat chooses from.")
+
+
+class ModeChoose(StrictModel):
+    """The actor acts without a player."""
+
+    menu: Id = Field(description=(
+        "The menu it acts from; until tactics tables come it holds one action."
+    ))
+
+
+class ModeState(StrictModel):
+    """One state of a mode: its effects, then what it waits for or does, then the way on."""
+
+    do: list[Effect] = Field(default_factory=list, description="Effects each time it is entered.")
+    await_: ModeAwait | None = Field(
+        default=None, alias="await", description="Wait for a player's action.",
+    )
+    choose: ModeChoose | None = Field(default=None, description="Act without a player.")
+    advance: Literal["turn"] | None = Field(
+        default=None,
+        description="`turn`: the next combatant in order acts; after the last a new round begins.",
+    )
+    route: list[ModeRoute] = Field(default_factory=list, description="The ways on, in order.")
+    next: Id | None = Field(default=None, description="The next state, when there is one way on.")
+
+    @model_validator(mode="after")
+    def _shape(self) -> ModeState:
+        if sum(part is not None for part in (self.await_, self.choose, self.advance)) > 1:
+            raise ValueError("a state has one of await, choose and advance")
+        if bool(self.route) == (self.next is not None):
+            raise ValueError("a state goes on by route or by next, one of them")
+        if self.route and (self.route[-1].else_ is None
+                           or any(way.else_ is not None for way in self.route[:-1])):
+            raise ValueError("a route ends with 'else', and only there")
+        return self
+
+    @property
+    def ways(self) -> list[str]:
+        """The states it can lead to."""
+        listed = [self.next, *(way.goto or way.else_ for way in self.route)]
+        return [state for state in listed if state is not None]
+
+
+class ModeFile(StrictModel):
+    """`modes/<mode>.yaml`: a mode a game's encounters are played in, such as combat."""
+
+    schema_: Literal["galdr/mode@1"] = Field(alias="schema", description="Always `galdr/mode@1`.")
+    mode: Id = Field(description="The mode's id; the file is `<mode>.yaml`.")
+    turn_order: TurnOrder = Field(description="In what order the combatants act.")
+    states: dict[Id, ModeState] = Field(
+        min_length=1, description="The states by name; the mode begins in `start`.",
+    )
+
+    @property
+    def exits(self) -> list[str]:
+        """The exits an encounter in this mode needs: those its routes name, and `timeout`."""
+        named = [way.exit for state in self.states.values() for way in state.route if way.exit]
+        return list(dict.fromkeys([*named, "timeout"]))
 
 
 # ---------------------------------------------------------------------------
@@ -1860,6 +2048,9 @@ FILE_SCHEMAS: dict[str, type[StrictModel]] = {
     "abilities": AbilitiesFile,
     "checks": ChecksFile,
     "ruleset-tests": RulesetTestsFile,
+    "actions": ActionsFile,
+    "rules": RulesFile,
+    "mode": ModeFile,
 }
 
 FILE_TITLES: dict[str, str] = {
@@ -1879,6 +2070,9 @@ FILE_TITLES: dict[str, str] = {
     "abilities": "`packages/rulesets/<id>/abilities.yaml`",
     "checks": "`packages/rulesets/<id>/checks.yaml`",
     "ruleset-tests": "`packages/rulesets/<id>/tests/checks.yaml`",
+    "actions": "`packages/rulesets/<id>/actions.yaml`",
+    "rules": "`packages/rulesets/<id>/rules/<name>.yaml`",
+    "mode": "`packages/rulesets/<id>/modes/<mode>.yaml`",
 }
 
 

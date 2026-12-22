@@ -2,9 +2,13 @@
 
 A ruleset lives in ``packages/rulesets/<id>/``: ``ruleset.yaml`` (identity,
 source and options), ``abilities.yaml``, ``checks.yaml`` and
-``tests/checks.yaml``, cases with fixed faces that the test suite plays. A
-ruleset with a source needs ``ATTRIBUTION.md`` beside it. The engine holds no
-ability, skill or tier name of its own: every one comes from here.
+``tests/checks.yaml``, cases with fixed faces that the test suite plays. One
+whose games have encounters also has ``modes/<mode>.yaml``, the modes they are
+played in, ``actions.yaml``, what an actor can do in them, and
+``rules/<name>.yaml``, the rules they call; ``galdr.rules.modes`` checks those
+when the ruleset loads. A ruleset with a source needs ``ATTRIBUTION.md``
+beside it. The engine holds no ability, skill, tier or mode name of its own:
+every one comes from here.
 
 ``galdr-classic`` is the engine's own rules since format 1, and every format 1
 scenario plays under it. ``srd521`` holds the checks of the SRD 5.2.1.
@@ -19,26 +23,51 @@ line), and a test keeps the documents current.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-from galdr.pkg.loader import PackageError, PackageIssue, load_yaml_file, validate_doc
+from galdr.pkg.loader import PackageError, PackageIssue, SourceDoc, load_yaml_file, validate_doc
 from galdr.pkg.schemas import (
     AbilitiesFile,
+    ActionsFile,
     CheckKind,
     ChecksFile,
+    ModeFile,
+    RuleAction,
     RulesetFile,
     RulesetTestsFile,
+    RulesFile,
+    RuleSpec,
+    StrictModel,
     Tier,
 )
 
-__all__ = ["CLASSIC", "RULESET_ROOT", "Ruleset", "fill_ruleset_text", "load_ruleset",
-           "ruleset_markdown"]
+__all__ = ["CLASSIC", "RULESET_ROOT", "RuleFiles", "Ruleset", "fill_ruleset_text",
+           "load_ruleset", "ruleset_markdown"]
 
 RULESET_ROOT = Path(__file__).resolve().parents[3] / "packages" / "rulesets"
 
 # The ruleset every format 1 scenario plays under.
 CLASSIC = "galdr-classic@1.0.0"
+
+
+@dataclass(frozen=True)
+class RuleFiles:
+    """The files that say how a ruleset's modes are played, with their sources.
+
+    Attributes:
+        info: ``ruleset.yaml``, which holds the derived values.
+        actions: ``actions.yaml`` and its source, or None.
+        rules: Each file under ``rules/`` and its source.
+        modes: Each file under ``modes/`` and its source.
+    """
+
+    info: SourceDoc
+    actions: tuple[SourceDoc, ActionsFile] | None
+    rules: list[tuple[SourceDoc, RulesFile]]
+    modes: list[tuple[SourceDoc, ModeFile]]
 
 
 class Ruleset:
@@ -49,14 +78,25 @@ class Ruleset:
         abilities_file: ``abilities.yaml``.
         checks: ``checks.yaml``.
         folder: The package folder.
+        actions: What an actor can do in a mode, by id.
+        menus: The actions each menu offers.
+        rules: The named rules.
+        modes: The modes, by id.
     """
 
     def __init__(self, info: RulesetFile, abilities: AbilitiesFile, checks: ChecksFile,
-                 folder: Path) -> None:
+                 folder: Path, files: RuleFiles) -> None:
         self.info = info
         self.abilities_file = abilities
         self.checks = checks
         self.folder = folder
+        listed = files.actions[1] if files.actions is not None else None
+        self.actions: Mapping[str, RuleAction] = listed.actions if listed is not None else {}
+        self.menus: Mapping[str, list[str]] = listed.menus if listed is not None else {}
+        self.rules: Mapping[str, RuleSpec] = {
+            name: rule for _, file in files.rules for name, rule in file.rules.items()
+        }
+        self.modes: Mapping[str, ModeFile] = {file.mode: file for _, file in files.modes}
 
     @property
     def ref(self) -> str:
@@ -179,6 +219,22 @@ class Ruleset:
         raise AssertionError("the last band starts at 0")
 
 
+def _rule_files(info: SourceDoc, folder: Path, label: str) -> RuleFiles:
+    """Load the files that say how the ruleset's modes are played; each may be missing."""
+
+    def load[T: StrictModel](path: Path, model: type[T]) -> tuple[SourceDoc, T]:
+        doc = load_yaml_file(path, f"{label}/{path.relative_to(folder).as_posix()}")
+        return doc, validate_doc(doc, model)
+
+    actions = folder / "actions.yaml"
+    return RuleFiles(
+        info=info,
+        actions=load(actions, ActionsFile) if actions.is_file() else None,
+        rules=[load(path, RulesFile) for path in sorted((folder / "rules").glob("*.yaml"))],
+        modes=[load(path, ModeFile) for path in sorted((folder / "modes").glob("*.yaml"))],
+    )
+
+
 def _issue(file: str, message: str) -> PackageIssue:
     return PackageIssue(code="err.ruleset", file=file, message=message)
 
@@ -195,15 +251,18 @@ def load_ruleset(ref: str) -> Ruleset:
 
     Raises:
         PackageError: There is no such ruleset at that version, a file breaks
-            its schema, or a ruleset with a source has no ``ATTRIBUTION.md``.
+            its schema, a mode, action or rule cannot be played, or a ruleset
+            with a source has no ``ATTRIBUTION.md``.
     """
+    from galdr.rules.modes import rule_issues
+
     ident, _, version = ref.partition("@")
     folder = RULESET_ROOT / ident
     label = f"rulesets/{ident}"
     if not (folder / "ruleset.yaml").is_file():
         raise PackageError([_issue(label, f"there is no ruleset {ident}")])
-    info = validate_doc(load_yaml_file(folder / "ruleset.yaml", f"{label}/ruleset.yaml"),
-                        RulesetFile)
+    info_doc = load_yaml_file(folder / "ruleset.yaml", f"{label}/ruleset.yaml")
+    info = validate_doc(info_doc, RulesetFile)
     issues = []
     if info.id != ident or info.version != version:
         issues.append(_issue(f"{label}/ruleset.yaml",
@@ -224,7 +283,12 @@ def load_ruleset(ref: str) -> Ruleset:
             raise PackageError([_issue(f"{label}/checks.yaml",
                                        f"naturals: the option {naturals.option} has no value "
                                        f"{naturals.when}")])
-    return Ruleset(info, abilities, checks, folder)
+    files = _rule_files(info_doc, folder, label)
+    ruleset = Ruleset(info, abilities, checks, folder, files)
+    issues = rule_issues(ruleset, files)
+    if issues:
+        raise PackageError(issues)
+    return ruleset
 
 
 def ruleset_cases(ruleset: Ruleset) -> RulesetTestsFile:

@@ -1,0 +1,8 @@
+schema: galdr/actions@1
+# What an actor can do on its turn. The words for each action, which the menu,
+# the matcher and the narrator read, are under actions in the language package.
+menus:
+  combat_actions: [pass_turn]
+  npc_actions: [pass_turn]
+actions:
+  pass_turn: {}

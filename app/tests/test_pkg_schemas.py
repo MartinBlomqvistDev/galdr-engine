@@ -111,9 +111,11 @@ def test_the_effect_list_is_closed_and_every_name_is_a_field():
     assert len(EFFECT_NAMES) == 29
 
 
-def test_set_and_add_only_reach_declared_namespaces():
-    with pytest.raises(ValueError):
-        Effect.model_validate({"set": {"character.hp": 5}})
+def test_set_and_add_name_a_variable_by_its_namespace():
+    # A game's set on anything but a flag or a counter stops the compiler (test_pkg_compiler).
+    for name in ("hp", "character.hp.max"):
+        with pytest.raises(ValueError):
+            Effect.model_validate({"set": {name: 5}})
     with pytest.raises(ValueError):
         Effect.model_validate({"add": {"flag.x": 1}})
 

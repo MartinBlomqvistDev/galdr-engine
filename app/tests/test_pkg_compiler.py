@@ -187,6 +187,15 @@ def test_every_broken_reference_is_listed(tmp_path):
     assert len(issues) == 4
 
 
+def test_a_games_set_writes_only_flags_and_counters(tmp_path):
+    package_dir = _small_game(tmp_path)
+    (package_dir / "scenes/kvall1/kajen.yaml").write_text(
+        KAJEN.replace("flag.ines_varnade: true", "speaker.initiative: 5"), encoding="utf-8")
+    [issue] = _issues(package_dir)
+    assert (issue.code, issue.line) == ("err.unknown_ref", 14)
+    assert issue.message == "set writes a flag or a counter, not 'speaker.initiative'."
+
+
 def test_the_start_scene_and_evening_must_exist(tmp_path):
     package_dir = _package(tmp_path)
     game = (package_dir / "game.yaml").read_text(encoding="utf-8")

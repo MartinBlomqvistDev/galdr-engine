@@ -581,6 +581,10 @@ class _Resolver:
         expression (``galdr.pkg.expressions``).
         """
         namespace, _, name = ref.partition(".")
+        if namespace not in ("flag", "counter"):
+            self.issues.append(_issue(doc, path, "err.unknown_ref",
+                                      f"set writes a flag or a counter, not '{ref}'."))
+            return
         if namespace == "counter":
             counters = self.state.counters
             if name not in counters:

@@ -28,8 +28,9 @@ normalizing it (lower case, punctuation removed).
 The words for a ruleset's names are not in the registry, since the engine
 holds no ability, tier or band name of its own: ``prompt.abilities``,
 ``prompt.tiers``, ``engine_lines.play_tier_<tier>`` and ``odds_bands`` are
-keyed by the ruleset's ids. ``ruleset_word_issues`` lists the words a
-ruleset needs that a package lacks, and loading a game stops on any.
+keyed by the ruleset's ids, and so are the words for what a player can do in
+its modes, ``actions``. ``ruleset_word_issues`` lists the words a ruleset
+needs that a package lacks, and loading a game stops on any.
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ from galdr.pkg.loader import (
     suggest,
     validate_doc,
 )
-from galdr.pkg.schemas import ID_PATTERN, LangOverrideFile, LangPackFile
+from galdr.pkg.schemas import ID_PATTERN, LangOverrideFile, LangPackFile, RuleActionWords
 
 if TYPE_CHECKING:
     from galdr.rules.rulesets import Ruleset
@@ -530,6 +531,14 @@ class Lang:
             raise KeyError(key)
         return render(text, {}, self.words)
 
+    def action(self, action_id: str) -> RuleActionWords:
+        """The words for an action of a ruleset's modes.
+
+        Raises:
+            KeyError: The package has none for it.
+        """
+        return self.pack.actions[action_id]
+
     def phrases(self, key: str) -> list[str]:
         """Return a registered phrase list, such as ``meta.quit``."""
         return list(self._phrases[key])
@@ -706,4 +715,9 @@ def ruleset_word_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
                           f"the ruleset {ruleset.ref} needs")
         except ExprError as exc:
             issues.append(f"{lang.locale}: {key}: {exc}")
+    issues += [
+        f"the language package {lang.locale} has no words for actions.{action}, which the "
+        f"ruleset {ruleset.ref} needs"
+        for action in ruleset.actions if action not in lang.pack.actions
+    ]
     return issues

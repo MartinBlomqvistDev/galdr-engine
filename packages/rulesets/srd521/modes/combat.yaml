@@ -1,0 +1,39 @@
+schema: galdr/mode@1
+mode: combat
+turn_order:
+  key: current.initiative
+  # The SRD leaves equal Initiative to the table. Here the higher Dexterity
+  # goes first, and a draw decides between those still equal.
+  tiebreak: ["mod(current, 'dexterity')"]
+  final_tiebreak: keyed_draw
+  group_identical: true
+states:
+  start:
+    do:
+      - for_each:
+          in: combatants
+          as: combatant
+          do:
+            - call: {rule: roll_initiative, with: {who: combatant}}
+    next: turn_start
+  turn_start:
+    route:
+      - {when: current.out, goto: advance}
+      - {when: current.is_pc, goto: await_pc}
+      - {else: npc_turn}
+  await_pc:
+    await: {seat: current, menu: combat_actions}
+    next: end_check
+  npc_turn:
+    choose: {menu: npc_actions}
+    next: end_check
+  end_check:
+    route:
+      - {when: "all(e in enemies: e.out)", exit: victory}
+      - {when: "all(p in party: p.out)", exit: defeat}
+      - {else: advance}
+  advance:
+    advance: turn
+    route:
+      - {when: mode.round > encounter.max_rounds, exit: timeout}
+      - {else: turn_start}

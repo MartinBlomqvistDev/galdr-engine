@@ -1,0 +1,13 @@
+schema: galdr/rules@1
+rules:
+  # SRD 5.2.1: a player character rolls a Dexterity check for Initiative; a
+  # monster has a fixed Initiative score in its stat block.
+  roll_initiative:
+    params: {who: actor}
+    do:
+      - if: who.is_pc
+        then:
+          - roll: {name: ini, dice: 1d20, plus: "mod(who, 'dexterity')"}
+          - set: {who.initiative: ini.total}
+        else:
+          - set: {who.initiative: who.init_fixed}

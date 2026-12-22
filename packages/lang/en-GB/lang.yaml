@@ -174,6 +174,12 @@ odds_bands:
   hard: "Hard"
   slim: "Slim"
   almost_none: "Almost none"
+# What a player can do in a ruleset's modes, by the action's id.
+actions:
+  pass_turn:
+    label: "Pass"
+    examples: [I pass, I do nothing, I hold back]
+    narration: "The character holds back and does nothing this turn."
 # The weather in words: WMO weather codes (https://open-meteo.com/en/docs) and wind thresholds in m/s.
 weather:
   light_wind_ms: 5

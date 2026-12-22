@@ -13,6 +13,7 @@ source:
     Commons Attribution 4.0 International License, available at
     https://creativecommons.org/licenses/by/4.0/legalcode.
   changes:
+    - Equal Initiative is decided by Dexterity and then by a draw; the SRD lets the Game Master decide.
     - A check names its outcome tiers, pass and fail, a contest's win, tie and lose, and a group check's group_pass and group_fail, so that a game can give each tier its own effects.
     - The option naturals_on_checks set to crit_tiers makes a natural 20 pass and a natural 1 fail on every check; the SRD applies this to attack rolls only.
 # The options this version reads. The rest of the options in the plan's
@@ -22,3 +23,6 @@ options:
     values: [none, crit_tiers]
     default: none
     description: Whether a natural 20 and a natural 1 decide a check. The SRD says no.
+actor:
+  derived:
+    out: {type: bool, expr: self.hp == 0}

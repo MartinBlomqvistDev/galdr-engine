@@ -241,7 +241,7 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `set` | map from key to true or false or whole number or text | none | Set declared flags or counters: `{flag.name: value}`. |
+| `set` | map from key to true or false or whole number or text | none | Set declared flags or counters: `{flag.name: value}`. A ruleset's rule sets a field of an actor it is given: `{who.initiative: value}`. |
 | `add` | map from key to whole number or text | none | Add to declared counters: `{counter.name: amount}`. |
 | `grant` | map from key to any value | none | Give an item to `target`: `speaker` (the default) or a player character's id. |
 | `take` | map from key to any value | none | Take an item. |
@@ -717,6 +717,7 @@ What a step gives. A field left out is not checked.
 | `sentence_split` | [SentenceSplit] | required | The sentence splitter's abbreviations. |
 | `prompt` | [PromptText] | required | The narrator prompt's fixed text. |
 | `odds_bands` | map from id to text | required | The word for each odds band, by the band's id; the ruleset sets the bands' limits. |
+| `actions` | map from id to [RuleActionWords] | empty | The words for each action of a ruleset's modes, by the action's id. |
 | `weather` | [WeatherWords] | required | The weather in words. |
 | `guards` | [Guards] | required | The output guards' words. |
 | `effects` | map from id to text | required | How each state change is reported, by kind. |
@@ -808,6 +809,16 @@ The narrator prompt's fixed text in this language.
 | `geo` | map from id to text | required | The narrator's directions near a node's location, with `slot.distance`. |
 | `ambient` | map from id to text | required | The ambient line: its frame, each daylight phase, the weather and the wind. |
 
+### RuleActionWords
+
+What the menu, the matcher and the narrator read of a ruleset's action.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `label` | text | required | The menu's words for the action. |
+| `examples` | list of text | required | Lines that mean the action. |
+| `narration` | text | required | What the action means, told to the narrator. |
+
 ### SentenceSplit
 
 What the sentence splitter must not split on.
@@ -856,6 +867,24 @@ How the weather is put into words in this language.
 | `title` | text | required | The ruleset's name. |
 | `source` | [RulesetSource] | none | The work the rules come from. A ruleset with a source needs `ATTRIBUTION.md`. |
 | `options` | map from id to [RulesetOption] | empty | Options by id. |
+| `actor` | [ActorSpec] | see the model | What the ruleset adds to the actors of a mode. |
+
+### ActorSpec
+
+What a ruleset adds to the actors of a mode.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `derived` | map from id to [DerivedValue] | empty | Values read like a field, such as `current.out`. |
+
+### DerivedValue
+
+A value of an actor worked out from its fields.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `type` | `bool` or `int` | required | What the expression gives. |
+| `expr` | text | required | The expression over `self`, such as `self.hp == 0`. |
 
 ### RulesetOption
 
@@ -1032,3 +1061,109 @@ What a case must give.
 | --- | --- | --- | --- |
 | `tier` | id | required | The tier. |
 | `total` | whole number | none | The total, for one roller. |
+
+## `packages/rulesets/<id>/actions.yaml`
+
+### ActionsFile
+
+`actions.yaml`: what actors can do in a mode, and the menus that offer it.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/actions@1` | required | Always `galdr/actions@1`. |
+| `menus` | map from id to list of id | required | The actions each menu offers, in order. |
+| `actions` | map from id to [RuleAction] | required | The actions by id. |
+
+### RuleAction
+
+Something an actor can do on its turn in a mode; its words are in the language package.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `available_when` | text | none | The action is offered while this holds. |
+| `do` | list of [Effect] | empty | The action's effects. |
+
+## `packages/rulesets/<id>/rules/<name>.yaml`
+
+### RulesFile
+
+`rules/<name>.yaml`: named rules. A rule may call others, never itself again.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/rules@1` | required | Always `galdr/rules@1`. |
+| `rules` | map from id to [RuleSpec] | required | The rules by name. |
+
+### RuleSpec
+
+A named rule, which a `call` effect runs.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `params` | map from id to `actor` or `int` or `bool` | empty | What the rule is given, by name. |
+| `do` | list of [Effect] | required | The rule's effects. |
+
+## `packages/rulesets/<id>/modes/<mode>.yaml`
+
+### ModeFile
+
+`modes/<mode>.yaml`: a mode a game's encounters are played in, such as combat.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/mode@1` | required | Always `galdr/mode@1`. |
+| `mode` | id | required | The mode's id; the file is `<mode>.yaml`. |
+| `turn_order` | [TurnOrder] | required | In what order the combatants act. |
+| `states` | map from id to [ModeState] | required | The states by name; the mode begins in `start`. |
+
+### ModeAwait
+
+The state waits for a player.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `seat` | text | required | The player character whose seat is waited for. |
+| `menu` | id | required | The menu the seat chooses from. |
+
+### ModeChoose
+
+The actor acts without a player.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `menu` | id | required | The menu it acts from; until tactics tables come it holds one action. |
+
+### ModeRoute
+
+One way on from a state: `{when, goto}`, `{when, exit}` or, last, `{else: state}`.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `when` | text | none | The way is taken when this holds. |
+| `goto` | id | none | The next state. |
+| `exit` | id | none | The exit the encounter leaves by. |
+| `else` | id | none | The next state when no way before it was taken. |
+
+### ModeState
+
+One state of a mode: its effects, then what it waits for or does, then the way on.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `do` | list of [Effect] | empty | Effects each time it is entered. |
+| `await` | [ModeAwait] | none | Wait for a player's action. |
+| `choose` | [ModeChoose] | none | Act without a player. |
+| `advance` | `turn` | none | `turn`: the next combatant in order acts; after the last a new round begins. |
+| `route` | list of [ModeRoute] | empty | The ways on, in order. |
+| `next` | id | none | The next state, when there is one way on. |
+
+### TurnOrder
+
+In what order the combatants act; it is made when the `start` state has run.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `key` | text | required | Each combatant's place, highest first, read as `current`. |
+| `tiebreak` | list of text | empty | What decides between equals, highest first, in turn. |
+| `final_tiebreak` | `keyed_draw` | `keyed_draw` | Combatants still equal are drawn between, and the journal keeps the draw. |
+| `group_identical` | true or false | false | Combatants with the same stat block act after one another. |

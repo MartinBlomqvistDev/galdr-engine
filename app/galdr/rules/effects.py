@@ -58,7 +58,7 @@ from galdr.expr.evaluator import evaluate
 from galdr.expr.templates import render_line
 from galdr.expr.typecheck import INT
 from galdr.pkg.expressions import OUTCOME, is_literal_value
-from galdr.pkg.schemas import EFFECT_NAMES, Effect
+from galdr.pkg.schemas import Effect, effect_name
 from galdr.rules.actors import SPEAKER
 from galdr.rules.context import Frame, LiveContext, SpokenLine
 from galdr.rules.rulesets import Ruleset
@@ -67,7 +67,6 @@ from galdr.rules.store import TIME_FLAG, VISIT_PREFIX, WEIGHT_PREFIX
 __all__ = [
     "REGISTRY",
     "EffectError",
-    "effect_name",
     "first_words",
     "outcome_effects",
     "run",
@@ -82,14 +81,6 @@ class EffectError(Exception):
 
 
 Handler = Callable[[Effect, LiveContext, Frame], Frame]
-
-
-def effect_name(effect: Effect) -> str:
-    """The one effect name an effect has."""
-    return next(
-        name for name in EFFECT_NAMES
-        if getattr(effect, "if_" if name == "if" else name) is not None
-    )
 
 
 def run(effects: Sequence[Effect], ctx: LiveContext, frame: Frame) -> None:
