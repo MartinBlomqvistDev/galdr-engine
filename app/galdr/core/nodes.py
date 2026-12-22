@@ -247,17 +247,18 @@ class Consequence(BaseModel):
             self.value = True
         return self
 
-    def apply(self, state: GameState) -> EffectEvent:
+    def apply(self, state: GameState) -> EffectEvent | None:
         """Apply the consequence and report what changed as a structured event.
 
         Returns:
             The change as data. The engine renders it with the language
-            package's ``effects.<kind>`` template.
+            package's ``effects.<kind>`` template. None for a flag, which has
+            no words of its own in format 1.
         """
         match self.type:
             case "set_flag":
                 state.narrative_flags.set_flag(self.key, self.value)
-                return EffectEvent(kind="flag_set", slots={"key": self.key, "value": self.value})
+                return None
             case "add_item":
                 from galdr.core.state import InventoryItem
                 state.pc().inventory.append(
@@ -286,10 +287,10 @@ class Consequence(BaseModel):
                 )
             case "set_weather":
                 state.world.weather = str(self.value)
-                return EffectEvent(kind="weather_changed", slots={"value": self.value})
+                return EffectEvent(kind="weather_changed", slots={"value": str(self.value)})
             case "set_time":
                 state.world.time_of_day = str(self.value)
-                return EffectEvent(kind="time_changed", slots={"value": self.value})
+                return EffectEvent(kind="time_changed", slots={"value": str(self.value)})
             case "visit_location":
                 state.visit_location(self.location, self.location_name)
                 return EffectEvent(

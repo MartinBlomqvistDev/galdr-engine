@@ -253,7 +253,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.ambient.wind_strong": _slots("speed"),
     "prompt.ambient.unknown_weather": _NONE,
     # State changes, as reported to clients and the journal.
-    "effects.flag_set": _slots("key", "value"),
+    "effects.flag_set": _slots("text"),
     "effects.item_gained": _slots("item"),
     "effects.item_lost": _slots("item"),
     "effects.hp_gained": _slots("amount", "now"),

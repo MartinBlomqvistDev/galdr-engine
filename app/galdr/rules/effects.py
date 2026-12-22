@@ -306,9 +306,8 @@ def _set(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
             continue
         if name == TIME_FLAG and flag.type == "enum":
             report(ctx, "time_changed", value=value)
-        else:
-            shown = ctx.book.actor_name(value) if flag.type == "actor" else value
-            report(ctx, "flag_set", key=name, value=shown)
+        elif text := store.rendering(path, value):
+            report(ctx, "flag_set", text=text)
     return frame
 
 

@@ -188,7 +188,7 @@ def test_the_packages_rules_decide_what_is_offered_and_what_happens(tmp_path):
     offered = engine.read_turn(state.session_id).available_actions
     assert [a["id"] for a in offered] == ["titta"]
     result = asyncio.run(engine.process_turn(state.session_id, InputEvent.choose("titta")))
-    assert result.effects == ["Flag 'sett' set to True", "You got: Nyckel"]
+    assert result.effects == ["You got: Nyckel"]
     assert state.pc().stat_accumulator == {"wisdom": 0.3, "strength": 1.5}
     assert [i.name for i in state.pc().inventory] == ["Nyckel"]
     assert result.available_actions == []

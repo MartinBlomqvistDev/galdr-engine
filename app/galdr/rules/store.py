@@ -334,6 +334,14 @@ class StateStore:
         character = state.pc(actor)
         character.hp = checked_hp(value, character.max_hp)
 
+    def rendering(self, path: str, value: Any) -> str:
+        """A flag's value in the words its declaration gives it; empty without any."""
+        flag = self._flags[path]
+        if flag.secret or not isinstance(flag.narrator, dict):
+            return ""
+        key = ("true" if value else "false") if isinstance(value, bool) else str(value)
+        return flag.narrator.get(key, "")
+
     def renderings(self, state: GameState, holds: Callable[[str], bool]) -> list[str]:
         """What the narrator is told about the state, in declaration order.
 
@@ -347,15 +355,10 @@ class StateStore:
             variables, and unset flags, give nothing.
         """
         texts: list[str] = []
-        for path, flag in self._flags.items():
-            if flag.secret or not isinstance(flag.narrator, dict):
-                continue
+        for path in self._flags:
             value = self.read(state, path)
-            if value is UNSET:
-                continue
-            key = ("true" if value else "false") if isinstance(value, bool) else str(value)
-            if key in flag.narrator:
-                texts.append(flag.narrator[key])
+            if value is not UNSET and (text := self.rendering(path, value)):
+                texts.append(text)
         for counter in self._counters.values():
             if counter.secret or counter.narrator == "hidden":
                 continue

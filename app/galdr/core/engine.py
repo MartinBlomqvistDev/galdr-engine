@@ -23,7 +23,7 @@ import json
 import logging
 import secrets
 import time
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
@@ -38,7 +38,7 @@ from galdr.core.intent import (
     match_exact,
     parse_intent_answer,
 )
-from galdr.core.nodes import EffectEvent, NarrativeNode, NodeAction, Scenario
+from galdr.core.nodes import Consequence, EffectEvent, NarrativeNode, NodeAction, Scenario
 from galdr.core.saves import CheckpointError
 from galdr.core.state import PARTY_OF_ONE, Character, GameState
 from galdr.core.turn import (
@@ -1487,16 +1487,13 @@ class GaldrEngine:
         return self.scenario.narrate_outcome_on_entry
 
     def _describe(self, event: EffectEvent) -> str:
-        """A state change in words, from the language package's ``effects.<kind>``.
+        """A state change in words, from the language package's ``effects.<kind>``."""
+        return self.lang.text(f"effects.{event.kind}", **event.slots)
 
-        A template cannot say true or false, so a flag set to one is
-        reported as Python writes it, as before templates.
-        """
-        slots = {
-            name: str(value) if isinstance(value, bool) else value
-            for name, value in event.slots.items()
-        }
-        return self.lang.text(f"effects.{event.kind}", **slots)
+    def _apply(self, consequences: Iterable[Consequence], state: GameState) -> list[str]:
+        """Apply a format 1 node's consequences, and say those that have words."""
+        return [self._describe(event) for event in
+                (consequence.apply(state) for consequence in consequences) if event is not None]
 
     def _player_line(self, state: GameState, event: InputEvent, node: NarrativeNode) -> str:
         """The words recorded and narrated for a player input.
@@ -1546,8 +1543,7 @@ class GaldrEngine:
         self._pending.pop(state.session_id, None)  # read back in the scene left behind
         lines: list[WrittenLine] = []
         if self.rules is None:
-            for c in node.on_enter:
-                result.effects.append(self._describe(c.apply(state)))
+            result.effects.extend(self._apply(node.on_enter, state))
         else:
             output = self.rules.enter(state, node.id, result.event.seat)
             changes, lines, _ = self._take_output(output, node.id, result)
@@ -2536,8 +2532,7 @@ class GaldrEngine:
                     )
                     next_node_id = state.current_node_id
                     consequences = []
-            for c in consequences:
-                state_changes.append(self._describe(c.apply(state)))
+            state_changes.extend(self._apply(consequences, state))
             if matched_action.stat_weights:
                 for stat, weight in matched_action.stat_weights.items():
                     state.pc().stat_accumulator[stat] = (

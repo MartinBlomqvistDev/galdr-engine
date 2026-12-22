@@ -612,19 +612,19 @@ class LiveContext:
         return default if pc is None else pc.marks.get(name, default)
 
     def set_mark(self, ident: str, name: str, value: bool) -> None:
-        """Set a yes or no field of a player character, and report it when it changed.
+        """Set a yes or no field of a player character.
 
-        Nobody else has any, and the narrator is told nothing of it.
+        Nobody else has any. A client hears of the one that is spent for
+        advantage; the narrator is told nothing.
         """
         pc = self.state.party.get(ident)
         if pc is None or self.mark(ident, name) == value:
             return
         pc.marks[name] = value
         if name == self.book.ruleset.info.actor.spent_for_advantage:
-            kind, slots = "inspiration_gained" if value else "inspiration_spent", {"name": pc.name}
-        else:
-            kind, slots = "flag_set", {"key": name, "value": value}
-        self.output.events.append(EffectEvent(kind=kind, slots=slots))
+            self.output.events.append(EffectEvent(
+                kind="inspiration_gained" if value else "inspiration_spent",
+                slots={"name": pc.name}))
 
     def number(self, ident: str, name: str) -> int:
         """Someone's number of the game's own: what it has come to, else what it began with."""

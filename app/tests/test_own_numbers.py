@@ -170,8 +170,8 @@ def test_armour_takes_what_it_can_and_wears_down(tmp_path):
 def test_whoever_loses_heart_is_out_and_the_fight_is_won(tmp_path):
     table = _fight(_game(tmp_path, MORALE), [])
     table.choose("hota/vakt", seat="Ada")
-    result = table.choose("hota/vakt", seat="Bo")
-    assert table.state.mode is None and "slut" in " ".join(result.effects)
+    table.choose("hota/vakt", seat="Bo")
+    assert table.state.mode is None and table.state.narrative_flags.flags["slut"] is True
 
 
 def test_a_tactics_table_and_the_clock_read_a_number_and_change_it(tmp_path):

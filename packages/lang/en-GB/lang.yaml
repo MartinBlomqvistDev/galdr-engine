@@ -347,7 +347,8 @@ guards:
   # repeats long passages; a short line the direction gives to be read out may be said.
   direction_overlap_words: 12
 effects:
-  flag_set: "Flag '{{ slot.key }}' set to {{ slot.value }}"
+  # A flag that changed, in the words state.yaml gives its new value; one without words is not told.
+  flag_set: "{{ slot.text }}"
   item_gained: "You got: {{ slot.item }}"
   item_lost: "You lost: {{ slot.item }}"
   hp_gained: "You gained {{ slot.amount }} HP (now: {{ slot.now }})"

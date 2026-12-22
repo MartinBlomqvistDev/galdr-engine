@@ -290,7 +290,17 @@ def test_add_clamps_and_if_branches_on_the_new_value(tmp_path):
     asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
     result = _take(engine, state, "hetta")
     assert state.variables["counter.hetta"] == 5 and state.narrative_flags.flags["sett"] is True
-    assert result.effects == ["hetta höjdes till 5", "Flagga 'sett' satt till True"]
+    assert result.effects == ["hetta höjdes till 5"]
+
+
+def test_a_client_hears_a_flag_in_the_authors_words_and_never_its_key(tmp_path):
+    """``dorr`` has words for ``oppen``, ``sett`` only for false."""
+    engine = _engine(load_game(_package(tmp_path)))
+    state = engine.create_session(rng_seed=1)
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
+    heard = _take(engine, state, "hetta").effects + _take(engine, state, "alla").effects
+    assert "Dörren står öppen." in heard
+    assert not [line for line in heard if "sett" in line or "dorr" in line]
 
 
 def test_an_add_past_a_counter_whose_overflow_is_error_stops_the_turn(tmp_path):
@@ -308,7 +318,7 @@ def test_for_each_runs_once_per_character_and_a_roll_names_its_total(tmp_path):
     result = _take(engine, state, "alla")
     assert state.variables["counter.hetta"] == 0
     assert result.effects == [
-        "hetta sänktes till 1", "hetta sänktes till 0", "Flagga 'dorr' satt till oppen",
+        "hetta sänktes till 1", "hetta sänktes till 0", "Dörren står öppen.",
     ]
 
 
