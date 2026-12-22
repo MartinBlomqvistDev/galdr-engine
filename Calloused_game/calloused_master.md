@@ -310,9 +310,11 @@ Act one runs from the end of the prologue to the midpoint.
 
 **The midpoint:** The player carries the key down into the facility under the crater. The count becomes 480 / 480, the light comes on and the heat comes back. It sounds like a real ending. The narrator closes the story, and it goes quiet. Then the game goes on. The Cleft has burned above while the player stood down there, and the sleepers are waking. Lo is down there too, and has seen what the player did.
 
-The midpoint always happens. The count reacts to whoever carries the key, so going down into the facility is enough, whatever the reason. Why a player who doesn't trust the key goes down is not written yet.
+The midpoint always happens. The count reacts to whoever carries the key, so going down into the facility is enough, whatever the reason.
 
-**Act two** begins when the player climbs up to show the others. What is left of The Cleft is the player, Lo, about twelve people who already lived elsewhere, and those who had left in time.
+**Why the player goes down even without trusting the key:** The ones cutting steps down towards the heat have reached the hatch. Some of them went in to get warm and have not come back up. The player goes down to fetch them, with the key on them. Those who are down there are not at the rim when The Cleft burns, so they survive. How many they are is not decided.
+
+**Act two** begins when the player climbs up to show the others. What is left of The Cleft is the player, Lo, about twelve people who already lived elsewhere, those who had left in time, and those who had gone down into the facility.
 
 ---
 
