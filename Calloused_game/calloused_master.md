@@ -423,6 +423,12 @@ Five biomes total. Three locked. Two under development.
 
 **Tankers and vaults:** There are many of them, never just one. The tankers were built to steady the ground. One of them going under while the player sleeps in it is a main event. A collapse can kill, or open a vault. The crews in the vaults knew that they were buying time for others. Some had their families there.
 
+**The hard choice:** The tanker goes down at night, while the player and Lo are asleep in it. Further down a vault has opened, and there is something in it about the 480. The player can try to get down there and back up, or get out with Lo while it can still be done. If the player keeps away from the tanker, it goes down next to them instead.
+
+**What it says about the two questions:** The vault holds what the crew knew about the count. On the far side is Vestal, which can't carry more people than already live there.
+
+**The price:** It depends on how the player went about it: an injury, something they carried, or something about Lo. The player can tell why it was that and nothing else.
+
 ---
 
 ### BIOME 2: THE SINGING RUINS
