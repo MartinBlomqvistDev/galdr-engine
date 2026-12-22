@@ -478,6 +478,8 @@ class GaldrEngine:
         for an answer, whom each seat talks to, what ``meta.repeat`` says
         and how far the menu has come. A save from before the game had a
         ``party.yaml`` with one player character gives its character that id.
+        A player character the game no longer has leaves the party, since
+        nobody can play it.
 
         Args:
             state: The loaded session.
@@ -495,6 +497,8 @@ class GaldrEngine:
         if missing := [actor for actor in actors if actor not in state.party]:
             raise CheckpointError(
                 f"the save has no player character {', '.join(missing)}, which the game now has")
+        if actors:
+            state.party = {actor: pc for actor, pc in state.party.items() if actor in actors}
         if self.rules is not None and (reason := lost(self.rules.book, state)):
             raise CheckpointError(f"the save stands in {reason}")
         for memory in (self._pending, self._seats, self._last_spoken, self._menu_shown):
@@ -696,7 +700,7 @@ class GaldrEngine:
         result.rolls += [NamedRoll(name=roll.name, sides=roll.sides, faces=list(roll.faces))
                          for roll in output.rolls]
         if output.left is not None:
-            result.left = list(output.left)
+            result.left.append(output.left)
         lines = [
             WrittenLine(node_id=node_id, voice=self.package.voice(node_id, line.cast),
                         text=line.text, history=line.history, player_text=line.player_text)
@@ -1060,6 +1064,8 @@ class GaldrEngine:
                 segments = [self._engine_segment(node, self.lang.text("engine_lines.repeat"))]
             return [segment.model_copy(update={"delay_seconds": 0.0}) for segment in segments]
         labels = [a.label for a in self.available_actions(state, node, seat)]
+        if not labels and state.mode is not None:  # another player's turn
+            return [self._engine_segment(node, self.listen_line)]
         menu_of, shown = self._menu_shown.get(state.session_id, (node.id, 0))
         if meta != "meta.menu_more" or menu_of != node.id or shown >= len(labels):
             shown = 0
@@ -1313,7 +1319,7 @@ class GaldrEngine:
         return _Leg(node, cause, self._apply_entry(state, node, result), delay)
 
     def _after_turn(self, state: GameState, legs: list[_Leg], result: TurnResult,
-                    effects: list[str]) -> None:
+                    effects: list[str], begun_by: list[str] | None) -> None:
         """Run the ``after_turn`` hook and the triggers of the scene the turn ended in.
 
         Neither runs while an encounter is played: to the scenes, the whole
@@ -1327,6 +1333,10 @@ class GaldrEngine:
         the chain is logged as an error and journalled as a guard event, since
         the scenes then most likely send the session round.
 
+        An encounter is one turn with the turn that began it. When a trigger
+        began it, the hook and the triggers up to that one have had the turn,
+        and only the others are read when the encounter ends.
+
         Args:
             state: The session, standing where the turn's action left it.
             legs: Where the turn went so far; the nodes the triggers enter are
@@ -1335,6 +1345,8 @@ class GaldrEngine:
                 targets are added.
             effects: The turn's effect descriptions; the hook's and the
                 triggers' are added.
+            begun_by: The triggers that had fired when one of them began the
+                encounter the turn started in; None when none did.
         """
         assert self.rules is not None and self.package is not None
         if state.mode is not None:
@@ -1347,9 +1359,10 @@ class GaldrEngine:
             effects.extend(c for c in changes if c)
             result.effects.extend(c for c in changes if c)
 
-        take(self.rules.after_turn(state, state.current_node_id, seat))
+        if begun_by is None:
+            take(self.rules.after_turn(state, state.current_node_id, seat))
         budget = self.package.compiled.game.limits.trigger_chain
-        fired: list[str] = []
+        fired = list(begun_by or [])
         chain: list[str] = []
         while True:
             node_id = state.current_node_id
@@ -2121,6 +2134,7 @@ class GaldrEngine:
         """
         step_times = result.step_latencies
         in_encounter = state.mode is not None
+        begun_by = state.mode.fired if state.mode is not None else None
         # Step 2: Intent matching
         t0 = time.perf_counter()
         addressee = self._addressee(state, node, event)
@@ -2241,7 +2255,10 @@ class GaldrEngine:
             legs.append(self._enter(state, new_node, cause, result))
             legs += self._follow_auto(state, new_node, result)
         if self.rules is not None:
-            self._after_turn(state, legs, result, effects)
+            self._after_turn(state, legs, result, effects, begun_by)
+        if state.mode is not None or result.left:  # asked and offered in the scene, not here
+            self._pending.pop(state.session_id, None)
+            self._menu_shown.pop(state.session_id, None)
         step_times["transition"] = (time.perf_counter() - t0) * 1000
 
         return TurnResolution(

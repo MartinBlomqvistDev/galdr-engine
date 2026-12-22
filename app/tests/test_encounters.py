@@ -22,7 +22,7 @@ from galdr.runtime.journal import ReplayMismatch, TurnJournal, read_journal, rep
 from galdr.services.mock_service import MockAIService
 from galdr.story import runner
 
-from tests.small_game import Table, package
+from tests.small_game import Table, package, spoken
 
 PARTY = """\
 schema: galdr/party@2
@@ -173,7 +173,7 @@ def test_an_encounter_where_everyone_passes_runs_out_and_leads_back_to_the_scene
     result = table.choose("pass_turn", seat="Bo")
 
     # Two rounds have passed: the exit's effect let the group into its scene.
-    assert table.state.mode is None and result.left == ["strid", "timeout"]
+    assert table.state.mode is None and result.left == [("strid", "timeout")]
     assert table.state.current_node_id == "efter" and result.path == ["efter"]
     assert _menu(result) == ["igen"]
     assert table.state.player_turns == 5
@@ -227,6 +227,59 @@ def test_a_trigger_can_begin_an_encounter_and_is_the_last_of_its_turn(tmp_path):
     assert table.state.variables["counter.klockan"] == 1
 
 
+def _back(encounter: str = STRID) -> str:
+    """The encounter, with every exit back to the scene it began in."""
+    return encounter.replace("kvall1/efter", "kvall1/start")
+
+
+@pytest.mark.parametrize("once", ["", "    once: true\n"])
+def test_an_encounter_and_the_trigger_that_began_it_are_one_turn(tmp_path, once):
+    start = START.replace("  - id: klocka\n    when: scene.player_turns >= 2\n",
+                          "  - {id: fore, when: scene.player_turns == 2, "
+                          "do: [{add: {counter.klockan: 1}}]}\n"
+                          f"  - id: klocka\n{once}    when: scene.player_turns == 2\n") \
+        .replace("    do: [{add: {counter.klockan: 1}}]\n", "    do: [{start: {encounter: strid}}]\n") \
+        + "  - {id: efterat, when: flag.slut, do: [{add: {counter.klockan: 10}}]}\n"
+    table = _table(tmp_path, start=start, encounter=_back())
+    counted = lambda: (table.state.variables["counter.klockan"],
+                       table.state.variables["counter.varv"], table.state.turns_in_node)
+    table.choose("vanta", seat="Ada")
+    table.choose("vanta", seat="Ada")
+    assert table.state.mode is not None and counted() == (1, 2, 2)
+    # The hook and the first trigger have had this turn; the one after has not.
+    _pass_to_the_end(table)
+    assert table.state.mode is None and counted() == (11, 2, 2)
+
+
+def test_a_turn_reports_every_encounter_that_ended_in_it(tmp_path):
+    path = _game(tmp_path, efter=EFTER.replace("enter_when: flag.slut\n", "") + """\
+triggers:
+  - {id: ater, once: true, when: 'true', do: [{start: {encounter: strid}}]}
+""", encounter=STRID.replace("defeat: {goto: kvall1/start}", "defeat: {goto: kvall1/efter}"))
+    game, ai = load_game(path), MockAIService()
+    engine = GaldrEngine(game.scenario, ai, ai, package=game.package,
+                         journal=TurnJournal(tmp_path / "kvall.jsonl"))
+    state = engine.create_session(rng_seed=3)
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
+    for pc in state.party.values():
+        pc.hp = 0  # with every player character out, an encounter is lost as it begins
+    result = asyncio.run(engine.process_turn(
+        state.session_id, InputEvent(kind=InputKind.CHOOSE, action_id="anfall", seat="Ada")))
+    assert result.left == [("strid", "defeat"), ("strid", "defeat")]
+    assert read_journal(tmp_path / "kvall.jsonl")[-1].left == result.left
+
+
+def test_cast_members_with_the_same_stat_block_act_together(tmp_path):
+    cast = CAST + "nils: {name: Nils, voice: narrator, statblock: vakt}\n" \
+        "per: {name: Per, voice: narrator, statblock: vakt}\n"
+    encounter = STRID.replace("{ref: vakt, id: vakt_1}", "{ref: nils}") \
+        .replace("{ref: hund}", "{ref: per}")
+    # Bo and the guards are equal, so one draw decides; three guards are one place.
+    table = _table(tmp_path, [8, 12, 2], cast=cast, encounter=encounter)
+    table.choose("anfall", seat="Ada")
+    assert table.state.mode.order == ["nils", "per", "vakt_2", "bo", "ada", "vera"]
+
+
 def test_equal_initiative_goes_to_the_higher_dexterity_and_then_to_a_journaled_draw(tmp_path):
     # Both guards share one place. Bo and the guards have 12 and Dexterity 10,
     # the dog 12 and Dexterity 14; Ada and Vera have 10, and Ada's is 14.
@@ -264,6 +317,32 @@ def test_only_the_player_whose_turn_it_is_has_a_menu(tmp_path):
     result = table.say("Avstå", seat="Ada")
     assert result.resolution.action.id == "pass_turn"
     assert table.state.mode.seat == "bo"
+
+
+def test_who_asks_out_of_turn_what_there_is_to_do_hears_no_empty_menu(tmp_path):
+    table = _table(tmp_path)
+    table.choose("anfall", seat="Ada")
+    assert spoken(table.say("vad kan jag göra", seat="Bo"))[-1][1] == "Jag lyssnar."
+    assert spoken(table.say("vad kan jag göra", seat="Ada"))[-1][1] == "Ni kan: Avstå."
+
+
+def test_a_question_asked_before_an_encounter_is_not_waiting_in_it_or_after_it(tmp_path):
+    start = START.replace("    label: Låt bli\n", "    label: Låt bli\n    confirm: true\n")
+    table = _table(tmp_path, FACES * 2, start=start, encounter=_back())
+    table.choose("lat_bli", seat="Ada")
+    assert table.state.session_id in table.engine._pending
+    table.choose("anfall", seat="Bo")
+    assert table.state.session_id not in table.engine._pending
+    assert table.say("Ja, jag avstår", seat="Ada").resolution.action.id == "pass_turn"
+
+    # An encounter that is over as it begins takes the question with it too.
+    for pc in table.state.party.values():
+        pc.hp = 0
+    _pass_to_the_end(table)
+    table.choose("lat_bli", seat="Ada")
+    assert table.choose("anfall", seat="Bo").left == [("strid", "defeat")]
+    table.say("Ja", seat="Ada")
+    assert table.state.narrative_flags.flags.get("fara") is not True
 
 
 def test_a_cast_member_on_the_partys_side_is_not_in_the_party(tmp_path):
@@ -349,6 +428,22 @@ def test_a_save_in_an_encounter_the_game_has_changed_is_refused(tmp_path, change
         table.engine.resume(table.state)
 
 
+def test_a_player_character_the_game_no_longer_has_is_waited_for_in_no_encounter(tmp_path):
+    before = _table(tmp_path / "forr")
+    now = _table(tmp_path / "nu", party=PARTY.replace("  bo: {name: Bo, hp_max: 10}\n", ""),
+                 start=START.replace(", {heal: {amount: 10, target: bo}}", ""))
+    saved = before.state.model_copy(deep=True)
+    now.state = now.engine.resume(saved)
+    assert list(saved.party) == ["ada"]
+    now.choose("anfall", seat="Ada")
+    _pass_to_the_end(now)
+    assert saved.current_node_id == "efter"
+    # In the middle of an encounter there is no going on without one of its combatants.
+    before.choose("anfall", seat="Ada")
+    with pytest.raises(CheckpointError, match="with other combatants"):
+        now.engine.resume(before.state)
+
+
 def test_the_journal_holds_the_encounter_and_replays_it(tmp_path):
     path = _game(tmp_path)
 
@@ -373,7 +468,7 @@ def test_the_journal_holds_the_encounter_and_replays_it(tmp_path):
     began = next(record for record in records if record.matched == "anfall")
     assert [roll.name for roll in began.rolls][:2] == ["ini", "ini"]
     assert began.encounter is not None and began.encounter.order
-    assert records[-1].left == ["strid", "timeout"] and records[-1].encounter is None
+    assert records[-1].left == [("strid", "timeout")] and records[-1].encounter is None
     replayed = asyncio.run(replay_journal(engine(), records))
     assert replayed.current_node_id == "efter"
     began.encounter.order.reverse()
@@ -386,7 +481,9 @@ def test_the_journal_holds_the_encounter_and_replays_it(tmp_path):
 
 
 def test_a_mode_that_passes_too_many_states_stops_with_its_chain(tmp_path):
-    table = _table(tmp_path, game=ROOMS + "limits: {steps_per_turn: 3}\n")
+    table = _table(tmp_path)
+    limits = table.engine.rules.book.compiled.game.limits.model_copy(update={"steps_per_turn": 3})
+    object.__setattr__(table.engine.rules.book.compiled.game, "limits", limits)
     ctx = table.engine.rules.context(table.state, "start", speaker="ada")
     runner.begin(ctx, "strid")  # start, turn_start and await_pc are three
     # Ada's pass leads over end_check to advance; the dog's turn is one too long.
@@ -414,6 +511,10 @@ def test_a_mode_that_passes_too_many_states_stops_with_its_chain(tmp_path):
         "[{start: {encounter: strid}}]",
         "[{for_each: {in: party, as: p, do: [{start: {encounter: strid}}]}}]")},
      "scenes/kvall1/start.yaml", "start stands in a for_each"),
+    # Nobody can play it when the evening has ended.
+    ({"efter": "title: Slut\nend: true\nlocation: dit\ntriggers:\n"
+               "  - {id: sist, when: 'true', do: [{start: {encounter: strid}}]}\n"},
+     "scenes/kvall1/efter.yaml", "trigger 'sist' of an end scene cannot begin an encounter"),
     ({"start": START.replace("target: vera", "target: olle")},
      "scenes/kvall1/start.yaml", "a cast member with a stat block"),
 ])

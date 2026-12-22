@@ -390,10 +390,11 @@ class _Runner:
             result = await session.turn(event)
             left = result.left if result is not None else []
             now = session.state.mode
-            if before is None and (left or now is not None):
-                self.encounters[left[0] if left else now.id].begun += 1
-            if left:
-                self.encounters[left[0]].exits[left[1]] += 1
+            played = [ident for ident, _ in left] + ([now.id] if now is not None else [])
+            for ident in played if before is None else played[1:]:
+                self.encounters[ident].begun += 1
+            for ident, way in left:
+                self.encounters[ident].exits[way] += 1
             visited.add(session.state.current_node_id)
             if result is not None:
                 told += self.engine.said

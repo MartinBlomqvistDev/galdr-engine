@@ -180,6 +180,8 @@ class PackageRules:
                 state.fired_triggers.append(key)
             done.ran.append(key)
             self._run(trigger.do, ctx, Frame(STATE))
+            if state.mode is not None:
+                state.mode.fired = list(fired)
             target = self.node_ids[ctx.output.goto] if ctx.output.goto is not None else node_id
             if target != node_id and not self.can_enter(state, target, seat):
                 done.steps.append(Resolution(dice=None, node_id=node_id, output=ctx.output,

@@ -471,7 +471,7 @@ class _Walker:
         if fight is not None:
             walk.begun.setdefault(fight.id, met)
         if left and resolution is not None and resolution.blocked:
-            walk.refused.setdefault((ref, f"encounters/{'/'.join(left)}",
+            walk.refused.setdefault((ref, f"encounters/{'/'.join(left[0])}",
                                      refs[resolution.blocked]), met)
         if move.kind == "walk" and resolution is not None and not resolution.blocked:
             walk.walked.setdefault((ref, move.to), met)
@@ -520,8 +520,10 @@ class _Walker:
     def _key(self, position: Position) -> tuple[Any, ...]:
         """What tells this state from another; see ``galdr.prove.reads``."""
         state, found = position.state, self.reads
-        parts: list[Any] = [state.current_node_id, state.mode.id if state.mode else "",
-                            *sorted(state.fired_triggers)]
+        parts: list[Any] = [state.current_node_id, *sorted(state.fired_triggers)]
+        if state.mode is not None:
+            began = state.mode.fired  # which triggers the turn has left when it ends
+            parts += [state.mode.id, None if began is None else tuple(sorted(began))]
         for path in found.variables:
             for actor in state.party if path in found.weights else [None]:
                 value = self.store.read(state, path, actor)

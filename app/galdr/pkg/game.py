@@ -288,7 +288,7 @@ class _View:
                             "who spoke, and nobody has spoken yet")
 
     def _no_start(self, effects: list[Effect], file: str, where: str) -> None:
-        """Refuse an encounter begun where no player has just acted."""
+        """Refuse an encounter begun where no player has just acted, or none can act any more."""
         if any(effect.start is not None for effect in nested(effects)):
             self.refuse(file, f"{where} cannot begin an encounter; an action or a trigger can")
 
@@ -322,6 +322,8 @@ class _View:
         """The node of one scene."""
         for trigger in scene.triggers:
             self._effects(trigger.do, file, f"trigger '{trigger.id}'")
+            if scene.end:
+                self._no_start(trigger.do, file, f"trigger '{trigger.id}' of an end scene")
         speaker = scene.present[0]
         member = self.compiled.cast.members[speaker]
         opening = [text for segment in scene.opening for text in segment.values()]

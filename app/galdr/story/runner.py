@@ -241,11 +241,16 @@ def leave(ctx: LiveContext, name: str) -> None:
 def _order(ctx: LiveContext, fight: EncounterState, turns: TurnOrder) -> list[str]:
     """The combatants in the order they act, highest place first."""
     places: list[list[str]] = []
-    for ident, combatant in fight.combatants.items():
+
+    def kind(ident: str) -> tuple[str | None, str]:
+        """The stat block, a cast member's own among them, and the side."""
+        one = fight.combatants[ident]
+        return one.block or ctx.book.creatures.lasting.get(ident), one.side
+
+    for ident in fight.combatants:
         alike = None
-        if turns.group_identical and combatant.block is not None:
-            alike = next((place for place in places if (combatant.block, combatant.side) == (
-                fight.combatants[place[0]].block, fight.combatants[place[0]].side)), None)
+        if turns.group_identical and ident not in ctx.state.party:
+            alike = next((place for place in places if kind(place[0]) == kind(ident)), None)
         if alike is not None:
             alike.append(ident)
         else:

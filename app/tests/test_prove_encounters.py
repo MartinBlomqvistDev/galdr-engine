@@ -134,6 +134,49 @@ def test_an_encounter_no_way_begins_and_an_exit_that_is_refused_are_warnings(tmp
         "the exit timeout of the encounter strid leads to kvall1/efter, whose enter_when refused it"]
 
 
+def test_an_encounter_a_trigger_began_is_not_the_same_state_as_one_an_action_began(tmp_path):
+    """Both stand in it with the same flags and counters; only one has its triggers to come."""
+    start = """\
+title: Gården
+actions:
+  - id: rop
+    label: Ropa
+    available_when: not flag.fara
+    do: [{set: {flag.fara: true}}]
+  - id: anfall
+    label: Gå till anfall
+    available_when: not flag.fara
+    do: [{set: {flag.fara: true}}, {add: {counter.varv: 1}}, {start: {encounter: strid}}]
+triggers:
+  - {id: ett, when: flag.fara and scene.player_turns == 1, do: [{add: {counter.varv: 1}}]}
+  - id: tva
+    when: flag.fara and scene.player_turns == 1 and counter.varv == 1
+    do: [{start: {encounter: strid}}]
+"""
+    state = STATE + "counters: {varv: {start: 0, min: 0, max: 9}}\n"
+    path = _game(tmp_path, start=start, efter=EFTER, state=state,
+                 encounter=STRID.replace("kvall1/efter", "kvall1/start"))
+    _, found, played = _proved(path, runs=5, proofs='never: ["counter.varv == 2"]\n')
+    assert played.exits == {("strid", "timeout")}
+    assert _proof(found, "never") == ("broken", "")
+    [broken] = [proof for proof in found.proofs if proof.kind == "never"]
+    assert [step.rpartition(": ")[2] for step in broken.way][1] == "anfall"
+
+
+def test_random_play_counts_an_encounter_once_for_each_time_it_begins(tmp_path):
+    path = _game(tmp_path, start=STANGD, state=STATE, encounter=STRID.replace(
+        "defeat: {goto: kvall1/start}", "defeat: {goto: kvall1/efter}"), efter=EFTER + """\
+on_enter: [{damage: {amount: 10, target: ada}}, {damage: {amount: 10, target: bo}}]
+triggers:
+  - {id: ater, once: true, when: 'true', do: [{start: {encounter: strid}}]}
+""")
+    # The first ends by timeout, and the second is lost as it begins: every one begun has ended.
+    _, _, played = _proved(path, runs=5)
+    [hits] = played.encounters
+    assert hits.exits["defeat"] > 0 and hits.exits["timeout"] > 0
+    assert hits.begun >= hits.exits["defeat"] + hits.exits["timeout"]
+
+
 def test_a_line_of_an_exit_is_said_where_the_encounter_ends(tmp_path):
     talk = STRID.replace("do: [{set: {flag.slut: true}}]",
                          "do: [{line: {cast: vera, text: Nu är det över.}}]")

@@ -124,7 +124,7 @@ class TurnRecord(BaseModel):
         rolls: The dice rolled for anything but a check, such as the turn
             order's; None in a journal from before they were written.
         encounter: The encounter being played after the turn, or None.
-        left: The encounter that ended in the turn and the exit it left by.
+        left: The encounters that ended in the turn, each with its exit.
         effects: The state changes in order.
         from_node: The node the turn started in.
         to_node: The node the turn ended in.
@@ -166,7 +166,7 @@ class TurnRecord(BaseModel):
     tier: str | None = None
     rolls: list[NamedRoll] | None = None
     encounter: JournalEncounter | None = None
-    left: list[str] = Field(default_factory=list)
+    left: list[tuple[str, str]] = Field(default_factory=list)
     effects: list[str] = Field(default_factory=list)
     from_node: str
     to_node: str

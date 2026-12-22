@@ -328,8 +328,8 @@ class TurnResult(BaseModel):
         checkpoint: True when the turn entered a checkpoint node.
         rolls: The dice rolled for anything but a check, such as an
             encounter's turn order.
-        left: The encounter that ended in the turn and the exit it left by;
-            empty when none did.
+        left: The encounters that ended in the turn, in order, each with the
+            exit it left by.
         ended: True when the session stands on an end node.
         error: The code of why the turn could not run, such as
             ``session_not_found``; empty when it ran. Never spoken.
@@ -350,7 +350,7 @@ class TurnResult(BaseModel):
     guard_events: list[GuardEvent] = Field(default_factory=list)
     available_actions: list[dict[str, str]] = Field(default_factory=list)
     rolls: list[NamedRoll] = Field(default_factory=list)
-    left: list[str] = Field(default_factory=list)
+    left: list[tuple[str, str]] = Field(default_factory=list)
     checkpoint: bool = False
     ended: bool = False
     error: str = ""
