@@ -21,7 +21,10 @@ Everything else can differ between two sessions the walker counts as one:
 what the narrator is told, a counter nobody reads, a device's charges. So can
 hit points and the conditions someone has, unless something outside the fights
 reads them (``galdr.prove.standing``): those of an encounter are gone before
-its exit's effects run, and one that lasts does nothing to a roll.
+its exit's effects run, and one that lasts does nothing to a roll. What the
+ruleset lets a player character have or not (``actor.fields``) is told apart
+only where something reads it, or where what a player spends of it changes the
+odds that something reads (``Reads.fields``).
 
 A counter that is only compared with fixed numbers and only ever goes up (or
 is set to a fixed number) needs no telling apart above the highest of those
@@ -37,7 +40,7 @@ them, which is every case there is; where it is read in any other way
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from galdr.expr.typecheck import (
@@ -56,12 +59,12 @@ from galdr.expr.typecheck import (
     nodes_of,
     parts_of,
 )
-from galdr.pkg.compiler import CheckedPackage, CompiledPackage
+from galdr.pkg.compiler import CheckedPackage, CompiledPackage, all_effects
 from galdr.pkg.expressions import Site
-from galdr.pkg.schemas import Effect, nested
+from galdr.rules.rulesets import fields_set, game_ruleset, spent_in
 from galdr.rules.store import VISIT_PREFIX, WEIGHT_PREFIX
 
-__all__ = ["TURNS", "Bounds", "Reads", "all_effects", "reads", "variables_in"]
+__all__ = ["TURNS", "Bounds", "Reads", "reads", "variables_in"]
 
 TURNS = "scene.player_turns"
 # Who acts is never nobody: the walker plays the player characters' lines.
@@ -106,6 +109,11 @@ class Reads:
             are not alike.
         addressee: Something reads whom the line talks to.
         odds: Some condition reads ``check.odds_permille`` or ``check.band``.
+        spends: What a player can spend in the game to roll with advantage,
+            by its name in the ruleset's ``actor.fields``; empty when nobody
+            ever has it, or when no roll waits for its player.
+        fields: The player characters' yes or no fields that two sessions
+            are told apart by.
         crystallizes: Some effect gives a player character new scores.
         constants: The numbers each variable is compared with.
         words: The texts a flag with a player's words is compared with.
@@ -121,36 +129,12 @@ class Reads:
     speaker: bool = False
     addressee: bool = False
     odds: bool = False
+    spends: str = ""
+    fields: list[str] = field(default_factory=list)
     crystallizes: bool = False
     constants: dict[str, list[int]] = field(default_factory=dict)
     words: list[str] = field(default_factory=list)
     free: list[str] = field(default_factory=list)
-
-
-def all_effects(package: CompiledPackage) -> Iterator[tuple[str, Effect]]:
-    """Every effect of a package with where it stands, nested ones included.
-
-    Yields:
-        The scene, as ``evening/scene``, ``encounters/<id>`` for an
-        encounter's exits, clock and actions, or empty for the hooks of ``state.yaml``, and the
-        effect.
-    """
-    hooks = package.state.hooks
-    for listed in (hooks.on_session_start, hooks.on_scene_enter, hooks.after_turn):
-        for effect in nested(listed):
-            yield "", effect
-    for ref, scene in package.scenes.items():
-        actions = [listed for action in scene.actions
-                   for listed in (action.do, *action.outcomes.values())]
-        for listed in (scene.on_enter, *actions, *(trigger.do for trigger in scene.triggers)):
-            for effect in nested(listed):
-                yield ref, effect
-    for ident, encounter in (package.encounters or {}).items():
-        clock = encounter.clock.on_round_start if encounter.clock is not None else []
-        for listed in (*(way.do for way in encounter.exits.values()), clock,
-                       *(action.effects for action in encounter.extra_actions or ())):
-            for effect in nested(listed):
-                yield f"encounters/{ident}", effect
 
 
 def variables_in(trees: Iterable[TExpr]) -> set[str]:
@@ -366,6 +350,14 @@ def reads(checked: CheckedPackage) -> Reads:
              if isinstance(node, TCall) and node.func == "visited"]
     named = [arg.value for arg in asked if isinstance(arg, TConst)]
     bounds, constants = _bounds(package, trees, variables, TURNS in names)
+    odds = bool({"check.odds_permille", "check.band"} & names)
+    ruleset, announcer = game_ruleset(package), package.game.announcer
+    spends = spent_in(package, ruleset) \
+        if announcer is not None and announcer.confirm.mode != "none" else ""
+    asked_for = {node.name for tree in trees for node in nodes_of(tree) if isinstance(node, TField)}
+    moves = fields_set(package, ruleset) | {spends}
+    fields = [name for name in ruleset.info.actor.fields if name in moves
+              and (name in asked_for or (odds and name == spends))]
     words, free = _players_words(trees, {
         f"flag.{name}" for name, flag in package.state.flags.items() if flag.player_text})
     return Reads(
@@ -376,10 +368,12 @@ def reads(checked: CheckedPackage) -> Reads:
         visited=sorted(package.scenes if len(named) < len(asked) else {str(ref) for ref in named}),
         speaker=several and (
             bool({"speaker", "actor", "addressee", "current"} & names or weights
-                 or kept_by & names)
+                 or kept_by & names or fields)
             or (checks and (crystallizes or _scores_differ(package)))),
         addressee="addressee" in names,
-        odds=bool({"check.odds_permille", "check.band"} & names),
+        odds=odds,
+        spends=spends,
+        fields=fields,
         crystallizes=(checks or bool(weights)) and crystallizes,
         constants=constants,
         words=words,

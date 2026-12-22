@@ -2,10 +2,13 @@
 
 A lint names something the dramatist probably wants to fix but that the
 engine can play as it stands. ``galdr validate`` and ``galdr migrate`` print
-every warning and still compile. There are six:
+every warning and still compile. There are nine:
 
 - An action without ``examples``, which is what ``galdr migrate`` writes for
   a format 1 action that has none.
+- An ``example`` that is a phrase the engine takes for itself, such as the one
+  that has the last reply said again, so a player who says it never gets the
+  action.
 - A scene where every action leads on, so the group cannot do anything there
   and stay (decision 38). An action leads on when every way it can end does:
   each tier of its check, the ones without effects among them, and both sides
@@ -16,15 +19,23 @@ every warning and still compile. There are six:
 - Two zones of an encounter that can be called the same.
 - A device's action whose label leaves out what it is aimed at, so the menu
   holds the same words more than once.
+- A game that gives its players something to spend for advantage where no roll
+  waits after it has been read back, or where every roll waits for a yes.
+- In such a game, a check whose ``advantage_when`` reads a flag or a counter
+  that is hidden from the narrator: a player who spends in vain hears that it
+  changes nothing, and learns from it what the table has not been told.
 """
 
 from __future__ import annotations
 
-from galdr.pkg.compiler import CompiledPackage
-from galdr.pkg.lang import normalize_phrase, template_slots
-from galdr.pkg.schemas import Action, Effect
+from collections.abc import Iterator
+
+from galdr.expr.parser import parse, read_paths
+from galdr.pkg.compiler import CompiledPackage, all_effects
+from galdr.pkg.lang import SAID_ALONE, load_lang, normalize_phrase, template_slots
+from galdr.pkg.schemas import Action, Check, CheckArgs, Effect, nested
 from galdr.rules.effects import outcome_effects
-from galdr.rules.rulesets import Ruleset, game_ruleset
+from galdr.rules.rulesets import Ruleset, game_ruleset, spent_in
 
 
 def lint(package: CompiledPackage) -> list[str]:
@@ -39,8 +50,15 @@ def lint(package: CompiledPackage) -> list[str]:
     """
     warnings: list[str] = []
     ruleset = game_ruleset(package)
+    lang, taken = load_lang(package.game.language), _taken(package)
     for ref, scene in package.scenes.items():
         for action in scene.actions:
+            for example in action.examples:
+                if any(lang.is_phrase(example, key) for key in taken):
+                    warnings.append(
+                        f"scene {ref}, action {action.id}: the example '{example}' is a phrase the "
+                        "engine takes for itself, so it never gives the action"
+                    )
             # An action with match: any takes any line and is never matched.
             if not action.examples and action.match != "any":
                 warnings.append(
@@ -90,7 +108,63 @@ def lint(package: CompiledPackage) -> list[str]:
                 f"encounter {ident}: nobody is on the hostile side, so in a fight the party "
                 "has won at once"
             )
+    if spent := spent_in(package, ruleset):
+        warnings += _spending(package, spent)
     return warnings
+
+
+def _taken(package: CompiledPackage) -> list[str]:
+    """The phrase lists the engine answers itself in a game, by key."""
+    if package.game.narrator_input != "outcome":
+        return []
+    # A walk back is one where no action takes the line, and two need an announcer.
+    left_out = {"meta.back"} if package.game.announcer is not None \
+        else {"meta.back", "meta.numbers", "meta.spend_inspiration"}
+    return [key for key in SAID_ALONE if key not in left_out]
+
+
+def _spending(package: CompiledPackage, spent: str) -> Iterator[str]:
+    """What gets in the way of a player who can spend something for advantage."""
+    announcer = package.game.announcer
+    if announcer is None:
+        yield (f"the game gives {spent} but has no announcer, so no roll is read back and nobody "
+               "can spend it; add announcer to game.yaml")
+        return
+    if announcer.confirm.mode == "none":
+        yield (f"the game gives {spent} but announcer.confirm.mode is none, so no roll waits and "
+               "nobody can spend it; use implicit")
+        return
+    if announcer.confirm.mode == "explicit":
+        yield (f"the game gives {spent} and announcer.confirm.mode is explicit, so whoever has it "
+               "has to say yes to each of their rolls; with implicit silence is enough")
+    for where, check in _checks(package):
+        reads = read_paths(parse(check.advantage_when)) if check.advantage_when else set()
+        for path in sorted(reads):
+            kind, _, name = path.partition(".")
+            declared = {"flag": package.state.flags, "counter": package.state.counters}.get(kind, {})
+            if name in declared and declared[name].narrator == "hidden":
+                yield (f"{where}: advantage_when reads {path}, which is hidden from the narrator; "
+                       f"a player who tries to spend {spent} there is told that it changes "
+                       "nothing, and so learns what it is")
+
+
+def _checks(package: CompiledPackage) -> Iterator[tuple[str, Check | CheckArgs]]:
+    """Every check a game makes, with where it stands."""
+    for ref, scene in package.scenes.items():
+        yield from ((f"scene {ref}, action {action.id}", action.check)
+                    for action in scene.actions if action.check is not None)
+    for ident, encounter in (package.encounters or {}).items():
+        yield from ((f"encounter {ident}, action {action.id}", action.check)
+                    for action in encounter.extra_actions or () if action.check is not None)
+    for ident, item in (package.items or {}).items():
+        yield from ((f"item {ident}, action {action.id}", effect.check)
+                    for action in item.actions for effect in nested(action.do)
+                    if effect.check is not None)
+    for place, effect in all_effects(package):
+        if effect.check is not None:
+            where = place.replace("encounters/", "encounter ") if place.startswith("encounters/") \
+                else f"scene {place}" if place else "state.yaml"
+            yield where, effect.check
 
 
 def _leads_on(action: Action, ruleset: Ruleset) -> bool:

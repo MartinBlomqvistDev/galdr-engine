@@ -47,13 +47,14 @@ from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, InputKind, TurnResolution, TurnResult
 from galdr.expr import ExprError
 from galdr.expr.dice_grammar import Dice
-from galdr.expr.typecheck import BOOL
+from galdr.expr.typecheck import BOOL, TField, nodes_of
 from galdr.pkg.compiler import CheckedPackage, CompiledPackage, compiled_json, load_package
 from galdr.pkg.expressions import STATE
 from galdr.pkg.game import PackageGame, scene_view
 from galdr.pkg.schemas import Action, Check, CheckArgs, nested
 from galdr.prove import fights
 from galdr.prove.standing import Standing, asks
+from galdr.rules import announcer
 from galdr.rules.announcer import Desk, Waits
 from galdr.rules.checks import CheckResult, Roller, TierOdds, resolve_check, tier_odds
 from galdr.rules.context import Frame, LiveContext, Rolled
@@ -248,12 +249,17 @@ class Made:
         actor: The player character who rolled.
         result: What it gave.
         odds: The tiers it could give, for each score the character can have.
+        better: The same when the player spends what gives it advantage; empty
+            for a roll that nobody can spend anything on.
+        spent: The player spent it.
     """
 
     action: str
     actor: str
     result: CheckResult
     odds: dict[int, list[TierOdds]]
+    better: dict[int, list[TierOdds]] = field(default_factory=dict)
+    spent: bool = False
 
 
 @dataclass
@@ -271,6 +277,10 @@ class ChosenContext(LiveContext):
             is played; otherwise one acts for all.
         standing: What the scenes read of how a fight leaves the player
             characters; None when they read nothing of it.
+        spends: What a player can spend to roll with advantage
+            (``Reads.spends``).
+        fields: The player characters' yes or no fields the walk follows
+            (``Reads.fields``).
     """
 
     chooser: Chooser | None = None
@@ -279,6 +289,8 @@ class ChosenContext(LiveContext):
     odds_read: bool = False
     apart: bool = True
     standing: Standing | None = None
+    spends: str = ""
+    fields: Sequence[str] = ()
 
     def check(self, args: CheckArgs | Check, frame: Frame) -> CheckResult:
         """Resolve a check with the tier the chooser picks.
@@ -287,6 +299,9 @@ class ChosenContext(LiveContext):
         ``crystallize`` is taken to have any score of the ruleset's creation
         array: which one depends on every choice so far, and the walker does
         not tell those apart.
+
+        A roll whose player could spend something on it goes both ways, but
+        only where what is spent can be told apart afterwards.
 
         A check in a ruleset's rule is rolled by the port: the exhaustive
         walk plays no encounter, and elsewhere its faces are the session's
@@ -302,14 +317,22 @@ class ChosenContext(LiveContext):
         if isinstance(self.chooser, Branch) and creation is not None \
                 and self.state.party[actor].stats_crystallized:
             scores = sorted(set(creation.array))
-        odds = {score: tier_odds(ruleset, args.use, args.ability,
-                                 roller.model_copy(update={"score": score}), **terms)
-                for score in scores}
-        ways: dict[str, tuple[Roller, TierOdds]] = {}
 
-        def way(tier: TierOdds, roller: Roller, said: str = "") -> None:
+        def tiers_of(**terms: Any) -> dict[int, list[TierOdds]]:
+            return {score: tier_odds(ruleset, args.use, args.ability,
+                                     roller.model_copy(update={"score": score}), **terms)
+                    for score in scores}
+
+        odds, better = tiers_of(**terms), {}
+        # A roll waits only in the turn a player's action plays out.
+        if self.spends and self.desk is not None and not terms["advantage"] and not roller.fails:
+            better = tiers_of(**{**terms, "advantage": True})
+        ways: dict[str, tuple[Roller, TierOdds, bool]] = {}
+
+        def way(tier: TierOdds, roller: Roller, said: str = "", spent: bool = False) -> None:
             at = f" at {roller.score}" if self.odds_read and len(odds) > 1 else ""
-            ways.setdefault(f"{said}{tier.tier}{at}", (roller, tier))
+            spending = f"{fights.WITH}{self.spends}" if spent else ""
+            ways.setdefault(f"{said}{tier.tier}{at}{spending}", (roller, tier, spent))
 
         for score, tiers in odds.items():
             for tier in tiers:
@@ -320,19 +343,29 @@ class ChosenContext(LiveContext):
                 for tier in tier_odds(ruleset, args.use, args.ability, other, **terms):
                     if all(one.tier != tier.tier for one in odds[score]):
                         way(tier, other, f"{fights.SUPPOSED}the conditions make it ")
+        has = self.spends in self.fields and self.mark(actor, self.spends)
+        if better and (has or fights.given_there(self, self.spends)):
+            said = "" if has else f"{fights.SUPPOSED}{actor} has been given it and makes it "
+            for score, tiers in better.items():
+                for tier in tiers:
+                    way(tier, roller.model_copy(update={"score": score}), said, spent=True)
         names = list(ways)
         picked = self.chooser.pick(f"{args.ability} {args.dc}", names) \
             if self.chooser is not None else None
+        spent = False
         if picked is None:
             result = super().check(args, frame)
         else:
-            rolling, tier = ways[names[picked]]
+            rolling, tier, spent = ways[names[picked]]
             self.read_back(args, rolling, terms)
+            if spent:
+                announcer.spend(self, actor)
+                terms["advantage"] = True
             result = resolve_check(ruleset, args.use, args.ability, [rolling],
                                    ForcedRng(tier.example), **terms)
             self.output.checks.append(result)
             self.verdict(result)
-        self.made.append(Made(self.action, actor, result, odds))
+        self.made.append(Made(self.action, actor, result, odds, better, spent))
         return result
 
     def roll(self, dice: Dice, key: str) -> tuple[int, list[int]]:
@@ -364,6 +397,10 @@ class ProofRules(PackageRules):
         apart: Some rule tells the player characters apart, handed to each context.
         standing: What the scenes read of how a fight leaves the player
             characters, handed to each context.
+        spends: What a player can spend to roll with advantage, handed to
+            each context.
+        fields: The player characters' yes or no fields the walk follows,
+            handed to each context.
         begun: The encounters begun since it was last emptied, each with its scene.
         fired: The keys of the triggers that ran since it was last emptied.
         refused: The triggers a scene's ``enter_when`` stopped since then,
@@ -381,6 +418,8 @@ class ProofRules(PackageRules):
         self.odds_read = False
         self.apart = True
         self.standing: Standing | None = None
+        self.spends = ""
+        self.fields: Sequence[str] = ()
         self.begun: list[tuple[str, str]] = []
         self.fired: list[str] = []
         self.refused: list[tuple[str, str]] = []
@@ -423,6 +462,7 @@ class ProofRules(PackageRules):
             if self.assumes and state.mode is not None:
                 ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line,
                                    addressee=addressee)
+                ctx.desk = desk
                 dice = fights.take(ctx, action_id)
                 return self._arrive(state, node_id, seat, ctx, dice)
             return super().resolve(state, node_id, action_id, line=line, seat=seat,
@@ -441,7 +481,7 @@ class ProofRules(PackageRules):
         ctx = ChosenContext(self.book, state, self.scene_refs[node_id], run, speaker=speaker,
                             line=line, addressee=addressee, chooser=self.chooser,
                             action=self.action, odds_read=self.odds_read, apart=self.apart,
-                            standing=self.standing)
+                            standing=self.standing, spends=self.spends, fields=self.fields)
         self.contexts.append(ctx)
         return ctx
 
@@ -781,7 +821,8 @@ class ProofEngine(GaldrEngine):
         that reads one is judged for every one of them: a ``never`` breaks
         when it holds for anyone, an ``at`` when it does not hold for all. A
         condition that cannot be worked out is broken too. One that reads
-        hit points or a condition someone has is judged when no fight is on.
+        hit points, a condition someone has or a yes or no field the walk
+        follows is judged when no fight is on.
         """
         node, found = state.current_node_id, []
         before = len(self.rules.contexts)
@@ -789,9 +830,12 @@ class ProofEngine(GaldrEngine):
         for one in due:
             if one.kind == "at" and one.node != node:
                 continue
-            if state.mode is not None and any(asks(
-                    self.rules.book.expression(one.source, Frame(STATE), BOOL).tree)):
-                continue
+            if state.mode is not None:
+                tree = self.rules.book.expression(one.source, Frame(STATE), BOOL).tree
+                if any(asks(tree)) or self.rules.assumes and any(
+                        isinstance(node, TField) and node.name in self.rules.fields
+                        for node in nodes_of(tree)):
+                    continue
             whose = list(state.party) if f"counter.{WEIGHT_PREFIX}" in one.source \
                 else list(state.party)[:1]
             for actor in whose:

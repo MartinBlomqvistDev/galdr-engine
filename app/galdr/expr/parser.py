@@ -60,6 +60,7 @@ __all__ = [
     "Unary",
     "free_names",
     "parse",
+    "read_paths",
     "template_expressions",
 ]
 
@@ -391,6 +392,13 @@ def free_names(node: Node) -> set[str]:
     if isinstance(node, Quant):
         return free_names(node.coll) | (free_names(node.body) - {node.var})
     return set().union(*map(free_names, _children(node)))
+
+
+def read_paths(node: Node) -> set[str]:
+    """The names with a dot an expression reads, such as ``flag.open``."""
+    if isinstance(node, Attr) and isinstance(node.obj, Name):
+        return {f"{node.obj.name}.{node.name}"}
+    return set().union(*map(read_paths, _children(node)))
 
 
 def parse(source: str) -> Node:

@@ -26,11 +26,11 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from galdr.expr.templates import Hole, parse_template
-from galdr.pkg.compiler import CheckedPackage, CompiledPackage
+from galdr.pkg.compiler import CheckedPackage, CompiledPackage, all_effects
 from galdr.pkg.schemas import Action, EncounterAction
 from galdr.prove.fights import FOUGHT, SUPPOSED
 from galdr.prove.random_walker import RandomPlay
-from galdr.prove.reads import all_effects, variables_in
+from galdr.prove.reads import variables_in
 from galdr.prove.table import Move, ProofEngine, invariants, keeps_line
 from galdr.prove.walker import Edge, Met, Walk, fought
 from galdr.rules.effects import outcome_effects
@@ -235,6 +235,7 @@ def find(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
     """
     found = [*_stops(checked, engine, walk, random is not None), *_never_met(checked, engine, walk),
              *_player_lines(checked, engine, walk), *_gains(walk, engine),
+             *_given_again(walk),
              *(_unended(random) if random is not None else ()),
              *(_forgotten(random) if random is not None else ())]
     return sorted(found, key=lambda finding: finding.level != "error")
@@ -458,6 +459,25 @@ def _gains(walk: Walk, engine: ProofEngine) -> Iterable[Finding]:
         yield Finding(level="warning", code="repeats", scene=scene, message=(
             f"{what} can be repeated without end, and it can change {listed}"),
             way=walk.told(met))
+
+
+def _given_again(walk: Walk) -> Iterable[Finding]:
+    """The places that can give what a player spends for advantage more than once on a way."""
+    after: dict[int, set[int]] = {}
+    for edge in walk.edges:
+        after.setdefault(edge.source, set()).add(edge.target)
+    for (scene, what, rule), turns in walk.giving.items():
+        reached = {target for _, target in turns}
+        left = list(reached)
+        while left:
+            new = after.get(left.pop(), set()) - reached
+            reached |= new
+            left += new
+        again = next((met for (source, _), met in turns.items() if source in reached), None)
+        if again is not None:
+            yield Finding(level="warning", code="given_again", scene=scene, message=(
+                f"{what or 'an effect of its own'} can call {rule} more than once on the same "
+                "way"), way=walk.told(again))
 
 
 def groups(count: int, edges: list[Edge]) -> list[int]:

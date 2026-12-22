@@ -37,7 +37,7 @@ from typing import Any
 from galdr.core.state import GameState
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.proofs import seat_actors
-from galdr.prove.fights import FOUGHT, own_action, told_apart
+from galdr.prove.fights import FOUGHT, WITH, own_action, told_apart
 from galdr.prove.reads import TURNS, Reads, reads
 from galdr.prove.standing import standing
 from galdr.prove.table import (
@@ -55,6 +55,7 @@ from galdr.prove.table import (
 )
 from galdr.regi.guards import GuardKind
 from galdr.rules.checks import TierOdds
+from galdr.rules.rulesets import spent_in
 from galdr.rules.store import UNSET, VISIT_PREFIX, WEIGHT_PREFIX
 
 __all__ = ["Edge", "Limits", "Met", "Place", "Step", "Walk", "walk"]
@@ -171,8 +172,14 @@ class Walk:
         walked: The exits taken, by scene and the node they lead to.
         given: The tiers each action's own check gave, by scene and action.
         odds: The tiers each check can give for each score, by scene,
-            action, ability, difficulty and whether it has advantage and
-            disadvantage.
+            action, ability, difficulty, whether it has advantage and
+            disadvantage, and what its player spends on it (``Reads.spends``),
+            empty for nothing.
+        giving: The turns that called a rule which gives what can be spent
+            for advantage, each by the places it began and ended in. The key
+            is where it was called, a scene or ``encounters/<id>``, by what,
+            an action or an exit, empty for an effect of the place's own, and
+            the rule.
         lines: The written lines said, by scene and the line as written:
             ``words`` with a player's words in it, ``said`` without, which
             for a line that inserts them is its fallback.
@@ -206,7 +213,9 @@ class Walk:
     fired: dict[str, Met] = field(default_factory=dict)
     walked: dict[tuple[str, str], Met] = field(default_factory=dict)
     given: dict[tuple[str, str], set[str]] = field(default_factory=dict)
-    odds: dict[tuple[str, str, str, int, bool, bool], dict[int, list[TierOdds]]] = field(
+    odds: dict[tuple[str, str, str, int, bool, bool, str], dict[int, list[TierOdds]]] = field(
+        default_factory=dict)
+    giving: dict[tuple[str, str, str], dict[tuple[int | None, int], Met]] = field(
         default_factory=dict)
     lines: dict[tuple[str, str], dict[str, Met]] = field(default_factory=dict)
     broken: dict[Invariant, Met] = field(default_factory=dict)
@@ -297,6 +306,11 @@ class _Walker:
         self.progress = progress
         self.reads = reads(checked)
         self.rules.odds_read = self.reads.odds
+        self.rules.spends, self.rules.fields = self.reads.spends, self.reads.fields
+        ruleset = self.rules.book.ruleset
+        spent = spent_in(self.package, ruleset)
+        self.givers = {name for name, rule in ruleset.rules.items()
+                       if spent and spent in ruleset.fields_in(rule.do)}
         self.standing = self.rules.standing = standing(checked, self.rules.book.ruleset)
         seats = seat_actors(self.package.party)
         # What hurts or heals whoever speaks makes who that is matter.
@@ -346,7 +360,8 @@ class _Walker:
                                                       lambda: self.engine.begin(b))):
             self.walk.spans.update(branch.spans)
             if turn is not None:
-                self._arrive(None, Step(Move("start"), branch.gave), turn)
+                step = Step(Move("start"), branch.gave)
+                self._gave(None, self._arrive(None, step, turn), step, turn)
         walked = 0
         while self.queue:
             *_, index, position, move = heappop(self.queue)
@@ -452,6 +467,7 @@ class _Walker:
             if resolution is None or resolution.asked:
                 continue
             target = self._arrive(index, Step(move, branch.gave), turn)
+            self._gave(index, target, Step(move, branch.gave), turn)
             if target is not None:
                 changes = self._changes(position.state, turn.position.state)
                 if (index, target, changes) not in self.known:
@@ -488,6 +504,19 @@ class _Walker:
         self._count(state)
         return len(walk.places) - 1
 
+    def _gave(self, index: int | None, target: int | None, step: Step, turn: Turn) -> None:
+        """Note where a turn called a rule that gives what can be spent."""
+        move = step.move
+        for ctx in turn.contexts:
+            for rule in sorted(self.givers.intersection(ctx.output.called)):
+                place, what = own_action(ctx.action) or (ctx.scene_ref, ctx.action)
+                if ctx.action and move.kind in ("leave", "round"):
+                    place = f"{FOUGHT}{move.action}"
+                    what = move.to.partition(WITH)[0] if move.kind == "leave" else ""
+                if target is not None:
+                    self.walk.giving.setdefault((place, what, rule), {}).setdefault(
+                        (index, target), Met(index, step))
+
     def _action(self, node: str, name: str) -> tuple[str, str]:
         """An action by its scene, or by the encounter it is one of."""
         return own_action(name) or (self.rules.scene_refs[node], name)
@@ -521,8 +550,12 @@ class _Walker:
             walk.refused.setdefault((ref, key, refs[target]), met)
         for scene, made in turn.checks:
             rolled = made.result
-            walk.odds.setdefault((scene, made.action, rolled.ability, rolled.dc or 0,
-                                  rolled.advantage, rolled.disadvantage), {}).update(made.odds)
+            for tiers, spends in ((made.odds, ""), (made.better, self.reads.spends)):
+                if tiers:
+                    walk.odds.setdefault((
+                        scene, made.action, rolled.ability, rolled.dc or 0,
+                        rolled.advantage and not made.spent, rolled.disadvantage, spends,
+                    ), {}).update(tiers)
         for ctx in turn.contexts:
             for line in (*ctx.output.lines, *ctx.output.closing):
                 if line.announced:
@@ -577,6 +610,9 @@ class _Walker:
             parts.append(found.bounds[TURNS].of(turns) if TURNS in found.bounds else turns)
         if self.standing is not None:
             parts += self.standing.told(state)
+        kinds = self.rules.book.ruleset.info.actor.fields
+        parts += [pc.marks.get(name, kinds[name].default)
+                  for name in found.fields for pc in state.party.values()]
         for ref in found.visited:
             room = state.world.locations.get(ref.rpartition("/")[2])
             parts.append(room is not None and room.visited)

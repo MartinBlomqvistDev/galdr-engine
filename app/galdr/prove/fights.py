@@ -13,7 +13,10 @@ of the fight, into flags and counters, and that it follows:
   effect names is not taken as possible without it.
 
 Where a scene asks who is down or dead, each way out is taken for every way the
-player characters can stand after it (``galdr.prove.standing``).
+player characters can stand after it (``galdr.prove.standing``). Where the walk
+follows what each of them has or not (``Reads.fields``), whoever had something
+to spend comes out both with it and without it, and so does whoever something
+there could have given it.
 
 A condition can read the fight too, such as where someone stands. What the
 walk cannot know may then be either way (``settled``), so an action is on
@@ -63,8 +66,8 @@ from galdr.story import runner
 if TYPE_CHECKING:
     from galdr.prove.table import ChosenContext
 
-__all__ = ["FOUGHT", "SUPPOSED", "WITH", "begin", "burdened", "follows", "own_action", "settled", "take",
-           "told_apart", "ways"]
+__all__ = ["FOUGHT", "SUPPOSED", "WITH", "begin", "burdened", "follows", "given_there",
+           "own_action", "settled", "take", "told_apart", "ways"]
 
 # What the ids of a round and of an encounter's own action begin with; no
 # exit's id holds a slash.
@@ -140,7 +143,35 @@ def _leave(ctx: ChosenContext) -> None:
         picked = ctx.chooser.pick("how they stand", [
             first, *(f"{SUPPOSED}it leaves {how}" for how in others)])
         ctx.standing.put(ctx.state, found[list(found)[picked or 0]])
+    if ctx.output.leaving is not None:
+        _come_out(ctx)
     runner.left_by_exit(ctx)
+
+
+def given_there(ctx: ChosenContext, name: str) -> bool:
+    """Whether something in the encounter that is on can give a yes or no field."""
+    fight = ctx.state.mode
+    if fight is None or name not in ctx.fields:
+        return False
+    ruleset = ctx.book.ruleset
+    states = ruleset.modes[ctx.book.encounter(fight.id).mode].states
+    return name in ruleset.fields_in(_happens(ctx.book, fight.id, states))
+
+
+def _come_out(ctx: ChosenContext) -> None:
+    """Let each player character come out of the fight with and without what the walk follows."""
+    for name in ctx.fields:
+        given = given_there(ctx, name)
+        for actor, pc in ctx.state.party.items():
+            has = ctx.mark(actor, name)
+            if not (given or (has and name == ctx.spends)):
+                continue
+            assert ctx.chooser is not None
+            now, other = ("with", "without") if has else ("without", "with")
+            if ctx.chooser.pick(f"{name} of {actor}", [
+                    f"{actor} {now} {name}",
+                    f"{SUPPOSED}{actor} comes out {other} {name}"]):
+                pc.marks[name] = not has
 
 
 def take(ctx: ChosenContext, name: str) -> CheckResult | None:
@@ -155,6 +186,7 @@ def take(ctx: ChosenContext, name: str) -> CheckResult | None:
         name, _, how = name.partition(WITH)
         if ctx.standing is not None:
             ctx.standing.put(ctx.state, ctx.standing.ways(ctx.book.ruleset, ctx.state)[how])
+        _come_out(ctx)
         runner.leave(ctx, name)
         return None
     if name == f"{FOUGHT}{fight.id}":
@@ -386,6 +418,8 @@ def _follow(ctx: ChosenContext, effects: Iterable[Effect], frame: Frame,
                 for tree in [tree for tree in facts if any(map(_of_the_game, nodes_of(tree)))]:
                     del facts[tree]
         else:
+            if effect.call is not None:
+                ctx.output.called.append(effect.call.rule)
             if effect.roll is not None:
                 frame = frame.bind(effect.roll.name, None)
             facts.clear()

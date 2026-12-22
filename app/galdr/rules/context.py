@@ -175,6 +175,7 @@ class TurnOutput:
         stood: How each player character was as the encounter ended: the hit
             points, and the conditions that last.
         rounds: The rounds that began, each with its encounter.
+        called: The ruleset's rules that ran, by name, in order.
         rolls: The dice rolled for anything but a scene's check, in order.
         directions: Extra direction for the narrator.
         facts: What the rules decided in an encounter, in the language
@@ -197,6 +198,7 @@ class TurnOutput:
     dead: bool | None = None
     stood: dict[str, tuple[int, tuple[str, ...]]] = field(default_factory=dict)
     rounds: list[tuple[str, int]] = field(default_factory=list)
+    called: list[str] = field(default_factory=list)
     rolls: list[Rolled] = field(default_factory=list)
     directions: list[str] = field(default_factory=list)
     facts: list[str] = field(default_factory=list)

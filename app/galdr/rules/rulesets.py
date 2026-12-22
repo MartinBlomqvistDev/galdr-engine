@@ -26,7 +26,7 @@ line), and a test keeps the documents current.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
@@ -47,6 +47,7 @@ from galdr.pkg.schemas import (
     ChecksFile,
     Condition,
     ConditionsFile,
+    Effect,
     GameRulesFile,
     ModeFile,
     ModeSpec,
@@ -68,7 +69,8 @@ if TYPE_CHECKING:
     from galdr.pkg.compiler import CompiledPackage
 
 __all__ = ["CLASSIC", "GAME_RULES", "RULESET_ROOT", "Entry", "RuleFiles", "Ruleset",
-           "fill_ruleset_text", "game_ruleset", "load_ruleset", "ruleset_markdown"]
+           "fields_set", "fill_ruleset_text", "game_ruleset", "load_ruleset", "ruleset_markdown",
+           "spent_in"]
 
 RULESET_ROOT = Path(__file__).resolve().parents[3] / "packages" / "rulesets"
 
@@ -226,6 +228,26 @@ class Ruleset:
     def band_ids(self) -> list[str]:
         """The odds bands' ids, highest first."""
         return [band.id for band in self.checks.odds_bands]
+
+    def fields_in(self, effects: Iterable[Effect]) -> set[str]:
+        """The player characters' yes or no fields that some effects can set.
+
+        Args:
+            effects: The effects. Those nested in them count, and so do those
+                of the rules they call.
+        """
+        found: set[str] = set()
+        left, called = list(effects), set[str]()
+        while left:
+            for effect in nested([left.pop()]):
+                for target in effect.set or {}:
+                    root, _, name = target.partition(".")
+                    if name in self.info.actor.fields and root not in ("flag", "counter"):
+                        found.add(name)
+                if effect.call is not None and effect.call.rule not in called:
+                    called.add(effect.call.rule)
+                    left += self.rules[effect.call.rule].do
+        return found
 
     # Scores
 
@@ -439,6 +461,33 @@ def game_ruleset(package: CompiledPackage) -> Ruleset:
     ruleset, own = load_ruleset(package.game.ruleset.use), package.rules
     return ruleset if own is None else ruleset.changed_by(own.model_copy(update={
         "actions": {name: as_compiled(action) for name, action in own.actions.items()}}))
+
+
+def fields_set(package: CompiledPackage, ruleset: Ruleset) -> set[str]:
+    """The player characters' yes or no fields that something in a game sets, in or out of a fight."""
+    from galdr.pkg.compiler import all_effects
+
+    return ruleset.fields_in([
+        *(effect for _, effect in all_effects(package)),
+        *(effect for item in (package.items or {}).values() for action in item.actions
+          for effect in action.do),
+        *(effect for action in ruleset.actions.values() for effect in action.do),
+        *(effect for ident in {one.mode for one in (package.encounters or {}).values()}
+          for state in ruleset.modes[ident].states.values() for effect in state.do),
+    ])
+
+
+def spent_in(package: CompiledPackage, ruleset: Ruleset) -> str:
+    """What a player can spend in a game to roll with advantage; empty when nobody ever has it.
+
+    Whether any roll waits for its player is for the game's ``announcer`` to say.
+    """
+    actor = ruleset.info.actor
+    spent = actor.spent_for_advantage
+    if spent is None or not (
+            actor.fields[spent].default or spent in fields_set(package, ruleset)):
+        return ""
+    return spent
 
 
 def ruleset_cases(ruleset: Ruleset) -> RulesetTestsFile:

@@ -31,7 +31,14 @@ from statistics import median_high
 from pydantic import BaseModel, Field
 
 from galdr.core.state import GameState
-from galdr.core.turn import InputEvent, InputKind, Signal, TurnResolution, TurnResult
+from galdr.core.turn import (
+    InputEvent,
+    InputKind,
+    RollWindow,
+    Signal,
+    TurnResolution,
+    TurnResult,
+)
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.proofs import seat_actors
 from galdr.prove.fights import FOUGHT, WITH
@@ -118,19 +125,23 @@ class Persona:
         about: What it does.
         choose: The moves it picks from, each with the same chance, given
             those on offer.
+        spends: How often it spends what gives a roll advantage, of the
+            rolls it can spend it on.
     """
 
     name: str
     about: str
     choose: Callable[[list[Move], str, _Past, _Luck], list[Move]]
+    spends: float = 0.0
 
 
 PERSONAS = (
-    Persona("wanderer", "takes anything on offer", _anything),
-    Persona("explorer", "takes what it has tried least often in the scene", _least_tried),
+    Persona("wanderer", "takes anything on offer", _anything, spends=0.5),
+    Persona("explorer", "takes what it has tried least often in the scene", _least_tried,
+            spends=1.0),
     Persona("talker", "says something that means nothing there at least every other turn", _talk),
     Persona("lingerer", "does the same thing again at least three times out of four while it can",
-            _again),
+            _again, spends=0.25),
 )
 
 
@@ -481,11 +492,13 @@ class _Runner:
                 name = result.resolution.action.id.partition("/")[0]
                 if name in self.encounters[before.id].actions:
                     self.encounters[before.id].actions[name] += 1
-            if session.failure is not None or session.ended or turns >= self.turns:
+            if session.failure is not None or session.ended:
                 break
             if result is not None and result.window is not None:
-                event = InputEvent.let_go()
+                event = self._at_roll(result.window, persona, luck)
                 continue
+            if turns >= self.turns:
+                break
             event = self._next(session, event.seat, persona, past, luck)
             turns += 1
         self.entered.update(visited)
@@ -543,6 +556,14 @@ class _Runner:
                 same = Fallen(exit=exit_, who=who, how=how, scene=session.scene)
                 fallen.append(same)
             same.times += 1
+
+    def _at_roll(self, roll: RollWindow, persona: Persona, luck: _Luck) -> InputEvent:
+        """What is said while a roll waits: nothing, or what spends something on it."""
+        if roll.inspiration != "held" or not luck.chance(persona.spends):
+            return InputEvent.let_go()
+        seat = next(seat for seat in self.seats if self.engine.rules.speaker(seat) == roll.by)
+        return Move("line", seat).event().model_copy(update={
+            "text": self.engine.lang.phrases("meta.spend_inspiration")[0]})
 
     def _next(self, session: _Session, last_seat: str, persona: Persona, past: _Past,
               luck: _Luck) -> InputEvent:

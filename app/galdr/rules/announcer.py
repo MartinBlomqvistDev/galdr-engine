@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     from galdr.rules.rng import Rng
 
 __all__ = ["Counted", "Desk", "Waits", "action_over", "announce", "read_back", "say", "say_so",
-           "show_dice"]
+           "show_dice", "spend"]
 
 
 class Waits(Exception):
@@ -273,12 +273,18 @@ def read_back(ctx: LiveContext, use: str, ability: str | None, by: str, roller: 
         ), ctx.output.lines, since)
     if desk.waited not in desk.spends:
         return False
-    assert spent is not None
-    ctx.set_mark(by, spent, False)
-    say(ctx, "inspiration_spent")
+    spend(ctx, by)
     if band and (now := odds(**{**terms, "advantage": True})) != band:
         _say_band(ctx, now)
     return True
+
+
+def spend(ctx: LiveContext, by: str) -> None:
+    """Take from a player character what gives their roll advantage, and say so."""
+    spent = ctx.book.ruleset.info.actor.spent_for_advantage
+    assert spent is not None
+    ctx.set_mark(by, spent, False)
+    say(ctx, "inspiration_spent")
 
 
 def _say_band(ctx: LiveContext, band: str) -> None:

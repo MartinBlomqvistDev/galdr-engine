@@ -240,6 +240,32 @@ class CompiledPackage(StrictModel):
     lang: dict[Locale, LangOverrideFile] = Field(default_factory=dict)
 
 
+def all_effects(package: CompiledPackage) -> Iterator[tuple[str, Effect]]:
+    """Every effect of a package with where it stands, nested ones included.
+
+    Yields:
+        The scene, as ``evening/scene``, ``encounters/<id>`` for an
+        encounter's exits, clock and actions, or empty for the hooks of ``state.yaml``, and the
+        effect.
+    """
+    hooks = package.state.hooks
+    for listed in (hooks.on_session_start, hooks.on_scene_enter, hooks.after_turn):
+        for effect in nested(listed):
+            yield "", effect
+    for ref, scene in package.scenes.items():
+        actions = [listed for action in scene.actions
+                   for listed in (action.do, *action.outcomes.values())]
+        for listed in (scene.on_enter, *actions, *(trigger.do for trigger in scene.triggers)):
+            for effect in nested(listed):
+                yield ref, effect
+    for ident, encounter in (package.encounters or {}).items():
+        clock = encounter.clock.on_round_start if encounter.clock is not None else []
+        for listed in (*(way.do for way in encounter.exits.values()), clock,
+                       *(action.effects for action in encounter.extra_actions or ())):
+            for effect in nested(listed):
+                yield f"encounters/{ident}", effect
+
+
 def canonical_json(data: Any) -> bytes:
     """Return ``data`` as canonical JSON: sorted keys, no spaces, UTF-8.
 

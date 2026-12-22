@@ -395,6 +395,7 @@ def _call(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     args = effect.call
     assert args is not None
     rule = ctx.book.ruleset.rules[args.rule]
+    ctx.output.called.append(args.rule)
     inner = Frame(RULE)
     for name, kind in rule.params.items():
         value = args.with_[name]

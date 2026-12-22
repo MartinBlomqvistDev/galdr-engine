@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.proofs import seat_actors
 from galdr.prove.proofs import Finding, Proof, find, groups, prove
-from galdr.prove.random_walker import RandomPlay
+from galdr.prove.random_walker import PERSONAS, RandomPlay
 from galdr.prove.reads import Bounds
 from galdr.prove.table import ProofEngine, quiet
 from galdr.prove.walker import Walk
@@ -55,6 +55,8 @@ class Odds(BaseModel):
         score: The score in the ability.
         advantage: It is rolled with advantage.
         disadvantage: It is rolled with disadvantage; with both, neither counts.
+        spends: What its player spends to roll with advantage, by its name in
+            the ruleset; empty for nothing.
         tiers: The chance of each tier in thousandths, best tier first.
         success: The chance it succeeds, in thousandths, rounded down.
         band: The odds band, by id.
@@ -68,6 +70,7 @@ class Odds(BaseModel):
     score: int
     advantage: bool = False
     disadvantage: bool = False
+    spends: str = ""
     tiers: dict[str, float]
     success: int
     band: str
@@ -233,12 +236,12 @@ def _range(low: int, high: int, bounds: Bounds) -> Range:
 def _odds(engine: ProofEngine, walk: Walk) -> Iterable[Odds]:
     ruleset, words = engine.rules.book.ruleset, engine.lang.pack.odds_bands
     good = {tier.id for tier in ruleset.checks.tiers if tier.group == "success"}
-    for (scene, action, ability, dc, advantage, disadvantage), scores in walk.odds.items():
+    for (scene, action, ability, dc, advantage, disadvantage, spends), scores in walk.odds.items():
         for score, tiers in sorted(scores.items()):
             success = sum(tier.faces for tier in tiers if tier.tier in good) * 1000 // tiers[0].of
             band = ruleset.band(success)
             yield Odds(scene=scene, action=action, ability=ability, dc=dc, score=score,
-                       advantage=advantage, disadvantage=disadvantage,
+                       advantage=advantage, disadvantage=disadvantage, spends=spends,
                        tiers={tier.tier: tier.faces * 1000 / tier.of for tier in tiers},
                        success=success, band=band, word=words.get(band, band))
 
@@ -290,6 +293,17 @@ def _limits(checked: CheckedPackage, walk: Walk, proofs: list[Proof]) -> Iterabl
     if walk.reads.crystallizes:
         yield ("After crystallize a character is taken to have any score of the creation array "
                "in every ability; which one it gets depends on the whole way there.")
+    spends = walk.reads.spends
+    if spends:
+        yield (f"A check is listed twice where its player can spend {spends}, without it and with "
+               "it. " + (
+                   "The walk took every way both with and without what was spent."
+                   if spends in walk.reads.fields else
+                   "No condition can tell afterwards whether it was spent, so the walk did not "
+                   "follow it.")
+               + " In random play it is spent on "
+               + ", ".join(f"{one.spends * 100:g} % of the rolls that can take it by the {one.name}"
+                           for one in PERSONAS) + ".")
     if walk.reads.free:
         yield (f"A rule reads a player's own words in {', '.join(walk.reads.free)}, which can be "
                "anything: only a few lines were tried.")
@@ -344,7 +358,8 @@ def render(found: Report) -> str:
     for odds in found.odds:
         tiers = ", ".join(f"{tier} {chance / 10:g} %" for tier, chance in odds.tiers.items())
         terms = (" and advantage" if odds.advantage else "") + (
-            " and disadvantage" if odds.disadvantage else "")
+            " and disadvantage" if odds.disadvantage else "") + (
+            f" and {odds.spends} spent" if odds.spends else "")
         lines.append(f"  {odds.scene}, {odds.action or 'an effect'}: {odds.ability} {odds.dc} "
                      f"with {odds.score}{terms}: {odds.success / 10:g} % ({odds.word}); {tiers}")
     lines += ["", "Scenes"]
