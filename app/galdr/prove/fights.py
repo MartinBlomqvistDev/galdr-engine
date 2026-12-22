@@ -15,8 +15,9 @@ of the fight, into flags and counters, and that it follows:
 A condition can read the fight too, such as where someone stands. What the
 walk cannot know may then be either way (``settled``), so an action is on
 offer unless something the walk knows forbids it, and an ``if`` goes both
-ways, each noted as ``supposing`` what it takes for so. An encounter with neither a clock nor actions of its own has no rounds
-here, only its exits.
+ways, each noted as ``supposing`` what it takes for so. One that only says
+something, either way, is no fork. An encounter with neither a clock nor
+actions of its own has no rounds here, only its exits.
 """
 
 from __future__ import annotations
@@ -242,11 +243,18 @@ def _follow(ctx: ChosenContext, effects: Iterable[Effect], frame: Frame) -> None
         name = effect_name(effect)
         if effect.if_ is not None:
             holds = settled(ctx, effect.if_, frame)
+            branches = [effect.then or [], effect.else_ or []]
+            if holds is None and not any(
+                    one.set is not None or one.add is not None or one.exit is not None
+                    for one in nested([*branches[0], *branches[1]])):
+                for said in branches:
+                    _follow(ctx, said, frame)
+                continue
             if holds is None:
                 assert ctx.chooser is not None
                 holds = ctx.chooser.pick(effect.if_, [
                     f"{SUPPOSED}{effect.if_}", f"{SUPPOSED}not ({effect.if_})"]) == 0
-            _follow(ctx, (effect.then if holds else effect.else_) or [], frame)
+            _follow(ctx, branches[0 if holds else 1], frame)
         elif effect.roll is not None:
             frame = frame.bind(effect.roll.name, None)
         elif name in GAME_EFFECTS:

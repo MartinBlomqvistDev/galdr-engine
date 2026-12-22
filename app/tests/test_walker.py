@@ -8,10 +8,13 @@ The rest break a small package in one way each and read the finding.
 
 import random
 import shutil
+from functools import cache
 from pathlib import Path
 
 import pytest
+import yaml
 from galdr.prove import walker
+from galdr.prove.fights import FOUGHT
 from galdr.prove.report import Report, render, report
 from galdr.prove.table import ProofEngine, open_table, quiet
 from galdr.prove.walker import Limits, Walk, walk
@@ -109,6 +112,12 @@ def proved(path: Path, limits: Limits | None = None) -> tuple[Walk, Report]:
     return seen, report(checked, engine, seen)
 
 
+@cache
+def ship_proved() -> tuple[Walk, Report]:
+    """``proved`` of fixture_ship as it is; the walk takes some seconds, and no test changes it."""
+    return proved(GAMES / "fixture_ship")
+
+
 def messages(found: Report, code: str) -> list[str]:
     return [finding.message for finding in found.findings if finding.code == code]
 
@@ -202,10 +211,13 @@ def test_a_counter_is_told_apart_only_as_far_as_a_rule_can_tell(tmp_path):
 def test_a_move_is_a_shortest_way_and_leads_where_it_says():
     checked, played = open_table(GAMES / "fixture_ship")
     engine = ProofEngine(played)
-    # Every exit of both encounters is assumed, or the ones that set a flag have been met.
-    met = frozenset({("dodlage", "timeout"), ("snokaren", "timeout")})
-    for possible, most in ((frozenset(), (2, 2)), (met, (0, 2))):
-        seen = walk(checked, engine, possible=possible)
+    # Every way in both encounters is assumed, or the rounds, the call for Märta and the
+    # exits that set a flag have been met.
+    met = frozenset({("dodlage", "timeout"), ("snokaren", "timeout"),
+                     (f"{FOUGHT}snokaren", "ropa")} | {
+        (f"{FOUGHT}{name}", str(number)) for name in ("dodlage", "snokaren")
+        for number in range(2, 5)})
+    for seen, most in ((ship_proved()[0], (5, 5)), (walk(checked, engine, possible=met), (0, 8))):
         ways = [(place.assumed, place.turns) for place in seen.places]
         assert ways == sorted(ways)
         assert max(assumed for assumed, _ in ways) == most
@@ -242,8 +254,16 @@ def test_a_loop_that_raises_a_weight_is_reported_with_the_way_there():
 
 
 def _ship(tmp_path: Path, scene: str = "", old: str = "", new: str = "") -> Path:
+    """A copy with one text in a scene changed, and fights the walk passes by their exits alone."""
     copy = tmp_path / "fixture_ship"
     shutil.copytree(GAMES / "fixture_ship", copy, ignore=shutil.ignore_patterns("build"))
+    for file in (copy / "encounters").iterdir():
+        encounter = yaml.safe_load(file.read_text(encoding="utf-8"))
+        encounter.pop("clock", None)
+        encounter.pop("extra_actions", None)
+        encounter["exits"].pop("bortskramd", None)
+        file.write_text(yaml.safe_dump(encounter, allow_unicode=True), encoding="utf-8")
+    (copy / "tests" / "playthroughs" / "ropet_pa_marta.yaml").unlink()
     if scene:
         file = copy / "scenes" / "kvall1" / f"{scene}.yaml"
         text = file.read_text(encoding="utf-8")
@@ -361,10 +381,12 @@ def test_an_action_that_takes_any_line_and_shares_the_menu_is_an_error_with_the_
 
 
 def test_both_test_lines_say_the_written_line_and_its_fallback(tmp_path):
-    seen, found = proved(GAMES / "fixture_ship")
+    seen, found = ship_proved()
     assert set(seen.lines["kvall1/dacket", "I loggen står det nu: {{ flag.loggrad }}"]) \
         == {"words", "said"}
-    assert found.ok
+    # Calling for Märta is part of a fight, so only random play can show that it can be done.
+    assert not found.findings
+    assert [proof.note.split()[0] for proof in found.proofs if proof.status != "proven"] == ["ropa"]
 
     path = _ship(tmp_path)
     lines = path / "tests" / "lines.yaml"

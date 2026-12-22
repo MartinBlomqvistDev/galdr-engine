@@ -13,6 +13,16 @@ combatants:
 start_positions:
   party: "if counter.larar >= 1 then 'landgang' else 'kaj'"
 max_rounds: 4
+extra_actions:
+  - id: ropa
+    label: Ropa på Märta
+    examples: [jag ropar på Märta, "Märta, kom hit"]
+    narration: Rollpersonen ropar på Märta så att det hörs över hela kajen.
+    cost: {action: 1}
+    check: {use: ability_check, ability: charisma, dc: 10}
+    outcomes:
+      success: [{exit: bortskramd}]
+      failure: []
 exits:
   victory:
     goto: kvall1/kajen
@@ -29,3 +39,9 @@ exits:
     do:
       - {set: {flag.snokaren_har_gatt: true}}
       - line: {cast: styrman, text: "Han hoppade över till grannskutan. Låt honom vara."}
+  # Only calling for Märta leads here.
+  bortskramd:
+    goto: kvall1/kajen
+    do:
+      - {set: {flag.snokaren_har_gatt: true}}
+      - line: {cast: styrman, text: "Jag hörde dig. Han sprang så fort han såg mig."}

@@ -5,16 +5,24 @@ steps:
   - say: Vi går till däcket
     expect: {scene: kvall1/dacket}
   - say: Vi ställer oss vid relingen mot tullarna
-    # Hanna rolls 5 and acts last. Holm hits her for 6 + 1, and Ek misses Märta.
-    force: {faces: [5, 1, 18, 6, 2, 3]}
-    expect: {action: mota_tullen, scene: kvall1/dacket}
+    # Hanna rolls 5 and acts last. Märta draws Holm to strike at, and misses.
+    # Holm lands a critical hit on Hanna for 6 + 6 + 1. Now Märta stands the
+    # firmest, and Ek does the same to her.
+    force: {faces: [5, 1, 2, 20, 6, 6, 20, 6, 6]}
+    expect:
+      action: mota_tullen
+      scene: kvall1/dacket
+      lines: [{cast: styrman, text: "Bogserbåten är här om tre minuter. Släpp inte ombord dem."}]
   - say: Jag ger Hanna en klunk ur pluntan
-    # The flask gives back 3 + 1. Then Holm lands a critical hit for 6 + 6 + 1.
-    force: {faces: [3, 1, 20, 6, 6]}
+    # The flask gives back 3 + 1. Märta has 1 hit point left and only keeps out
+    # of the way. Holm hits Hanna for 6 + 1, which is all she has.
+    force: {faces: [3, 18, 6]}
     expect:
       action: plunta/klunk/hanna
       scene: kvall1/kajen
       set: {flag.tullen_har_gatt: false}
-      lines: [{cast: styrman, text: "Så, upp med dig. De har gått nu."}]
+      lines:
+        - {cast: styrman, text: "Två minuter till."}
+        - {cast: styrman, text: "Så, upp med dig. De har gått nu."}
   - say: Vi går till däcket
     expect: {scene: kvall1/dacket}

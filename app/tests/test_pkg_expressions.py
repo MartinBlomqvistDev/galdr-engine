@@ -141,11 +141,13 @@ def _start_world(package: Path) -> MappingWorld:
 
 
 def _evaluate_all(package: Path) -> list[tuple[str, Value]]:
-    """What each expression gives at the start; a device's are read in an encounter alone."""
+    """What each expression gives at the start, but for those read in a fight alone."""
     world = _start_world(package)
     rolls = {"skada": {"total": 2}}
     return [(site.source, evaluate(site.checked.tree, world, rolls))
-            for site in expression_sites(package) if site.file != "content/items.yaml"]
+            for site in expression_sites(package)
+            if site.file not in ("content/items.yaml", "content/tactics.yaml")
+            and site.path[0] not in ("clock", "extra_actions")]
 
 
 @pytest.mark.parametrize("package", PACKAGES, ids=[package.name for package in PACKAGES])
@@ -156,7 +158,7 @@ def test_every_expression_in_every_repo_package_checks_and_evaluates(package):
 
 def test_the_repo_packages_hold_the_expressions_they_are_known_to_hold():
     counts = {package.name: len(expression_sites(package)) for package in PACKAGES}
-    assert counts["fixture_ship"] == 16
+    assert counts["fixture_ship"] == 26
     assert sorted(_evaluate_all(ROOT / "packages" / "games" / "calloused")) == [
         ("counter.lo_trust <= 0", False),
         ("counter.lo_trust >= 1", True),

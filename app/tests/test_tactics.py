@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from galdr.pkg.compiler import load_package
 from galdr.pkg.loader import PackageError
+from galdr.services.mock_service import MockAIService
 from galdr.story import runner
 
 from tests.small_game import Table
@@ -14,6 +15,7 @@ from tests.test_combat import BLOCKS, FACES, STRID, _path
 from tests.test_encounters import _force
 from tests.test_zones import ZONED, _mode, _stands
 
+SHIP = Path(__file__).resolve().parents[2] / "packages" / "games" / "fixture_ship"
 # A guard with a sword and a bow who acts by the game's own table.
 GUARD = BLOCKS.replace(
     "ac: 13,", "ac: 13, items: [varja, bage], abilities: {dexterity: 10}, tactics: vaktens,")
@@ -245,6 +247,44 @@ def test_nobody_does_what_is_not_on_its_menu(tmp_path, monkeypatch):
     for seed in range(1, 9):
         _evening(path, seed)
     assert set(taken) == {"attack", "multiattack", "move"}
+
+
+def test_the_fight_at_the_rail_is_steered_by_tables_and_no_model_picks_a_move(monkeypatch):
+    package = load_package(SHIP).package
+    assert {block.tactics for block in package.statblocks.values()} == set(package.tactics)
+
+    class Silent(MockAIService):
+        """A matcher that must not be asked."""
+
+        async def generate_text(self, messages, **kwargs):
+            raise AssertionError("a model was asked in the fight")
+
+    steered, planned = [], runner.plan
+
+    def followed(ctx, actor, table, *rest):
+        steered.append((actor, *(name for name, one in package.tactics.items() if one == table)))
+        return planned(ctx, actor, table, *rest)
+
+    monkeypatch.setattr(runner, "plan", followed)
+    fights = []
+    for _ in range(2):
+        table = Table(SHIP, intent=Silent(), seed=5)
+        table.say("Vi går till däcket", seat="Hanna")
+        steered.clear()
+        told = len(table.ai.requests)
+        table.choose("mota_tullen", seat="Hanna")
+        turns = 1
+        while table.state.mode is not None:
+            table.choose("pass_turn", seat="Hanna")
+            turns += 1
+        # The narrator is asked once a turn, for words, and nobody else is.
+        assert len(table.ai.requests) - told == turns
+        fights.append((list(steered), table.state.current_node_id, table.state.pc("hanna").hp))
+    # Whoever falls before its first turn gets none, so not all three need to be there.
+    assert set(fights[0][0]) <= {
+        ("styrman", "styrman"), ("tullare_1", "tullare"), ("tullare_2", "tullare")}
+    assert {name for _, name in fights[0][0]} == {"styrman", "tullare"}
+    assert fights[0] == fights[1]
 
 
 def test_a_game_can_replace_the_rulesets_own_table(tmp_path):

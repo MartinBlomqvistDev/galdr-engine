@@ -1,0 +1,28 @@
+schema: galdr/playthrough@2
+# Hanna shoves the snooper over, and then calls for Märta, who frightens him off.
+seed: 7
+steps:
+  - say: Jag hejdar snokaren
+    force: {faces: [15]}
+    # He keeps to the deck: nobody has come close.
+    expect: {action: hejda_snokaren, scene: kvall1/kajen}
+  - say: Jag går till landgången
+    expect: {action: move/landgang}
+  - say: Jag knuffar omkull snokaren
+    expect: {spoken: ["[narrator] Det går inte just nu: du når inte dit härifrån."]}
+  - say: Jag ropar på Märta
+    # Nobody hears her, and now he comes down and misses.
+    force: {faces: [4, 3]}
+    expect: {action: ropa, tier: fail}
+  - say: Jag knuffar omkull snokaren
+    # He goes down, and strikes from the ground with Disadvantage.
+    force: {faces: [15, 12, 2]}
+    expect: {action: knuffa/snokare}
+  - say: Jag ropar på Märta
+    force: {faces: [14]}
+    expect:
+      action: ropa
+      tier: pass
+      scene: kvall1/kajen
+      set: {flag.snokaren_har_gatt: true}
+      lines: [{cast: styrman, text: "Jag hörde dig. Han sprang så fort han såg mig."}]

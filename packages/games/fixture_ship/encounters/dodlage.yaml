@@ -1,7 +1,6 @@
 schema: galdr/encounter@2
 # The customs men want aboard, and nobody lets go of the rail. A customs man who
-# is beaten gives up. Märta carries no weapon, so she passes; the customs men
-# hit whom a draw says until the tactics tables choose for them.
+# is beaten gives up. What they and Märta do is in content/tactics.yaml.
 id: dodlage
 mode: combat
 combatants:
@@ -12,6 +11,19 @@ combatants:
 surprised:
   party: counter.larar >= 1
 max_rounds: 4
+# Märta counts down to the tow, for as long as she is up to it.
+clock:
+  on_round_start:
+    - if: "any(one in combatants: one == 'styrman' and not one.out)"
+      then:
+        - if: mode.round == 1
+          then: [{line: {cast: styrman, text: "Bogserbåten är här om tre minuter. Släpp inte ombord dem."}}]
+        - if: mode.round == 2
+          then: [{line: {cast: styrman, text: "Två minuter till."}}]
+        - if: mode.round == 3
+          then: [{line: {cast: styrman, text: "En minut. Håll emot nu."}}]
+        - if: mode.round == 4
+          then: [{line: {cast: styrman, text: "Jag ser lanternan. Den är strax här."}}]
 exits:
   victory:
     goto: kvall1/dacket

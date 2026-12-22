@@ -4,13 +4,19 @@ styrman:
   name: styrmannen
   side: party
   hp: {fixed: 14}
+  ac: 11
   initiative: {fixed: 12}
+  abilities: {strength: 12, dexterity: 10}
+  proficiencies: {weapons: [simple]}
+  items: [ara]
+  tactics: styrman
 snokare:
   name: snokaren
   hp: {fixed: 4}
   ac: 11
   initiative: {fixed: 8}
   items: [kniv]
+  tactics: snokare
 tullare:
   name: tullaren
   hp: {fixed: 5}
@@ -19,3 +25,4 @@ tullare:
   abilities: {strength: 12, dexterity: 12}
   proficiencies: {weapons: [simple]}
   items: [batong]
+  tactics: tullare

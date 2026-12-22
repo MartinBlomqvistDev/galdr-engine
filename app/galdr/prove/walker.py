@@ -92,8 +92,9 @@ class Place:
         before: The place a shortest way comes from; None at the start.
         step: The last turn of that way.
         turns: Its length, the start of the evening not counted.
-        assumed: How many exits no random run has met it takes, and how many
-            encounters it goes through.
+        assumed: How many ways in an encounter it takes that no random run
+            has met, and how many ways in an encounter in all: a round, an
+            action of the encounter's own, an exit.
         told: What is said on it.
         ended: The evening is over here.
         open: The walk did not go on from here, or not in every way: a limit

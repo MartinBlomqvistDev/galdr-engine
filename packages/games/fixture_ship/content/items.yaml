@@ -7,6 +7,13 @@ batshake:
   ability: strength
   damage: 1d8
   damage_type: bludgeoning
+ara:
+  name: åran
+  kind: weapon
+  category: simple
+  ability: strength
+  damage: 1d4
+  damage_type: bludgeoning
 batong:
   name: batongen
   kind: weapon

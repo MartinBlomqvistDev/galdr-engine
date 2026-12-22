@@ -1,0 +1,24 @@
+schema: galdr/game_rules@1
+# What this game changes in its fights. Everything else is the ruleset's.
+menus:
+  combat_actions: [attack, subdue, knuffa, use_item, move, withdraw, dodge, pass_turn]
+actions:
+  # Whoever lies down is easier to hit from close by, and strikes worse.
+  knuffa:
+    label: "Knuffa omkull {{ slot.target }}"
+    examples: ["jag knuffar omkull {{ slot.target }}", "jag knuffar {{ slot.target }}"]
+    narration: "Rollpersonen försöker knuffa omkull {{ slot.target }}."
+    slots:
+      target: {from: combatants, where: "target.side != current.side and not target.out and not has(target, 'prone')"}
+    legal_when: {out_of_range: "distance(current, target) == 0"}
+    cost: {action: 1}
+    do:
+      - call: {rule: knuffa_omkull, with: {who: current, target: target}}
+rules:
+  knuffa_omkull:
+    params: {who: actor, target: actor}
+    do:
+      - check: {name: knuff, use: ability_check, ability: strength, skill: athletics, dc: 12, by: who}
+      - if: knuff.success
+        then:
+          - apply: {target: target, condition: prone}

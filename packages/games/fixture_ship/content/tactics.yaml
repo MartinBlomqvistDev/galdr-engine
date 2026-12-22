@@ -1,0 +1,24 @@
+schema: galdr/tactics@2
+# What the ones no player plays do on their turn: the first row that can be done.
+tullare:
+  rows:
+    # Nobody pays a customs man to be beaten.
+    - when: current.hp <= 2
+      do: [{action: dodge}]
+    # The one who stands the firmest first.
+    - target: {pick: highest_hp}
+      do: [{action: attack, item: batong}]
+# He is after the cargo. He leaves the deck only for someone who comes close.
+snokare:
+  rows:
+    - target: {pick: nearest, among: "distance(current, target) <= 1"}
+      do:
+        - {action: move, toward: zone(target), when: "distance(current, target) > 0"}
+        - {action: attack, item: kniv}
+# Märta is on the party's side, so whom she aims at is a customs man.
+styrman:
+  rows:
+    - when: current.hp <= 4
+      do: [{action: dodge}]
+    - target: {pick: lowest_hp}
+      do: [{action: attack, item: ara}]
