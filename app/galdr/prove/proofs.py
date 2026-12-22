@@ -1,0 +1,353 @@
+"""What a walk shows: the proofs of ``proofs.yaml``, and what is wrong with the game.
+
+A proof is ``proven``, ``broken`` or ``open``. It is open when the walk did
+not see everything (``Walk.unseen``): a scene nobody reached may still be
+reachable, and a condition that never held may still hold further on. What
+was met is met, however much was seen.
+
+Beside the proofs the walk is searched for what an author wants to know:
+errors that stop an evening (a turn that fails, triggers or routes that send
+the group round, a state no end can be reached from) and warnings (an action
+never offered, a line never said, a gain that can be repeated for ever).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from galdr.pkg.compiler import CheckedPackage, CompiledPackage
+from galdr.prove.reads import all_effects
+from galdr.prove.table import ProofEngine
+from galdr.prove.walker import Edge, Met, Walk, keeps_line
+from galdr.rules.effects import outcome_effects
+from galdr.story.triggers import trigger_key
+
+__all__ = ["Finding", "Proof", "find", "groups", "prove"]
+
+Status = Literal["proven", "broken", "open"]
+
+
+class Proof(BaseModel):
+    """One thing that must hold, and whether it does.
+
+    Attributes:
+        kind: ``reachable``, ``no_dead_actions``, ``never``, ``at`` or
+            ``prompt_independent_of``.
+        what: The scene, the expression or the variable.
+        status: ``proven``, ``broken`` or ``open``, when the walk did not see
+            enough to tell.
+        note: What there is to say about it.
+        way: The turns of a shortest way to where it was met or broken.
+    """
+
+    kind: str
+    what: str = ""
+    status: Status
+    note: str = ""
+    way: list[str] = Field(default_factory=list)
+
+
+class Finding(BaseModel):
+    """Something wrong with the game, or worth a look.
+
+    Attributes:
+        level: ``error`` for what stops an evening, else ``warning``.
+        code: What kind of thing, such as ``dead_action``.
+        scene: The scene, as ``evening/scene``; empty for the whole game.
+        message: What it is.
+        way: The turns of a shortest way there, when there is one.
+    """
+
+    level: Literal["error", "warning"]
+    code: str
+    scene: str = ""
+    message: str
+    way: list[str] = Field(default_factory=list)
+
+
+def _way(walk: Walk, met: Met | int) -> list[str]:
+    return [str(step) for step in walk.way(met)]
+
+
+def _dead(checked: CheckedPackage, walk: Walk) -> list[tuple[str, str]]:
+    """The actions no seat could take in any state the walk reached, scene by scene."""
+    return [(ref, action.id) for ref, scene in checked.package.scenes.items() if not scene.end
+            for action in scene.actions if (ref, action.id) not in walk.taken]
+
+
+def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> list[Proof]:
+    """Judge the proofs of ``proofs.yaml``, and that no prompt depends on a secret.
+
+    Args:
+        checked: The package with its proofs.
+        engine: The engine it was walked on.
+        walk: The walk.
+
+    Returns:
+        The proofs, in the file's order; the secrets last.
+    """
+    proofs = checked.checks.proofs
+    node_ids = engine.rules.node_ids
+    unmet: Status = "open" if walk.unseen else "proven"
+    judged: list[Proof] = []
+
+    def lasting(kind: str, what: str, name: tuple[object, ...]) -> Proof:
+        """A proof that holds as long as nothing broke it."""
+        met = walk.broken.get(name)
+        if met is not None:
+            return Proof(kind=kind, what=what, status="broken", note=met.note,
+                         way=_way(walk, met))
+        return Proof(kind=kind, what=what, status=unmet, note=walk.unseen)
+
+    if proofs is not None:
+        for ref in proofs.reachable:
+            met = walk.entered.get(node_ids[ref])
+            if met is not None:
+                judged.append(Proof(kind="reachable", what=ref, status="proven",
+                                    way=_way(walk, met)))
+            else:
+                judged.append(Proof(kind="reachable", what=ref,
+                                    status="open" if walk.unseen else "broken",
+                                    note=walk.unseen or "no way leads there"))
+        if proofs.no_dead_actions:
+            dead = _dead(checked, walk)
+            status: Status = "proven" if not dead else "open" if walk.unseen else "broken"
+            judged.append(Proof(kind="no_dead_actions", status=status, note=", ".join(
+                f"{action} in {ref}" for ref, action in dead)))
+        for index, source in enumerate(proofs.never):
+            judged.append(lasting("never", source, ("never", index)))
+        for ref, source in proofs.at.items():
+            proof = lasting("at", f"{ref}: {source}", ("at", ref))
+            if node_ids[ref] not in walk.entered and not walk.unseen:
+                proof = proof.model_copy(update={
+                    "status": "broken", "note": "no way leads there, so it says nothing"})
+            judged.append(proof)
+    named = proofs.prompt_independent_of if proofs is not None else []
+    state = checked.package.state
+    secrets = [*(f"flag.{name}" for name, flag in state.flags.items() if flag.secret),
+               *(f"counter.{name}" for name, counter in state.counters.items() if counter.secret)]
+    judged += [lasting("prompt_independent_of", path, ("prompt", path))
+               for path in dict.fromkeys([*named, *secrets])]
+    return judged
+
+
+def find(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> list[Finding]:
+    """What is wrong with a game, and what is worth a look, errors first.
+
+    Args:
+        checked: The package.
+        engine: The engine it was walked on.
+        walk: The walk.
+
+    Returns:
+        The findings. When the walk was cut, one that says something is never
+        met says so.
+    """
+    found = [*_stops(checked, engine, walk), *_never_met(checked, engine, walk),
+             *_player_lines(checked, engine, walk), *_gains(walk, engine)]
+    return sorted(found, key=lambda finding: finding.level != "error")
+
+
+def _stops(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iterable[Finding]:
+    """What stops an evening, or a turn."""
+    refs = engine.rules.scene_refs
+
+    def error(code: str, scene: str, message: str, met: Met | int) -> Finding:
+        return Finding(level="error", code=code, scene=scene, message=message,
+                       way=_way(walk, met))
+
+    for (scene, message), met in walk.failed.items():
+        yield error("turn_fails", scene, f"the turn stops with an error: {message}", met)
+    for chain, met in walk.looped.items():
+        yield error("trigger_loop", _scene_of(walk, engine, met), (
+            f"the triggers run on past limits.trigger_chain: {chain}"), met)
+    for scene, met in walk.routed.items():
+        yield error("route_loop", scene, "the routes send the group round without a stop", met)
+    for (scene, action), met in walk.shared.items():
+        yield error("any_shares_menu", scene, (
+            f"{action} takes any line, but {met.note} then, and it has no examples for the "
+            "matcher to tell its lines by"), met)
+    if any(scene.end for scene in checked.package.scenes.values()):
+        for index in _stuck(walk):
+            yield error("no_end", refs[walk.places[index].node],
+                        "no end can be reached from here", index)
+    for met in walk.rounds.values():
+        yield Finding(level="warning", code="round", scene=_scene_of(walk, engine, met),
+                      message=f"one turn goes round: {met.note}", way=_way(walk, met))
+    for (scene, what, target), met in walk.refused.items():
+        kind = "trigger" if "#" in what else "action"
+        yield Finding(level="warning", code="refused", scene=scene, message=(
+            f"the {kind} {what.rpartition('#')[2]} leads to {target}, whose enter_when refused "
+            "it"), way=_way(walk, met))
+
+
+def _scene_of(walk: Walk, engine: ProofEngine, met: Met) -> str:
+    node = walk.places[met.place].node if met.place is not None else engine.scenario.start_node
+    return engine.rules.scene_refs[node]
+
+
+def _stuck(walk: Walk) -> list[int]:
+    """The first place in each scene that no end can be reached from.
+
+    A place the walk did not go on from may lead to an end.
+    """
+    back: dict[int, list[int]] = {}
+    for edge in walk.edges:
+        back.setdefault(edge.target, []).append(edge.source)
+    left = [i for i, place in enumerate(walk.places) if place.ended or place.open]
+    good = set(left)
+    while left:
+        for source in back.get(left.pop(), []):
+            if source not in good:
+                good.add(source)
+                left.append(source)
+    first: dict[str, int] = {}
+    for index, place in enumerate(walk.places):
+        if index not in good:
+            first.setdefault(place.node, index)
+    return list(first.values())
+
+
+def _never_met(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iterable[Finding]:
+    """What the package holds that no way through it meets."""
+    package = checked.package
+    unless = f" ({walk.unseen})" if walk.unseen else ""
+    node_ids = engine.rules.node_ids
+
+    def warning(code: str, scene: str, message: str) -> Finding:
+        return Finding(level="warning", code=code, scene=scene, message=message + unless)
+
+    reached = [ref for ref in package.scenes if node_ids[ref] in walk.entered]
+    for ref in package.scenes:
+        if ref not in reached:
+            yield warning("unreached", ref, "no way leads to this scene")
+    for ref, action in _dead(checked, walk):
+        if ref in reached:
+            yield warning("dead_action", ref, f"nobody can ever take {action}")
+    ruleset = engine.rules.book.ruleset
+    for ref in reached:
+        scene = package.scenes[ref]
+        for trigger in scene.triggers:
+            if trigger_key(package.game.id, ref, trigger.id) not in walk.fired:
+                yield warning("dead_trigger", ref, f"the trigger {trigger.id} never fires")
+        for exit_, target in scene.exits.items():
+            if (ref, node_ids[target]) not in walk.walked:
+                yield warning("closed_exit", ref, f"the exit to {exit_} never opens")
+        yield from (warning("dead_line", ref, message)
+                    for message in _unsaid(package, walk, ref))
+        for action in scene.actions:
+            given = walk.given.get((ref, action.id))
+            if action.check is None or given is None:
+                continue
+            tiers = [tier for tier in ruleset.tiers(action.check.use) if tier.id in given]
+            used = [outcome_effects(action.outcomes, tier.id, tier.group == "success")
+                    for tier in tiers]
+            for name, listed in action.outcomes.items():
+                if not any(listed is effects for effects in used):
+                    yield warning("dead_outcome", ref, f"{action.id} never gives {name}")
+
+
+def _unsaid(package: CompiledPackage, walk: Walk, ref: str) -> Iterable[str]:
+    """The written lines of a scene that were never said, or not both ways."""
+    texts = {effect.line.text: effect.line.fallback for scene, effect in all_effects(package)
+             if scene == ref and effect.line is not None}
+    for text, fallback in texts.items():
+        said = walk.lines.get((ref, text), set())
+        if fallback is None and not said:
+            yield f"the line '{text}' is never said"
+        if fallback is not None and "words" not in said:
+            yield f"the line '{text}' is never said with a player's words"
+        if fallback is not None and "said" not in said:
+            yield f"the fallback '{fallback}' is never said"
+
+
+def _player_lines(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iterable[Finding]:
+    """Whether ``tests/lines.yaml`` can try the lines with a player's words (decision 36)."""
+    package = checked.package
+    if not any(keeps_line(a) for scene in package.scenes.values() for a in scene.actions):
+        return
+    lines = checked.checks.lines
+    if lines is None:
+        yield Finding(level="error", code="no_test_lines", message=(
+            "an action keeps a player's line, so tests/lines.yaml is needed: a plain line and "
+            "one that breaks the safety floor"))
+        return
+    # Only a line that inserts a player's words has a fallback.
+    inserts = [(ref, effect.line.text) for ref, effect in all_effects(package)
+               if effect.line is not None and effect.line.fallback is not None]
+    for ref in dict.fromkeys(ref for ref, _ in inserts):
+        scenes = [package.scenes[ref]] if ref else list(package.scenes.values())
+        guards = [engine.rules.book.guard(scene) for scene in scenes]
+        if not all(guard.check(lines.plain).passed for guard in guards):
+            yield Finding(level="error", code="plain_line", scene=ref, message=(
+                f"the plain line of tests/lines.yaml, '{lines.plain}', breaks a guard here"))
+        if any(guard.check(lines.unsafe).passed for guard in guards):
+            yield Finding(level="error", code="unsafe_line", scene=ref, message=(
+                f"the unsafe line of tests/lines.yaml, '{lines.unsafe}', breaks no guard here"))
+
+
+def _gains(walk: Walk, engine: ProofEngine) -> Iterable[Finding]:
+    """The numbers a group can raise or lower for ever by going round (TESTER-16)."""
+    group = groups(len(walk.places), walk.edges)
+    gains: dict[tuple[str, str], tuple[Met, dict[str, int]]] = {}
+    for edge in walk.edges:
+        if edge.changes and group[edge.source] == group[edge.target]:
+            scene = engine.rules.scene_refs[walk.places[edge.source].node]
+            _, changes = gains.setdefault(
+                (scene, edge.step.move.action or str(edge.step.move)),
+                (Met(edge.source, edge.step), {}))
+            for name, change in edge.changes:
+                changes.setdefault(name, change)
+    for (scene, what), (met, changes) in gains.items():
+        listed = ", ".join(f"{name} by {change:+d}" for name, change in changes.items())
+        yield Finding(level="warning", code="repeats", scene=scene, message=(
+            f"{what} can be repeated without end, and it can change {listed}"),
+            way=_way(walk, met))
+
+
+def groups(count: int, edges: list[Edge]) -> list[int]:
+    """Number the places so that those that all lead to each other share a number.
+
+    Tarjan's algorithm for strongly connected components, without recursion.
+
+    Args:
+        count: How many places there are.
+        edges: The turns between them.
+
+    Returns:
+        Each place's group.
+    """
+    after: list[list[int]] = [[] for _ in range(count)]
+    for edge in edges:
+        after[edge.source].append(edge.target)
+    order: list[int] = [-1] * count
+    low: list[int] = [0] * count
+    group: list[int] = [-1] * count
+    stack: list[int] = []
+    met = number = 0
+    for start in range(count):
+        if order[start] >= 0:
+            continue
+        work = [(start, 0)]
+        while work:
+            place, child = work.pop()
+            if child == 0:
+                order[place] = low[place] = met
+                met += 1
+                stack.append(place)
+            for next_child in range(child, len(after[place])):
+                target = after[place][next_child]
+                if order[target] < 0:
+                    work += [(place, next_child), (target, 0)]
+                    break
+                if group[target] < 0:
+                    low[place] = min(low[place], low[target])
+            else:
+                if low[place] == order[place]:
+                    while group[place] < 0:
+                        group[stack.pop()] = number
+                    number += 1
+    return group

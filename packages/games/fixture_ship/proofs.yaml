@@ -1,0 +1,11 @@
+# What must hold in every way the game can go; galdr prove checks it.
+schema: galdr/proofs@2
+reachable: [kvall1/kajen, kvall1/dacket, kvall1/landgangen, kvall1/lastrummet, kvall1/pa_drift]
+no_dead_actions: true
+never:
+  # Märta calls the group down when the third crate is counted, not before.
+  - counter.larar < 3 and visited('kvall1/landgangen')
+at:
+  kvall1/landgangen: counter.larar == 3
+# The narrator hears that somebody wrote in the log, never what (decision 34).
+prompt_independent_of: [flag.loggrad]

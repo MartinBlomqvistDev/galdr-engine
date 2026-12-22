@@ -11,7 +11,8 @@ check draws one die per member, in order.
 cases for one die, 400 with advantage or disadvantage, and for a group the
 chance that at least as many members pass as the tier table asks. The odds
 fall in one of the ruleset's bands, by id; a language package gives the
-band's word (decision 33).
+band's word (decision 33). ``tier_odds`` counts the same faces tier by tier,
+for the prover.
 """
 
 from __future__ import annotations
@@ -26,7 +27,8 @@ from galdr.pkg.schemas import Tier
 from galdr.rules.rng import Rng
 from galdr.rules.rulesets import Ruleset
 
-__all__ = ["CheckError", "CheckResult", "Roller", "check_odds", "resolve_check"]
+__all__ = ["CheckError", "CheckResult", "Roller", "TierOdds", "check_odds", "resolve_check",
+           "tier_odds"]
 
 
 class CheckError(Exception):
@@ -151,6 +153,60 @@ def _single_tier(ruleset: Ruleset, options: dict[str, str], face: int,
         if face == 1 and naturals.lowest is not None:
             return _by_id(ruleset, naturals.lowest), "lowest"
     return _tier(ruleset.checks.tiers, margin), None
+
+
+class TierOdds(BaseModel):
+    """One tier a check can give, and how likely it is.
+
+    Attributes:
+        tier: The tier's id.
+        faces: How many of the equally likely draws give it.
+        of: How many draws there are: 20 for one d20, 400 for two.
+        example: The faces of one draw that gives it, the middle one.
+    """
+
+    tier: str
+    faces: int
+    of: int
+    example: list[int]
+
+
+def tier_odds(ruleset: Ruleset, kind: str, ability: str, roller: Roller, *,
+              skill: str | None = None, dc: int, advantage: bool = False,
+              disadvantage: bool = False,
+              options: dict[str, str] | None = None) -> list[TierOdds]:
+    """The tiers a check against a difficulty can give, with exact odds.
+
+    Args:
+        ruleset: The ruleset.
+        kind: The check kind, one against a difficulty.
+        ability: The ability.
+        roller: Who rolls.
+        skill: The skill, if any.
+        dc: The difficulty.
+        advantage: With advantage.
+        disadvantage: With disadvantage.
+        options: The game's ruleset options.
+
+    Returns:
+        The tiers some draw gives, in the ruleset's order.
+    """
+    _validate(ruleset, kind, ability, skill, advantage, disadvantage)
+    if ruleset.kind(kind).versus != "dc":
+        raise CheckError(f"a {kind} is not rolled against a difficulty")
+    modifier = _modifier(ruleset, kind, roller, skill)
+    count = 2 if advantage != disadvantage else 1
+    given: dict[str, list[list[int]]] = {}
+    for drawn in product(range(1, ruleset.checks.die + 1), repeat=count):
+        face = _keep(list(drawn), advantage, disadvantage)
+        tier, _ = _single_tier(ruleset, options or {}, face, face + modifier - dc)
+        given.setdefault(tier.id, []).append(list(drawn))
+    of = ruleset.checks.die ** count
+    return [
+        TierOdds(tier=tier.id, faces=len(given[tier.id]), of=of,
+                 example=given[tier.id][len(given[tier.id]) // 2])
+        for tier in ruleset.checks.tiers if tier.id in given
+    ]
 
 
 def _faces_win(ruleset: Ruleset, options: dict[str, str], modifier: int, dc: int,

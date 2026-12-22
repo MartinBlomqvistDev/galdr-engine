@@ -1,0 +1,305 @@
+"""The report of ``galdr prove``: what was proved, what is wrong, and how far the walk saw.
+
+The report states its limits. A walk that was cut says so first, and
+everything it did not meet is then ``open`` and never called impossible. The
+odds of a check are exact, but the odds of a way are not given, since they
+depend on what the players choose.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from pydantic import BaseModel, Field
+
+from galdr.pkg.compiler import CheckedPackage
+from galdr.pkg.proofs import seat_actors
+from galdr.prove.proofs import Finding, Proof, find, groups, prove
+from galdr.prove.reads import Bounds
+from galdr.prove.table import ProofEngine, quiet
+from galdr.prove.walker import Walk
+
+__all__ = ["Odds", "Range", "Report", "SceneSeen", "Way", "render", "report"]
+
+
+class Way(BaseModel):
+    """A shortest way to an end.
+
+    Attributes:
+        scene: The end, as ``evening/scene``.
+        turns: The turns on it.
+        steps: The turns, the start first.
+        written: Characters of authored speech on it.
+        replies: Replies the narrator generates on it.
+        words: The most words those replies hold together.
+    """
+
+    scene: str
+    turns: int
+    steps: list[str]
+    written: int
+    replies: int
+    words: int
+
+
+class Odds(BaseModel):
+    """What a check can give, for one score.
+
+    Attributes:
+        scene: The scene, as ``evening/scene``.
+        action: The action; empty for a check in other effects.
+        ability: The ability.
+        dc: The difficulty.
+        score: The score in the ability.
+        tiers: The chance of each tier in thousandths, best tier first.
+        success: The chance it succeeds, in thousandths, rounded down.
+        band: The odds band, by id.
+        word: The band's word, as the game's language says it.
+    """
+
+    scene: str
+    action: str
+    ability: str
+    dc: int
+    score: int
+    tiers: dict[str, float]
+    success: int
+    band: str
+    word: str
+
+
+class Range(BaseModel):
+    """The values a counter had in a scene.
+
+    Attributes:
+        low: The lowest.
+        high: The highest.
+        below: The lowest stands for every lower value too.
+        above: The highest stands for every higher value too.
+    """
+
+    low: int
+    high: int
+    below: bool = False
+    above: bool = False
+
+    def __str__(self) -> str:
+        if self.low == self.high and not self.below and not self.above:
+            return str(self.low)
+        return f"{self.low}{' or less' if self.below else ''} to {self.high}" \
+               f"{' or more' if self.above else ''}"
+
+
+class SceneSeen(BaseModel):
+    """What the walk saw of one scene.
+
+    Attributes:
+        scene: The scene.
+        states: How many states the group stood there in; 0 for a scene it
+            only passed through.
+        counters: The values of each counter a rule or a proof reads.
+    """
+
+    scene: str
+    states: int
+    counters: dict[str, Range] = Field(default_factory=dict)
+
+
+class Report(BaseModel):
+    """Everything ``galdr prove`` says about a package.
+
+    Attributes:
+        game: The package's id.
+        states: How many states the walk reached.
+        turns: The longest shortest way, in turns.
+        cut: The walk stopped at a limit, so not everything was seen.
+        proofs: The proofs, judged.
+        findings: What is wrong or worth a look.
+        ways: A shortest way to each end.
+        odds: What each check can give.
+        scenes: What was seen of each scene.
+        loops: The scenes the group can go round between, one list per round.
+        limits: What the report does not say, one sentence each.
+    """
+
+    game: str
+    states: int
+    turns: int
+    cut: bool
+    proofs: list[Proof]
+    findings: list[Finding]
+    ways: list[Way]
+    odds: list[Odds]
+    scenes: list[SceneSeen]
+    loops: list[list[str]]
+    limits: list[str]
+
+    @property
+    def ok(self) -> bool:
+        """Whether every proof is proven and nothing is an error."""
+        return all(proof.status == "proven" for proof in self.proofs) \
+            and all(finding.level != "error" for finding in self.findings)
+
+
+def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Report:
+    """Write down what a walk shows.
+
+    Args:
+        checked: The package.
+        engine: The engine it was walked on.
+        walk: The walk.
+
+    Returns:
+        The report.
+    """
+    with quiet():
+        proofs, findings = prove(checked, engine, walk), find(checked, engine, walk)
+    refs = engine.rules.scene_refs
+    ends: dict[str, int] = {}
+    states: dict[str, int] = {}
+    for index, place in enumerate(walk.places):
+        states[place.node] = states.get(place.node, 0) + 1
+        if place.ended:
+            ends.setdefault(place.node, index)
+    ways = [Way(scene=refs[node], turns=(place := walk.places[index]).turns,
+                steps=[str(step) for step in walk.way(index)], written=place.told.written,
+                replies=place.told.replies, words=place.told.words)
+            for node, index in ends.items()]
+    scenes = [SceneSeen(scene=refs[node], states=count, counters={
+        path: _range(low, high, walk.reads.bounds.get(path, Bounds()))
+        for path, (low, high) in walk.counters.get(node, {}).items()
+    }) for node, count in states.items()]
+    scenes += [SceneSeen(scene=refs[node], states=0) for node in walk.entered
+               if node not in states]
+    return Report(
+        game=checked.package.game.id,
+        states=len(walk.places),
+        turns=max((place.turns for place in walk.places), default=0),
+        cut=walk.cut,
+        proofs=proofs,
+        findings=findings,
+        ways=ways,
+        odds=list(_odds(engine, walk)),
+        scenes=scenes,
+        loops=_loops(engine, walk),
+        limits=list(_limits(checked, walk)),
+    )
+
+
+def _range(low: int, high: int, bounds: Bounds) -> Range:
+    return Range(low=low, high=high, below=bounds.low is not None and low <= bounds.low,
+                 above=bounds.high is not None and high >= bounds.high)
+
+
+def _odds(engine: ProofEngine, walk: Walk) -> Iterable[Odds]:
+    ruleset, words = engine.rules.book.ruleset, engine.lang.pack.odds_bands
+    good = {tier.id for tier in ruleset.checks.tiers if tier.group == "success"}
+    for (scene, action, ability, dc), scores in walk.odds.items():
+        for score, tiers in sorted(scores.items()):
+            success = sum(tier.faces for tier in tiers if tier.tier in good) * 1000 // tiers[0].of
+            band = ruleset.band(success)
+            yield Odds(scene=scene, action=action, ability=ability, dc=dc, score=score,
+                       tiers={tier.tier: tier.faces * 1000 / tier.of for tier in tiers},
+                       success=success, band=band, word=words.get(band, band))
+
+
+def _loops(engine: ProofEngine, walk: Walk) -> list[list[str]]:
+    """The scenes the group can go round between; a round inside another is left out."""
+    rounds: dict[int, set[str]] = {}
+    for index, group in enumerate(groups(len(walk.places), walk.edges)):
+        rounds.setdefault(group, set()).add(
+            engine.rules.scene_refs[walk.places[index].node])
+    several = {frozenset(scenes) for scenes in rounds.values() if len(scenes) > 1}
+    return sorted(sorted(scenes) for scenes in several
+                  if not any(scenes < other for other in several))
+
+
+def _limits(checked: CheckedPackage, walk: Walk) -> Iterable[str]:
+    """What the walk did not see or tell apart."""
+    package = checked.package
+    if walk.cut:
+        yield (f"The walk was cut at {walk.limits.states} states or {walk.limits.turns} turns: "
+               "what it did not meet may still be possible.")
+    seats = seat_actors(package.party)
+    if len(walk.seats) < len(seats):
+        yield (f"Only {walk.seats[0]}'s turns were played: no rule tells the "
+               f"{len(seats)} player characters apart.")
+    unread = [name for name in package.state.counters
+              if f"counter.{name}" not in walk.reads.variables]
+    if unread:
+        yield (f"No rule and no proof reads {', '.join(f'counter.{name}' for name in unread)}, "
+               "so what values they can have was not followed.")
+    if walk.reads.crystallizes:
+        yield ("After crystallize a character is taken to have any score of the creation array "
+               "in every ability; which one it gets depends on the whole way there.")
+    if walk.spans:
+        yield f"Rolled at their lowest and highest only: {', '.join(sorted(walk.spans))}."
+    yield ("The odds are those of single checks. The odds of a way through the game depend on "
+           "what the players choose, and are given only for a named persona.")
+    yield ("Nothing a model says or understands is part of this: galdr test tries the lines "
+           "players say.")
+
+
+def render(found: Report) -> str:
+    """The report as text for a terminal.
+
+    Args:
+        found: The report.
+
+    Returns:
+        The text, with a line break at the end.
+    """
+    lines = [f"{found.game}: {_count(found.states, 'state')}, the longest shortest way "
+             f"{_count(found.turns, 'turn')}" + (", CUT at a limit" if found.cut else "")]
+    if found.proofs:
+        lines += ["", "Proofs"]
+    for proof in found.proofs:
+        note = f": {proof.note}" if proof.note else ""
+        lines.append(f"  {proof.status:7} {proof.kind} {proof.what}".rstrip() + note)
+        if proof.status == "broken":
+            lines += _steps(proof.way)
+    for level, title in (("error", "Errors"), ("warning", "Warnings")):
+        listed = [finding for finding in found.findings if finding.level == level]
+        if listed:
+            lines += ["", title]
+        for finding in listed:
+            lines.append(f"  {finding.scene + ': ' if finding.scene else ''}{finding.message}")
+            lines += _steps(finding.way)
+    lines += ["", "Shortest way to each end"]
+    for way in found.ways:
+        lines.append(f"  {way.scene}: {_count(way.turns, 'turn')}, {way.written} characters "
+                     f"written, {_count(way.replies, 'generated reply', 'generated replies')} of "
+                     f"at most {way.words} words in all")
+        lines += _steps(way.steps)
+    if not found.ways:
+        lines.append("  none was reached")
+    if found.odds:
+        lines += ["", "Checks"]
+    for odds in found.odds:
+        tiers = ", ".join(f"{tier} {chance / 10:g} %" for tier, chance in odds.tiers.items())
+        lines.append(f"  {odds.scene}, {odds.action or 'an effect'}: {odds.ability} {odds.dc} "
+                     f"with {odds.score}: {odds.success / 10:g} % ({odds.word}); {tiers}")
+    lines += ["", "Scenes"]
+    for scene in found.scenes:
+        counters = "".join(f", {path} {values}" for path, values in scene.counters.items())
+        lines.append(f"  {scene.scene}: " + (
+            f"{_count(scene.states, 'state')}{counters}" if scene.states
+            else "only passed through"))
+    for loop in found.loops:
+        lines.append(f"  The group can go round between {', '.join(loop)}")
+    lines += ["", "Limits of this report", *(f"  {limit}" for limit in found.limits), ""]
+    verdict = "OK" if found.ok else "NOT PROVED"
+    warnings = sum(finding.level == "warning" for finding in found.findings)
+    lines.append(f"{verdict}: {sum(p.status == 'proven' for p in found.proofs)} of "
+                 f"{_count(len(found.proofs), 'proof')} proven, "
+                 f"{_count(len(found.findings) - warnings, 'error')}, "
+                 f"{_count(warnings, 'warning')}")
+    return "\n".join(lines) + "\n"
+
+
+def _steps(way: list[str]) -> list[str]:
+    return [f"          way: {' > '.join(way)}"] if way else []
+
+
+def _count(number: int, one: str, several: str = "") -> str:
+    return f"{number} {one if number == 1 else several or one + 's'}"

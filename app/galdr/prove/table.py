@@ -1,0 +1,525 @@
+"""The engine as the prover plays it: real rules, chosen dice, nothing told.
+
+``ProofEngine`` is ``GaldrEngine`` with two additions. Its rules run in a
+context that can choose what a die gives (``Chooser``), and it tells a
+listener each time a scene has been entered, also one the group only passes
+through. Everything else is the engine a game is played on, so what the
+prover finds is what the table would meet.
+
+A turn is played on a copy of a ``Position``: the session and whom each seat
+talks to, which is all the rules can read. Nothing is narrated and no model
+is called; ``Turn`` keeps what the turn decided and what was left to say.
+
+``every`` plays one input once for each way its dice can fall: one draw per
+tier of each check, and one per total of each other roll. A roll with more
+than ``MOST_TOTALS`` totals is played at its lowest and its highest only, and
+is named in ``Branch.spans``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable, Coroutine, Iterator, Sequence
+from contextlib import contextmanager
+from copy import deepcopy
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+from galdr.core.engine import GaldrEngine, Telling, _Beat
+from galdr.core.state import GameState
+from galdr.core.turn import InputEvent, InputKind, TurnResolution, TurnResult
+from galdr.expr.dice_grammar import Dice
+from galdr.pkg.compiler import CheckedPackage, load_package
+from galdr.pkg.game import PackageGame, scene_view
+from galdr.pkg.schemas import Check, CheckArgs
+from galdr.rules.checks import CheckResult, TierOdds, resolve_check, tier_odds
+from galdr.rules.context import Frame, LiveContext
+from galdr.rules.effects import run
+from galdr.rules.play import PackageRules, Resolution, TriggerPass
+from galdr.rules.rng import ForcedRng
+from galdr.services.interfaces import LLMService
+from galdr.services.mock_service import MockAIService
+from galdr.story.seats import Seats
+
+__all__ = ["MOST_TOTALS", "Branch", "Chooser", "Move", "Position", "ProofEngine", "Turn",
+           "every", "open_table", "quiet"]
+
+# A roll is played at each of its totals up to this many, else at its ends.
+MOST_TOTALS = 100
+# What a player says who means nothing the scene can do.
+NOTHING = "…"
+
+
+@contextmanager
+def quiet() -> Iterator[None]:
+    """Silence the engine's log while the prover plays: it reports what it finds itself."""
+    logger = logging.getLogger("galdr")
+    level = logger.level
+    logger.setLevel(logging.CRITICAL + 1)
+    try:
+        yield
+    finally:
+        logger.setLevel(level)
+
+
+class Chooser(Protocol):
+    """Decides what the dice of a turn give."""
+
+    def pick(self, what: str, options: Sequence[str]) -> int:
+        """Which of the options a check or a roll gives.
+
+        Args:
+            what: The check or the roll, in a few words.
+            options: What it can give, at least one: a check's tiers, a
+                roll's totals.
+
+        Returns:
+            The option's index.
+        """
+        ...
+
+
+@dataclass
+class Branch:
+    """One way through a turn's dice: the options picked, in order.
+
+    Attributes:
+        prefix: The options to pick first; the first option after that.
+        picked: What was picked: the check or roll, the option, its index
+            and how many there were.
+        spans: The rolls played at their lowest and highest only.
+    """
+
+    prefix: Sequence[int] = ()
+    picked: list[tuple[str, str, int, int]] = field(default_factory=list)
+    spans: list[str] = field(default_factory=list)
+
+    def pick(self, what: str, options: Sequence[str]) -> int:
+        """The prefix's next option, else the first."""
+        place = len(self.picked)
+        index = self.prefix[place] if place < len(self.prefix) else 0
+        self.picked.append((what, options[index], index, len(options)))
+        return index
+
+    def next(self) -> Branch | None:
+        """The way after this one, or None when every way has been played."""
+        rest = list(self.picked)
+        while rest and rest[-1][2] + 1 >= rest[-1][3]:
+            rest.pop()
+        if not rest:
+            return None
+        return Branch([*(index for _, _, index, _ in rest[:-1]), rest[-1][2] + 1])
+
+    @property
+    def gave(self) -> tuple[str, ...]:
+        """What the dice gave, in order, such as ``solid``."""
+        return tuple(option for _, option, _, _ in self.picked)
+
+
+def every[T](play: Callable[[Branch], T]) -> Iterator[tuple[Branch, T]]:
+    """Play something once for each way its dice can fall.
+
+    Args:
+        play: Plays it with a chooser, from the same start each time.
+
+    Yields:
+        Each way with what it gave, in order.
+    """
+    branch: Branch | None = Branch()
+    while branch is not None:
+        yield branch, play(branch)
+        branch = branch.next()
+
+
+def _faces(dice: Dice, total: int) -> list[int]:
+    """One draw of the dice that gives a total."""
+    faces, left = [], total - dice.kept
+    for _ in range(dice.kept):
+        more = min(left, dice.sides - 1)
+        faces.append(1 + more)
+        left -= more
+    # The dice that do not count lie on the side that keeps them out.
+    out = dice.sides if dice.keep == "low" else 1
+    return faces + [out] * (dice.count - dice.kept)
+
+
+@dataclass(frozen=True)
+class Made:
+    """One check a turn made.
+
+    Attributes:
+        action: The action whose check or effects made it; empty for one in
+            a scene's or the game's own effects.
+        actor: The player character who rolled.
+        result: What it gave.
+        odds: The tiers it could give, for each score the character can have.
+    """
+
+    action: str
+    actor: str
+    result: CheckResult
+    odds: dict[int, list[TierOdds]]
+
+
+@dataclass
+class ChosenContext(LiveContext):
+    """A session's rules context where a chooser decides the dice, when there is one.
+
+    Attributes:
+        chooser: Decides each check's tier and each roll's total; None
+            leaves the dice to the rule book's port, as in play.
+        made: Receives each check made, in order.
+        action: The action whose check or effects run; empty outside one.
+        odds_read: Some condition reads a check's odds, so the same tier at
+            two scores is two ways to go on.
+    """
+
+    chooser: Chooser | None = None
+    made: list[Made] = field(default_factory=list)
+    action: str = ""
+    odds_read: bool = False
+
+    def check(self, args: CheckArgs | Check, frame: Frame) -> CheckResult:
+        """Resolve a check with the tier the chooser picks.
+
+        A character whose scores came from ``crystallize`` is taken to have
+        any score of the ruleset's creation array: which one depends on
+        every choice so far, and the walker does not tell those apart.
+        """
+        assert args.ability is not None
+        ruleset, actor = self.book.ruleset, self.acting()
+        roller, terms = self.terms(args, frame)
+        scores = [roller.score]
+        creation = ruleset.abilities_file.creation
+        if self.chooser is not None and creation is not None \
+                and self.state.party[actor].stats_crystallized:
+            scores = sorted(set(creation.array))
+        odds = {score: tier_odds(ruleset, args.use, args.ability,
+                                 roller.model_copy(update={"score": score}), **terms)
+                for score in scores}
+        if self.chooser is None:
+            result = super().check(args, frame)
+        else:
+            ways: dict[str, tuple[int, TierOdds]] = {}
+            for score, tiers in odds.items():
+                for tier in tiers:
+                    at = f"{tier.tier} at {score}" if self.odds_read and len(odds) > 1 \
+                        else tier.tier
+                    ways.setdefault(at, (score, tier))
+            names = list(ways)
+            score, tier = ways[names[self.chooser.pick(f"{args.ability} {args.dc}", names)]]
+            result = resolve_check(ruleset, args.use, args.ability,
+                                   [roller.model_copy(update={"score": score})],
+                                   ForcedRng(tier.example), **terms)
+            self.output.checks.append(result)
+        self.made.append(Made(self.action, actor, result, odds))
+        return result
+
+    def roll(self, dice: Dice, key: str) -> tuple[int, list[int]]:
+        """A draw that gives the total the chooser picked."""
+        if self.chooser is None:
+            return super().roll(dice, key)
+        totals = list(range(dice.lowest, dice.highest + 1))
+        if len(totals) > MOST_TOTALS:
+            totals = [totals[0], totals[-1]]
+            if isinstance(self.chooser, Branch):
+                self.chooser.spans.append(f"{key} {dice}")
+        picked = self.chooser.pick(f"{key} {dice}", [str(total) for total in totals])
+        faces = _faces(dice, totals[picked])
+        return dice.total(faces), faces
+
+
+class ProofRules(PackageRules):
+    """A package's rules that keep every context a turn used.
+
+    Attributes:
+        chooser: Handed to each context.
+        contexts: The contexts since ``contexts`` was last emptied, in order.
+        action: The action being resolved, handed to each context.
+        odds_read: Some condition reads a check's odds, handed to each context.
+        fired: The keys of the triggers that ran since it was last emptied.
+        refused: The triggers a scene's ``enter_when`` stopped since then,
+            each with the node it led to.
+    """
+
+    def __init__(self, *args: Any) -> None:
+        super().__init__(*args)
+        self.chooser: Chooser | None = None
+        self.contexts: list[ChosenContext] = []
+        self.action = ""
+        self.odds_read = False
+        self.fired: list[str] = []
+        self.refused: list[tuple[str, str]] = []
+
+    def triggers(self, state: GameState, node_id: str, fired: list[str], budget: int,
+                 seat: str = "") -> TriggerPass:
+        """Fire a scene's triggers, and note which ran and which were refused."""
+        before = len(fired)
+        done = super().triggers(state, node_id, fired, budget, seat)
+        self.fired += done.ran
+        self.refused += [(key, step.blocked) for key, step in
+                         zip(fired[before:], done.steps, strict=True) if step.blocked]
+        return done
+
+    def resolve(self, state: GameState, node_id: str, action_id: str, *, line: str, seat: str,
+                addressee: str | None = None) -> Resolution:
+        """Resolve an action, with its id on the contexts it uses."""
+        self.action = action_id
+        try:
+            return super().resolve(state, node_id, action_id, line=line, seat=seat,
+                                   addressee=addressee)
+        finally:
+            self.action = ""
+
+    def context(self, state: GameState, node_id: str, *, speaker: str | None = None,
+                line: str = "", addressee: str | None = None) -> ChosenContext:
+        """A context whose dice the chooser decides, kept in ``contexts``."""
+        ctx = ChosenContext(self.book, state, self.scene_refs[node_id], run, speaker=speaker,
+                            line=line, addressee=addressee, chooser=self.chooser,
+                            action=self.action, odds_read=self.odds_read)
+        self.contexts.append(ctx)
+        return ctx
+
+
+@dataclass(frozen=True)
+class Move:
+    """One input at the table.
+
+    Attributes:
+        kind: ``act`` for an action, ``walk`` for a walk to a room, ``line``
+            for a line that means nothing the scene can do, ``start`` for
+            the start of the evening.
+        seat: The player character who says it, or empty.
+        action: The action's id.
+        to: The node a walk leads to.
+        text: The words said, for an action that keeps them.
+        addressee: The cast member talked to, when one was named.
+    """
+
+    kind: str
+    seat: str = ""
+    action: str = ""
+    to: str = ""
+    text: str = ""
+    addressee: str = ""
+
+    def __str__(self) -> str:
+        who = f"{self.seat}: " if self.seat else ""
+        to = f" to {self.addressee}" if self.addressee else ""
+        words = f' "{self.text}"' if self.text else ""
+        what = {"start": "start", "act": f"{self.action}{words}", "walk": f"walk to {self.to}",
+                "line": "a line that means nothing here"}[self.kind]
+        return f"{who}{what}{to}"
+
+    def event(self) -> InputEvent:
+        """The input, as the engine takes it; an action that asks for a yes has got it."""
+        if self.kind == "start":
+            return InputEvent.start()
+        if self.kind == "act":
+            return InputEvent(kind=InputKind.CHOOSE, action_id=self.action, text=self.text,
+                              seat=self.seat, addressee=self.addressee, confirmed=True)
+        return InputEvent(kind=InputKind.SAY, text=NOTHING, seat=self.seat, match_input=False,
+                          walk_to=self.to, addressee=self.addressee)
+
+
+@dataclass
+class Position:
+    """Where a session stands: all the rules can read of it.
+
+    Attributes:
+        state: The session, without its dialog history.
+        seats: Whom each seat last talked to, and who last talked to the table.
+    """
+
+    state: GameState
+    seats: Seats = field(default_factory=Seats)
+
+
+@dataclass
+class Turn:
+    """One turn played and not told.
+
+    Attributes:
+        position: Where the session stands after it.
+        result: What the engine decided.
+        telling: What it left to say.
+        contexts: The rules contexts the turn used, in order.
+        fired: The keys of the triggers that ran, in order.
+        refused: The triggers a scene's ``enter_when`` stopped, each with the
+            node it led to.
+        from_node: The node it started in.
+    """
+
+    position: Position
+    result: TurnResult
+    telling: Telling
+    contexts: list[ChosenContext]
+    fired: list[str]
+    refused: list[tuple[str, str]]
+    from_node: str
+
+    @property
+    def checks(self) -> list[tuple[str, Made]]:
+        """Every check the turn made, with the scene it was made in."""
+        return [(ctx.scene_ref, made) for ctx in self.contexts for made in ctx.made]
+
+
+@dataclass(frozen=True)
+class Told:
+    """How much a turn, or a way through the game, says aloud.
+
+    Attributes:
+        written: Characters of authored speech.
+        replies: Replies the narrator generates.
+        words: The most words those replies hold together.
+    """
+
+    written: int = 0
+    replies: int = 0
+    words: int = 0
+
+    def __add__(self, other: Told) -> Told:
+        return Told(self.written + other.written, self.replies + other.replies,
+                    self.words + other.words)
+
+
+class ProofEngine(GaldrEngine):
+    """The engine a package is proved on; see the module.
+
+    Args:
+        package: The package, as the engine plays it.
+        intent_llm: The intent model, for ``galdr test``; None matches by words.
+        options: What else ``GaldrEngine`` takes.
+
+    Attributes:
+        entered: Called with the session and the node each time a scene has
+            been entered, before anything else happens there; None calls
+            nothing.
+    """
+
+    def __init__(self, package: PackageGame, intent_llm: LLMService | None = None,
+                 **options: Any) -> None:
+        self.ai = MockAIService()
+        scenario = scene_view(package.compiled).scenario
+        super().__init__(scenario, self.ai, self.ai, intent_llm=intent_llm, package=package,
+                         **options)
+        self.rules: ProofRules = ProofRules(package.compiled, self.lang, package.scene_refs)
+        self.entered: Callable[[GameState, str], None] | None = None
+
+    def _apply_entry(self, state, node, result):
+        lines = super()._apply_entry(state, node, result)
+        if self.entered is not None:
+            self.entered(state, node.id)
+        return lines
+
+    def begin(self, chooser: Chooser | None, seed: int = 0) -> Turn:
+        """Start a session and enter the first scene."""
+        self._fresh(chooser)
+        state = self.create_session(rng_seed=seed)
+        del self.sessions[state.session_id]
+        return self._play(Position(state), Move("start"))
+
+    def play(self, position: Position, move: Move, chooser: Chooser | None) -> Turn:
+        """Play one input on a copy of a position.
+
+        Args:
+            position: Where the session stands; it is left as it is.
+            move: The input.
+            chooser: Decides the dice; None leaves them to the session.
+
+        Returns:
+            The turn.
+        """
+        self._fresh(chooser)
+        copy = Position(position.state.model_copy(deep=True), deepcopy(position.seats))
+        return self._play(copy, move)
+
+    def _fresh(self, chooser: Chooser | None) -> None:
+        self.rules.chooser = chooser
+        self.rules.contexts, self.rules.fired, self.rules.refused = [], [], []
+
+    def _play(self, position: Position, move: Move) -> Turn:
+        state = position.state
+        session = state.session_id
+        from_node = state.current_node_id
+        self._seats[session] = position.seats
+        self._pending.pop(session, None)
+        event = move.event()
+        result = TurnResult(session_id=session, event=event)
+        telling = _finished(self.resolve_input(state, event, result))
+        state.dialog_history = []  # no rule reads it, and it would grow with the way there
+        return Turn(position, result, telling, self.rules.contexts, self.rules.fired,
+                    self.rules.refused, from_node)
+
+    def told(self, telling: Telling) -> Told:
+        """How much a turn has left to say."""
+        written = sum(len(segment.text) for segment in telling.said)
+        replies = words = 0
+        for beat in telling.beats or []:
+            written += sum(len(line.text) for line in beat.lines)
+            if beat.kind == "opening":
+                written += sum(len(text) for _, text in self._opening_lines(beat.node))
+            elif beat.kind == "listen":
+                written += len(self.listen_line)
+            elif beat.kind != "lines":
+                replies += 1
+                words += beat.node.max_response_length
+        return Told(written, replies, words)
+
+    def prompt(self, state: GameState, seat: str) -> str:
+        """What the narrator would be asked for a line from a seat that means nothing here."""
+        node = self.scenario.nodes[state.current_node_id]
+        event = Move("line", seat).event()
+        result = TurnResult(session_id=state.session_id, event=event, resolution=TurnResolution(
+            from_node=node.id, node_id=node.id))
+        beat = _Beat(node=node, kind="reply")
+        return json.dumps(self._compose(state, beat, event.text, None, "", result))
+
+    def menu(self, position: Position, seat: str, addressee: str = "") -> list[str]:
+        """The ids of the actions on offer to a seat that talks to a cast member.
+
+        Args:
+            position: Where the session stands.
+            seat: The player character.
+            addressee: The cast member the seat's line names; empty for a
+                line that names nobody.
+        """
+        state = position.state
+        seats = deepcopy(position.seats)
+        if addressee:
+            seats.talked_to(self._seat_key(state, seat), addressee)
+        self._seats[state.session_id] = seats
+        node = self.scenario.nodes[state.current_node_id]
+        return [action.id for action in self.available_actions(state, node, seat)]
+
+
+def _finished[T](turn: Coroutine[Any, Any, T]) -> T:
+    """The value of a coroutine that never waits, since no model and no network is asked."""
+    try:
+        turn.send(None)
+    except StopIteration as done:
+        return done.value
+    turn.close()
+    raise RuntimeError("a turn of the prover waited for something")
+
+
+def open_table(package_dir: Path) -> tuple[CheckedPackage, PackageGame]:
+    """Compile a package folder for the prover.
+
+    Args:
+        package_dir: The package folder.
+
+    Returns:
+        The package with its expressions, proofs and tests, and the package
+        as the engine plays it.
+
+    Raises:
+        PackageError: The package has issues or holds what this version
+            cannot play.
+    """
+    checked = load_package(package_dir)
+    game = scene_view(checked.package)
+    assert game.package is not None
+    return checked, game.package

@@ -235,7 +235,7 @@ def _line(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     if rendered.text:
         ctx.output.lines.append(SpokenLine(
             cast=args.cast, text=rendered.text, history=rendered.history,
-            player_text=template.player_text and rendered.breach is None,
+            player_text=template.player_text and rendered.breach is None, template=args.text,
         ))
     return frame
 

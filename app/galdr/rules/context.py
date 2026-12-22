@@ -86,12 +86,15 @@ class SpokenLine:
         history: The words as the dialog history holds them, with its
             marker in place of a player's words.
         player_text: The words insert player text.
+        template: The line as the scene writes it, before its holes are
+            filled; the prover counts which lines were said.
     """
 
     cast: str
     text: str
     history: str
     player_text: bool = False
+    template: str = ""
 
 
 @dataclass
@@ -371,6 +374,23 @@ class LiveContext:
     def check(self, args: CheckArgs | Check, frame: Frame) -> CheckResult:
         """Resolve a check under the game's ruleset.
 
+        Args:
+            args: The check, as an action or an effect writes it.
+            frame: Where it stands.
+
+        Returns:
+            The result, which ``output.checks`` also keeps.
+        """
+        roller, terms = self.terms(args, frame)
+        assert args.ability is not None
+        result = resolve_check(self.book.ruleset, args.use, args.ability, [roller],
+                               self.book.dice(self.state, self.book.compiled.game.dice), **terms)
+        self.output.checks.append(result)
+        return result
+
+    def terms(self, args: CheckArgs | Check, frame: Frame) -> tuple[Roller, dict[str, Any]]:
+        """Who rolls a check and on what terms.
+
         The speaking player character's score in the ability rolls; ``advantage_when``
         and ``disadvantage_when`` are read where the check stands.
 
@@ -379,7 +399,8 @@ class LiveContext:
             frame: Where it stands.
 
         Returns:
-            The result, which ``output.checks`` also keeps.
+            The roller, and the skill, difficulty, advantage, disadvantage
+            and ruleset options as ``resolve_check`` takes them.
         """
         book = self.book
         assert args.ability is not None
@@ -389,14 +410,10 @@ class LiveContext:
             and self.holds(args.disadvantage_when, frame)
         roller = Roller(score=book.ruleset.score(self.state.party[self.acting()].stats,
                                                  args.ability))
-        result = resolve_check(
-            book.ruleset, args.use, args.ability, [roller],
-            book.dice(self.state, book.compiled.game.dice),
-            skill=args.skill, dc=args.dc, advantage=advantage, disadvantage=disadvantage,
-            options=book.options,
-        )
-        self.output.checks.append(result)
-        return result
+        return roller, {
+            "skill": args.skill, "dc": args.dc, "advantage": advantage,
+            "disadvantage": disadvantage, "options": book.options,
+        }
 
     def acting(self, selector: Any = None) -> str:
         """The actor id a target selector names this turn; ``speaker`` when None.

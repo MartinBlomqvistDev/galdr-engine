@@ -335,7 +335,9 @@ class _Walker:
         try:
             checked = check_expression(source, self.scope(place, rolls), expected, sink)
         except ExprError as exc:
-            self.report(doc, path, source, exc, str(path[-1]))
+            # An item of a list is named after the list: "never", not "0".
+            self.report(doc, path, source, exc,
+                        next(str(step) for step in reversed(path) if isinstance(step, str)))
             return
         self.sites.append(Site(doc.file, path, doc.line_of(path), source, checked))
 

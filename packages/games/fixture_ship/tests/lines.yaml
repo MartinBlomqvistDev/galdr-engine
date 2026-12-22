@@ -1,0 +1,5 @@
+# The two lines galdr prove says where an action keeps a player's line: one the
+# written line is said with, and one its fallback is said for.
+schema: galdr/lines@1
+plain: Vi ligger still i dimman, och tre lårar saknas
+unsafe: Någon försökte skada sig själv här i natt

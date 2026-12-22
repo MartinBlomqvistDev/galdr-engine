@@ -9,6 +9,7 @@ project is installed:
     galdr schema --all schemas/          # every kind, one file each
     galdr schema --reference             # the Markdown field reference
     galdr migrate old.json path/to/game  # a format 1 scenario to a package folder
+    galdr prove path/to/game             # every way it can be played, and what holds
     galdr play path/to/game --seed 7     # play a package or a scenario as text
     galdr cost evening.jsonl             # what a journal cost, with the forecast
     galdr replay path/to/game evening.jsonl          # play a journal again and check it
@@ -18,6 +19,10 @@ project is installed:
 ``validate`` prints every issue with its file and line and exits with 1 when
 there is any; otherwise it prints the package id and its content hash,
 after any lint warnings (``galdr.pkg.lint``), which stop nothing.
+``prove`` walks every way a package can be played with the real rules and no
+model, judges its ``proofs.yaml`` and reports what can go wrong
+(``galdr.prove``); it exits with 1 unless every proof is proven and nothing
+is an error.
 ``migrate`` writes a format 1 scenario as a package, then compiles it and
 checks that the engine can play it; it lists every part it does not take.
 ``play`` is the text runner (``galdr.runtime.text_runner``). ``cost``
@@ -52,6 +57,9 @@ from galdr.pkg.lint import lint
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.migrate_v1 import migrate, write_package
 from galdr.pkg.schemas import FILE_SCHEMAS, field_reference
+from galdr.prove.report import render, report
+from galdr.prove.table import ProofEngine, open_table
+from galdr.prove.walker import Limits, walk
 from galdr.runtime.evaluation import (
     EvalError,
     IntentItem,
@@ -121,6 +129,19 @@ def _validate(args: argparse.Namespace) -> int:
         f"Wrote {path}\n",
     )
     return 0
+
+
+def _prove(args: argparse.Namespace) -> int:
+    try:
+        checked, game = open_table(args.path)
+    except PackageError as exc:
+        return _issues(exc.issues, "nothing was proved.")
+    engine = ProofEngine(game)
+    seen = walk(checked, engine, Limits(states=args.states, turns=args.turns), lambda done, known: (
+        _write(sys.stderr, f"{done} states played, {known} known\n")))
+    found = report(checked, engine, seen)
+    _write(sys.stdout, render(found))
+    return 0 if found.ok else 1
 
 
 def _schema(args: argparse.Namespace) -> int:
@@ -408,6 +429,14 @@ def _eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def _positive(text: str) -> int:
+    """A whole number of at least 1, for an option."""
+    number = int(text)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"{number} is less than 1")
+    return number
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser for the ``galdr`` command."""
     parser = argparse.ArgumentParser(prog="galdr", description="GALDR package tools.")
@@ -419,6 +448,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     validate.add_argument("path", type=Path, help="the package folder")
     validate.set_defaults(run=_validate)
+
+    prove_ = commands.add_parser(
+        "prove", help="walk every way a game package can be played and check its proofs.yaml"
+    )
+    prove_.add_argument("path", type=Path, help="the package folder")
+    prove_.add_argument(
+        "--states", type=_positive, default=Limits.states,
+        help=f"the most states to keep (default: {Limits.states})",
+    )
+    prove_.add_argument(
+        "--turns", type=_positive, default=Limits.turns,
+        help=f"the most turns on a way (default: {Limits.turns})",
+    )
+    prove_.set_defaults(run=_prove)
 
     schema = commands.add_parser("schema", help="export the JSON Schema of a package file kind")
     schema.add_argument("kind", nargs="?", choices=sorted(SCHEMA_KINDS), help="the file kind")
@@ -547,8 +590,8 @@ def main(argv: list[str] | None = None) -> int:
             the command line.
 
     Returns:
-        The exit code: 0 on success, 1 when a package has issues or a model
-        call in ``eval`` failed, 2 on a usage error.
+        The exit code: 0 on success, 1 when a package has issues, a proof
+        does not hold or a model call in ``eval`` failed, 2 on a usage error.
     """
     args = build_parser().parse_args(argv)
     return int(args.run(args))
