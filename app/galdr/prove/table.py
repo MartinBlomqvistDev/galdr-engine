@@ -277,7 +277,13 @@ class ChosenContext(LiveContext):
         ``crystallize`` is taken to have any score of the ruleset's creation
         array: which one depends on every choice so far, and the walker does
         not tell those apart.
+
+        A check in a ruleset's rule is rolled by the port: the exhaustive
+        walk plays no encounter, and elsewhere its faces are the session's
+        or given.
         """
+        if isinstance(args, CheckArgs) and args.name is not None:
+            return super().check(args, frame)
         assert args.ability is not None
         ruleset, actor = self.book.ruleset, self.acting()
         roller, terms = self.terms(args, frame)

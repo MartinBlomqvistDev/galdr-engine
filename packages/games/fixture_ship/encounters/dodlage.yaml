@@ -5,8 +5,8 @@ id: dodlage
 mode: combat
 combatants:
   - {ref: styrman}
-  - {ref: tullare, id: tullare_1}
-  - {ref: tullare, id: tullare_2}
+  - {ref: tullare, id: tullare_1, name: tullaren Holm}
+  - {ref: tullare, id: tullare_2, name: tullaren Ek}
 max_rounds: 3
 exits:
   victory: {goto: kvall1/dacket}

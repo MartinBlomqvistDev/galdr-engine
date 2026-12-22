@@ -5,7 +5,9 @@ number port, adds the modifier, applies the natural faces when the ruleset
 says so and reads the tier from the ruleset's ordered table. Advantage draws
 a second die and keeps the higher face, disadvantage the lower; both cancel
 to one die. A contest draws the roller's die, then the opponent's; a group
-check draws one die per member, in order.
+check draws one die per member, in order. An attack roll is a check whose
+difficulty is the target's armour class. Someone who fails whatever the dice
+say, as a condition can decide, draws none.
 
 ``check_odds`` gives the chance of success exactly, by counting faces: 20
 cases for one die, 400 with advantage or disadvantage, and for a group the
@@ -17,7 +19,7 @@ for the prover.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from fractions import Fraction
 from itertools import product
 
@@ -39,14 +41,20 @@ class Roller(BaseModel):
     """Who rolls: an ability score, and proficiency at a level.
 
     Attributes:
-        score: The score in the check's ability.
-        proficient: Proficient in the check's skill, or in the save.
+        score: The score in the check's ability; not read by a kind without one.
+        proficient: Proficient in the check's skill, the save or the weapon.
         level: The level, for the proficiency bonus.
+        bonus: The proficiency bonus itself, for a creature, which has no level.
+        penalty: What a condition takes from the roll.
+        fails: A condition decides that it fails, whatever the dice say.
     """
 
     score: int
     proficient: bool = False
     level: int = 1
+    bonus: int | None = None
+    penalty: int = 0
+    fails: bool = False
 
 
 class CheckResult(BaseModel):
@@ -54,18 +62,19 @@ class CheckResult(BaseModel):
 
     Attributes:
         kind: The check kind.
-        ability: The ability.
+        ability: The ability; None for a kind without one.
         skill: The skill, if any.
-        dc: The difficulty; None for a contest.
-        faces: Every face the roller drew, in order.
+        dc: The difficulty, or the armour class; None for a contest.
+        faces: Every face the roller drew, in order; none for one who fails without a roll.
         face: The face kept.
-        modifier: The ability modifier plus any proficiency bonus.
+        modifier: The ability modifier plus any proficiency bonus, minus any penalty.
         total: Face plus modifier.
         margin: Total minus difficulty; for a contest total minus the
             opponent's; for a group twice the members who passed minus the
             members.
         tier: The tier's id.
         success: Whether the tier is in the success group.
+        crit: Whether an attack roll is a critical hit.
         natural: ``highest`` or ``lowest`` when that face decided the tier.
         advantage: Rolled with advantage that disadvantage did not cancel.
         disadvantage: Rolled with disadvantage that advantage did not cancel.
@@ -77,7 +86,7 @@ class CheckResult(BaseModel):
     """
 
     kind: str
-    ability: str
+    ability: str | None
     skill: str | None = None
     dc: int | None = None
     faces: list[int]
@@ -87,6 +96,7 @@ class CheckResult(BaseModel):
     margin: int
     tier: str
     success: bool
+    crit: bool = False
     natural: str | None = None
     advantage: bool = False
     disadvantage: bool = False
@@ -109,18 +119,21 @@ def _by_id(ruleset: Ruleset, tier_id: str) -> Tier:
 
 
 def _modifier(ruleset: Ruleset, kind: str, roller: Roller, skill: str | None) -> int:
-    modifier = ruleset.modifier_of(roller.score)
-    proficiency = ruleset.kind(kind).proficiency
-    if roller.proficient and (proficiency == "save" or skill is not None):
-        modifier += ruleset.proficiency(roller.level)
-    return modifier
+    spec = ruleset.kind(kind)
+    modifier = 0 if spec.ability == "none" else ruleset.modifier_of(roller.score)
+    if roller.proficient and (spec.proficiency in ("save", "weapon") or skill is not None):
+        modifier += ruleset.proficiency(roller.level) if roller.bonus is None else roller.bonus
+    return modifier - roller.penalty
 
 
-def _validate(ruleset: Ruleset, kind: str, ability: str, skill: str | None,
+def _validate(ruleset: Ruleset, kind: str, ability: str | None, skill: str | None,
               advantage: bool, disadvantage: bool) -> None:
     if kind not in ruleset.checks.kinds:
         raise CheckError(f"the ruleset {ruleset.ref} has no check kind {kind}")
-    if ability not in ruleset.abilities:
+    if (ability is None) != (ruleset.kind(kind).ability == "none"):
+        raise CheckError(f"a {kind} {'needs' if ability is None else 'has'} "
+                         f"{'an' if ability is None else 'no'} ability")
+    if ability is not None and ability not in ruleset.abilities:
         raise CheckError(f"the ruleset {ruleset.ref} has no ability {ability}")
     if skill is not None:
         if ruleset.kind(kind).skill == "none":
@@ -144,10 +157,10 @@ def _draw(rng: Rng, die: int, advantage: bool, disadvantage: bool) -> list[int]:
     return [rng.draw(die) for _ in range(count)]
 
 
-def _single_tier(ruleset: Ruleset, options: dict[str, str], face: int,
+def _single_tier(ruleset: Ruleset, kind: str, options: Mapping[str, str | bool], face: int,
                  margin: int) -> tuple[Tier, str | None]:
     naturals = ruleset.checks.naturals
-    if naturals is not None and ruleset.naturals_apply(options):
+    if naturals is not None and ruleset.naturals_apply(options, kind):
         if face == ruleset.checks.die and naturals.highest is not None:
             return _by_id(ruleset, naturals.highest), "highest"
         if face == 1 and naturals.lowest is not None:
@@ -171,10 +184,10 @@ class TierOdds(BaseModel):
     example: list[int]
 
 
-def tier_odds(ruleset: Ruleset, kind: str, ability: str, roller: Roller, *,
+def tier_odds(ruleset: Ruleset, kind: str, ability: str | None, roller: Roller, *,
               skill: str | None = None, dc: int, advantage: bool = False,
               disadvantage: bool = False,
-              options: dict[str, str] | None = None) -> list[TierOdds]:
+              options: Mapping[str, str | bool] | None = None) -> list[TierOdds]:
     """The tiers a check against a difficulty can give, with exact odds.
 
     Args:
@@ -192,14 +205,16 @@ def tier_odds(ruleset: Ruleset, kind: str, ability: str, roller: Roller, *,
         The tiers some draw gives, in the ruleset's order.
     """
     _validate(ruleset, kind, ability, skill, advantage, disadvantage)
-    if ruleset.kind(kind).versus != "dc":
+    if ruleset.kind(kind).versus not in ("dc", "ac"):
         raise CheckError(f"a {kind} is not rolled against a difficulty")
+    if roller.fails:
+        return [TierOdds(tier=ruleset.checks.tiers[-1].id, faces=1, of=1, example=[])]
     modifier = _modifier(ruleset, kind, roller, skill)
     count = 2 if advantage != disadvantage else 1
     given: dict[str, list[list[int]]] = {}
     for drawn in product(range(1, ruleset.checks.die + 1), repeat=count):
         face = _keep(list(drawn), advantage, disadvantage)
-        tier, _ = _single_tier(ruleset, options or {}, face, face + modifier - dc)
+        tier, _ = _single_tier(ruleset, kind, options or {}, face, face + modifier - dc)
         given.setdefault(tier.id, []).append(list(drawn))
     of = ruleset.checks.die ** count
     return [
@@ -209,14 +224,14 @@ def tier_odds(ruleset: Ruleset, kind: str, ability: str, roller: Roller, *,
     ]
 
 
-def _faces_win(ruleset: Ruleset, options: dict[str, str], modifier: int, dc: int,
-               advantage: bool, disadvantage: bool) -> Fraction:
+def _faces_win(ruleset: Ruleset, kind: str, options: Mapping[str, str | bool], modifier: int,
+               dc: int, advantage: bool, disadvantage: bool) -> Fraction:
     die = ruleset.checks.die
     count = 2 if advantage != disadvantage else 1
     wins = total = 0
     for faces in product(range(1, die + 1), repeat=count):
         face = _keep(list(faces), advantage, disadvantage)
-        tier, _ = _single_tier(ruleset, options, face, face + modifier - dc)
+        tier, _ = _single_tier(ruleset, kind, options, face, face + modifier - dc)
         wins += tier.group == "success"
         total += 1
     return Fraction(wins, total)
@@ -257,10 +272,10 @@ def _permille(chance: Fraction) -> int:
     return chance.numerator * 1000 // chance.denominator
 
 
-def check_odds(ruleset: Ruleset, kind: str, ability: str, rollers: Sequence[Roller], *,
+def check_odds(ruleset: Ruleset, kind: str, ability: str | None, rollers: Sequence[Roller], *,
                skill: str | None = None, dc: int | None = None, opponent: int | None = None,
                advantage: bool = False, disadvantage: bool = False,
-               options: dict[str, str] | None = None) -> int:
+               options: Mapping[str, str | bool] | None = None) -> int:
     """The chance a check succeeds, in thousandths, rounded down.
 
     Args:
@@ -286,10 +301,12 @@ def check_odds(ruleset: Ruleset, kind: str, ability: str, rollers: Sequence[Roll
             raise CheckError(f"a {kind} needs the opponent's modifier")
         modifier = _modifier(ruleset, kind, rollers[0], skill)
         return _permille(_contest_win(ruleset, modifier, opponent, advantage, disadvantage))
+    dc = ruleset.kind(kind).dc if dc is None else dc
     if dc is None:
         raise CheckError(f"a {kind} needs a dc")
     chances = [
-        _faces_win(ruleset, options, _modifier(ruleset, kind, roller, skill), dc,
+        Fraction(0) if roller.fails else
+        _faces_win(ruleset, kind, options, _modifier(ruleset, kind, roller, skill), dc,
                    advantage, disadvantage)
         for roller in rollers
     ]
@@ -298,11 +315,11 @@ def check_odds(ruleset: Ruleset, kind: str, ability: str, rollers: Sequence[Roll
     return _permille(chances[0])
 
 
-def resolve_check(ruleset: Ruleset, kind: str, ability: str, rollers: Sequence[Roller],
+def resolve_check(ruleset: Ruleset, kind: str, ability: str | None, rollers: Sequence[Roller],
                   rng: Rng, *, skill: str | None = None, dc: int | None = None,
                   opponent: int | None = None, advantage: bool = False,
-                  disadvantage: bool = False,
-                  options: dict[str, str] | None = None) -> CheckResult:
+                  disadvantage: bool = False, crits: bool = False,
+                  options: Mapping[str, str | bool] | None = None) -> CheckResult:
     """Resolve a check: draw, add the modifier, read the tier.
 
     Args:
@@ -316,6 +333,7 @@ def resolve_check(ruleset: Ruleset, kind: str, ability: str, rollers: Sequence[R
         opponent: The opponent's modifier, for a contest.
         advantage: With advantage.
         disadvantage: With disadvantage.
+        crits: An attack roll that hits is a critical hit, whatever the die shows.
         options: The game's ruleset options.
 
     Returns:
@@ -326,6 +344,7 @@ def resolve_check(ruleset: Ruleset, kind: str, ability: str, rollers: Sequence[R
             advantage, or the kind lacks its difficulty or opponent.
     """
     options = options or {}
+    dc = ruleset.kind(kind).dc if dc is None and kind in ruleset.checks.kinds else dc
     odds = check_odds(ruleset, kind, ability, rollers, skill=skill, dc=dc, opponent=opponent,
                       advantage=advantage, disadvantage=disadvantage, options=options)
     band = ruleset.band(odds)
@@ -351,6 +370,9 @@ def resolve_check(ruleset: Ruleset, kind: str, ability: str, rollers: Sequence[R
                            members=members)
     roller = rollers[0]
     modifier = _modifier(ruleset, kind, roller, skill)
+    if roller.fails and versus != "opponent":
+        return CheckResult(**shared, dc=dc, faces=[], face=0, modifier=modifier, total=0,
+                           margin=-dc, tier=ruleset.checks.tiers[-1].id, success=False)
     faces = _draw(rng, die, advantage, disadvantage)
     face = _keep(faces, advantage, disadvantage)
     total = face + modifier
@@ -365,10 +387,11 @@ def resolve_check(ruleset: Ruleset, kind: str, ability: str, rollers: Sequence[R
                            opponent_faces=other, opponent_total=opponent_total)
     assert dc is not None
     margin = total - dc
-    tier, natural = _single_tier(ruleset, options, face, margin)
+    tier, natural = _single_tier(ruleset, kind, options, face, margin)
+    success = tier.group == "success"
     return CheckResult(**shared, dc=dc, faces=faces, face=face, modifier=modifier, total=total,
-                       margin=margin, tier=tier.id, success=tier.group == "success",
-                       natural=natural)
+                       margin=margin, tier=tier.id, success=success, natural=natural,
+                       crit=versus == "ac" and success and (crits or natural == "highest"))
 
 
 def ruleset_member_kind(ruleset: Ruleset) -> str:

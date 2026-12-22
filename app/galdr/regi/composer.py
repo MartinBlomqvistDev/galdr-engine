@@ -294,8 +294,9 @@ def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang:
 
     Every word comes from the language package: the heading and lines under
     ``prompt.outcome``, the actor line ``prompt.outcome_actor``, the result
-    tiers under ``prompt.tiers``, the ability names under ``prompt.abilities``
-    and ``prompt.no_action``.
+    tiers under ``prompt.tiers``, the ability names under ``prompt.abilities``,
+    what the rules decided in an encounter under ``prompt.encounter`` and
+    ``prompt.no_action``.
 
     Args:
         resolution: The turn's resolution, or None when there was none.
@@ -304,8 +305,9 @@ def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang:
 
     Returns:
         An outcome block: actor, the matched action's label, whom the line
-        was said to and the action's description, and the result tier; or
-        whom the line was said to and that no action was resolved.
+        was said to and the action's description, and the result tier or
+        what the rules decided, line by line; or whom the line was said to
+        and that no action was resolved.
     """
     heading = lang.text("prompt.outcome.heading")
     said_to = [lang.text("prompt.outcome.addressee", name=resolution.addressee)] \
@@ -321,12 +323,14 @@ def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang:
     ]
     if action.description:
         lines.append(lang.text("prompt.outcome.meaning", description=action.description))
-    if resolution.dice is None:
+    if resolution.dice is None and not resolution.facts:
         lines.append(lang.text("prompt.outcome.no_roll"))
-    else:
+    elif resolution.dice is not None:
         tier = lang.ruleset_word(f"prompt.tiers.{resolution.dice.tier}")
         ability = lang.ruleset_word(f"prompt.abilities.{resolution.dice.ability}")
         lines.append(lang.text("prompt.outcome.rolled", ability=ability, tier=tier))
+    if resolution.facts:
+        lines += [lang.text("prompt.encounter.heading"), *resolution.facts]
     if resolution.blocked:
         lines.append(lang.text("prompt.outcome.blocked"))
     return "\n".join(lines)

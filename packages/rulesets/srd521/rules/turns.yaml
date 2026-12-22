@@ -11,3 +11,39 @@ rules:
           - set: {who.initiative: ini.total}
         else:
           - set: {who.initiative: who.init_fixed}
+  # Someone who comes into an encounter with 0 hit points lies there, stable.
+  enter:
+    params: {who: actor}
+    do:
+      - if: who.hp == 0 and not has(who, 'dead')
+        then:
+          - apply: {target: who, condition: unconscious}
+          - if: who.is_pc
+            then:
+              - apply: {target: who, condition: stable}
+  refresh_turn:
+    params: {who: actor}
+    do:
+      - restore: {target: who, resource: action}
+  # Made at the start of the turn at 0 hit points. A natural 20 gives 1 hit
+  # point back, and the turn goes on; a natural 1 counts as two failures.
+  death_save:
+    params: {who: actor}
+    do:
+      - check: {name: save, use: death_save, by: who}
+      - if: save.natural == 20
+        then:
+          - call: {rule: restore_hp, with: {target: who, amount: 1}}
+        else:
+          - if: save.success
+            then:
+              - set: {who.death_s: "min(3, who.death_s + 1)"}
+            else:
+              - set: {who.death_f: "min(3, who.death_f + (if save.natural == 1 then 2 else 1))"}
+          - if: who.death_s == 3
+            then:
+              - apply: {target: who, condition: stable}
+              - set: {who.death_s: 0, who.death_f: 0}
+          - if: who.death_f == 3
+            then:
+              - apply: {target: who, condition: dead}

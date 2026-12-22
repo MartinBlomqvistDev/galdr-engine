@@ -15,12 +15,20 @@ states:
           as: combatant
           do:
             - call: {rule: roll_initiative, with: {who: combatant}}
+            - call: {rule: enter, with: {who: combatant}}
     next: turn_start
   turn_start:
+    do:
+      - call: {rule: refresh_turn, with: {who: current}}
     route:
-      - {when: current.out, goto: advance}
+      - {when: "current.is_pc and current.hp == 0 and not has(current, 'stable') and not has(current, 'dead')", goto: downed_turn}
+      - {when: not current.can_act, goto: advance}
       - {when: current.is_pc, goto: await_pc}
       - {else: npc_turn}
+  downed_turn:
+    do:
+      - call: {rule: death_save, with: {who: current}}
+    next: end_check
   await_pc:
     await: {seat: current, menu: combat_actions}
     next: end_check
@@ -31,6 +39,8 @@ states:
     route:
       - {when: "all(e in enemies: e.out)", exit: victory}
       - {when: "all(p in party: p.out)", exit: defeat}
+      # A player's turn goes on while there is an action left to take.
+      - {when: "current.is_pc and current.can_act and current.budget.action > 0", goto: await_pc}
       - {else: advance}
   advance:
     advance: turn

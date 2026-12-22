@@ -1,0 +1,326 @@
+schema: galdr/rule-tests@1
+# The weapons the cases use; their numbers are the SRD's.
+items:
+  rapier: {name: rapier, kind: weapon, category: martial, ability: dexterity, damage: 1d8, damage_type: piercing}
+  mace: {name: mace, kind: weapon, category: simple, ability: strength, damage: 1d6, damage_type: bludgeoning}
+  shortbow: {name: shortbow, kind: weapon, category: simple, ability: dexterity, ranged: true, damage: 1d6, damage_type: piercing}
+cases:
+  # Attack rolls against the armour class.
+  - name: an attack that equals the armour class hits and deals the dice and the ability
+    rule: attack
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, abilities: {dexterity: 16}, items: [rapier]}
+      t: {is_pc: false, hp: 11, hp_max: 11, ac: 13}
+    with: {attacker: a, target: t, weapon: "'rapier'", nonlethal: false}
+    faces: [10, 4]
+    expect: {hit.success: true, hit.crit: false, hit.total: 13, t.hp: 4}
+  - name: an attack one below the armour class misses and rolls no damage
+    rule: attack
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, abilities: {dexterity: 16}, items: [rapier]}
+      t: {is_pc: false, hp: 11, hp_max: 11, ac: 14}
+    with: {attacker: a, target: t, weapon: "'rapier'", nonlethal: false}
+    faces: [10]
+    expect: {hit.success: false, hit.total: 13, t.hp: 11}
+  - name: proficiency in the weapon's category adds the bonus of the level
+    rule: attack
+    actors:
+      a: {is_pc: true, level: 5, hp: 9, hp_max: 9, abilities: {dexterity: 16}, proficiencies: {weapons: [martial]}, items: [rapier]}
+      t: {is_pc: false, hp: 11, hp_max: 11, ac: 16}
+    with: {attacker: a, target: t, weapon: "'rapier'", nonlethal: false}
+    faces: [10, 1]
+    expect: {hit.success: true, hit.total: 16, t.hp: 7}
+  - name: a natural 20 hits any armour class and doubles the dice, not the modifier
+    rule: attack
+    actors:
+      a: {is_pc: false, hp: 9, hp_max: 9, abilities: {strength: 12}, items: [mace]}
+      t: {is_pc: false, hp: 20, hp_max: 20, ac: 30}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [20, 3, 4]
+    expect: {hit.success: true, hit.crit: true, t.hp: 12}
+  - name: a natural 1 misses any armour class
+    rule: attack
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, abilities: {strength: 20}, items: [mace]}
+      t: {is_pc: false, hp: 20, hp_max: 20, ac: 1}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [1]
+    expect: {hit.success: false, hit.natural: 1, t.hp: 20}
+  - name: without armour the armour class is 10 and Dexterity
+    rule: attack
+    actors:
+      a: {is_pc: false, hp: 9, hp_max: 9, items: [mace]}
+      t: {is_pc: true, hp: 9, hp_max: 9, abilities: {dexterity: 14}}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [11]
+    expect: {t.ac: 12, hit.success: false, t.hp: 9}
+  - name: a low ability never makes damage heal
+    rule: attack
+    actors:
+      a: {is_pc: false, hp: 9, hp_max: 9, abilities: {strength: 1}, items: [mace]}
+      t: {is_pc: false, hp: 5, hp_max: 9, ac: 10}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [18, 2]
+    expect: {hit.success: true, t.hp: 5}
+
+  # What conditions do to an attack roll.
+  - name: someone on the ground is easier to hit at close quarters
+    rule: attack
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [mace]}
+      t: {is_pc: false, hp: 9, hp_max: 9, ac: 15, conditions: [prone]}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [3, 17, 2]
+    expect: {hit.success: true, hit.natural: 17, t.hp: 7}
+  - name: someone on the ground is harder to hit from a distance
+    rule: attack
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [shortbow]}
+      t: {is_pc: false, hp: 9, hp_max: 9, ac: 15, conditions: [prone]}
+    with: {attacker: a, target: t, weapon: "'shortbow'", nonlethal: false}
+    faces: [3, 17]
+    expect: {hit.success: false, hit.natural: 3, t.hp: 9}
+  - name: advantage and disadvantage cancel to one die, however many there are
+    rule: attack
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [mace], conditions: [poisoned, prone]}
+      t: {is_pc: false, hp: 9, hp_max: 9, ac: 10, conditions: [stunned]}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [12, 2]
+    expect: {hit.success: true, hit.natural: 12, t.hp: 7}
+  - name: a melee hit on someone unconscious is a critical hit
+    rule: attack
+    actors:
+      a: {is_pc: false, hp: 9, hp_max: 9, items: [mace]}
+      t: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious]}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [4, 12, 1, 1]
+    expect: {hit.crit: true, t.death_f: 2, t.hp: 0}
+  - name: whoever dodges is harder to hit
+    rule: attack
+    actors:
+      a: {is_pc: false, hp: 9, hp_max: 9, items: [mace]}
+      t: {is_pc: true, hp: 9, hp_max: 9, conditions: [dodging]}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [18, 5]
+    expect: {hit.success: false, hit.natural: 5, t.hp: 9}
+  - name: exhaustion takes two from the roll for each level
+    rule: attack
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [mace], conditions: [exhaustion]}
+      t: {is_pc: false, hp: 9, hp_max: 9, ac: 12}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [13]
+    expect: {hit.success: false, hit.total: 11}
+
+  # The damage chain.
+  - name: resistance halves and rounds down before vulnerability doubles
+    rule: apply_damage
+    actors:
+      t: {is_pc: false, hp: 20, hp_max: 20, resist: [slashing], vulnerable: [slashing]}
+    with: {target: t, amount: 7, type: "'slashing'", crit: false, nonlethal: false}
+    expect: {t.hp: 14}
+  - name: resistance to one type does nothing against another
+    rule: apply_damage
+    actors:
+      t: {is_pc: false, hp: 20, hp_max: 20, resist: [slashing]}
+    with: {target: t, amount: 7, type: "'fire'", crit: false, nonlethal: false}
+    expect: {t.hp: 13}
+  - name: immunity takes everything
+    rule: apply_damage
+    actors:
+      t: {is_pc: false, hp: 20, hp_max: 20, immune: [poison], vulnerable: [poison]}
+    with: {target: t, amount: 7, type: "'poison'", crit: false, nonlethal: false}
+    expect: {t.hp: 20}
+
+  # 0 hit points.
+  - name: a player character at 0 hit points falls unconscious and starts over on death saves
+    rule: apply_damage
+    actors:
+      p: {is_pc: true, hp: 5, hp_max: 9, death_f: 1}
+    with: {target: p, amount: 7, type: "'piercing'", crit: false, nonlethal: false}
+    expect: {p.hp: 0, p.conditions: [unconscious, incapacitated, prone], p.death_f: 0, p.can_act: false}
+  - name: damage left over that equals the hit point maximum kills outright
+    rule: apply_damage
+    actors:
+      p: {is_pc: true, hp: 5, hp_max: 9}
+    with: {target: p, amount: 14, type: "'piercing'", crit: false, nonlethal: false}
+    expect: {p.hp: 0, p.conditions: [dead]}
+  - name: one point less does not kill outright
+    rule: apply_damage
+    actors:
+      p: {is_pc: true, hp: 5, hp_max: 9}
+    with: {target: p, amount: 13, type: "'piercing'", crit: false, nonlethal: false}
+    expect: {p.hp: 0, p.conditions: [unconscious, incapacitated, prone]}
+  - name: without massive damage nobody dies outright
+    rule: apply_damage
+    options: {massive_damage: false}
+    actors:
+      p: {is_pc: true, hp: 5, hp_max: 9}
+    with: {target: p, amount: 40, type: "'piercing'", crit: false, nonlethal: false}
+    expect: {p.hp: 0, p.conditions: [unconscious, incapacitated, prone]}
+  - name: without death saves a player character lies there stable
+    rule: apply_damage
+    options: {death_saves: false}
+    actors:
+      p: {is_pc: true, hp: 5, hp_max: 9}
+    with: {target: p, amount: 5, type: "'piercing'", crit: false, nonlethal: false}
+    expect: {p.hp: 0, p.conditions: [unconscious, incapacitated, prone, stable]}
+  - name: a critical hit at 0 hit points is two failed death saves
+    rule: apply_damage
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious]}
+    with: {target: p, amount: 3, type: "'slashing'", crit: true, nonlethal: false}
+    expect: {p.death_f: 2, p.conditions: [unconscious, incapacitated, prone]}
+  - name: a hit on someone stable starts the death saves again
+    rule: apply_damage
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious, stable]}
+    with: {target: p, amount: 3, type: "'slashing'", crit: false, nonlethal: false}
+    expect: {p.death_f: 1, p.conditions: [unconscious, incapacitated, prone]}
+  - name: the third failure kills
+    rule: apply_damage
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious], death_f: 2}
+    with: {target: p, amount: 3, type: "'slashing'", crit: false, nonlethal: false}
+    expect: {p.death_f: 3, p.conditions: [dead]}
+  - name: the hit point maximum in one blow at 0 hit points kills
+    rule: apply_damage
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious]}
+    with: {target: p, amount: 9, type: "'slashing'", crit: false, nonlethal: false}
+    expect: {p.conditions: [dead]}
+  - name: nothing more happens to the dead
+    rule: apply_damage
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [dead]}
+    with: {target: p, amount: 9, type: "'slashing'", crit: true, nonlethal: false}
+    expect: {p.conditions: [dead], p.death_f: 0}
+
+  # Death saves.
+  - name: a 10 is a success
+    rule: death_save
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious]}
+    with: {who: p}
+    faces: [10]
+    expect: {save.success: true, p.death_s: 1, p.death_f: 0}
+  - name: a 9 is a failure
+    rule: death_save
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious]}
+    with: {who: p}
+    faces: [9]
+    expect: {save.success: false, p.death_s: 0, p.death_f: 1}
+  - name: a natural 1 is two failures
+    rule: death_save
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious]}
+    with: {who: p}
+    faces: [1]
+    expect: {p.death_f: 2, p.conditions: [unconscious, incapacitated, prone]}
+  - name: a natural 1 after one failure is the third
+    rule: death_save
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious], death_f: 1}
+    with: {who: p}
+    faces: [1]
+    expect: {p.death_f: 3, p.conditions: [dead]}
+  - name: a natural 20 wakes the character with 1 hit point
+    rule: death_save
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious], death_s: 1, death_f: 2}
+    with: {who: p}
+    faces: [20]
+    expect: {p.hp: 1, p.conditions: [], p.death_s: 0, p.death_f: 0, p.can_act: true}
+  - name: the third success makes the character stable
+    rule: death_save
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious], death_s: 2, death_f: 2}
+    with: {who: p}
+    faces: [10]
+    expect: {p.hp: 0, p.conditions: [unconscious, incapacitated, prone, stable], p.death_s: 0, p.death_f: 0}
+  - name: exhaustion counts against a death save too
+    rule: death_save
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious, exhaustion]}
+    with: {who: p}
+    faces: [11]
+    expect: {save.total: 9, p.death_f: 1}
+
+  # What becomes of a creature at 0 hit points is the game's choice.
+  - name: a creature dies
+    rule: apply_damage
+    actors:
+      t: {is_pc: false, hp: 5, hp_max: 9}
+    with: {target: t, amount: 5, type: "'slashing'", crit: false, nonlethal: false}
+    expect: {t.hp: 0, t.conditions: [dead], t.out: true}
+  - name: a creature falls unconscious
+    rule: apply_damage
+    options: {npc_death_at_zero: unconscious}
+    actors:
+      t: {is_pc: false, hp: 5, hp_max: 9}
+    with: {target: t, amount: 5, type: "'slashing'", crit: false, nonlethal: false}
+    expect: {t.hp: 0, t.conditions: [unconscious, incapacitated, prone], t.out: true}
+  - name: a creature gives up
+    rule: apply_damage
+    options: {npc_death_at_zero: yields}
+    actors:
+      t: {is_pc: false, hp: 5, hp_max: 9}
+    with: {target: t, amount: 40, type: "'slashing'", crit: false, nonlethal: false}
+    expect: {t.hp: 0, t.conditions: [surrendered], t.out: true, t.can_act: false}
+
+  # An attack made to knock out.
+  - name: a melee attack not meant to kill leaves the target unconscious at 0 hit points
+    rule: attack
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [mace]}
+      t: {is_pc: false, hp: 3, hp_max: 9, ac: 10}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: true}
+    faces: [12, 6]
+    expect: {t.hp: 0, t.conditions: [unconscious, incapacitated, prone], t.out: true}
+  - name: a player character knocked out is stable
+    rule: attack
+    actors:
+      a: {is_pc: false, hp: 9, hp_max: 9, items: [mace]}
+      t: {is_pc: true, hp: 3, hp_max: 3, ac: 10}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: true}
+    faces: [12, 6]
+    expect: {t.hp: 0, t.conditions: [unconscious, incapacitated, prone, stable]}
+  - name: an arrow kills whatever was meant
+    rule: attack
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [shortbow]}
+      t: {is_pc: false, hp: 3, hp_max: 9, ac: 10}
+    with: {attacker: a, target: t, weapon: "'shortbow'", nonlethal: true}
+    faces: [12, 6]
+    expect: {t.hp: 0, t.conditions: [dead]}
+  - name: a game without knocking out has the attack kill
+    rule: attack
+    options: {nonlethal_melee: false}
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [mace]}
+      t: {is_pc: false, hp: 3, hp_max: 9, ac: 10}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: true}
+    faces: [12, 6]
+    expect: {t.hp: 0, t.conditions: [dead]}
+
+  # Hit points given back.
+  - name: hit points given back wake someone at 0 and stop at the most
+    rule: restore_hp
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious, stable], death_s: 1}
+    with: {target: p, amount: 40}
+    expect: {p.hp: 9, p.conditions: [], p.death_s: 0}
+  - name: the dead stay dead
+    rule: restore_hp
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9, conditions: [dead]}
+    with: {target: p, amount: 5}
+    expect: {p.hp: 0, p.conditions: [dead]}
+  - name: someone who comes in with 0 hit points is unconscious and stable
+    rule: enter
+    actors:
+      p: {is_pc: true, hp: 0, hp_max: 9}
+    with: {who: p}
+    expect: {p.conditions: [unconscious, incapacitated, prone, stable]}

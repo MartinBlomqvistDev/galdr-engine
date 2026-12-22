@@ -11,6 +11,12 @@ kinds:
   contest: {versus: opponent, skill: optional}
   # Every member rolls; the group passes when at least half of them pass.
   group_check: {versus: group, skill: optional}
+  # An attack roll against the target's armour class. A natural 20 hits and is
+  # a critical hit, and a natural 1 misses, whatever the total is.
+  attack_roll: {versus: ac, ability: weapon, proficiency: weapon, naturals: always}
+  # A death save adds nothing to the die. The rule death_save says what a
+  # natural 20 and a natural 1 do beside passing and failing.
+  death_save: {versus: dc, dc: 10, ability: none, proficiency: none, naturals: always}
 tiers:
   - {id: pass, group: success, min_margin: 0}
   - {id: fail, group: failure}

@@ -193,6 +193,8 @@ EffectKind = Literal[
     "counter_raised", "counter_lowered", "weather_changed", "time_changed",
     "location_visited", "stats_crystallized", "stats_already_crystallized",
     "line_kept", "line_kept_no_speaker", "creature_hp_gained", "creature_hp_lost",
+    "attack_hit", "attack_missed", "attack_crit", "condition_gained", "condition_lost",
+    "death_save_made", "death_save_failed", "charge_spent",
 ]
 
 

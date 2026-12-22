@@ -80,6 +80,7 @@ from galdr.regi.guards import (
 )
 from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
 from galdr.regi.tagstream import Piece, TagStream
+from galdr.rules.actors import hp_band
 from galdr.rules.checks import CheckResult, Roller, resolve_check
 from galdr.rules.context import TurnOutput
 from galdr.rules.play import PackageRules
@@ -129,15 +130,6 @@ HISTORY_TURNS = 8
 MENU_SIZE = 3
 # Meta commands the engine answers itself (decision 36); ``meta.again`` is
 # answered as ``meta.repeat`` until step 9.5.
-def _hp_band(hp: int, max_hp: int) -> str:
-    """How hurt a player character is, as a value of the ``hp_band`` enum."""
-    if hp >= max_hp:
-        return "unhurt"
-    if hp * 2 >= max_hp:
-        return "hurt"
-    return "badly_hurt" if hp > 0 else "down"
-
-
 ANSWERED_META = ("meta.repeat", "meta.again", "meta.menu", "meta.menu_more")
 # Meta commands that get the scene's rule for unmatched input.
 UNMATCHED_META = ("meta.retract", "meta.quit")
@@ -1216,7 +1208,7 @@ class GaldrEngine:
                 beats.append(_Beat(node=here.node, kind=kind))
             return beats + said_here
         first = next(leg for leg in entered if not leg.passed)
-        if (resolution.dice is not None and self._opens(state, first.node)
+        if ((resolution.dice is not None or resolution.facts) and self._opens(state, first.node)
                 and self._narrate_outcome_on_entry(first.node)):
             beats.append(_Beat(node=first.node, kind="outcome"))
         beats += said_here
@@ -1319,7 +1311,7 @@ class GaldrEngine:
         return _Leg(node, cause, self._apply_entry(state, node, result), delay)
 
     def _after_turn(self, state: GameState, legs: list[_Leg], result: TurnResult,
-                    effects: list[str], begun_by: list[str] | None) -> None:
+                    effects: list[str], facts: list[str], begun_by: list[str] | None) -> None:
         """Run the ``after_turn`` hook and the triggers of the scene the turn ended in.
 
         Neither runs while an encounter is played: to the scenes, the whole
@@ -1345,6 +1337,8 @@ class GaldrEngine:
                 targets are added.
             effects: The turn's effect descriptions; the hook's and the
                 triggers' are added.
+            facts: What the turn's encounter decided, for the narrator; that
+                of an encounter a trigger began is added.
             begun_by: The triggers that had fired when one of them began the
                 encounter the turn started in; None when none did.
         """
@@ -1356,6 +1350,7 @@ class GaldrEngine:
         def take(output: TurnOutput) -> None:
             changes, lines = self._take_output(output, state.current_node_id, result)
             legs[-1].lines += lines
+            facts.extend(output.facts)
             effects.extend(c for c in changes if c)
             result.effects.extend(c for c in changes if c)
 
@@ -1537,7 +1532,8 @@ class GaldrEngine:
                 compiled = self.package.compiled
                 present = compiled.scenes[self.package.scene_refs[node.id]].present
                 tags = TagStream(present=list(present), cast=list(compiled.cast.members))
-                stream = self._sentences(node, messages, spoken, result, unresolved, tags)
+                labels = self._encounter_labels(state) if unresolved else []
+                stream = self._sentences(node, messages, spoken, result, unresolved, tags, labels)
                 await self._narrate_tagged(
                     state, node, stream, tags, beat.delay_seconds, result, sink)
                 return
@@ -1676,6 +1672,7 @@ class GaldrEngine:
         result: TurnResult,
         unresolved: bool = False,
         tags: TagStream | None = None,
+        labels: list[str] | None = None,
     ) -> AsyncIterator[str]:
         """Stream the narrator's answer sentence by sentence through the guards.
 
@@ -1705,11 +1702,15 @@ class GaldrEngine:
                 resolved no action.
             tags: Reads the answer's speaker tags, if it has any; the tags
                 of a stopped sentence still hold for the text after it.
+            labels: The labels of what can be done in the encounter being
+                played, beside the scene's.
 
         Yields:
             Sentences ready for speech.
         """
-        guard = ReplyGuard(self.lang, self._guard_spec(node, messages, unresolved))
+        spec = self._guard_spec(node, messages, unresolved)
+        spec.action_labels += labels or []
+        guard = ReplyGuard(self.lang, spec)
 
         def stopped(kind: GuardKind, sentence: str) -> None:
             logger.warning("Guard %s stopped a sentence in %s", kind, node.id)
@@ -1761,6 +1762,13 @@ class GaldrEngine:
         finally:
             await guarded.aclose()
             result.step_latencies["content_filter"] += guard.elapsed_ms
+
+    def _encounter_labels(self, state: GameState) -> list[str]:
+        """The labels of what the player waited for in an encounter can do; none outside one."""
+        node = self.scenario.get_node(state.current_node_id)
+        if state.mode is None or node is None:
+            return []
+        return [action.label for action in self.available_actions(state, node, state.mode.seat)]
 
     def _guard_spec(
         self, node: NarrativeNode, messages: list[dict[str, str]], unresolved: bool
@@ -2172,6 +2180,7 @@ class GaldrEngine:
         blocked = ""
         action_lines: list[WrittenLine] = []
         kept: list[str] = []
+        facts: list[str] = []
 
         if matched_action and self.rules is not None:
             asked, addressee = self._ask_first(state, node, event, matched_action, addressee)
@@ -2195,7 +2204,7 @@ class GaldrEngine:
                 )
             changes, action_lines = self._take_output(resolved.output, node.id, result)
             state_changes.extend(changes)
-            kept = resolved.output.kept
+            kept, facts = resolved.output.kept, list(resolved.output.facts)
         elif matched_action:
             consequences = matched_action.consequences
             next_node_id = matched_action.target_node or state.current_node_id
@@ -2255,7 +2264,7 @@ class GaldrEngine:
             legs.append(self._enter(state, new_node, cause, result))
             legs += self._follow_auto(state, new_node, result)
         if self.rules is not None:
-            self._after_turn(state, legs, result, effects, begun_by)
+            self._after_turn(state, legs, result, effects, facts, begun_by)
         if state.mode is not None or result.left:  # asked and offered in the scene, not here
             self._pending.pop(state.session_id, None)
             self._menu_shown.pop(state.session_id, None)
@@ -2267,6 +2276,7 @@ class GaldrEngine:
             confidence=confidence,
             declined=declined,
             dice=dice_result,
+            facts=facts,
             from_node=node.id,
             node_id=[leg for leg in legs if leg.cause != _LegCause.ROUTE][-1].node.id,
             effects=effects,
@@ -2377,10 +2387,11 @@ class GaldrEngine:
         if self.rules is not None and self.package is not None:
             state_lines = self.rules.renderings(state, beat.node.id, seat)
             if self.package.compiled.party is not None and self.package.compiled.party.pcs:
-                bands = self.lang.pack.enum_words.get("hp_band", {})
+                bands, words = self.lang.pack.enum_words.get("hp_band", {}), self.lang.pack.conditions
                 party_lines = [
-                    self.lang.text("prompt.party_line", pc=pc.name,
-                                   hp_band=bands.get(_hp_band(pc.hp, pc.max_hp), ""))
+                    self.lang.text("prompt.party_line", pc=pc.name, hp_band=", ".join(
+                        words.get(name, name) for name in pc.conditions
+                    ) or bands.get(hp_band(pc.hp, pc.max_hp), ""))
                     for pc in state.party.values()
                 ]
         turn = outcome_turn_slots(

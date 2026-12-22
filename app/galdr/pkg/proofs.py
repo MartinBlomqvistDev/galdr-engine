@@ -17,14 +17,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from itertools import product
 from typing import Any
 
 from galdr.expr.typecheck import Declarations
 from galdr.pkg.expressions import Site, check_conditions
 from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc, suggest
 from galdr.pkg.schemas import (
+    EncounterFile,
     IntentCase,
     IntentsFile,
+    Item,
     LinesFile,
     PartyFile,
     PlaythroughFile,
@@ -115,7 +118,8 @@ class _Checker:
 
     def __init__(self, scenes: Mapping[str, SceneFile], state: StateFile,
                  party: PartyFile | None, cast: list[str], players: tuple[int, int],
-                 ruleset: Ruleset | None, encounters: bool = False) -> None:
+                 ruleset: Ruleset | None, encounters: Mapping[str, EncounterFile],
+                 items: Mapping[str, Item]) -> None:
         self.scenes = scenes
         self.state = state
         self.actors = list(party.pcs) if party is not None else []
@@ -123,9 +127,24 @@ class _Checker:
         self.cast = cast
         self.players = players
         self.ruleset = ruleset
-        # What a player can do in an encounter are the ruleset's actions.
-        self.in_encounters = list(ruleset.actions) if ruleset is not None and encounters else []
+        self.in_encounters = self._choices(ruleset, encounters, items) \
+            if ruleset is not None and encounters else []
         self.issues: list[PackageIssue] = []
+
+    def _choices(self, ruleset: Ruleset, encounters: Mapping[str, EncounterFile],
+                 items: Mapping[str, Item]) -> list[str]:
+        """The ids of what a player can choose in an encounter (``galdr.story.runner.Choice``).
+
+        Every id that can be written: which of them are on offer is known in play.
+        """
+        there = [*self.actors, *(one.id or one.ref for encounter in encounters.values()
+                                 for one in encounter.combatants), *items]
+        actions = [((name,), action.slots) for name, action in ruleset.actions.items()
+                   if action.expand is None]
+        actions += [((ident, action.id), action.slots) for ident, item in items.items()
+                    for action in item.actions]
+        return ["/".join([*path, *held]) for path, slots in actions
+                for held in product(dict.fromkeys(there), repeat=len(slots))]
 
     def issue(self, doc: SourceDoc, path: DataPath, code: str, message: str,
               suggestion: str | None = None) -> None:
@@ -230,7 +249,8 @@ class _Checker:
 def check_files(files: CheckFiles, docs: Mapping[str, SourceDoc], decls: Declarations,
                 scenes: Mapping[str, SceneFile], state: StateFile, party: PartyFile | None,
                 cast: list[str], players: tuple[int, int],
-                ruleset: Ruleset | None, encounters: bool = False) -> list[PackageIssue]:
+                ruleset: Ruleset | None, encounters: Mapping[str, EncounterFile] | None = None,
+                items: Mapping[str, Item] | None = None) -> list[PackageIssue]:
     """Check a package's proofs and tests against the package.
 
     Args:
@@ -243,13 +263,14 @@ def check_files(files: CheckFiles, docs: Mapping[str, SourceDoc], decls: Declara
         cast: Its cast members' ids.
         players: The fewest and the most players.
         ruleset: Its ruleset, or None when it does not load.
-        encounters: It has encounters, so a playthrough may expect the
-            ruleset's own actions.
+        encounters: Its encounters by id; with any, a playthrough may expect
+            what a player can choose in one.
+        items: Its items by id, whose actions can be chosen in an encounter.
 
     Returns:
         One issue per name or expression that is wrong.
     """
-    checker = _Checker(scenes, state, party, cast, players, ruleset, encounters)
+    checker = _Checker(scenes, state, party, cast, players, ruleset, encounters or {}, items or {})
     if files.proofs is not None:
         files.sites = checker.proofs(docs["proofs.yaml"], files.proofs, decls)
     if files.intents is not None:

@@ -347,14 +347,14 @@ def test_the_scene_id_is_its_file_name(tmp_path):
 
 
 def test_unknown_and_later_files_and_missing_files_stop_the_load(tmp_path):
-    package_dir = _package(tmp_path, {"README.md": "x", "content/items.yaml": "schema: x\n"})
+    package_dir = _package(tmp_path, {"README.md": "x", "content/clocks.yaml": "schema: x\n"})
     (package_dir / "voices.yaml").unlink()
     (package_dir / "build").mkdir()
     (package_dir / "build" / "compiled.json").write_text("{}", encoding="utf-8")
     codes = {(issue.file, issue.code) for issue in _issues(package_dir)}
     assert codes == {
         ("README.md", "err.unknown_file"),
-        ("content/items.yaml", "err.unsupported_file"),
+        ("content/clocks.yaml", "err.unsupported_file"),
         ("voices.yaml", "err.missing_file"),
     }
 

@@ -130,6 +130,17 @@ prompt:
     arrival: |-
       [Arrival]
       {{ slot.actor }} arrived here just now. Describe the scene and invite interaction.
+  encounter:
+    heading: "This happened in the fight, in order. Narrate it and add no other hit, wound or consequence:"
+    attack_hit: "{{ slot.name }} hits {{ slot.target }} with {{ slot.weapon }}."
+    attack_missed: "{{ slot.name }} attacks {{ slot.target }} with {{ slot.weapon }} and misses."
+    attack_crit: "{{ slot.name }} lands a critical hit on {{ slot.target }} with {{ slot.weapon }}."
+    hurt: "{{ slot.name }} is now {{ slot.hp_band }}."
+    healed: "{{ slot.name }} is better and is now {{ slot.hp_band }}."
+    condition_gained: "{{ slot.name }} is now {{ slot.condition }}."
+    condition_lost: "{{ slot.name }} is no longer {{ slot.condition }}."
+    death_save_made: "{{ slot.name }} fights for life and holds on."
+    death_save_failed: "{{ slot.name }} fights for life and gets worse."
   tiers:
     spectacular: "Spectacular success. Describe an outstanding result, beyond what was hoped for."
     solid: "Success. Describe a competent, confident result."
@@ -176,10 +187,43 @@ odds_bands:
   almost_none: "Almost none"
 # What a player can do in a ruleset's modes, by the action's id.
 actions:
+  attack:
+    label: "Attack {{ slot.target }} with {{ slot.weapon }}"
+    examples: ["I attack {{ slot.target }}", "I strike {{ slot.target }} with {{ slot.weapon }}", "I go for {{ slot.target }}"]
+    narration: "The character attacks {{ slot.target }} with {{ slot.weapon }}."
+  subdue:
+    label: "Knock {{ slot.target }} out with {{ slot.weapon }}, not to kill"
+    examples: ["I knock {{ slot.target }} out", "I hit {{ slot.target }} but not to kill"]
+    narration: "The character attacks {{ slot.target }} with {{ slot.weapon }} to knock them out, not to kill."
+  # Replaced in the menu by what the character's devices can be used for.
+  use_item:
+    label: "Use a device"
+    examples: [I use a device]
+    narration: "The character uses something they carry."
+  dodge:
+    label: "Dodge"
+    examples: [I dodge, I defend myself, I keep my guard up]
+    narration: "The character spends the turn avoiding blows."
   pass_turn:
     label: "Pass"
     examples: [I pass, I do nothing, I hold back]
     narration: "The character holds back and does nothing this turn."
+# The word for each of a ruleset's conditions, by its id, as it is said of someone.
+conditions:
+  prone: "on the ground"
+  grappled: "held fast"
+  restrained: "restrained"
+  poisoned: "poisoned"
+  frightened: "frightened"
+  incapacitated: "unable to act"
+  stunned: "stunned"
+  unconscious: "unconscious"
+  blinded: "blinded"
+  exhaustion: "exhausted"
+  dead: "dead"
+  stable: "out of danger"
+  surrendered: "beaten and giving up"
+  dodging: "on guard"
 # The weather in words: WMO weather codes (https://open-meteo.com/en/docs) and wind thresholds in m/s.
 weather:
   light_wind_ms: 5
@@ -214,6 +258,14 @@ effects:
   hp_lost: "You lost {{ slot.amount }} HP (now: {{ slot.now }})"
   creature_hp_gained: "{{ slot.name }} gained {{ slot.amount }} HP (now: {{ slot.now }})"
   creature_hp_lost: "{{ slot.name }} lost {{ slot.amount }} HP (now: {{ slot.now }})"
+  attack_hit: "{{ slot.name }} hit {{ slot.target }} with {{ slot.weapon }}"
+  attack_missed: "{{ slot.name }} missed {{ slot.target }} with {{ slot.weapon }}"
+  attack_crit: "{{ slot.name }} landed a critical hit on {{ slot.target }} with {{ slot.weapon }}"
+  condition_gained: "{{ slot.name }} is now {{ slot.condition }}"
+  condition_lost: "{{ slot.name }} is no longer {{ slot.condition }}"
+  death_save_made: "{{ slot.name }} made a death save (made: {{ slot.now }})"
+  death_save_failed: "{{ slot.name }} failed a death save (failed: {{ slot.now }})"
+  charge_spent: "{{ slot.item }}: one use less (left: {{ slot.now }})"
   counter_raised: "{{ slot.name }} rose to {{ slot.now }}"
   counter_lowered: "{{ slot.name }} fell to {{ slot.now }}"
   weather_changed: "The weather changed to {{ slot.value }}"

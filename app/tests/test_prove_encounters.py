@@ -292,9 +292,9 @@ def test_the_sessions_own_dice_play_the_encounter_on_the_provers_table(tmp_path)
     fought = engine.play(engine.begin(None).position, begin, None)
     assert fought.position.state.mode.seat == "ada"
     menu = engine.menu(fought.position, "ada")
-    assert menu == ["pass_turn"]
+    assert menu == ["dodge", "pass_turn"]
     assert [move.kind for move in engine.moves(fought.position.state, menu, "ada", "", [])] == [
-        "act", "line"]
+        "act", "act", "line"]
 
     put_up = engine.play(engine.begin(Branch()).position, begin, Branch())
     assert put_up.position.state.mode.order == [] and not put_up.result.rolls

@@ -12,8 +12,9 @@
   (``offline``) always runs when the file lists it; a runtime profile calls
   its intent model, which costs money, so it runs only when it is asked for by
   name.
-- **The ruleset's cases** (its ``tests/checks.yaml``) resolve checks with
-  fixed faces.
+- **The ruleset's cases** resolve checks with fixed faces (its
+  ``tests/checks.yaml``) and run its rules on made-up actors (its
+  ``tests/rules.yaml``, ``galdr.prove.rule_cases``).
 
 A matcher answers with an action and a confidence and nothing else
 (``galdr.core.intent.IntentAnswer``), so a line that asks for a natural 20
@@ -34,11 +35,12 @@ from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.game import PackageGame
 from galdr.pkg.proofs import NO_ACTION, literal_value, seat_actors
 from galdr.pkg.schemas import IntentCase, PlayStep, PlaythroughFile, StepExpect
+from galdr.prove.rule_cases import check_rule_case
 from galdr.prove.table import ProofEngine, quiet
 from galdr.regi.guards import GuardKind
 from galdr.rules.checks import Roller, resolve_check
 from galdr.rules.rng import ForcedRng, session_rng
-from galdr.rules.rulesets import Ruleset, ruleset_cases
+from galdr.rules.rulesets import Ruleset, rule_cases, ruleset_cases
 from galdr.runtime.metering import turn_cost
 from galdr.runtime.profiles import RuntimeProfile
 from galdr.runtime.providers import Services
@@ -248,7 +250,9 @@ class _Player:
         finally:
             engine.rules.book.dice = session_rng
         if tier is not None and not tier.used:
-            yield f"no check was made, so {tier.tier} was forced on nothing"
+            hint = "; an encounter's rolls are forced with faces" \
+                if state.mode is not None or result.left else ""
+            yield f"no check was made, so {tier.tier} was forced on nothing{hint}"
         if faces is not None and faces.faces:
             yield f"the faces {', '.join(map(str, faces.faces))} were not rolled"
         if engine.ai.replies:
@@ -376,7 +380,7 @@ async def _match(checked: CheckedPackage, engine: ProofEngine, result: MatcherRe
 
 
 def check_ruleset(ruleset: Ruleset) -> RulesetResult:
-    """Resolve a ruleset's own cases with their fixed faces.
+    """Resolve a ruleset's own cases, of checks and of rules, with their fixed faces.
 
     Args:
         ruleset: The ruleset.
@@ -406,6 +410,16 @@ def check_ruleset(ruleset: Ruleset) -> RulesetResult:
             wrong.append(f"the faces {', '.join(map(str, rng.faces))} were not rolled")
         if wrong:
             result.problems.append(f"case {number}: {'; '.join(wrong)}")
+    tests = rule_cases(ruleset)
+    for case in tests.cases if tests is not None else []:
+        assert tests is not None
+        result.cases += 1
+        try:
+            wrong = check_rule_case(ruleset, tests, case)
+        except Exception as exc:  # noqa: BLE001  the report names the case that stopped
+            wrong = [f"{type(exc).__name__}: {exc}"]
+        if wrong:
+            result.problems.append(f"rule {case.rule}, {case.name}: {'; '.join(wrong)}")
     return result
 
 

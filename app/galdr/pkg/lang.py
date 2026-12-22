@@ -36,7 +36,7 @@ needs that a package lacks, and loading a game stops on any.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -150,6 +150,17 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.outcome.blocked": _NONE,
     "prompt.outcome.entry_note": _NONE,
     "prompt.outcome.arrival": _slots("actor"),
+    # What the rules decided in an encounter, for the narrator.
+    "prompt.encounter.heading": _NONE,
+    "prompt.encounter.attack_hit": _slots("name", "target", "weapon"),
+    "prompt.encounter.attack_missed": _slots("name", "target", "weapon"),
+    "prompt.encounter.attack_crit": _slots("name", "target", "weapon"),
+    "prompt.encounter.hurt": _slots("name", "hp_band"),
+    "prompt.encounter.healed": _slots("name", "hp_band"),
+    "prompt.encounter.condition_gained": _slots("name", "condition"),
+    "prompt.encounter.condition_lost": _slots("name", "condition"),
+    "prompt.encounter.death_save_made": _slots("name"),
+    "prompt.encounter.death_save_failed": _slots("name"),
     "prompt.geo.arrived": _slots("distance"),
     "prompt.geo.approaching": _slots("distance"),
     # The ambient line, when a game turns on daylight or weather.
@@ -179,6 +190,14 @@ REGISTRY: dict[str, frozenset[str]] = {
     "effects.location_visited": _slots("location"),
     "effects.stats_crystallized": _NONE,
     "effects.stats_already_crystallized": _NONE,
+    "effects.attack_hit": _slots("name", "target", "weapon"),
+    "effects.attack_missed": _slots("name", "target", "weapon"),
+    "effects.attack_crit": _slots("name", "target", "weapon"),
+    "effects.condition_gained": _slots("name", "condition"),
+    "effects.condition_lost": _slots("name", "condition"),
+    "effects.death_save_made": _slots("name", "now"),
+    "effects.death_save_failed": _slots("name", "now"),
+    "effects.charge_spent": _slots("item", "now"),
     "effects.line_kept": _slots("key", "speaker"),
     "effects.line_kept_no_speaker": _slots("key"),
     # Errors a client shows.
@@ -207,6 +226,7 @@ FREE_SECTIONS: tuple[DataPath, ...] = (
     ("prompt", "invariants"),
     ("prompt", "headings"),
     ("prompt", "outcome"),
+    ("prompt", "encounter"),
     ("prompt", "geo"),
     ("prompt", "ambient"),
 )
@@ -533,8 +553,12 @@ class Lang:
             raise KeyError(key)
         return render(text, {}, self.words)
 
+    def fill(self, text: str, slots: Mapping[str, Any]) -> str:
+        """A text from a package or a ruleset's words, with its slots said."""
+        return render(text, slots, self.words)
+
     def action(self, action_id: str) -> RuleActionWords:
-        """The words for an action of a ruleset's modes.
+        """The words for an action of a ruleset's modes, with holes for its slots.
 
         Raises:
             KeyError: The package has none for it.
@@ -681,6 +705,25 @@ def load_lang(
     return Lang(with_floor_stems(pack, floor_stems))
 
 
+def slot_issues(text: str, slots: Collection[str]) -> list[str]:
+    """What is wrong with the holes in an action's words.
+
+    Args:
+        text: The label, an example or the narration.
+        slots: The names of the action's slots, the only ones it may say.
+
+    Returns:
+        One message per hole that is no slot, or one for a stray ``{{``.
+    """
+    try:
+        used = template_slots(text)
+    except ValueError as exc:
+        return [f"'{text}': {exc}"]
+    known = ", ".join(sorted(slots)) or "none"
+    return [f"'{text}' has no slot '{name}'; its slots are: {known}"
+            for name in sorted(used - set(slots))]
+
+
 def ruleset_word_keys(ruleset: Ruleset) -> list[str]:
     """The keys of the words a language package needs for a ruleset.
 
@@ -722,10 +765,22 @@ def ruleset_word_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
         f"ruleset {ruleset.ref} needs"
         for action in ruleset.actions if action not in lang.pack.actions
     ]
-    # The menu, the matcher and the prompt take these words as they stand.
     issues += [
-        f"{lang.locale}: actions.{action} cannot hold {{{{ }}}}: '{text}'"
-        for action in ruleset.actions if (words := lang.pack.actions.get(action)) is not None
-        for text in (words.label, words.narration, *words.examples) if "{{" in text
+        f"{lang.locale}: actions.{action}: {message}"
+        for action, spec in ruleset.actions.items()
+        if (words := lang.pack.actions.get(action)) is not None
+        for text in (words.label, words.narration, *words.examples)
+        for message in slot_issues(text, spec.slots)
+    ]
+    issues += [
+        f"the language package {lang.locale} has no word for conditions.{condition}, which the "
+        f"ruleset {ruleset.ref} needs"
+        for condition in ruleset.conditions if condition not in lang.pack.conditions
+    ]
+    # The rules say these words of someone, so they stand as they are.
+    issues += [
+        f"{lang.locale}: conditions.{condition} cannot hold {{{{ }}}}: '{word}'"
+        for condition in ruleset.conditions
+        if "{{" in (word := lang.pack.conditions.get(condition, ""))
     ]
     return issues

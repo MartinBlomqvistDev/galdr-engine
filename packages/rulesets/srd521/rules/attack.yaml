@@ -1,0 +1,20 @@
+schema: galdr/rules@1
+rules:
+  # The attack roll adds the weapon's ability and, with proficiency in its
+  # category, the proficiency bonus. A critical hit rolls the weapon's dice
+  # twice and adds the ability once.
+  attack:
+    params: {attacker: actor, target: actor, weapon: item, nonlethal: bool}
+    do:
+      - check: {name: hit, use: attack_roll, by: attacker, target: target, weapon: weapon}
+      - if: hit.success
+        then:
+          - roll: {name: harm, weapon: weapon, plus: "mod(attacker, weapon.ability)", crit: hit.crit}
+          - call:
+              rule: apply_damage
+              with:
+                target: target
+                amount: max(0, harm.total)
+                type: weapon.damage_type
+                crit: hit.crit
+                nonlethal: nonlethal and not weapon.ranged

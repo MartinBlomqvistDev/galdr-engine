@@ -258,6 +258,8 @@ class TurnResolution(BaseModel):
             the engine's ``intent_min_confidence``, which the turn did not
             take; empty otherwise.
         dice: The skill check, when the action rolled one.
+        facts: What the rules decided in an encounter this turn, in words and
+            without numbers, for the narrator; in order.
         from_node: The node the turn started in.
         node_id: The node the action, a walk or a trigger led to (before any
             ``auto_next``).
@@ -281,6 +283,7 @@ class TurnResolution(BaseModel):
     confidence: float | None = None
     declined: str = ""
     dice: CheckResult | None = None
+    facts: list[str] = Field(default_factory=list)
     from_node: str
     node_id: str
     effects: list[str] = Field(default_factory=list)
@@ -295,10 +298,11 @@ class TurnResolution(BaseModel):
 
 
 class NamedRoll(BaseModel):
-    """Dice a turn rolled for anything but a check.
+    """Dice a turn rolled for anything but an action's own check.
 
     Attributes:
-        name: What they were for, such as ``turn_order``.
+        name: What they were for, such as ``turn_order`` or the name of an
+            attack roll in the ruleset's rules.
         sides: How many sides each die has.
         faces: The faces, in order.
     """
@@ -326,8 +330,8 @@ class TurnResult(BaseModel):
             that missed (``intent_miss``).
         available_actions: The actions the player can take next, as id and label.
         checkpoint: True when the turn entered a checkpoint node.
-        rolls: The dice rolled for anything but a check, such as an
-            encounter's turn order.
+        rolls: The dice rolled for anything but an action's own check, such
+            as an encounter's turn order and its attack rolls.
         left: The encounters that ended in the turn, in order, each with the
             exit it left by.
         ended: True when the session stands on an end node.

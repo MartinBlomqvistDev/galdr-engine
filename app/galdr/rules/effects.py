@@ -19,7 +19,9 @@ The effect forms of the plan's section 4.11, point 6:
   outcomes run in an outcome frame where ``check.odds_permille`` is the
   chance the check had and ``check.band`` its odds band; the outcome is the
   tier's list, else its group's. An action's own check is resolved by
-  ``galdr.rules.play``.
+  ``galdr.rules.play``. A check in a ruleset's rule has a name instead, which
+  the effects after it read as ``<name>.success``, ``<name>.crit``,
+  ``<name>.natural`` and ``<name>.total``.
 
 The other handlers: ``set`` and ``add`` (a counter's ``overflow`` decides a
 value past its bounds), ``grant`` with an item's ``name`` and
@@ -28,6 +30,13 @@ value past its bounds), ``grant`` with an item's ``name`` and
 step 7.2), ``line`` (written words through the template engine, with the
 player text guard and its fallback) and ``keep_line``. ``direct`` waits for
 the composer that reads it (step 7).
+
+A ruleset's rules and an item's actions also have ``apply`` and ``remove``,
+which give and take a condition (``galdr.rules.conditions``), ``spend`` and
+``restore``, which change what is left of an actor's turn, ``call``, and
+``set`` on an actor's hit points, initiative and death saves. What they decide
+is reported twice: as the changes a client shows and the journal keeps, with
+numbers, and as facts in words for the narrator, without any.
 
 ``keep_line`` keeps the words that triggered the action, as heard: the
 first words up to the player text flag's ``max_words``, cut at a word
@@ -40,7 +49,7 @@ The changes are reported as format 1 reports them, so a migrated game says
 the same: a flag set, the time of day changed, a counter raised or lowered
 (by an ``add`` whose amount is above 0, or a ``set`` above the old value),
 a visit, an item, hit points and crystallized ability scores. An ability
-weight and a secret variable report nothing.
+weight, a secret variable, an initiative and what a turn has left report nothing.
 
 An effect the interpreter has no handler for raises ``EffectError``;
 ``unplayable`` lists them for a package before it is played.
@@ -52,13 +61,13 @@ from collections.abc import Callable, Collection, Iterator, Sequence
 from typing import Any
 
 from galdr.core.nodes import EffectEvent
-from galdr.core.state import InventoryItem
-from galdr.expr.dice_grammar import parse_dice
+from galdr.core.state import CombatantState, HeldCondition, InventoryItem
+from galdr.expr.dice_grammar import Dice, parse_dice
 from galdr.expr.evaluator import evaluate
 from galdr.expr.templates import render_line
-from galdr.expr.typecheck import INT, Decl
+from galdr.expr.typecheck import BOOL, INT, Decl
 from galdr.pkg.expressions import (
-    ACTOR_FIELDS,
+    CHECK,
     MODE,
     OUTCOME,
     PARAM_TYPES,
@@ -66,8 +75,10 @@ from galdr.pkg.expressions import (
     Param,
     is_literal_value,
 )
-from galdr.pkg.schemas import Effect, effect_name, nested
-from galdr.rules.actors import SPEAKER
+from galdr.pkg.schemas import CheckArgs, Effect, RestoreArgs, SpendArgs, effect_name, nested
+from galdr.rules.actors import SPEAKER, hp_band
+from galdr.rules.checks import CheckResult
+from galdr.rules.conditions import effective, give, take
 from galdr.rules.context import Frame, LiveContext, SpokenLine
 from galdr.rules.rulesets import Ruleset
 from galdr.rules.store import TIME_FLAG, VISIT_PREFIX, WEIGHT_PREFIX
@@ -75,13 +86,14 @@ from galdr.rules.store import TIME_FLAG, VISIT_PREFIX, WEIGHT_PREFIX
 __all__ = [
     "REGISTRY",
     "EffectError",
+    "conditions_over",
     "first_words",
     "outcome_effects",
+    "report",
     "run",
+    "tell",
     "unplayable",
 ]
-
-# Today's skill check: its quality tiers, and the groups they fall in.
 
 
 class EffectError(Exception):
@@ -120,8 +132,14 @@ def outcome_effects(outcomes: dict[str, list[Effect]], quality: str,
     return outcomes.get("success" if success else "failure", [])
 
 
-def _report(ctx: LiveContext, kind: str, **slots: Any) -> None:
+def report(ctx: LiveContext, kind: str, **slots: Any) -> None:
+    """Report a state change, which ``effects.<kind>`` in the language package words."""
     ctx.output.events.append(EffectEvent(kind=kind, slots=slots))
+
+
+def tell(ctx: LiveContext, key: str, **slots: Any) -> None:
+    """Give the narrator a fact from an encounter, in the words of ``prompt.encounter.<key>``."""
+    ctx.output.facts.append(ctx.book.lang.text(f"prompt.encounter.{key}", **slots))
 
 
 def _value(ctx: LiveContext, target: str, value: Any, frame: Frame) -> Any:
@@ -142,19 +160,67 @@ def _write_counter(ctx: LiveContext, path: str, new: int, raised: bool) -> None:
         return
     if name.startswith(VISIT_PREFIX):
         place = ctx.state.world.locations[name.removeprefix(VISIT_PREFIX)]
-        _report(ctx, "location_visited", location=place.name)
+        report(ctx, "location_visited", location=place.name)
         return
-    _report(ctx, "counter_raised" if raised else "counter_lowered", name=name, now=new)
+    report(ctx, "counter_raised" if raised else "counter_lowered", name=name, now=new)
+
+
+def _number(ctx: LiveContext, source: int | str, frame: Frame) -> int:
+    """A whole number, or the expression that gives one."""
+    value = ctx.evaluate(source, frame, INT) if isinstance(source, str) else source
+    assert isinstance(value, int)
+    return value
+
+
+def _actor(ctx: LiveContext, source: str, frame: Frame) -> str:
+    """The actor an expression in a rule names."""
+    ident = ctx.evaluate(source, frame, PARAM_TYPES["actor"])
+    assert isinstance(ident, str)
+    return ident
+
+
+def _combatant(ctx: LiveContext, ident: str) -> CombatantState:
+    """Someone in the encounter being played."""
+    assert ctx.state.mode is not None
+    return ctx.state.mode.combatants[ident]
+
+
+def _name(ctx: LiveContext, ident: str) -> str:
+    """An actor's name, as a rule reads it."""
+    return str(ctx.field("actor", ident, "name"))
 
 
 def _set_field(ctx: LiveContext, path: str, source: Any, frame: Frame) -> None:
-    """A ruleset's ``set`` on a field of a combatant, which so far is its initiative."""
+    """A ruleset's ``set`` on a field of a combatant."""
     owner, _, name = path.partition(".")
-    ident = ctx.evaluate(owner, frame, PARAM_TYPES["actor"])
-    value = ctx.evaluate(source, frame, ACTOR_FIELDS[name].type) if isinstance(source, str) \
-        else source
-    assert ctx.state.mode is not None and isinstance(ident, str) and name == "initiative"
-    ctx.state.mode.combatants[ident].initiative = value
+    ident, value = _actor(ctx, owner, frame), _number(ctx, source, frame)
+    if name == "hp":
+        _set_hp(ctx, ident, value)
+        return
+    combatant = _combatant(ctx, ident)
+    if name in ("death_s", "death_f") and value > getattr(combatant, name):
+        kind = "death_save_made" if name == "death_s" else "death_save_failed"
+        report(ctx, kind, name=_name(ctx, ident), now=value)
+        tell(ctx, kind, name=_name(ctx, ident))
+    setattr(combatant, name, value)
+
+
+def _set_hp(ctx: LiveContext, ident: str, value: int) -> None:
+    """Set an actor's hit points where they are kept, and report what changed."""
+    old, most = ctx.field("actor", ident, "hp"), ctx.field("actor", ident, "hp_max")
+    assert isinstance(old, int) and isinstance(most, int)
+    if ident in ctx.state.party:
+        ctx.book.store.write_hp(ctx.state, value, ident)
+    else:
+        ctx.book.creatures.write_hp(ctx.state, ident, value)
+    if value == old:
+        return
+    name = _name(ctx, ident)
+    report(ctx, "creature_hp_gained" if value > old else "creature_hp_lost",
+           name=name, amount=abs(value - old), now=value)
+    if value > 0:  # at 0 the condition that follows says how it went
+        band = ctx.book.lang.pack.enum_words.get("hp_band", {}).get(hp_band(value, most), "")
+        tell(ctx, "healed" if value > old else "hurt", name=name, hp_band=band)
 
 
 def _set(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
@@ -175,10 +241,10 @@ def _set(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
         if flag.secret or flag.player_text:
             continue
         if name == TIME_FLAG and flag.type == "enum":
-            _report(ctx, "time_changed", value=value)
+            report(ctx, "time_changed", value=value)
         else:
             shown = ctx.book.actor_name(value) if flag.type == "actor" else value
-            _report(ctx, "flag_set", key=name, value=shown)
+            report(ctx, "flag_set", key=name, value=shown)
     return frame
 
 
@@ -197,7 +263,7 @@ def _grant(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     description = str(args.get("description", ""))
     actor = ctx.acting(args.get("target"))
     ctx.state.party[actor].inventory.append(InventoryItem(name=name, description=description))
-    _report(ctx, "item_gained", item=name)
+    report(ctx, "item_gained", item=name)
     return frame
 
 
@@ -206,30 +272,40 @@ def _hp(sign: int) -> Handler:
         args = (effect.damage if sign < 0 else effect.heal) or {}
         amount = sign * int(args["amount"])  # type: ignore[call-overload]
         target, creatures = args.get("target"), ctx.book.creatures
+        if amount > 0 and _bars_healing(ctx, target):
+            return frame
         if target in creatures.lasting:
             block = creatures.block(ctx.state, target)
             assert block is not None
             now = max(0, min(block.hp.fixed, creatures.hp(ctx.state, target) + amount))
             creatures.write_hp(ctx.state, target, now)
-            _report(ctx, "creature_hp_gained" if amount > 0 else "creature_hp_lost",
+            report(ctx, "creature_hp_gained" if amount > 0 else "creature_hp_lost",
                     name=creatures.name(ctx.state, target), amount=abs(amount), now=now)
             return frame
         actor = ctx.acting(target)
         character = ctx.state.party[actor]
         now = max(0, min(character.max_hp, character.hp + amount))
         ctx.book.store.write_hp(ctx.state, now, actor)
-        _report(ctx, "hp_gained" if amount > 0 else "hp_lost", amount=abs(amount), now=now)
+        report(ctx, "hp_gained" if amount > 0 else "hp_lost", amount=abs(amount), now=now)
         return frame
 
     return handle
 
 
+def _bars_healing(ctx: LiveContext, target: Any) -> bool:
+    """Whether whoever a ``heal`` names has a condition no healing helps, such as death."""
+    ident = target if target in ctx.book.creatures.lasting else ctx.acting(target)
+    conditions = ctx.book.ruleset.conditions
+    return any(conditions[one.id].bars_healing
+               for one in effective(ctx.book.ruleset, ctx.state, ident))
+
+
 def _crystallize(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     actor = ctx.acting((effect.crystallize or {}).get("target"))
     if ctx.state.party[actor].crystallize_stats(ctx.book.ruleset):
-        _report(ctx, "stats_crystallized")
+        report(ctx, "stats_crystallized")
     else:
-        _report(ctx, "stats_already_crystallized")
+        report(ctx, "stats_already_crystallized")
     return frame
 
 
@@ -261,6 +337,75 @@ def _call(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
         inner = inner.bind(Param(name, Decl(type=PARAM_TYPES[kind])), value)
     run(rule.do, ctx, inner)
     return frame
+
+
+def _apply(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    """Give an actor a condition; it is reported when the actor did not have it."""
+    args, fight = effect.apply, ctx.state.mode
+    assert args is not None and fight is not None
+    target = _actor(ctx, args.target, frame)
+    of = _actor(ctx, args.of, frame) if args.of is not None else target
+    acting = fight.order[fight.turn] if fight.order else None
+    new = HeldCondition(
+        id=args.condition, levels=args.levels, until=args.until,
+        of=of if args.until is not None else "",
+        skip=args.until == "turn_end" and of == acting,
+        source=_actor(ctx, args.source, frame) if args.source is not None else "",
+    )
+    if give(ctx.book.ruleset, ctx.book.creatures, ctx.state, target, new):
+        _condition(ctx, "condition_gained", target, args.condition)
+    levels = ctx.book.ruleset.conditions[args.condition].levels
+    if levels is not None and levels.at_max is not None and any(
+            one.id == args.condition and one.levels >= levels.max
+            for one in effective(ctx.book.ruleset, ctx.state, target)):
+        last = HeldCondition(id=levels.at_max)
+        if give(ctx.book.ruleset, ctx.book.creatures, ctx.state, target, last):
+            _condition(ctx, "condition_gained", target, levels.at_max)
+    return frame
+
+
+def _remove(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    args = effect.remove
+    assert args is not None
+    target = _actor(ctx, args.target, frame)
+    if take(ctx.book.ruleset, ctx.state, target, args.condition):
+        _condition(ctx, "condition_lost", target, args.condition)
+    return frame
+
+
+def _condition(ctx: LiveContext, kind: str, ident: str, condition: str) -> None:
+    """Report that someone got a condition or lost one, and tell the narrator."""
+    word = ctx.book.lang.pack.conditions[condition]
+    report(ctx, kind, name=_name(ctx, ident), condition=word)
+    tell(ctx, kind, name=_name(ctx, ident), condition=word)
+
+
+def conditions_over(ctx: LiveContext, over: Sequence[tuple[str, str]]) -> None:
+    """Report the conditions that ended by themselves (``galdr.rules.conditions.expire``)."""
+    for ident, condition in over:
+        _condition(ctx, "condition_lost", ident, condition)
+
+
+def _spend(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    assert effect.spend is not None
+    _change_budget(ctx, effect.spend, frame, -1)
+    return frame
+
+
+def _restore(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    assert effect.restore is not None
+    _change_budget(ctx, effect.restore, frame, 1)
+    return frame
+
+
+def _change_budget(ctx: LiveContext, args: SpendArgs | RestoreArgs, frame: Frame,
+                   sign: int) -> None:
+    """Spend a part of an actor's turn or give it back, between nothing and all of it."""
+    combatant = _combatant(ctx, _actor(ctx, args.target, frame))
+    most = ctx.book.ruleset.info.actor.budget[args.resource]
+    amount = most if args.amount is None else max(0, _number(ctx, args.amount, frame))
+    now = combatant.budget.get(args.resource, 0) + sign * amount
+    combatant.budget[args.resource] = max(0, min(most, now))
 
 
 def _save(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
@@ -307,14 +452,17 @@ def _for_each(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
 def _roll(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     args = effect.roll
     assert args is not None
-    dice = parse_dice(args.dice)
+    written = args.dice
+    if args.weapon is not None:
+        weapon = ctx.evaluate(args.weapon, frame, PARAM_TYPES["item"])
+        written = ctx.book.items[str(weapon)].damage
+    assert written is not None
+    dice = parse_dice(written)
+    if args.crit is not None and ctx.evaluate(args.crit, frame, BOOL):
+        dice = Dice(dice.count * 2, dice.sides, dice.keep, dice.kept * 2)
     total, _ = ctx.roll(dice, args.name)
-    if isinstance(args.plus, int):
-        total += args.plus
-    elif args.plus is not None:
-        plus = ctx.evaluate(args.plus, frame, INT)
-        assert isinstance(plus, int)
-        total += plus
+    if args.plus is not None:
+        total += _number(ctx, args.plus, frame)
     return frame.bind(args.name, {"total": total})
 
 
@@ -322,6 +470,12 @@ def _check(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     args = effect.check
     assert args is not None
     result = ctx.check(args, frame)
+    if args.name is not None:
+        _report_attack(ctx, args, result, frame)
+        return frame.bind((args.name, CHECK), {
+            "success": result.success, "crit": result.crit, "natural": result.face,
+            "total": result.total,
+        })
     outer = (ctx.odds_permille, ctx.band)
     ctx.odds_permille, ctx.band = result.odds_permille, result.band
     try:
@@ -330,6 +484,22 @@ def _check(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     finally:
         ctx.odds_permille, ctx.band = outer
     return frame
+
+
+def _report_attack(ctx: LiveContext, args: CheckArgs, result: CheckResult,
+                   frame: Frame) -> None:
+    """Report how an attack roll went; any other check is known by what it leads to."""
+    if ctx.book.ruleset.kind(args.use).versus != "ac":
+        return
+    assert args.by is not None and args.target is not None and args.weapon is not None
+    kind = "attack_missed" if not result.success else \
+        "attack_crit" if result.crit else "attack_hit"
+    weapon = ctx.evaluate(args.weapon, frame, PARAM_TYPES["item"])
+    slots = {"name": _name(ctx, _actor(ctx, args.by, frame)),
+             "target": _name(ctx, _actor(ctx, args.target, frame)),
+             "weapon": ctx.book.items[str(weapon)].name}
+    report(ctx, kind, **slots)
+    tell(ctx, kind, **slots)
 
 
 def _keep_line(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
@@ -344,9 +514,9 @@ def _keep_line(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     ctx.output.kept.append(args.text)
     key = args.text.removeprefix("flag.")
     if ctx.speaker is None:
-        _report(ctx, "line_kept_no_speaker", key=key)
+        report(ctx, "line_kept_no_speaker", key=key)
     else:
-        _report(ctx, "line_kept", key=key, speaker=ctx.book.actor_name(ctx.speaker))
+        report(ctx, "line_kept", key=key, speaker=ctx.book.actor_name(ctx.speaker))
     return frame
 
 
@@ -375,6 +545,8 @@ def _words(line: str) -> Iterator[tuple[int, int]]:
         yield start, len(line)
 
 
+# The effects only a ruleset's rules and an item's actions have.
+RULES_ONLY = ("call", "apply", "remove", "spend", "restore")
 # The effects that act on one actor, which their ``target`` names; ``speaker`` by default.
 ACTOR_EFFECTS = ("grant", "damage", "heal", "crystallize")
 
@@ -388,6 +560,10 @@ REGISTRY: dict[str, Handler] = {
     "goto": _goto,
     "start": _start,
     "call": _call,
+    "apply": _apply,
+    "remove": _remove,
+    "spend": _spend,
+    "restore": _restore,
     "save": _save,
     "line": _line,
     "if": _if,
@@ -443,8 +619,8 @@ def unplayable(effects: Sequence[Effect], ruleset: Ruleset, pcs: Collection[str]
         yield "start stands with another start or a goto on the same way, and only one can be taken"
     for effect in effects:
         name = effect_name(effect)
-        if name == "call":
-            yield "call runs a ruleset's rule, which only a mode can do yet"
+        if name in RULES_ONLY:
+            yield f"{name} stands in a ruleset's rules and in an item's actions, not in a scene"
             continue
         if name not in REGISTRY:
             yield f"the effect {name} cannot be played yet"

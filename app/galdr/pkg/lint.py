@@ -45,7 +45,18 @@ def lint(package: CompiledPackage) -> list[str]:
                 "that keeps it in the scene"
             )
     blocks, cast = package.statblocks or {}, package.cast.members
+    pcs = package.party.pcs if package.party is not None else {}
     for ident, encounter in (package.encounters or {}).items():
+        called: dict[str, str] = {actor: pc.name for actor, pc in pcs.items()}
+        for one in encounter.combatants:
+            name = cast[one.ref].name if one.ref in cast else one.name or blocks[one.ref].name
+            same = next((other for other, taken in called.items() if taken == name), None)
+            if same is not None:
+                warnings.append(
+                    f"encounter {ident}: {same} and {one.id or one.ref} are both called "
+                    f"'{name}', so a player cannot tell them apart; give one a name here"
+                )
+            called[one.id or one.ref] = name
         sides = {
             one.side or blocks[cast[one.ref].statblock if one.ref in cast else one.ref].side
             for one in encounter.combatants

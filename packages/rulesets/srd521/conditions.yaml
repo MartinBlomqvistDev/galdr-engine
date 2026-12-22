@@ -1,0 +1,60 @@
+schema: galdr/conditions@1
+# The SRD's conditions that something here reads. What they do to movement
+# comes with the zones, and what they do to the senses has nothing to read it.
+conditions:
+  prone:
+    modifiers:
+      - {rolls: [attack_roll], gives: disadvantage}
+      - {rolls: [attack_roll], gives: advantage, seen: against_self, range: melee}
+      - {rolls: [attack_roll], gives: disadvantage, seen: against_self, range: ranged}
+  grappled:
+    modifiers:
+      - {rolls: [attack_roll], gives: disadvantage, source: other}
+  restrained:
+    modifiers:
+      - {rolls: [attack_roll], gives: advantage, seen: against_self}
+      - {rolls: [attack_roll], gives: disadvantage}
+      - {rolls: [saving_throw], gives: disadvantage, abilities: [dexterity]}
+  poisoned:
+    modifiers:
+      - {rolls: [attack_roll, ability_check, contest, group_check], gives: disadvantage}
+  frightened:
+    modifiers:
+      - {rolls: [attack_roll, ability_check, contest, group_check], gives: disadvantage, source: standing}
+  # Takes no action; the derived value can_act reads it.
+  incapacitated: {}
+  stunned:
+    implies: [incapacitated]
+    modifiers:
+      - {rolls: [saving_throw], gives: failure, abilities: [strength, dexterity]}
+      - {rolls: [attack_roll], gives: advantage, seen: against_self}
+  unconscious:
+    implies: [incapacitated, prone]
+    modifiers:
+      - {rolls: [attack_roll], gives: advantage, seen: against_self}
+      - {rolls: [attack_roll], gives: crit, seen: against_self, range: melee}
+      - {rolls: [saving_throw], gives: failure, abilities: [strength, dexterity]}
+    ends_with: [dead]
+  blinded:
+    modifiers:
+      - {rolls: [attack_roll], gives: advantage, seen: against_self}
+      - {rolls: [attack_roll], gives: disadvantage}
+  exhaustion:
+    levels: {max: 6, d20_penalty: 2, at_max: dead}
+
+  # States of the rules that the SRD does not list as conditions.
+  dead:
+    lasting: true
+    bars_healing: true
+  # At 0 hit points and out of danger: no death saves until it is hurt again.
+  stable:
+    ends_with: [dead]
+  # A creature that has given up; it is out of the fight and cannot act.
+  surrendered:
+    ends_with: [dead]
+  # What the Dodge action gives, until the start of the actor's next turn.
+  dodging:
+    modifiers:
+      - {rolls: [attack_roll], gives: disadvantage, seen: against_self}
+      - {rolls: [saving_throw], gives: advantage, abilities: [dexterity]}
+    ends_with: [incapacitated, dead]

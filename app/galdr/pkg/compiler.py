@@ -59,6 +59,11 @@ else in the game has. A ``start`` effect names an encounter. A package without
 encounters compiles to the same content as before they existed, and so keeps
 its hash.
 
+A weapon in ``content/items.yaml`` names the ruleset's category, ability and
+damage type, and its dice are read. What a device can be used for is checked
+as the ruleset's own actions are. The items someone carries are in the file,
+and so are the damage types and proficiencies of a stat block in the ruleset.
+
 The other files under ``content/`` and ``rules.yaml`` come with later steps
 and stop the load until then. ``expression_sites`` lists every checked
 expression of a package with where it stands; the compiled package does not
@@ -83,6 +88,8 @@ from typing import Any, Literal
 
 from pydantic import Field, ValidationError
 
+from galdr.expr.dice_grammar import parse_dice
+from galdr.expr.lexer import ExprError
 from galdr.pkg.expressions import (
     Site,
     check_expressions,
@@ -95,6 +102,7 @@ from galdr.pkg.lang import (
     normalize_phrase,
     override_issues,
     ruleset_word_issues,
+    slot_issues,
     template_words,
     validate_lang_pack,
 )
@@ -116,12 +124,15 @@ from galdr.pkg.schemas import (
     EncounterFile,
     GameFile,
     IntentsFile,
+    Item,
+    ItemsFile,
     LangOverrideFile,
     LangPackFile,
     LinesFile,
     Locale,
     PartyFile,
     PlaythroughFile,
+    Proficiencies,
     ProofsFile,
     SceneFile,
     SceneRef,
@@ -157,6 +168,7 @@ _ROOT_FILES: dict[str, type[StrictModel]] = {
     "cast.yaml": CastFile,
     "voices.yaml": VoicesFile,
     "content/statblocks.yaml": StatBlocksFile,
+    "content/items.yaml": ItemsFile,
 }
 # The package's own checks, by path, each with where ``CheckFiles`` holds it.
 _CHECK_FILES: dict[str, tuple[str, type[StrictModel]]] = {
@@ -191,6 +203,9 @@ class CompiledPackage(StrictModel):
     statblocks: dict[str, StatBlock] | None = Field(
         default=None, description="The stat blocks by id; None for a game without any.",
     )
+    items: dict[str, Item] | None = Field(
+        default=None, description="The items by id; None for a game without any.",
+    )
     lang: dict[Locale, LangOverrideFile] = Field(default_factory=dict)
 
 
@@ -223,6 +238,11 @@ def content_hash(content: dict[str, Any]) -> str:
 
 def _dump(model: StrictModel) -> dict[str, Any]:
     return model.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+def _yaml(value: Any) -> str:
+    """A value as a package's file writes it."""
+    return str(value).lower() if isinstance(value, bool) else str(value)
 
 
 def _issue(doc: SourceDoc, path: DataPath, code: str, message: str, **extra: Any) -> PackageIssue:
@@ -296,6 +316,7 @@ class _Loaded:
         self.cast: CastFile | None = None
         self.voices: VoicesFile | None = None
         self.statblocks: StatBlocksFile | None = None
+        self.items: ItemsFile | None = None
         self.scenes: dict[str, tuple[str, SceneFile]] = {}
         self.encounters: dict[str, tuple[str, EncounterFile]] = {}
         self.lang: dict[str, tuple[str, LangOverrideFile]] = {}
@@ -443,10 +464,12 @@ class _Resolver:
             if option is None:
                 self._unknown(doc, ("ruleset", "options", name), f"the option of {use.use}",
                               name, set(declared))
-            elif value not in option.values:
+            elif not any(value is one or (isinstance(value, str) and value == one)
+                         for one in option.values):
                 self.issues.append(_issue(
                     doc, ("ruleset", "options", name), "err.invalid_ref",
-                    f"the option {name} is one of {', '.join(option.values)}, not {value}.",
+                    f"the option {name} is one of {', '.join(map(_yaml, option.values))}, "
+                    f"not {_yaml(value)}.",
                 ))
 
     def ruleset_words(self, doc: SourceDoc, override: LangOverrideFile | None) -> None:
@@ -486,8 +509,34 @@ class _Resolver:
         methods = {creation.id} if creation is not None else set()
         if party.creation not in methods:
             self._unknown(doc, ("creation",), "the creation method", party.creation, methods)
+        for role_id, role in party.roles.items():
+            self.proficiencies(doc, ("roles", role_id, "proficiencies"), role.proficiencies)
         for pc_id, pc in party.pcs.items():
             self.scores(doc, ("pcs", pc_id, "abilities"), pc.abilities)
+            self.carried(doc, ("pcs", pc_id, "items"), pc.items)
+
+    def proficiencies(self, doc: SourceDoc, path: DataPath, known: Proficiencies) -> None:
+        """Check that proficiencies name the ruleset's abilities, skills and weapon categories."""
+        ruleset = self.ruleset
+        if ruleset is None:
+            return
+        for key, what, names in (
+            ("saves", "the ability", ruleset.abilities), ("skills", "the skill", ruleset.skills),
+            ("weapons", "the weapon category", ruleset.info.weapon_categories),
+        ):
+            for index, name in enumerate(getattr(known, key)):
+                if name not in names:
+                    self._unknown(doc, (*path, key, index), what, name, set(names))
+
+    def carried(self, doc: SourceDoc, path: DataPath, carried: list[str]) -> None:
+        """Check that what someone carries is among the game's items, each thing once."""
+        items = self.loaded.items.items if self.loaded.items is not None else {}
+        for index, item in enumerate(carried):
+            if item not in items:
+                self._unknown(doc, (*path, index), "the item", item, set(items))
+            elif item in carried[:index]:
+                self.issues.append(_issue(doc, (*path, index), "err.duplicate_id",
+                                          f"the item '{item}' is listed twice."))
 
     def scores(self, doc: SourceDoc, path: DataPath, abilities: dict[str, int]) -> None:
         """Check that ability scores name the ruleset's abilities and stay within its bounds."""
@@ -518,6 +567,10 @@ class _Resolver:
                           set(ruleset.checks.kinds))
             return
         kind = ruleset.kind(use)
+        if kind.ability != "named":
+            self.issues.append(_issue(doc, (*path, "use"), "err.not_playable", (
+                f"the ruleset's rules roll {use} in an encounter; a scene cannot.")))
+            return
         ability = check.get("ability")
         if ability is None:
             self.issues.append(_issue(doc, path, "err.invalid_ref", f"a {use} names an ability."))
@@ -542,6 +595,41 @@ class _Resolver:
         for key in outcomes:
             if key not in keys:
                 self._unknown(doc, (*outcomes_path, key), f"the outcome of a {use}", key, keys)
+
+    def items(self) -> dict[str, Item]:
+        """Check every item against the ruleset, and return the items by id."""
+        file, ruleset = self.loaded.items, self.ruleset
+        items = file.items if file is not None else {}
+        if ruleset is None or not items:
+            return items
+        doc = self.loaded.docs["content/items.yaml"]
+        for item_id, item in items.items():
+            if item_id in ruleset.actions:
+                self.issues.append(_issue(doc, (item_id,), "err.duplicate_id", (
+                    f"the item's id '{item_id}' is also an action of {ruleset.ref}; give it "
+                    "another.")))
+            for key, what, names in (
+                ("category", "the weapon category", ruleset.info.weapon_categories),
+                ("ability", "the ability", ruleset.abilities),
+                ("damage_type", "the damage type", ruleset.info.damage_types),
+            ):
+                name = getattr(item, key)
+                if name is not None and name not in names:
+                    self._unknown(doc, (item_id, key), what, name, set(names))
+            if item.damage is not None:
+                try:
+                    parse_dice(item.damage)
+                except ExprError as exc:
+                    self.issues.append(_issue(doc, (item_id, "damage"), exc.code, f"{exc}"))
+            for index, action in enumerate(item.actions):
+                here = (item_id, "actions", index)
+                for key, texts in (("label", [action.label]), ("examples", action.examples),
+                                   ("narration", [action.narration])):
+                    for text in texts:
+                        self.issues += [
+                            _issue(doc, (*here, key), "err.template", f"{message}.")
+                            for message in slot_issues(text, action.slots)]
+        return items
 
     def _unknown(
         self, doc: SourceDoc, path: DataPath, what: str, ref: str, known: set[str]
@@ -654,12 +742,26 @@ class _Resolver:
             )
 
     def stat_blocks(self) -> dict[str, StatBlock]:
-        """Check every stat block's scores, and return the blocks by id."""
+        """Check every stat block against the ruleset, and return the blocks by id."""
         file = self.loaded.statblocks
         blocks = file.blocks if file is not None else {}
+        items = self.loaded.items.items if self.loaded.items is not None else {}
         for block_id, block in blocks.items():
-            self.scores(self.loaded.docs["content/statblocks.yaml"], (block_id, "abilities"),
-                        block.abilities)
+            doc = self.loaded.docs["content/statblocks.yaml"]
+            self.scores(doc, (block_id, "abilities"), block.abilities)
+            self.proficiencies(doc, (block_id, "proficiencies"), block.proficiencies)
+            self.carried(doc, (block_id, "items"), block.items)
+            for index, item in enumerate(block.items):
+                if item in items and items[item].kind != "weapon":
+                    self.issues.append(_issue(doc, (block_id, "items", index), "err.not_playable", (
+                        f"a stat block carries weapons, and '{item}' is a {items[item].kind}; no "
+                        "creature can choose to use one yet.")))
+            types = self.ruleset.info.damage_types if self.ruleset is not None else []
+            for key in ("immune", "resist", "vulnerable"):
+                for index, kind in enumerate(getattr(block, key)):
+                    if self.ruleset is not None and kind not in types:
+                        self._unknown(doc, (block_id, key, index), "the damage type", kind,
+                                      set(types))
         return blocks
 
     def encounter(self, rel: str, encounter: EncounterFile,
@@ -761,7 +863,8 @@ class _Resolver:
         return check_files(
             loaded.checks, loaded.docs, decls, scenes, self.state, loaded.party,
             sorted(self.cast_ids), (self.game.players.min, self.game.players.max), self.ruleset,
-            encounters=bool(loaded.encounters),
+            {ident: one for ident, (_, one) in loaded.encounters.items()},
+            loaded.items.items if loaded.items is not None else {},
         )
 
     def run(self) -> dict[str, Any]:
@@ -855,7 +958,7 @@ class _Resolver:
                         f"the exit to '{room}' arrives in {target}, which is not in that room.",
                     ))
 
-        blocks = self.stat_blocks()
+        items, blocks = self.items(), self.stat_blocks()
         encounters = {
             ident: self.encounter(rel, encounter, blocks)
             for ident, (rel, encounter) in sorted(loaded.encounters.items())
@@ -935,7 +1038,7 @@ class _Resolver:
         self.sites, issues = check_expressions(
             docs, self.game, self.state, loaded.party, loaded.cast, loaded.scenes, loaded.reads,
             template_words(game_pack) if game_pack is not None else None, self.ruleset,
-            loaded.encounters,
+            loaded.encounters, items,
         )
         self.issues.extend(issues)
         self.issues.extend(self._check_files())
@@ -955,6 +1058,8 @@ class _Resolver:
             content["encounters"] = encounters
         if blocks:
             content["statblocks"] = {ident: _dump(block) for ident, block in blocks.items()}
+        if items:
+            content["items"] = {ident: _dump(item) for ident, item in items.items()}
         return content
 
 

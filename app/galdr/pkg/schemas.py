@@ -69,6 +69,9 @@ CounterRef = Annotated[str, StringConstraints(pattern=r"^counter\.[a-z][a-z0-9_]
 FlagRef = Annotated[str, StringConstraints(pattern=r"^flag\.[a-z][a-z0-9_]*$")]
 # What ``set`` writes: a flag, a counter or, in a ruleset's rules, a field of an actor.
 SetRef = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")]
+# What a player can choose: an action's id, in an encounter with what it is aimed at after
+# it, as in ``attack/rapier/guard``.
+ChoiceId = Annotated[str, StringConstraints(pattern=SCENE_REF_PATTERN)]
 # The side a combatant is on; the player characters are always on ``party``.
 Side = Literal["party", "hostile"]
 LangKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$")]
@@ -141,6 +144,55 @@ class StartArgs(StrictModel):
     encounter: Id = Field(description="The encounter id, a file under `encounters/`.")
 
 
+class ApplyArgs(StrictModel):
+    """Give an actor a condition, in a ruleset's rule or an item's action."""
+
+    target: Expr = Field(description="Who gets it, an actor.")
+    condition: Id = Field(description="A condition from the ruleset's `conditions.yaml`.")
+    levels: int = Field(
+        default=1, ge=1, description="How many levels, for a condition that has them.",
+    )
+    until: Literal["turn_start", "turn_end"] | None = Field(default=None, description=(
+        "It ends by itself at the start or the end of the next turn of the actor in `of`; "
+        "without it, it stays until it is removed or the encounter ends."
+    ))
+    of: Expr | None = Field(
+        default=None, description="Whose turn `until` counts; `target` when left out.",
+    )
+    source: Expr | None = Field(default=None, description=(
+        "The actor it comes from, for a condition that asks who that is, such as the grappler."
+    ))
+
+    @model_validator(mode="after")
+    def _turn_of(self) -> ApplyArgs:
+        if self.of is not None and self.until is None:
+            raise ValueError("'of' belongs to 'until'")
+        return self
+
+
+class RemoveArgs(StrictModel):
+    """Take a condition from an actor; nothing happens when it does not have it."""
+
+    target: Expr = Field(description="Who loses it, an actor.")
+    condition: Id = Field(description="A condition from the ruleset's `conditions.yaml`.")
+
+
+class SpendArgs(StrictModel):
+    """Spend a part of an actor's turn; it never goes below nothing."""
+
+    target: Expr = Field(description="Whose, an actor.")
+    resource: Id = Field(description="One of the ruleset's `actor.budget`, such as `action`.")
+    amount: int | Expr = Field(default=1, description="How many.")
+
+
+class RestoreArgs(StrictModel):
+    """Give an actor back a part of its turn, never more than the ruleset's `actor.budget`."""
+
+    target: Expr = Field(description="Whose, an actor.")
+    resource: Id = Field(description="One of the ruleset's `actor.budget`, such as `action`.")
+    amount: int | Expr | None = Field(default=None, description="How many; all when left out.")
+
+
 class CallArgs(StrictModel):
     """Run a named rule from the ruleset or the game's `rules.yaml`."""
 
@@ -171,25 +223,65 @@ class ForEachArgs(StrictModel):
 
 
 class CheckArgs(StrictModel):
-    """A check inside a list of effects, with its own outcomes."""
+    """A check inside a list of effects, with its own outcomes.
+
+    In a ruleset's rule and in an item's action it names its result instead,
+    which the effects after it read.
+    """
 
     use: Id = Field(description="The check kind from the ruleset, such as `skill_check`.")
     ability: Id | None = Field(default=None, description="The ability rolled.")
     skill: Id | None = Field(default=None, description="The skill, when the ruleset has skills.")
     dc: int | None = Field(default=None, ge=1, description="The difficulty.")
-    outcomes: dict[Id, list[Effect]] = Field(
-        min_length=1, description="Effects per outcome tier or group (`success`, `failure`).",
+    outcomes: dict[Id, list[Effect]] = Field(default_factory=dict, description=(
+        "Effects per outcome tier or group (`success`, `failure`); needed in a scene and only "
+        "there."
+    ))
+    name: Id | None = Field(default=None, description=(
+        "In a rule: the name the result is known by, as in `name.success`, `name.crit`, "
+        "`name.natural` (the face kept) and `name.total`."
+    ))
+    by: Expr | None = Field(default=None, description="In a rule: the actor who rolls.")
+    target: Expr | None = Field(
+        default=None, description="In a rule: the actor an attack roll is made against.",
     )
+    weapon: Expr | None = Field(
+        default=None, description="In a rule: the weapon an attack roll is made with.",
+    )
+
+    @model_validator(mode="after")
+    def _one_form(self) -> CheckArgs:
+        named = [self.name, self.by, self.target, self.weapon]
+        if self.outcomes:
+            if any(part is not None for part in named):
+                raise ValueError("a check with outcomes has no name, by, target or weapon")
+        elif self.name is None and self.by is None:
+            raise ValueError("a check needs its outcomes")
+        elif self.name is None or self.by is None:
+            raise ValueError("a check in a rule needs both its name and by")
+        return self
 
 
 class RollArgs(StrictModel):
     """Roll dice and name the result for the effects that follow."""
 
     name: Id = Field(description="The name the result is known by, as in `name.total`.")
-    dice: Text = Field(description="A dice string such as `2d8`.")
+    dice: Text | None = Field(default=None, description="A dice string such as `2d8`.")
+    weapon: Expr | None = Field(
+        default=None, description="In a rule: roll this weapon's damage dice, in place of `dice`.",
+    )
     plus: int | Expr | None = Field(
         default=None, description="A modifier: a number or an expression.",
     )
+    crit: Expr | None = Field(default=None, description=(
+        "In a rule: while this holds, twice as many dice are rolled; `plus` is added once."
+    ))
+
+    @model_validator(mode="after")
+    def _one_kind_of_dice(self) -> RollArgs:
+        if (self.dice is None) == (self.weapon is None):
+            raise ValueError("a roll has dice or a weapon, one of them")
+        return self
 
 
 class Effect(StrictModel):
@@ -203,7 +295,7 @@ class Effect(StrictModel):
         min_length=1,
         description=(
             "Set declared flags or counters: `{flag.name: value}`. A ruleset's rule sets a "
-            "field of an actor it is given: `{who.initiative: value}`."
+            "field of an actor it is given: `{who.hp: value}`."
         ),
     )
     add: dict[CounterRef, int | Expr] | None = Field(
@@ -215,18 +307,24 @@ class Effect(StrictModel):
         "Give an item to `target`: `speaker` (the default) or a player character's id."
     ))
     take: dict[str, JsonValue] | None = Field(default=None, description="Take an item.")
-    apply: dict[str, JsonValue] | None = Field(default=None, description="Apply a condition.")
-    remove: dict[str, JsonValue] | None = Field(default=None, description="Remove a condition.")
+    apply: ApplyArgs | None = Field(
+        default=None, description="Give an actor a condition; in a rule or an item's action.",
+    )
+    remove: RemoveArgs | None = Field(
+        default=None, description="Take a condition away; in a rule or an item's action.",
+    )
     damage: dict[str, JsonValue] | None = Field(default=None, description=(
         "Deal damage to `target`: `speaker` (the default) or a player character's id."
     ))
     heal: dict[str, JsonValue] | None = Field(default=None, description=(
         "Restore hit points to `target`: `speaker` (the default) or a player character's id."
     ))
-    spend: dict[str, JsonValue] | None = Field(
-        default=None, description="Spend a charge or resource.",
+    spend: SpendArgs | None = Field(
+        default=None, description="Spend a part of a turn; in a rule or an item's action.",
     )
-    restore: dict[str, JsonValue] | None = Field(default=None, description="Restore a resource.")
+    restore: RestoreArgs | None = Field(
+        default=None, description="Give a part of a turn back; in a rule or an item's action.",
+    )
     roll: RollArgs | None = Field(default=None, description="Roll dice and name the result.")
     check: CheckArgs | None = Field(
         default=None, description="Make a check inside an effect, with its own outcomes.",
@@ -902,10 +1000,31 @@ class StatBlock(StrictModel):
     source: Text | None = Field(default=None, description="Where the numbers come from.")
     side: Side = Field(default="hostile", description="The side it takes in an encounter.")
     hp: StatBlockHp = Field(description="Its hit points.")
+    ac: int | None = Field(default=None, ge=0, description=(
+        "Its armour class; the ruleset's unarmoured one when left out."
+    ))
     initiative: StatBlockInitiative = Field(description="Its place in the turn order.")
     abilities: dict[Id, int] = Field(
         default_factory=dict,
         description="Its ability scores; one left out has the ruleset's default.",
+    )
+    proficiencies: Proficiencies = Field(
+        default_factory=Proficiencies, description="What it is proficient in.",
+    )
+    proficiency_bonus: int | None = Field(default=None, ge=0, description=(
+        "What it adds where it is proficient; the ruleset's bonus at level 1 when left out."
+    ))
+    immune: list[Id] = Field(
+        default_factory=list, description="Damage types that do nothing to it.",
+    )
+    resist: list[Id] = Field(
+        default_factory=list, description="Damage types that do half, rounded down.",
+    )
+    vulnerable: list[Id] = Field(
+        default_factory=list, description="Damage types that do double.",
+    )
+    items: list[Id] = Field(
+        default_factory=list, description="Its weapons, from `content/items.yaml`.",
     )
 
 
@@ -933,6 +1052,129 @@ class StatBlocksFile(StrictModel):
 
 
 # ---------------------------------------------------------------------------
+# content/items.yaml
+# ---------------------------------------------------------------------------
+
+
+class Slot(StrictModel):
+    """What an action is aimed at: the menu offers the action once for each that fits."""
+
+    from_: Expr = Field(alias="from", description=(
+        "A list of actors or items, such as `combatants` or `current.items`."
+    ))
+    where: Expr | None = Field(default=None, description=(
+        "Which of them fit; it reads the slot, and those before it, by name."
+    ))
+
+
+class ItemCharges(StrictModel):
+    """How many times a device can be used."""
+
+    max: int = Field(ge=1, description="The most charges it holds.")
+    start: int | None = Field(default=None, ge=0, description="What it starts with; `max` if none.")
+
+    @model_validator(mode="after")
+    def _within(self) -> ItemCharges:
+        if self.start is not None and self.start > self.max:
+            raise ValueError("start is at most max")
+        return self
+
+
+class ItemAction(StrictModel):
+    """Something a device can be used for in an encounter, by the one whose turn it is."""
+
+    id: Id = Field(description="The action's id, one of a kind in the item.")
+    label: Text = Field(description=(
+        "The menu's words. May name a slot, as in `Bind up {{ slot.target }}`."
+    ))
+    examples: list[Text] = Field(
+        min_length=1, description="Lines that mean the action; they may name a slot.",
+    )
+    narration: Text = Field(description=(
+        "What the action means, told to the narrator; it may name a slot."
+    ))
+    available_when: Expr | None = Field(
+        default=None, description="The action is offered while this holds.",
+    )
+    slots: dict[Id, Slot] = Field(default_factory=dict, description="What it is aimed at, by name.")
+    cost: dict[Id, Annotated[int, Field(ge=1)]] = Field(min_length=1, description=(
+        "What it costs: a part of the turn, such as `action`, and `charges` of the item. It is "
+        "offered only while there is enough."
+    ))
+    do: list[Effect] = Field(min_length=1, description=(
+        "The effects of a ruleset's rule; `call` runs one of the ruleset's rules. They read "
+        "`current`, who acts, and the slots by name."
+    ))
+
+
+class Item(StrictModel):
+    """A weapon or a device someone in the game can carry."""
+
+    name: Text = Field(description="The name, as spoken.")
+    spoken_aliases: list[Text] = Field(
+        default_factory=list, description="Other words a player may say.",
+    )
+    source: Text | None = Field(default=None, description="Where the numbers come from.")
+    kind: Literal["weapon", "device"] = Field(description="What it is.")
+    category: Id | None = Field(
+        default=None, description="A weapon's category, one of the ruleset's.",
+    )
+    ability: Id | None = Field(
+        default=None, description="The ability a weapon's attack and damage add.",
+    )
+    ranged: bool = Field(default=False, description="Whether a weapon is used at a distance.")
+    damage: Text | None = Field(default=None, description="A weapon's damage dice, such as `1d8`.")
+    damage_type: Id | None = Field(
+        default=None, description="A weapon's damage type, one of the ruleset's.",
+    )
+    charges: ItemCharges | None = Field(
+        default=None, description="A device's charges; without them it is never spent.",
+    )
+    actions: list[ItemAction] = Field(
+        default_factory=list, description="What a device can be used for in an encounter.",
+    )
+
+    @model_validator(mode="after")
+    def _of_its_kind(self) -> Item:
+        weapon = {name: getattr(self, name) for name in ("category", "ability", "damage",
+                                                         "damage_type")}
+        if self.kind == "weapon":
+            missing = [name for name, value in weapon.items() if value is None]
+            if missing:
+                raise ValueError(f"a weapon needs {', '.join(missing)}")
+            if self.charges is not None or self.actions:
+                raise ValueError("only a device has charges and actions")
+        elif self.ranged or any(value is not None for value in weapon.values()):
+            raise ValueError(f"only a weapon has {', '.join(weapon)} and ranged")
+        _unique([action.id for action in self.actions], "the action")
+        for action in self.actions:
+            if "charges" in action.cost and self.charges is None:
+                raise ValueError(f"the action {action.id} costs charges, and the item has none")
+        return self
+
+
+class ItemsFile(StrictModel):
+    """`content/items.yaml`: every key besides `schema` is an item's id."""
+
+    model_config = ConfigDict(extra="allow", strict=True)
+
+    schema_: Literal["galdr/items@2"] = Field(alias="schema", description="Always `galdr/items@2`.")
+    __pydantic_extra__: dict[str, Item] = Field(init=False)
+
+    @model_validator(mode="after")
+    def _ids(self) -> ItemsFile:
+        for key in self.items:
+            if not _is_id(key):
+                raise ValueError(f"'{key}' is not a valid item id")
+        return self
+
+    @property
+    def items(self) -> dict[str, Item]:
+        """The items by id."""
+        return dict(self.__pydantic_extra__ or {})
+
+
+# ---------------------------------------------------------------------------
 # encounters/
 # ---------------------------------------------------------------------------
 
@@ -947,6 +1189,10 @@ class Combatant(StrictModel):
     ))
     id: Id | None = Field(default=None, description=(
         "The combatant's own id when the same stat block is in the encounter more than once."
+    ))
+    name: Text | None = Field(default=None, description=(
+        "What it is called in this encounter, as spoken; its stat block's name when left out. A "
+        "cast member keeps its own name."
     ))
     side: Side | None = Field(
         default=None, description="Its side in this encounter; its stat block's when left out.",
@@ -1391,6 +1637,9 @@ class PromptText(StrictModel):
     outcome: dict[Id, Text] = Field(
         description="The lines of the outcome the narrator is told, by key.",
     )
+    encounter: dict[Id, Text] = Field(
+        description="What the rules decided in an encounter, told to the narrator, without numbers.",
+    )
     tiers: dict[Id, Text] = Field(description="What each result tier asks the narrator for.")
     abilities: dict[Id, Text] = Field(
         description="Each ability's name as the outcome line writes it, by ability.",
@@ -1501,8 +1750,14 @@ class LangPackFile(StrictModel):
     )
     actions: dict[Id, RuleActionWords] = Field(
         default_factory=dict,
-        description="The words for each action of a ruleset's modes, by the action's id.",
+        description=(
+            "The words for each action of a ruleset's modes, by the action's id. They may name "
+            "the action's slots, as in `{{ slot.target }}`."
+        ),
     )
+    conditions: dict[Id, Text] = Field(default_factory=dict, description=(
+        "The word for each of a ruleset's conditions, by its id, as said of someone who has it."
+    ))
     weather: WeatherWords = Field(description="The weather in words.")
     guards: Guards = Field(description="The output guards' words.")
     effects: dict[Id, Text] = Field(description="How each state change is reported, by kind.")
@@ -1532,8 +1787,10 @@ class RulesetSource(StrictModel):
 class RulesetOption(StrictModel):
     """A choice a game makes in `game.yaml` under `ruleset.options`."""
 
-    values: list[Id] = Field(min_length=1, description="The values a game may choose.")
-    default: Id = Field(description="The value when the game chooses none.")
+    values: list[Id] | list[bool] = Field(
+        min_length=1, description="The values a game may choose: ids, or `true` and `false`.",
+    )
+    default: Id | bool = Field(description="The value when the game chooses none.")
     description: Text = Field(description="What the option changes.")
 
     @model_validator(mode="after")
@@ -1550,9 +1807,22 @@ class DerivedValue(StrictModel):
     expr: Expr = Field(description="The expression over `self`, such as `self.hp == 0`.")
 
 
+class Unarmoured(StrictModel):
+    """The armour class of someone whose file gives none."""
+
+    base: int = Field(ge=0, description="The number to begin from.")
+    ability: Id = Field(description="The ability whose modifier is added.")
+
+
 class ActorSpec(StrictModel):
     """What a ruleset adds to the actors of a mode."""
 
+    budget: dict[Id, Annotated[int, Field(ge=1)]] = Field(default_factory=dict, description=(
+        "What an actor has to spend on its turn, by name, such as one `action`."
+    ))
+    unarmoured: Unarmoured | None = Field(
+        default=None, description="The armour class of someone whose file gives none.",
+    )
     derived: dict[Id, DerivedValue] = Field(
         default_factory=dict, description="Values read like a field, such as `current.out`.",
     )
@@ -1570,6 +1840,10 @@ class RulesetFile(StrictModel):
         description="The work the rules come from. A ruleset with a source needs `ATTRIBUTION.md`.",
     )
     options: dict[Id, RulesetOption] = Field(default_factory=dict, description="Options by id.")
+    damage_types: list[Id] = Field(default_factory=list, description="The kinds of damage.")
+    weapon_categories: list[Id] = Field(
+        default_factory=list, description="The kinds of weapon someone can be proficient in.",
+    )
     actor: ActorSpec = Field(
         default_factory=ActorSpec, description="What the ruleset adds to the actors of a mode.",
     )
@@ -1660,16 +1934,39 @@ def _tier_table(tiers: list[Tier], name: str) -> None:
 class CheckKind(StrictModel):
     """A kind of check a game's `check.use` names."""
 
-    versus: Literal["dc", "opponent", "group"] = Field(
-        description="Against a difficulty, against an opponent's roll, or a group's rolls.",
-    )
+    versus: Literal["dc", "opponent", "group", "ac"] = Field(description=(
+        "Against a difficulty, against an opponent's roll, a group's rolls, or against the "
+        "target's armour class: an attack roll."
+    ))
     skill: Literal["none", "optional"] = Field(
         default="none", description="Whether a check of this kind may name a skill.",
     )
-    proficiency: Literal["skill", "save"] = Field(
-        default="skill",
-        description="What proficiency adds to: the check's skill, or the save in its ability.",
-    )
+    ability: Literal["named", "weapon", "none"] = Field(default="named", description=(
+        "The ability it adds: the one the check names, the weapon's, or none. Only a kind whose "
+        "ability is named can be used in a scene."
+    ))
+    proficiency: Literal["skill", "save", "weapon", "none"] = Field(default="skill", description=(
+        "What proficiency adds to: the check's skill, the save in its ability, the weapon's "
+        "category, or nothing."
+    ))
+    dc: int | None = Field(default=None, ge=1, description=(
+        "The one difficulty of every check of this kind; the check then names none."
+    ))
+    naturals: Literal["option", "always"] = Field(default="option", description=(
+        "Whether the die's highest and lowest face decide it always, or as the file's "
+        "`naturals` says."
+    ))
+
+    @model_validator(mode="after")
+    def _attack(self) -> CheckKind:
+        attack = (self.versus == "ac", self.ability == "weapon", self.proficiency == "weapon")
+        if any(attack) and not all(attack):
+            raise ValueError("versus ac, the weapon's ability and its proficiency go together")
+        if self.dc is not None and self.versus != "dc":
+            raise ValueError("only a kind against a difficulty has a dc of its own")
+        if self.ability == "none" and (self.skill != "none" or self.proficiency != "none"):
+            raise ValueError("a kind without an ability has no skill and no proficiency")
+        return self
 
 
 class Naturals(StrictModel):
@@ -1741,6 +2038,9 @@ class ChecksFile(StrictModel):
             for tier in (self.naturals.highest, self.naturals.lowest):
                 if tier is not None and tier not in [t.id for t in self.tiers]:
                     raise ValueError(f"naturals: {tier} is not one of the tiers")
+        for name, kind in self.kinds.items():
+            if kind.naturals == "always" and self.naturals is None:
+                raise ValueError(f"the naturals decide a {name}, and the file has none")
         limits = [band.min_permille for band in self.odds_bands]
         if limits != sorted(limits, reverse=True) or limits[-1] != 0:
             raise ValueError("odds_bands fall, highest first, down to a band at 0")
@@ -1770,7 +2070,7 @@ class RulesetCase(StrictModel):
     opponent: int | None = Field(default=None, description="A contest opponent's modifier.")
     advantage: bool = Field(default=False, description="With advantage.")
     disadvantage: bool = Field(default=False, description="With disadvantage.")
-    options: dict[Id, Id] = Field(default_factory=dict, description="Ruleset options.")
+    options: dict[Id, Id | bool] = Field(default_factory=dict, description="Ruleset options.")
     faces: list[int] = Field(min_length=1, description="The faces drawn, in order.")
     expect: RulesetCaseExpect = Field(description="What the check must give.")
 
@@ -1784,10 +2084,81 @@ class RulesetTestsFile(StrictModel):
     cases: list[RulesetCase] = Field(min_length=1, description="The cases.")
 
 
+class ConditionModifier(StrictModel):
+    """One thing a condition does to a roll."""
+
+    rolls: list[Id] = Field(min_length=1, description="The check kinds it changes.")
+    gives: Literal["advantage", "disadvantage", "failure", "crit"] = Field(description=(
+        "Advantage or disadvantage; a failure whatever the dice say; or that a hit is a "
+        "critical hit."
+    ))
+    seen: Literal["by_self", "against_self"] = Field(default="by_self", description=(
+        "Whose roll: the one who has the condition, or an attack roll against it."
+    ))
+    range: Literal["melee", "ranged"] | None = Field(
+        default=None, description="Only with a melee or a ranged weapon; both when left out.",
+    )
+    abilities: list[Id] = Field(
+        default_factory=list, description="Only a check with one of these; any when left out.",
+    )
+    source: Literal["other", "standing"] | None = Field(default=None, description=(
+        "`other`: not against the one the condition comes from. `standing`: only while that "
+        "one has hit points left."
+    ))
+
+
+class ConditionLevels(StrictModel):
+    """A condition that comes in levels, which add up."""
+
+    max: int = Field(ge=2, description="The highest level.")
+    d20_penalty: int = Field(
+        default=0, ge=0, description="Taken from every check the actor makes, per level.",
+    )
+    at_max: Id | None = Field(
+        default=None, description="The condition the highest level also gives.",
+    )
+
+
+class Condition(StrictModel):
+    """A state someone can be in, and what it does."""
+
+    implies: list[Id] = Field(
+        default_factory=list, description="The conditions that come with it, as long as it lasts.",
+    )
+    modifiers: list[ConditionModifier] = Field(
+        default_factory=list, description="What it does to rolls.",
+    )
+    ends_with: list[Id] = Field(
+        default_factory=list, description="The conditions that end it when they come.",
+    )
+    levels: ConditionLevels | None = Field(default=None, description="Its levels, if it has any.")
+    lasting: bool = Field(default=False, description=(
+        "Kept when the encounter ends; the others end with it."
+    ))
+    bars_healing: bool = Field(default=False, description=(
+        "A scene's `heal` gives nothing back to someone who has it."
+    ))
+
+    @model_validator(mode="after")
+    def _kept_by_name(self) -> Condition:
+        if self.lasting and self.levels is not None:
+            raise ValueError("a condition that lasts has no levels")
+        return self
+
+
+class ConditionsFile(StrictModel):
+    """`conditions.yaml`: the conditions the ruleset's rules give and take away."""
+
+    schema_: Literal["galdr/conditions@1"] = Field(
+        alias="schema", description="Always `galdr/conditions@1`.",
+    )
+    conditions: dict[Id, Condition] = Field(min_length=1, description="The conditions by id.")
+
+
 class RuleSpec(StrictModel):
     """A named rule, which a `call` effect runs."""
 
-    params: dict[Id, Literal["actor", "int", "bool"]] = Field(
+    params: dict[Id, Literal["actor", "item", "damage_type", "int", "bool"]] = Field(
         default_factory=dict, description="What the rule is given, by name.",
     )
     do: list[Effect] = Field(min_length=1, description="The rule's effects.")
@@ -1800,13 +2171,94 @@ class RulesFile(StrictModel):
     rules: dict[Id, RuleSpec] = Field(min_length=1, description="The rules by name.")
 
 
+class BenchActor(StrictModel):
+    """Someone in a rule's case."""
+
+    is_pc: bool = Field(description="A player character, or a creature with a stat block.")
+    hp: int = Field(ge=0, description="The hit points before the rule runs.")
+    hp_max: int = Field(ge=1, description="The most hit points.")
+    ac: int | None = Field(default=None, ge=0, description="The armour class.")
+    level: int = Field(default=1, ge=1, description="A player character's level.")
+    abilities: dict[Id, int] = Field(default_factory=dict, description="The ability scores.")
+    proficiencies: Proficiencies = Field(
+        default_factory=Proficiencies, description="What it is proficient in.",
+    )
+    items: list[Id] = Field(default_factory=list, description="Items from the file's `items`.")
+    immune: list[Id] = Field(default_factory=list, description="A creature's immunities.")
+    resist: list[Id] = Field(default_factory=list, description="A creature's resistances.")
+    vulnerable: list[Id] = Field(default_factory=list, description="A creature's vulnerabilities.")
+    conditions: list[Id] = Field(default_factory=list, description="The conditions it begins with.")
+    death_s: int = Field(default=0, ge=0, le=3, description="Death saves made.")
+    death_f: int = Field(default=0, ge=0, le=3, description="Death saves failed.")
+
+    @model_validator(mode="after")
+    def _of_its_kind(self) -> BenchActor:
+        if self.hp > self.hp_max:
+            raise ValueError("hp is at most hp_max")
+        if self.is_pc and (self.immune or self.resist or self.vulnerable):
+            raise ValueError("only a stat block has immune, resist and vulnerable")
+        if not self.is_pc and self.level != 1:
+            raise ValueError("a creature has no level; its stat block has a proficiency_bonus")
+        return self
+
+
+class RuleCase(StrictModel):
+    """One rule, run on made-up actors with fixed faces."""
+
+    name: Text = Field(description="What the case shows.")
+    rule: Id = Field(description="The rule that is run.")
+    options: dict[Id, Id | bool] = Field(default_factory=dict, description="Ruleset options.")
+    actors: dict[Id, BenchActor] = Field(min_length=1, description="Who is there, by name.")
+    with_: dict[Id, JsonValue] = Field(alias="with", description=(
+        "The rule's parameters; text is an expression, which reads the actors by name."
+    ))
+    faces: list[int] = Field(
+        default_factory=list, description="The faces drawn, in order; all of them are used.",
+    )
+    expect: dict[SetRef, bool | int | Id | list[Id]] = Field(min_length=1, description=(
+        "What is so afterwards: an actor's field, its `conditions` with those they imply, or a "
+        "named check's `success`, `crit`, `natural`, `total` or `tier`."
+    ))
+
+    @model_validator(mode="after")
+    def _one_level(self) -> RuleCase:
+        if len({actor.level for actor in self.actors.values() if actor.is_pc}) > 1:
+            raise ValueError("the player characters of a case are at one level, as a party is")
+        return self
+
+
+class RuleTestsFile(StrictModel):
+    """`tests/rules.yaml`: the ruleset's own cases for its rules."""
+
+    schema_: Literal["galdr/rule-tests@1"] = Field(
+        alias="schema", description="Always `galdr/rule-tests@1`.",
+    )
+    items: dict[Id, Item] = Field(default_factory=dict, description="The items the cases use.")
+    cases: list[RuleCase] = Field(min_length=1, description="The cases.")
+
+
 class RuleAction(StrictModel):
     """Something an actor can do on its turn in a mode; its words are in the language package."""
 
     available_when: Expr | None = Field(
         default=None, description="The action is offered while this holds.",
     )
+    expand: Literal["item_actions"] | None = Field(default=None, description=(
+        "`item_actions`: in its place the menu offers what the actor's devices can be used for."
+    ))
+    slots: dict[Id, Slot] = Field(default_factory=dict, description=(
+        "What it is aimed at, by name; the menu offers it once for each combination that fits."
+    ))
+    cost: dict[Id, Annotated[int, Field(ge=1)]] = Field(default_factory=dict, description=(
+        "What it costs of `actor.budget`; it is offered only while there is enough."
+    ))
     do: list[Effect] = Field(default_factory=list, description="The action's effects.")
+
+    @model_validator(mode="after")
+    def _only_expands(self) -> RuleAction:
+        if self.expand is not None and (self.slots or self.cost or self.do):
+            raise ValueError("an action that expands has no slots, cost or effects of its own")
+        return self
 
     @model_validator(mode="before")
     @classmethod
@@ -2078,11 +2530,13 @@ class ExpectedLine(StrictModel):
 class StepExpect(StrictModel):
     """What a step gives. A field left out is not checked."""
 
-    action: Id | None = Field(
+    action: ChoiceId | None = Field(
         default=None,
         description=(
-            "The action the line is read as, or `none`. When the engine asks something before "
-            "it runs the action, the step says so with `confirm_prompt` or `spoken`."
+            "The action the line is read as, or `none`. In an encounter it is the ruleset's or "
+            "the item's action with what it is aimed at, such as `attack/rapier/guard`. When "
+            "the engine asks something before it runs the action, the step says so with "
+            "`confirm_prompt` or `spoken`."
         ),
     )
     tier: Id | None = Field(
@@ -2173,6 +2627,7 @@ FILE_SCHEMAS: dict[str, type[StrictModel]] = {
     "scene": SceneFile,
     "encounter": EncounterFile,
     "statblocks": StatBlocksFile,
+    "items": ItemsFile,
     "proofs": ProofsFile,
     "lines": LinesFile,
     "intents": IntentsFile,
@@ -2183,8 +2638,10 @@ FILE_SCHEMAS: dict[str, type[StrictModel]] = {
     "abilities": AbilitiesFile,
     "checks": ChecksFile,
     "ruleset-tests": RulesetTestsFile,
+    "conditions": ConditionsFile,
     "actions": ActionsFile,
     "rules": RulesFile,
+    "rule-tests": RuleTestsFile,
     "mode": ModeFile,
 }
 
@@ -2197,6 +2654,7 @@ FILE_TITLES: dict[str, str] = {
     "scene": "`scenes/<evening>/<scene>.yaml`",
     "encounter": "`encounters/<id>.yaml`",
     "statblocks": "`content/statblocks.yaml`",
+    "items": "`content/items.yaml`",
     "proofs": "`proofs.yaml`",
     "lines": "`tests/lines.yaml`",
     "intents": "`tests/intents.yaml`",
@@ -2207,8 +2665,10 @@ FILE_TITLES: dict[str, str] = {
     "abilities": "`packages/rulesets/<id>/abilities.yaml`",
     "checks": "`packages/rulesets/<id>/checks.yaml`",
     "ruleset-tests": "`packages/rulesets/<id>/tests/checks.yaml`",
+    "conditions": "`packages/rulesets/<id>/conditions.yaml`",
     "actions": "`packages/rulesets/<id>/actions.yaml`",
     "rules": "`packages/rulesets/<id>/rules/<name>.yaml`",
+    "rule-tests": "`packages/rulesets/<id>/tests/rules.yaml`",
     "mode": "`packages/rulesets/<id>/modes/<mode>.yaml`",
 }
 

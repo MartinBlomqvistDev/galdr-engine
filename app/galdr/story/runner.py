@@ -10,7 +10,19 @@ player's turn before it.
 
 A state runs its ``do``, then waits (``await``), lets the actor act
 (``choose``) or passes the turn on (``advance``), then goes on by ``route`` or
-``next``. The order is made when the state ``start`` has run its effects:
+``next``.
+
+A menu is a list of the ruleset's actions, and what can be chosen from it are
+its ``Choice``s: an action once for each combination of what its slots go over,
+such as one attack for each weapon and each opponent, and in the place of an
+action that expands, what the actor's devices can be used for. Only what the
+actor can pay for is offered, and what is chosen is paid before its effects
+run. A choice's id names all of it, as in ``attack/rapier/guard``.
+
+Passing the turn on ends what lasted until the end of that turn, and then what
+lasted until the start of the next one's (``galdr.rules.conditions``).
+
+The order is made when the state ``start`` has run its effects:
 by ``key``, then each ``tiebreak``, then a draw between those still equal. With
 ``group_identical``, creatures on one side with the same stat block share a
 place in the order and act after one another.
@@ -27,25 +39,55 @@ encounter, and names the scene it leads to as a ``goto`` does.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from dataclasses import dataclass
 from itertools import groupby
 from operator import itemgetter
 
 from galdr.core.state import CombatantState, EncounterState, GameState
 from galdr.expr.dice_grammar import Dice
-from galdr.expr.evaluator import Value
+from galdr.expr.evaluator import Value, evaluate
 from galdr.expr.typecheck import INT
-from galdr.pkg.expressions import MODE, PARAM_TYPES, RULE, STATE
-from galdr.pkg.schemas import ModeFile, ModeState, TurnOrder
+from galdr.pkg.expressions import MODE, PARAM_TYPES, RULE, STATE, Param
+from galdr.pkg.schemas import ItemAction, ModeFile, ModeState, RuleAction, TurnOrder
+from galdr.rules.conditions import expire
 from galdr.rules.context import Frame, LiveContext, RuleBook
-from galdr.rules.effects import EffectError
+from galdr.rules.effects import EffectError, conditions_over, report
 from galdr.rules.modes import START
 
-__all__ = ["TIMEOUT", "TURN_ORDER", "act", "begin", "leave", "lost", "menu", "stand"]
+__all__ = ["CHARGES", "TIMEOUT", "TURN_ORDER", "Choice", "act", "begin", "leave", "lost", "menu",
+           "stand"]
+
+# What a device's action costs of the device, beside its cost of the turn.
+CHARGES = "charges"
 
 # The exit an encounter leaves by when its rounds are spent; every mode has it.
 TIMEOUT = "timeout"
 # The name of the draws between combatants whose place in the order is equal.
 TURN_ORDER = "turn_order"
+
+
+@dataclass(frozen=True)
+class Choice:
+    """One thing the actor whose turn it is can do.
+
+    Attributes:
+        id: The action, then what each of its slots holds, as in
+            ``attack/rapier/guard``; a device's begins with the device.
+        action: What the ruleset or the device says it does.
+        name: The action's own id, whose words the language package or the
+            device has.
+        item: The device; empty for one of the ruleset's actions.
+        slots: What each slot holds, by its name.
+        frame: The names its effects read.
+    """
+
+    id: str
+    action: RuleAction | ItemAction
+    name: str
+    item: str
+    slots: dict[str, str]
+    frame: Frame
 
 
 def begin(ctx: LiveContext, encounter_id: str) -> None:
@@ -79,13 +121,13 @@ def stand(ctx: LiveContext, encounter_id: str) -> None:
         id=encounter_id, combatants=_combatants(ctx.book, state, encounter_id))
 
 
-def menu(ctx: LiveContext) -> list[str]:
-    """The ids of the actions the player who is waited for can choose, in the menu's order."""
+def menu(ctx: LiveContext) -> list[Choice]:
+    """What the player who is waited for can choose, in the menu's order."""
     fight, state = _standing(ctx)
     waiting = state.await_
     if waiting is None:
         raise EffectError(f"the encounter {fight.id} waits for nobody in its state '{fight.at}'")
-    return _open(ctx, waiting.menu)
+    return list(_open(ctx, waiting.menu))
 
 
 def act(ctx: LiveContext, action_id: str) -> None:
@@ -93,15 +135,16 @@ def act(ctx: LiveContext, action_id: str) -> None:
 
     Args:
         ctx: The rules context of the turn.
-        action_id: The action, one that ``menu`` gives.
+        action_id: The id of a choice that ``menu`` gives.
 
     Raises:
         EffectError: The action is not on offer, or the mode breaks off.
     """
-    if action_id not in menu(ctx):
+    choice = next((one for one in menu(ctx) if one.id == action_id), None)
+    if choice is None:
         raise EffectError(f"the action {action_id} is not on offer in this encounter")
     _, state = _standing(ctx)
-    ctx.apply(ctx.book.ruleset.actions[action_id].do, Frame(MODE))
+    _take(ctx, choice)
     _play(ctx, _onward(ctx, state))
 
 
@@ -159,11 +202,73 @@ def _mode(ctx: LiveContext, fight: EncounterState) -> ModeFile:
     return ctx.book.ruleset.modes[ctx.book.encounter(fight.id).mode]
 
 
-def _open(ctx: LiveContext, name: str) -> list[str]:
-    """The actions of a menu that the one whose turn it is can take."""
+def _acting(ctx: LiveContext) -> str:
+    """The one whose turn it is."""
+    fight = ctx.state.mode
+    assert fight is not None
+    return fight.order[fight.turn]
+
+
+def _open(ctx: LiveContext, name: str) -> Iterator[Choice]:
+    """What the one whose turn it is can choose from a menu, in the menu's order."""
     ruleset = ctx.book.ruleset
-    return [action for action in ruleset.menus[name]
-            if ctx.holds(ruleset.actions[action].available_when, Frame(MODE))]
+    for action_id in ruleset.menus[name]:
+        action = ruleset.actions[action_id]
+        if action.expand is None:
+            yield from _choices(ctx, action, action_id)
+        elif ctx.holds(action.available_when, Frame(MODE)):
+            carried = ctx.field("actor", _acting(ctx), "items")
+            assert isinstance(carried, tuple)
+            for item in map(str, carried):
+                for one in ctx.book.items[item].actions:
+                    yield from _choices(ctx, one, one.id, item)
+
+
+def _choices(ctx: LiveContext, action: RuleAction | ItemAction, name: str,
+             item: str = "") -> Iterator[Choice]:
+    """An action once for each combination of what its slots go over, if it can be paid for."""
+    if not ctx.holds(action.available_when, Frame(MODE)) or any(
+            _left(ctx, part, item) < cost for part, cost in action.cost.items()):
+        return
+    ways: list[tuple[dict[str, str], Frame]] = [({}, Frame(MODE))]
+    for slot_name, slot in action.slots.items():
+        longer = []
+        for held, frame in ways:
+            checked = ctx.book.expression(slot.from_, frame, None)
+            over = evaluate(checked.tree, ctx, frame.names)
+            assert isinstance(over, tuple)
+            local = Param(slot_name, ctx.book.item_decl(checked))
+            for value in dict.fromkeys(map(str, over)):
+                bound = frame.bind(local, value)
+                if ctx.holds(slot.where, bound):
+                    longer.append(({**held, slot_name: value}, bound))
+        ways = longer
+    for held, frame in ways:
+        path = [item, name] if item else [name]
+        yield Choice("/".join([*path, *held.values()]), action, name, item, held, frame)
+
+
+def _left(ctx: LiveContext, part: str, item: str) -> int:
+    """What the one whose turn it is has left of a part of the turn, or of a device's charges."""
+    actor = _acting(ctx)
+    if item and part == CHARGES:
+        return ctx.charges(actor, item)
+    assert ctx.state.mode is not None
+    return ctx.state.mode.combatants[actor].budget.get(part, 0)
+
+
+def _take(ctx: LiveContext, choice: Choice) -> None:
+    """Pay for a choice and run its effects."""
+    actor = _acting(ctx)
+    assert ctx.state.mode is not None
+    for part, cost in choice.action.cost.items():
+        left = _left(ctx, part, choice.item) - cost
+        if choice.item and part == CHARGES:
+            ctx.state.party[actor].charges[choice.item] = left
+            report(ctx, "charge_spent", item=ctx.book.items[choice.item].name, now=left)
+        else:
+            ctx.state.mode.combatants[actor].budget[part] = left
+    ctx.apply(choice.action.do, choice.frame)
 
 
 def _play(ctx: LiveContext, name: str | None) -> None:
@@ -195,17 +300,27 @@ def _play(ctx: LiveContext, name: str | None) -> None:
             fight.at, fight.seat = name, seat
             return
         if state.choose is not None:
-            for action in _open(ctx, state.choose.menu)[:1]:
-                ctx.apply(ctx.book.ruleset.actions[action].do, Frame(MODE))
+            choice = next(_open(ctx, state.choose.menu), None)
+            if choice is not None:
+                _take(ctx, choice)
         if state.advance is not None:
             trail.clear()
-            fight.turn += 1
-            if fight.turn == len(fight.order):
-                fight.turn, fight.round = 0, fight.round + 1
+            _pass_on(ctx, fight)
         name = _onward(ctx, state)
         if name is not None and fight.round > encounter.max_rounds:
             leave(ctx, TIMEOUT)
             name = None
+
+
+def _pass_on(ctx: LiveContext, fight: EncounterState) -> None:
+    """Give the turn to the next in the order, and end what lasted until now."""
+    ruleset = ctx.book.ruleset
+    over = expire(ruleset, ctx.state, _acting(ctx), "turn_end")
+    fight.turn += 1
+    if fight.turn == len(fight.order):
+        fight.turn, fight.round = 0, fight.round + 1
+    over += expire(ruleset, ctx.state, _acting(ctx), "turn_start")
+    conditions_over(ctx, over)
 
 
 def _onward(ctx: LiveContext, state: ModeState) -> str | None:

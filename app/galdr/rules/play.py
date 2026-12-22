@@ -258,18 +258,28 @@ class PackageRules:
         if state.mode is not None:
             if ctx.speaker != state.mode.seat:
                 return []
-            return [self.mode_action(action) for action in runner.menu(ctx)]
+            return [self.mode_action(ctx, choice) for choice in runner.menu(ctx)]
         offered = {
             action.id for action in self.scene(node.id).actions
             if ctx.holds(action.available_when, Frame(ACTION))
         }
         return [action for action in node.actions if action.id in offered]
 
-    def mode_action(self, action_id: str) -> NodeAction:
-        """An action of the ruleset's modes, in the language package's words."""
-        words = self.book.lang.action(action_id)
-        return NodeAction(id=action_id, label=words.label, description=words.narration,
-                          examples=list(words.examples))
+    def mode_action(self, ctx: LiveContext, choice: runner.Choice) -> NodeAction:
+        """A choice in an encounter, in the language package's words or the device's own."""
+        lang, items = self.book.lang, self.book.items
+        words = lang.action(choice.name) if not choice.item else next(
+            one for one in items[choice.item].actions if one.id == choice.name)
+        slots = {
+            name: items[held].name if choice.frame.kind(name) == "item"
+            else ctx.field("actor", held, "name")
+            for name, held in choice.slots.items()
+        }
+        return NodeAction(
+            id=choice.id, label=lang.fill(words.label, slots),
+            description=lang.fill(words.narration, slots),
+            examples=[lang.fill(example, slots) for example in words.examples],
+        )
 
     def walk(self, state: GameState, node_id: str, line: str,
              offered: Collection[str] = ()) -> tuple[bool, str | None]:

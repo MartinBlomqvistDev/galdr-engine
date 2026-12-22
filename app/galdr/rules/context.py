@@ -18,22 +18,25 @@ talks to, or ``none``; decision 32), and ``check.odds_permille`` and ``check.ban
 outcomes: the chance the check had before its draw and the ruleset's band
 for it (decision 33). ``mode.active`` says whether an encounter is being
 played; what the encounter holds, such as ``current``, ``enemies`` and an
-actor's hit points, is read by the ruleset's rules and modes alone
-(``galdr.pkg.expressions``). A flag that nothing has set and a field of nobody, such
+actor's hit points, is read by the ruleset's rules and modes and an item's
+actions alone (``galdr.pkg.expressions``). A flag that nothing has set and a field of nobody, such
 as ``speaker.name`` before anyone has spoken, raise an ``ExprError`` with the
 code ``expr.unset``; ``holds`` treats it as a condition that does not hold, as
 format 1 does. ``memory.`` comes with the save files (step
 7.2) and raises until then, and so do the world functions other than
-``visited`` and, in a rule, ``mod``.
+``visited`` and, in a rule, ``mod`` and ``has``.
 
 Checks are resolved by ``galdr.rules.checks.resolve_check`` under the
-game's ruleset, with dice from the port ``game.yaml``'s ``dice`` names.
+game's ruleset, with dice from the port ``game.yaml``'s ``dice`` names. The
+proficiencies of whoever rolls and the conditions of everyone in the roll
+(``galdr.rules.conditions``) are added up here first.
 
 What a run of effects does that is not a state change is collected in
 ``TurnOutput``: the reported changes, the written lines to say, the guard
 events of a line whose player text broke a guard, the scene a ``goto``
 names, the encounter a ``start`` begins, the dice rolled for anything but a
-check, and the player text variables written.
+scene's check, the player text variables written, and what the rules decided in an
+encounter, in words the narrator is given.
 """
 
 from __future__ import annotations
@@ -61,17 +64,19 @@ from galdr.expr.typecheck import (
 from galdr.guardrails.filter import ContentFilter
 from galdr.pkg.expressions import (
     MODE,
+    PARAM_TYPES,
     RULE,
     Local,
     declarations,
     local_scope,
     mode_declarations,
 )
-from galdr.pkg.schemas import Check, CheckArgs
+from galdr.pkg.schemas import Check, CheckArgs, Item, Proficiencies
 from galdr.rules.actors import Creatures, target_actor
 from galdr.rules.checks import CheckResult, Roller, resolve_check
+from galdr.rules.conditions import RollSum, has, roll_sum
 from galdr.rules.rng import DiceMode, Rng, session_rng
-from galdr.rules.rulesets import load_ruleset
+from galdr.rules.rulesets import Ruleset, load_ruleset
 from galdr.rules.store import UNSET, WEIGHT_PREFIX, StateStore
 
 if TYPE_CHECKING:
@@ -114,10 +119,11 @@ class SpokenLine:
 
 @dataclass(frozen=True)
 class Rolled:
-    """Dice rolled for anything but a check.
+    """Dice rolled for anything but a scene's check.
 
     Attributes:
-        name: What they were for: a ``roll`` effect's name, or ``turn_order``.
+        name: What they were for: the name of a ``roll`` or of a check in a
+            rule, or ``turn_order``.
         sides: How many sides each die has.
         faces: The faces, in order.
     """
@@ -139,8 +145,10 @@ class TurnOutput:
         goto: The scene the last ``goto`` named, or the one an encounter's exit leads to; or None.
         start: The encounter a ``start`` named, which begins when the effects have run.
         left: The encounter that ended and the exit it left by, or None.
-        rolls: The dice rolled for anything but a check, in order.
+        rolls: The dice rolled for anything but a scene's check, in order.
         directions: Extra direction for the narrator.
+        facts: What the rules decided in an encounter, in the language
+            package's words and without numbers, for the narrator; in order.
         kept: The player text variables ``keep_line`` wrote, in order.
         checks: The checks made inside the effects.
         saved: A ``save`` ran: the turn reached a checkpoint.
@@ -154,6 +162,7 @@ class TurnOutput:
     left: tuple[str, str] | None = None
     rolls: list[Rolled] = field(default_factory=list)
     directions: list[str] = field(default_factory=list)
+    facts: list[str] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
     checks: list[CheckResult] = field(default_factory=list)
     saved: bool = False
@@ -177,6 +186,11 @@ class Frame:
         """The frame with one more bound name."""
         name = local if isinstance(local, str) else local[0]
         return Frame(self.place, (*self.locals_, local), {**self.names, name: value})
+
+    def kind(self, name: str) -> str:
+        """What a bound name holds the id of, such as ``actor`` or ``item``."""
+        return next(local[1].type.name for local in self.locals_
+                    if not isinstance(local, str) and local[0] == name)
 
 
 class RulesContext(Protocol):
@@ -213,6 +227,7 @@ class RuleBook:
     Args:
         compiled: The compiled package.
         lang: The language package the game is played in.
+        ruleset: The game's ruleset; the one ``game.yaml`` names when None.
 
     Attributes:
         dice: Gives the port a session's dice come from: ``session_rng``, the
@@ -220,16 +235,18 @@ class RuleBook:
             here, to force the faces; nothing a game is played with can.
     """
 
-    def __init__(self, compiled: CompiledPackage, lang: Lang) -> None:
+    def __init__(self, compiled: CompiledPackage, lang: Lang,
+                 ruleset: Ruleset | None = None) -> None:
         self.compiled = compiled
         self.lang = lang
-        self.ruleset = load_ruleset(compiled.game.ruleset.use)
+        self.ruleset = ruleset or load_ruleset(compiled.game.ruleset.use)
         self.store = StateStore(compiled.state, compiled.party, self.ruleset.abilities)
         self.options = dict(compiled.game.ruleset.options)
         self.decls = declarations(
             compiled.state, compiled.party, compiled.cast, list(compiled.scenes), {}, self.ruleset,
         )
-        self.mode_decls = mode_declarations(self.decls, self.ruleset)
+        self.items: Mapping[str, Item] = compiled.items or {}
+        self.mode_decls = mode_declarations(self.decls, self.ruleset, self.items)
         self.creatures = Creatures(compiled)
         self.words: TemplateWords = lang.words
         self.dice: Callable[[GameState, DiceMode], Rng] = session_rng
@@ -294,6 +311,14 @@ class RuleBook:
         """An encounter of the package."""
         return (self.compiled.encounters or {})[ident]
 
+    def proficiencies(self, pc_id: str) -> Proficiencies:
+        """What a player character is proficient in: its role's proficiencies."""
+        party = self.compiled.party
+        pc = party.pcs.get(pc_id) if party is not None else None
+        if party is None or pc is None or pc.role is None:
+            return Proficiencies()
+        return party.roles[pc.role].proficiencies
+
     def actor_name(self, ident: str | None) -> str:
         """A player character's name, or ``none``."""
         party = self.compiled.party
@@ -317,6 +342,7 @@ class LiveContext:
         odds_permille: The chance of the check whose outcomes run, in
             thousandths; None outside a check's outcomes.
         band: That check's odds band, by id; None outside its outcomes.
+        named: The latest result of each named check in a rule, by its name.
         current: The combatant ``current`` names while the turn order is
             made; otherwise the one whose turn it is.
         run: The effect interpreter; ``galdr.rules.effects.run``.
@@ -333,6 +359,7 @@ class LiveContext:
     odds_permille: int | None = None
     band: str | None = None
     current: str | None = None
+    named: dict[str, CheckResult] = field(default_factory=dict)
 
     @property
     def scene(self) -> SceneFile:
@@ -371,6 +398,8 @@ class LiveContext:
         if self.state.mode is not None and path in ("current", "combatants", "enemies",
                                                     "mode.round", "encounter.max_rounds"):
             return self._encounter_value(self.state.mode, path)
+        if path.startswith("ruleset."):
+            return self.book.ruleset.option(self.book.options, path.removeprefix("ruleset."))
         if path == "check.odds_permille" and self.odds_permille is not None:
             return self.odds_permille
         if path == "check.band" and self.band is not None:
@@ -378,7 +407,7 @@ class LiveContext:
         raise ExprError("expr.value", f"{path} cannot be read in play yet.")
 
     def field(self, kind: str, ident: str, name: str) -> Value:
-        """A field of an actor or a cast member; most of an actor's are read in a mode alone."""
+        """A field of an actor, a cast member or an item; most are read in a mode alone."""
         compiled = self.book.compiled
         if name == "name" and kind == "actor" and compiled.party and ident in compiled.party.pcs:
             return compiled.party.pcs[ident].name
@@ -386,6 +415,11 @@ class LiveContext:
             return compiled.cast.members[ident].name
         if kind == "actor":
             return self._actor_field(ident, name)
+        if kind == "item":
+            value = getattr(self.book.items[ident], name)
+            if value is None:
+                raise ExprError("expr.unset", f"{ident} has no {name}.")
+            return value
         raise ExprError("expr.value", f"the {kind} {ident} has no {name} in play yet.")
 
     def _encounter_value(self, fight: EncounterState, path: str) -> Value:
@@ -410,17 +444,61 @@ class LiveContext:
             return combatant.side
         if name == "initiative" and combatant is not None and combatant.initiative is not None:
             return combatant.initiative
+        if name in ("death_s", "death_f") and combatant is not None:
+            return combatant.death_s if name == "death_s" else combatant.death_f
+        if name == "budget" and combatant is not None:
+            return {part: combatant.budget.get(part, 0)
+                    for part in self.book.ruleset.info.actor.budget}
+        if name == "ac":
+            return self._armour_class(ident)
         if pc is not None:
-            known: dict[str, Value] = {"name": pc.name, "hp": pc.hp, "hp_max": pc.max_hp}
+            listed = self.book.compiled.party.pcs.get(ident) if self.book.compiled.party else None
+            known: dict[str, Value] = {
+                "name": pc.name, "hp": pc.hp, "hp_max": pc.max_hp,
+                "items": tuple(listed.items) if listed is not None else (),
+                "immune": (), "resist": (), "vulnerable": (),
+            }
         else:
             block = creatures.block(state, ident)
             known = {} if block is None else {
                 "name": creatures.name(state, ident), "hp": creatures.hp(state, ident),
                 "hp_max": block.hp.fixed, "init_fixed": block.initiative.fixed,
+                "items": tuple(block.items), "immune": tuple(block.immune),
+                "resist": tuple(block.resist), "vulnerable": tuple(block.vulnerable),
             }
         if name in known:
             return known[name]
         raise ExprError("expr.unset", f"{ident} has no {name}.")
+
+    def _armour_class(self, ident: str) -> int:
+        """An actor's armour class: its file's, else the ruleset's for someone without armour."""
+        party, block = self.book.compiled.party, self.book.creatures.block(self.state, ident)
+        own = block if block is not None else party.pcs.get(ident) if party is not None else None
+        if own is not None and own.ac is not None:
+            return own.ac
+        bare = self.book.ruleset.info.actor.unarmoured
+        if bare is None:
+            raise ExprError("expr.unset", f"{ident} has no ac.")
+        return bare.base + self.book.ruleset.modifier(self._scores(ident), bare.ability)
+
+    def _scores(self, ident: str) -> dict[str, int]:
+        """The ability scores of a player character or a creature."""
+        pc = self.state.party.get(ident)
+        if pc is not None:
+            return pc.stats
+        block = self.book.creatures.block(self.state, ident)
+        if block is None:
+            raise ExprError("expr.unset", f"{ident} has no ability scores.")
+        return block.abilities
+
+    def charges(self, ident: str, item: str) -> int:
+        """The charges left in a device a player character carries; 0 for one without any."""
+        spec = self.book.items[item].charges
+        pc = self.state.party.get(ident)
+        if spec is None or pc is None:
+            return 0
+        # A saved value may be over the most the item holds after an update.
+        return min(pc.charges.get(item, spec.max if spec.start is None else spec.start), spec.max)
 
     def call(self, func: str, args: tuple[Value, ...]) -> Value:
         """A function that reads the session; ``PLAYED`` (expressions.py) names those played."""
@@ -429,11 +507,10 @@ class LiveContext:
             return place is not None and place.visited
         if func == "mod" and len(args) == 2 and isinstance(args[0], str) \
                 and isinstance(args[1], str):
-            pc = self.state.party.get(args[0])
-            block = self.book.creatures.block(self.state, args[0])
-            if pc is not None or block is not None:
-                scores = pc.stats if pc is not None else block.abilities
-                return self.book.ruleset.modifier(scores, args[1])
+            return self.book.ruleset.modifier(self._scores(args[0]), args[1])
+        if func == "has" and len(args) == 2 and isinstance(args[0], str) \
+                and isinstance(args[1], str):
+            return has(self.book.ruleset, self.state, args[0], args[1])
         raise ExprError("expr.value", f"the function {func} cannot be played yet.")
 
     # Expressions
@@ -481,6 +558,8 @@ class LiveContext:
         Returns:
             The result, which ``output.checks`` also keeps.
         """
+        if isinstance(args, CheckArgs) and args.name is not None:
+            return self._named_check(args, frame)
         roller, terms = self.terms(args, frame)
         assert args.ability is not None
         result = resolve_check(self.book.ruleset, args.use, args.ability, [roller],
@@ -488,11 +567,74 @@ class LiveContext:
         self.output.checks.append(result)
         return result
 
-    def terms(self, args: CheckArgs | Check, frame: Frame) -> tuple[Roller, dict[str, Any]]:
-        """Who rolls a check and on what terms.
+    def _named_check(self, args: CheckArgs, frame: Frame) -> CheckResult:
+        """Resolve a check in a rule: ``by`` rolls, against a difficulty or a target's armour."""
+        book = self.book
+        kind = book.ruleset.kind(args.use)
+        assert args.name is not None and args.by is not None
+        by = self.evaluate(args.by, frame, PARAM_TYPES["actor"])
+        target = self.evaluate(args.target, frame, PARAM_TYPES["actor"]) \
+            if args.target is not None else None
+        held = self.evaluate(args.weapon, frame, PARAM_TYPES["item"]) \
+            if args.weapon is not None else None
+        assert isinstance(by, str) and not isinstance(target, int)
+        weapon = book.items[str(held)] if held is not None else None
+        ability = weapon.ability if weapon is not None else args.ability
+        aimed = str(target) if target is not None else None
+        roller, total = self.roller(by, args.use, ability, args.skill, aimed, weapon)
+        result = resolve_check(
+            book.ruleset, args.use, ability, [roller],
+            self.book.dice(self.state, book.compiled.game.dice), skill=args.skill,
+            dc=self._armour_class(aimed) if kind.versus == "ac" and aimed else args.dc,
+            advantage=total.advantage, disadvantage=total.disadvantage, crits=total.crits,
+            options=book.options,
+        )
+        self.output.checks.append(result)
+        self.output.rolls.append(Rolled(args.name, book.ruleset.checks.die, tuple(result.faces)))
+        self.named[args.name] = result
+        return result
 
-        The speaking player character's score in the ability rolls; ``advantage_when``
-        and ``disadvantage_when`` are read where the check stands.
+    def roller(self, ident: str, use: str, ability: str | None, skill: str | None = None,
+               target: str | None = None, weapon: Item | None = None) -> tuple[Roller, RollSum]:
+        """Who rolls a check: the score, the proficiency and what conditions do.
+
+        Args:
+            ident: The player character or creature.
+            use: The check kind.
+            ability: The ability it adds; None for a kind without one.
+            skill: The skill, if any.
+            target: Whom an attack roll is made against.
+            weapon: The weapon it is made with.
+
+        Returns:
+            The roller, and the conditions' advantage, disadvantage and critical hits.
+        """
+        book, state = self.book, self.state
+        block = None if ident in state.party else book.creatures.block(state, ident)
+        known = book.proficiencies(ident) if block is None else block.proficiencies
+        proficient = {
+            "skill": skill in known.skills, "save": ability in known.saves,
+            "weapon": weapon is not None and weapon.category in known.weapons, "none": False,
+        }[book.ruleset.kind(use).proficiency]
+        party = book.compiled.party
+        fight = state.mode.combatants if state.mode is not None else {}
+        total = roll_sum(
+            book.ruleset, state, ident, use, ability=ability, target=target,
+            ranged=weapon is not None and weapon.ranged,
+            standing={one for one in fight if self._actor_field(one, "hp")},
+        )
+        return Roller(
+            score=0 if ability is None else book.ruleset.score(self._scores(ident), ability),
+            proficient=proficient, level=party.level if party is not None else 1,
+            bonus=block.proficiency_bonus if block is not None else None,
+            penalty=total.penalty, fails=total.fails,
+        ), total
+
+    def terms(self, args: CheckArgs | Check, frame: Frame) -> tuple[Roller, dict[str, Any]]:
+        """Who rolls a scene's check and on what terms.
+
+        The speaking player character rolls; ``advantage_when`` and
+        ``disadvantage_when`` are read where the check stands.
 
         Args:
             args: The check, as an action or an effect writes it.
@@ -508,11 +650,10 @@ class LiveContext:
             and self.holds(args.advantage_when, frame)
         disadvantage = isinstance(args, Check) and args.disadvantage_when is not None \
             and self.holds(args.disadvantage_when, frame)
-        roller = Roller(score=book.ruleset.score(self.state.party[self.acting()].stats,
-                                                 args.ability))
+        roller, total = self.roller(self.acting(), args.use, args.ability, args.skill)
         return roller, {
-            "skill": args.skill, "dc": args.dc, "advantage": advantage,
-            "disadvantage": disadvantage, "options": book.options,
+            "skill": args.skill, "dc": args.dc, "advantage": advantage or total.advantage,
+            "disadvantage": disadvantage or total.disadvantage, "options": book.options,
         }
 
     def acting(self, selector: Any = None) -> str:

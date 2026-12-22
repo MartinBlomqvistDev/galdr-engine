@@ -203,7 +203,7 @@ def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRec
         dice = resolution.dice
         draws = [
             JournalDraw(
-                face=face, ability=dice.ability, dc=dice.dc or 0,
+                face=face, ability=dice.ability or "", dc=dice.dc or 0,
                 modifier=dice.modifier, total=dice.total,
             )
             for face in dice.faces

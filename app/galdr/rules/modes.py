@@ -10,6 +10,8 @@ A mode is a small state machine that an encounter is played in
 - a state from which neither ``advance`` nor an exit can be reached, where the
   rounds would never pass and the encounter never time out;
 - an awaited menu in which a player could be left with nothing to choose;
+- a condition that names a check kind, an ability or a condition that does not
+  exist, and conditions that imply each other in a circle;
 - every expression and effect, with the names its place reads
   (``galdr.pkg.expressions.RuleWalker``).
 
@@ -26,16 +28,16 @@ from typing import TYPE_CHECKING
 from galdr.expr.lexer import ExprError
 from galdr.expr.typecheck import INT, Decl, Sink, check_derived, id_of
 from galdr.pkg.expressions import (
-    ACTOR_FIELDS,
     MODE,
     PARAM_TYPES,
     RULE,
     Param,
     RuleWalker,
+    actor_fields,
     rule_declarations,
 )
-from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc, suggest
-from galdr.pkg.schemas import ModeFile, nested
+from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc
+from galdr.pkg.schemas import ConditionModifier, ModeFile, RuleAction, nested
 
 if TYPE_CHECKING:
     from galdr.rules.rulesets import RuleFiles, Ruleset
@@ -64,16 +66,21 @@ class _Check:
     def __init__(self, ruleset: Ruleset, files: RuleFiles) -> None:
         self.ruleset = ruleset
         self.files = files
-        self.walker = RuleWalker(rule_declarations(ruleset), rules=ruleset.rules)
+        self.walker = RuleWalker(rule_declarations(ruleset), ruleset=ruleset)
 
     def run(self) -> list[PackageIssue]:
         try:
             check_derived(self.walker.decls)
         except ExprError as exc:
             self.issue(self.files.info, ("actor", "derived"), "err.expression", exc.message)
-        for name in sorted(set(self.walker.decls.derived.get("actor", ())) & set(ACTOR_FIELDS)):
+        actor, fields = self.ruleset.info.actor, actor_fields(self.ruleset)
+        for name in sorted(set(actor.derived) & set(fields)):
             self.issue(self.files.info, ("actor", "derived", name), "err.duplicate_id",
                        f"every actor already has {name}; give the derived value a name of its own.")
+        if actor.unarmoured is not None:
+            self.known(self.files.info, ("actor", "unarmoured", "ability"), "the ability",
+                       actor.unarmoured.ability, self.ruleset.abilities)
+        self.conditions()
         self.rules()
         self.actions()
         for doc, mode in self.files.modes:
@@ -86,12 +93,46 @@ class _Check:
     def known(self, doc: SourceDoc, path: DataPath, what: str, name: str,
               names: Iterable[str]) -> None:
         """Report a name that is none of those there are."""
-        listed = list(names)
-        if name not in listed:
-            self.walker.issues.append(PackageIssue(
-                code="err.unknown_ref", file=doc.file, line=doc.line_of(path),
-                message=f"{what} '{name}' does not exist.", suggestion=suggest(name, listed),
-            ))
+        self.walker.known(doc, path, what, name, list(names))
+
+    # -- conditions ---------------------------------------------------------
+
+    def conditions(self) -> None:
+        if self.files.conditions is None:
+            return
+        doc, file = self.files.conditions
+        for name, condition in file.conditions.items():
+            here = ("conditions", name)
+            for key in ("implies", "ends_with"):
+                for index, other in enumerate(getattr(condition, key)):
+                    self.known(doc, (*here, key, index), "the condition", other, file.conditions)
+            if condition.levels is not None and condition.levels.at_max is not None:
+                self.known(doc, (*here, "levels", "at_max"), "the condition",
+                           condition.levels.at_max, file.conditions)
+            circle = _circle(name, lambda one: [
+                other for other in file.conditions[one].implies if other in file.conditions])
+            if circle:
+                self.issue(doc, here, "err.cycle",
+                           f"the condition implies itself: {' -> '.join(circle)}.")
+            for index, modifier in enumerate(condition.modifiers):
+                self.modifier(doc, (*here, "modifiers", index), modifier)
+
+    def modifier(self, doc: SourceDoc, path: DataPath, modifier: ConditionModifier) -> None:
+        """What a condition does to rolls names what there is, and what something reads."""
+        checks = self.ruleset.checks
+        for index, use in enumerate(modifier.rolls):
+            self.known(doc, (*path, "rolls", index), "the check kind", use, checks.kinds)
+        for index, ability in enumerate(modifier.abilities):
+            self.known(doc, (*path, "abilities", index), "the ability", ability,
+                       self.ruleset.abilities)
+        attacks = all(checks.kinds[use].versus == "ac" for use in modifier.rolls
+                      if use in checks.kinds)
+        if not attacks and (modifier.seen == "against_self" or modifier.range is not None
+                            or modifier.source == "other" or modifier.gives == "crit"):
+            self.issue(doc, path, "err.invalid", (
+                "only an attack roll has someone it is made against, a range and a critical hit."))
+        if modifier.gives in ("advantage", "disadvantage") and not checks.advantage:
+            self.issue(doc, path, "err.invalid", "the ruleset has no advantage or disadvantage.")
 
     # -- rules and actions --------------------------------------------------
 
@@ -136,7 +177,9 @@ class _Check:
         for name, action in file.actions.items():
             here = ("actions", name)
             self.walker.condition(doc, (*here, "available_when"), action.available_when, MODE)
-            self.walker.effects(doc, action.do, (*here, "do"), MODE)
+            self.walker.cost(doc, (*here, "cost"), action.cost)
+            slots = self.walker.slots(doc, (*here, "slots"), action.slots)
+            self.walker.effects(doc, action.do, (*here, "do"), MODE, slots)
 
     # -- modes --------------------------------------------------------------
 
@@ -187,10 +230,10 @@ class _Check:
             self.ruleset.actions[action] for action in self.ruleset.menus.get(name, [])
             if action in self.ruleset.actions
         ]
-        if awaited and listed and all(action.available_when is not None for action in listed):
+        if awaited and listed and not any(_always(action) for action in listed):
             self.issue(doc, path, "err.dead_end", (
-                f"every action in {name} has an available_when; a player whose turn it is needs "
-                "one that is always there."
+                f"every action in {name} has an available_when, slots, a cost or expands; a "
+                "player whose turn it is needs one that is always there."
             ))
         if not awaited and len(listed) > 1:
             self.issue(doc, path, "err.not_playable",
@@ -224,6 +267,12 @@ class _Check:
                 self.issue(doc, ("states", name), "err.dead_end",
                            f"the state '{name}' goes round without reaching advance, so no "
                            "round passes and the encounter would never time out.")
+
+
+def _always(action: RuleAction) -> bool:
+    """Whether an action is on offer whatever has happened."""
+    return action.available_when is None and action.expand is None \
+        and not action.slots and not action.cost
 
 
 def _reached(start: str, onward: Callable[[str], Iterable[str]]) -> set[str]:

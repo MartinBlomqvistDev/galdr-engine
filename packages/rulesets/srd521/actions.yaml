@@ -1,8 +1,35 @@
 schema: galdr/actions@1
 # What an actor can do on its turn. The words for each action, which the menu,
 # the matcher and the narrator read, are under actions in the language package.
+# An action is offered once for each combination of its slots, and only while
+# the one whose turn it is can pay for it.
 menus:
-  combat_actions: [pass_turn]
+  combat_actions: [attack, subdue, use_item, dodge, pass_turn]
+  # Creatures pass until the tactics tables choose for them.
   npc_actions: [pass_turn]
 actions:
-  pass_turn: {}
+  attack:
+    slots:
+      weapon: {from: current.items, where: weapon.kind == 'weapon'}
+      target: {from: combatants, where: target.side != current.side and not target.out}
+    cost: {action: 1}
+    do:
+      - call: {rule: attack, with: {attacker: current, target: target, weapon: weapon, nonlethal: false}}
+  # The same attack, made to knock the target out instead of killing it.
+  subdue:
+    available_when: ruleset.nonlethal_melee
+    slots:
+      weapon: {from: current.items, where: weapon.kind == 'weapon' and not weapon.ranged}
+      target: {from: combatants, where: target.side != current.side and not target.out}
+    cost: {action: 1}
+    do:
+      - call: {rule: attack, with: {attacker: current, target: target, weapon: weapon, nonlethal: true}}
+  use_item:
+    expand: item_actions
+  dodge:
+    cost: {action: 1}
+    do:
+      - apply: {target: current, condition: dodging, until: turn_start}
+  pass_turn:
+    do:
+      - spend: {target: current, resource: action, amount: current.budget.action}

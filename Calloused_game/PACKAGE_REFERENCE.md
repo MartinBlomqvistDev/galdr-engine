@@ -174,6 +174,19 @@ The engine's turn rules for this game (decision 17).
 | `flag_start` | `default` or `legacy_unset` | `default` | `default`: each true-or-false and enum flag starts at its `default`. `legacy_unset`: they start unset, as format 1's flags did, so `flag.x` and `not flag.x` both fail until the flag is set; a migrated game keeps this until its dramatist approves the start values (decision 18). |
 | `hooks` | [Hooks] | see the model | Effects at fixed moments. |
 
+### ApplyArgs
+
+Give an actor a condition, in a ruleset's rule or an item's action.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `target` | text | required | Who gets it, an actor. |
+| `condition` | id | required | A condition from the ruleset's `conditions.yaml`. |
+| `levels` | whole number | `1` | How many levels, for a condition that has them. |
+| `until` | `turn_start` or `turn_end` | none | It ends by itself at the start or the end of the next turn of the actor in `of`; without it, it stays until it is removed or the encounter ends. |
+| `of` | text | none | Whose turn `until` counts; `target` when left out. |
+| `source` | text | none | The actor it comes from, for a condition that asks who that is, such as the grappler. |
+
 ### Band
 
 A written rendering of a counter for the narrator, used while `when` holds.
@@ -194,7 +207,7 @@ Run a named rule from the ruleset or the game's `rules.yaml`.
 
 ### CheckArgs
 
-A check inside a list of effects, with its own outcomes.
+A check inside a list of effects, with its own outcomes. In a ruleset's rule and in an item's action it names its result instead, which the effects after it read.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -202,7 +215,11 @@ A check inside a list of effects, with its own outcomes.
 | `ability` | id | none | The ability rolled. |
 | `skill` | id | none | The skill, when the ruleset has skills. |
 | `dc` | whole number | none | The difficulty. |
-| `outcomes` | map from id to list of [Effect] | required | Effects per outcome tier or group (`success`, `failure`). |
+| `outcomes` | map from id to list of [Effect] | empty | Effects per outcome tier or group (`success`, `failure`); needed in a scene and only there. |
+| `name` | id | none | In a rule: the name the result is known by, as in `name.success`, `name.crit`, `name.natural` (the face kept) and `name.total`. |
+| `by` | text | none | In a rule: the actor who rolls. |
+| `target` | text | none | In a rule: the actor an attack roll is made against. |
+| `weapon` | text | none | In a rule: the weapon an attack roll is made with. |
 
 ### Counter
 
@@ -241,16 +258,16 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `set` | map from key to true or false or whole number or text | none | Set declared flags or counters: `{flag.name: value}`. A ruleset's rule sets a field of an actor it is given: `{who.initiative: value}`. |
+| `set` | map from key to true or false or whole number or text | none | Set declared flags or counters: `{flag.name: value}`. A ruleset's rule sets a field of an actor it is given: `{who.hp: value}`. |
 | `add` | map from key to whole number or text | none | Add to declared counters: `{counter.name: amount}`. |
 | `grant` | map from key to any value | none | Give an item to `target`: `speaker` (the default) or a player character's id. |
 | `take` | map from key to any value | none | Take an item. |
-| `apply` | map from key to any value | none | Apply a condition. |
-| `remove` | map from key to any value | none | Remove a condition. |
+| `apply` | [ApplyArgs] | none | Give an actor a condition; in a rule or an item's action. |
+| `remove` | [RemoveArgs] | none | Take a condition away; in a rule or an item's action. |
 | `damage` | map from key to any value | none | Deal damage to `target`: `speaker` (the default) or a player character's id. |
 | `heal` | map from key to any value | none | Restore hit points to `target`: `speaker` (the default) or a player character's id. |
-| `spend` | map from key to any value | none | Spend a charge or resource. |
-| `restore` | map from key to any value | none | Restore a resource. |
+| `spend` | [SpendArgs] | none | Spend a part of a turn; in a rule or an item's action. |
+| `restore` | [RestoreArgs] | none | Give a part of a turn back; in a rule or an item's action. |
 | `roll` | [RollArgs] | none | Roll dice and name the result. |
 | `check` | [CheckArgs] | none | Make a check inside an effect, with its own outcomes. |
 | `if` | text | none | A condition; needs `then`. |
@@ -327,6 +344,25 @@ Written words for one cast member, spoken as written.
 | `text` | text | required | The words, spoken verbatim. May hold `{{ }}` templates. |
 | `fallback` | text | none | Written words said instead when `text` inserts player text and the rendered line breaks the safety floor or a forbidden topic; needed exactly then (decision 34). |
 
+### RemoveArgs
+
+Take a condition from an actor; nothing happens when it does not have it.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `target` | text | required | Who loses it, an actor. |
+| `condition` | id | required | A condition from the ruleset's `conditions.yaml`. |
+
+### RestoreArgs
+
+Give an actor back a part of its turn, never more than the ruleset's `actor.budget`.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `target` | text | required | Whose, an actor. |
+| `resource` | id | required | One of the ruleset's `actor.budget`, such as `action`. |
+| `amount` | whole number or text | none | How many; all when left out. |
+
 ### RollArgs
 
 Roll dice and name the result for the effects that follow.
@@ -334,8 +370,10 @@ Roll dice and name the result for the effects that follow.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `name` | id | required | The name the result is known by, as in `name.total`. |
-| `dice` | text | required | A dice string such as `2d8`. |
+| `dice` | text | none | A dice string such as `2d8`. |
+| `weapon` | text | none | In a rule: roll this weapon's damage dice, in place of `dice`. |
 | `plus` | whole number or text | none | A modifier: a number or an expression. |
+| `crit` | text | none | In a rule: while this holds, twice as many dice are rolled; `plus` is added once. |
 
 ### SaveArgs
 
@@ -345,6 +383,16 @@ Save the session in a named slot.
 | --- | --- | --- | --- |
 | `slot` | id | required | The save slot. |
 | `line` | text | none | Said by the voice loop after the save; without it the save is silent. |
+
+### SpendArgs
+
+Spend a part of an actor's turn; it never goes below nothing.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `target` | text | required | Whose, an actor. |
+| `resource` | id | required | One of the ruleset's `actor.budget`, such as `action`. |
+| `amount` | whole number or text | `1` | How many. |
 
 ### StartArgs
 
@@ -584,6 +632,7 @@ Someone in an encounter beside the player characters, who are always in it.
 | --- | --- | --- | --- |
 | `ref` | id | required | A cast member with a stat block, who brings its hit points and keeps them afterwards, or a stat block, for a creature that exists only during the encounter. A name that is both is the cast member. |
 | `id` | id | none | The combatant's own id when the same stat block is in the encounter more than once. |
+| `name` | text | none | What it is called in this encounter, as spoken; its stat block's name when left out. A cast member keeps its own name. |
 | `side` | `party` or `hostile` | none | Its side in this encounter; its stat block's when left out. |
 
 ### EncounterExit
@@ -617,8 +666,15 @@ What the rules know of a creature that no player plays.
 | `source` | text | none | Where the numbers come from. |
 | `side` | `party` or `hostile` | `hostile` | The side it takes in an encounter. |
 | `hp` | [StatBlockHp] | required | Its hit points. |
+| `ac` | whole number | none | Its armour class; the ruleset's unarmoured one when left out. |
 | `initiative` | [StatBlockInitiative] | required | Its place in the turn order. |
 | `abilities` | map from id to whole number | empty | Its ability scores; one left out has the ruleset's default. |
+| `proficiencies` | [Proficiencies] | see the model | What it is proficient in. |
+| `proficiency_bonus` | whole number | none | What it adds where it is proficient; the ruleset's bonus at level 1 when left out. |
+| `immune` | list of id | empty | Damage types that do nothing to it. |
+| `resist` | list of id | empty | Damage types that do half, rounded down. |
+| `vulnerable` | list of id | empty | Damage types that do double. |
+| `items` | list of id | empty | Its weapons, from `content/items.yaml`. |
 
 ### StatBlockHp
 
@@ -635,6 +691,69 @@ A stat block's place in the turn order.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `fixed` | whole number | required | The initiative score; a creature with a stat block never rolls. |
+
+## `content/items.yaml`
+
+### ItemsFile
+
+`content/items.yaml`: every key besides `schema` is an item's id.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/items@2` | required | Always `galdr/items@2`. |
+
+Every other key is an id with a value of type [Item].
+
+### Item
+
+A weapon or a device someone in the game can carry.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` | text | required | The name, as spoken. |
+| `spoken_aliases` | list of text | empty | Other words a player may say. |
+| `source` | text | none | Where the numbers come from. |
+| `kind` | `weapon` or `device` | required | What it is. |
+| `category` | id | none | A weapon's category, one of the ruleset's. |
+| `ability` | id | none | The ability a weapon's attack and damage add. |
+| `ranged` | true or false | false | Whether a weapon is used at a distance. |
+| `damage` | text | none | A weapon's damage dice, such as `1d8`. |
+| `damage_type` | id | none | A weapon's damage type, one of the ruleset's. |
+| `charges` | [ItemCharges] | none | A device's charges; without them it is never spent. |
+| `actions` | list of [ItemAction] | empty | What a device can be used for in an encounter. |
+
+### ItemAction
+
+Something a device can be used for in an encounter, by the one whose turn it is.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | id | required | The action's id, one of a kind in the item. |
+| `label` | text | required | The menu's words. May name a slot, as in `Bind up {{ slot.target }}`. |
+| `examples` | list of text | required | Lines that mean the action; they may name a slot. |
+| `narration` | text | required | What the action means, told to the narrator; it may name a slot. |
+| `available_when` | text | none | The action is offered while this holds. |
+| `slots` | map from id to [Slot] | empty | What it is aimed at, by name. |
+| `cost` | map from id to whole number | required | What it costs: a part of the turn, such as `action`, and `charges` of the item. It is offered only while there is enough. |
+| `do` | list of [Effect] | required | The effects of a ruleset's rule; `call` runs one of the ruleset's rules. They read `current`, who acts, and the slots by name. |
+
+### ItemCharges
+
+How many times a device can be used.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `max` | whole number | required | The most charges it holds. |
+| `start` | whole number | none | What it starts with; `max` if none. |
+
+### Slot
+
+What an action is aimed at: the menu offers the action once for each that fits.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `from` | text | required | A list of actors or items, such as `combatants` or `current.items`. |
+| `where` | text | none | Which of them fit; it reads the slot, and those before it, by name. |
 
 ## `proofs.yaml`
 
@@ -742,7 +861,7 @@ What a step gives. A field left out is not checked.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `action` | id | none | The action the line is read as, or `none`. When the engine asks something before it runs the action, the step says so with `confirm_prompt` or `spoken`. |
+| `action` | text | none | The action the line is read as, or `none`. In an encounter it is the ruleset's or the item's action with what it is aimed at, such as `attack/rapier/guard`. When the engine asks something before it runs the action, the step says so with `confirm_prompt` or `spoken`. |
 | `tier` | id | none | The tier of the first check of the step, whoever makes it. |
 | `confirm_prompt` | true or false | none | The engine reads the action back and waits for a yes. |
 | `scene` | text | none | The scene the group stands in after the step. |
@@ -793,7 +912,8 @@ What a step gives. A field left out is not checked.
 | `sentence_split` | [SentenceSplit] | required | The sentence splitter's abbreviations. |
 | `prompt` | [PromptText] | required | The narrator prompt's fixed text. |
 | `odds_bands` | map from id to text | required | The word for each odds band, by the band's id; the ruleset sets the bands' limits. |
-| `actions` | map from id to [RuleActionWords] | empty | The words for each action of a ruleset's modes, by the action's id. |
+| `actions` | map from id to [RuleActionWords] | empty | The words for each action of a ruleset's modes, by the action's id. They may name the action's slots, as in `{{ slot.target }}`. |
+| `conditions` | map from id to text | empty | The word for each of a ruleset's conditions, by its id, as said of someone who has it. |
 | `weather` | [WeatherWords] | required | The weather in words. |
 | `guards` | [Guards] | required | The output guards' words. |
 | `effects` | map from id to text | required | How each state change is reported, by kind. |
@@ -880,6 +1000,7 @@ The narrator prompt's fixed text in this language.
 | `outcome_actor` | text | required | Who acted, with `slot.actor`. |
 | `no_action` | text | required | Said in the outcome slot when nothing was resolved. |
 | `outcome` | map from id to text | required | The lines of the outcome the narrator is told, by key. |
+| `encounter` | map from id to text | required | What the rules decided in an encounter, told to the narrator, without numbers. |
 | `tiers` | map from id to text | required | What each result tier asks the narrator for. |
 | `abilities` | map from id to text | required | Each ability's name as the outcome line writes it, by ability. |
 | `geo` | map from id to text | required | The narrator's directions near a node's location, with `slot.distance`. |
@@ -943,6 +1064,8 @@ How the weather is put into words in this language.
 | `title` | text | required | The ruleset's name. |
 | `source` | [RulesetSource] | none | The work the rules come from. A ruleset with a source needs `ATTRIBUTION.md`. |
 | `options` | map from id to [RulesetOption] | empty | Options by id. |
+| `damage_types` | list of id | empty | The kinds of damage. |
+| `weapon_categories` | list of id | empty | The kinds of weapon someone can be proficient in. |
 | `actor` | [ActorSpec] | see the model | What the ruleset adds to the actors of a mode. |
 
 ### ActorSpec
@@ -951,6 +1074,8 @@ What a ruleset adds to the actors of a mode.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `budget` | map from id to whole number | empty | What an actor has to spend on its turn, by name, such as one `action`. |
+| `unarmoured` | [Unarmoured] | none | The armour class of someone whose file gives none. |
 | `derived` | map from id to [DerivedValue] | empty | Values read like a field, such as `current.out`. |
 
 ### DerivedValue
@@ -968,8 +1093,8 @@ A choice a game makes in `game.yaml` under `ruleset.options`.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `values` | list of id | required | The values a game may choose. |
-| `default` | id | required | The value when the game chooses none. |
+| `values` | list of id or list of true or false | required | The values a game may choose: ids, or `true` and `false`. |
+| `default` | id or true or false | required | The value when the game chooses none. |
 | `description` | text | required | What the option changes. |
 
 ### RulesetSource
@@ -983,6 +1108,15 @@ The work a ruleset's rules come from, and what its license asks for.
 | `url` | text | required | Where the source can be read. |
 | `attribution` | text | required | The attribution statement the license asks for. |
 | `changes` | list of text | empty | Where these rules differ from the source. |
+
+### Unarmoured
+
+The armour class of someone whose file gives none.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `base` | whole number | required | The number to begin from. |
+| `ability` | id | required | The ability whose modifier is added. |
 
 ## `packages/rulesets/<id>/abilities.yaml`
 
@@ -1054,9 +1188,12 @@ A kind of check a game's `check.use` names.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `versus` | `dc` or `opponent` or `group` | required | Against a difficulty, against an opponent's roll, or a group's rolls. |
+| `versus` | `dc` or `opponent` or `group` or `ac` | required | Against a difficulty, against an opponent's roll, a group's rolls, or against the target's armour class: an attack roll. |
 | `skill` | `none` or `optional` | `none` | Whether a check of this kind may name a skill. |
-| `proficiency` | `skill` or `save` | `skill` | What proficiency adds to: the check's skill, or the save in its ability. |
+| `ability` | `named` or `weapon` or `none` | `named` | The ability it adds: the one the check names, the weapon's, or none. Only a kind whose ability is named can be used in a scene. |
+| `proficiency` | `skill` or `save` or `weapon` or `none` | `skill` | What proficiency adds to: the check's skill, the save in its ability, the weapon's category, or nothing. |
+| `dc` | whole number | none | The one difficulty of every check of this kind; the check then names none. |
+| `naturals` | `option` or `always` | `option` | Whether the die's highest and lowest face decide it always, or as the file's `naturals` says. |
 
 ### DifficultyStep
 
@@ -1125,7 +1262,7 @@ A check with fixed faces.
 | `opponent` | whole number | none | A contest opponent's modifier. |
 | `advantage` | true or false | false | With advantage. |
 | `disadvantage` | true or false | false | With disadvantage. |
-| `options` | map from id to id | empty | Ruleset options. |
+| `options` | map from id to id or true or false | empty | Ruleset options. |
 | `faces` | list of whole number | required | The faces drawn, in order. |
 | `expect` | [RulesetCaseExpect] | required | What the check must give. |
 
@@ -1137,6 +1274,53 @@ What a case must give.
 | --- | --- | --- | --- |
 | `tier` | id | required | The tier. |
 | `total` | whole number | none | The total, for one roller. |
+
+## `packages/rulesets/<id>/conditions.yaml`
+
+### ConditionsFile
+
+`conditions.yaml`: the conditions the ruleset's rules give and take away.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/conditions@1` | required | Always `galdr/conditions@1`. |
+| `conditions` | map from id to [Condition] | required | The conditions by id. |
+
+### Condition
+
+A state someone can be in, and what it does.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `implies` | list of id | empty | The conditions that come with it, as long as it lasts. |
+| `modifiers` | list of [ConditionModifier] | empty | What it does to rolls. |
+| `ends_with` | list of id | empty | The conditions that end it when they come. |
+| `levels` | [ConditionLevels] | none | Its levels, if it has any. |
+| `lasting` | true or false | false | Kept when the encounter ends; the others end with it. |
+| `bars_healing` | true or false | false | A scene's `heal` gives nothing back to someone who has it. |
+
+### ConditionLevels
+
+A condition that comes in levels, which add up.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `max` | whole number | required | The highest level. |
+| `d20_penalty` | whole number | `0` | Taken from every check the actor makes, per level. |
+| `at_max` | id | none | The condition the highest level also gives. |
+
+### ConditionModifier
+
+One thing a condition does to a roll.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `rolls` | list of id | required | The check kinds it changes. |
+| `gives` | `advantage` or `disadvantage` or `failure` or `crit` | required | Advantage or disadvantage; a failure whatever the dice say; or that a hit is a critical hit. |
+| `seen` | `by_self` or `against_self` | `by_self` | Whose roll: the one who has the condition, or an attack roll against it. |
+| `range` | `melee` or `ranged` | none | Only with a melee or a ranged weapon; both when left out. |
+| `abilities` | list of id | empty | Only a check with one of these; any when left out. |
+| `source` | `other` or `standing` | none | `other`: not against the one the condition comes from. `standing`: only while that one has hit points left. |
 
 ## `packages/rulesets/<id>/actions.yaml`
 
@@ -1157,6 +1341,9 @@ Something an actor can do on its turn in a mode; its words are in the language p
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `available_when` | text | none | The action is offered while this holds. |
+| `expand` | `item_actions` | none | `item_actions`: in its place the menu offers what the actor's devices can be used for. |
+| `slots` | map from id to [Slot] | empty | What it is aimed at, by name; the menu offers it once for each combination that fits. |
+| `cost` | map from id to whole number | empty | What it costs of `actor.budget`; it is offered only while there is enough. |
 | `do` | list of [Effect] | empty | The action's effects. |
 
 ## `packages/rulesets/<id>/rules/<name>.yaml`
@@ -1176,8 +1363,55 @@ A named rule, which a `call` effect runs.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `params` | map from id to `actor` or `int` or `bool` | empty | What the rule is given, by name. |
+| `params` | map from id to `actor` or `item` or `damage_type` or `int` or `bool` | empty | What the rule is given, by name. |
 | `do` | list of [Effect] | required | The rule's effects. |
+
+## `packages/rulesets/<id>/tests/rules.yaml`
+
+### RuleTestsFile
+
+`tests/rules.yaml`: the ruleset's own cases for its rules.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/rule-tests@1` | required | Always `galdr/rule-tests@1`. |
+| `items` | map from id to [Item] | empty | The items the cases use. |
+| `cases` | list of [RuleCase] | required | The cases. |
+
+### BenchActor
+
+Someone in a rule's case.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `is_pc` | true or false | required | A player character, or a creature with a stat block. |
+| `hp` | whole number | required | The hit points before the rule runs. |
+| `hp_max` | whole number | required | The most hit points. |
+| `ac` | whole number | none | The armour class. |
+| `level` | whole number | `1` | A player character's level. |
+| `abilities` | map from id to whole number | empty | The ability scores. |
+| `proficiencies` | [Proficiencies] | see the model | What it is proficient in. |
+| `items` | list of id | empty | Items from the file's `items`. |
+| `immune` | list of id | empty | A creature's immunities. |
+| `resist` | list of id | empty | A creature's resistances. |
+| `vulnerable` | list of id | empty | A creature's vulnerabilities. |
+| `conditions` | list of id | empty | The conditions it begins with. |
+| `death_s` | whole number | `0` | Death saves made. |
+| `death_f` | whole number | `0` | Death saves failed. |
+
+### RuleCase
+
+One rule, run on made-up actors with fixed faces.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` | text | required | What the case shows. |
+| `rule` | id | required | The rule that is run. |
+| `options` | map from id to id or true or false | empty | Ruleset options. |
+| `actors` | map from id to [BenchActor] | required | Who is there, by name. |
+| `with` | map from id to any value | required | The rule's parameters; text is an expression, which reads the actors by name. |
+| `faces` | list of whole number | empty | The faces drawn, in order; all of them are used. |
+| `expect` | map from key to true or false or whole number or id or list of id | required | What is so afterwards: an actor's field, its `conditions` with those they imply, or a named check's `success`, `crit`, `natural`, `total` or `tier`. |
 
 ## `packages/rulesets/<id>/modes/<mode>.yaml`
 

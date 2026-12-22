@@ -1,0 +1,100 @@
+schema: galdr/rules@1
+rules:
+  # Damage in the SRD's order: immunity, then resistance, which halves and
+  # rounds down, then vulnerability, which doubles.
+  apply_damage:
+    params: {target: actor, amount: int, type: damage_type, crit: bool, nonlethal: bool}
+    do:
+      - call:
+          rule: take_damage
+          with:
+            target: target
+            amount: >-
+              if type in target.immune then 0 else
+              (if type in target.resist then amount // 2 else amount)
+              * (if type in target.vulnerable then 2 else 1)
+            crit: crit
+            nonlethal: nonlethal
+  take_damage:
+    params: {target: actor, amount: int, crit: bool, nonlethal: bool}
+    do:
+      - if: amount > 0 and not has(target, 'dead')
+        then:
+          - if: target.hp == 0
+            then:
+              - call: {rule: hurt_at_zero, with: {target: target, amount: amount, crit: crit}}
+            else:
+              - if: amount < target.hp
+                then:
+                  - set: {target.hp: target.hp - amount}
+                else:
+                  - call: {rule: drop_to_zero, with: {target: target, overflow: amount - target.hp, nonlethal: nonlethal}}
+  drop_to_zero:
+    params: {target: actor, overflow: int, nonlethal: bool}
+    do:
+      - set: {target.hp: 0}
+      - if: nonlethal and ruleset.nonlethal_melee
+        then:
+          - apply: {target: target, condition: unconscious}
+          - if: target.is_pc
+            then:
+              - apply: {target: target, condition: stable}
+        else:
+          - if: target.is_pc
+            then:
+              - if: ruleset.massive_damage and overflow >= target.hp_max
+                then:
+                  - apply: {target: target, condition: dead}
+                else:
+                  - set: {target.death_s: 0, target.death_f: 0}
+                  - apply: {target: target, condition: unconscious}
+                  - if: not ruleset.death_saves
+                    then:
+                      - apply: {target: target, condition: stable}
+            else:
+              - call: {rule: creature_at_zero, with: {who: target}}
+  # What becomes of a creature at 0 hit points is the game's choice.
+  creature_at_zero:
+    params: {who: actor}
+    do:
+      - if: ruleset.npc_death_at_zero == 'dies'
+        then:
+          - apply: {target: who, condition: dead}
+      - if: ruleset.npc_death_at_zero == 'unconscious'
+        then:
+          - apply: {target: who, condition: unconscious}
+      - if: ruleset.npc_death_at_zero == 'yields'
+        then:
+          - apply: {target: who, condition: surrendered}
+  # Damage to someone already at 0 hit points: a failed death save, two on a
+  # critical hit, and death at once when it is the hit point maximum or more.
+  hurt_at_zero:
+    params: {target: actor, amount: int, crit: bool}
+    do:
+      - if: target.is_pc
+        then:
+          - if: ruleset.massive_damage and amount >= target.hp_max
+            then:
+              - apply: {target: target, condition: dead}
+            else:
+              - if: ruleset.death_saves
+                then:
+                  - remove: {target: target, condition: stable}
+                  - set: {target.death_f: "min(3, target.death_f + (if crit then 2 else 1))"}
+                  - if: target.death_f == 3
+                    then:
+                      - apply: {target: target, condition: dead}
+        else:
+          - call: {rule: creature_at_zero, with: {who: target}}
+  # Hit points given back wake whoever is at 0; the dead stay dead.
+  restore_hp:
+    params: {target: actor, amount: int}
+    do:
+      - if: amount > 0 and not has(target, 'dead')
+        then:
+          - if: target.hp == 0
+            then:
+              - remove: {target: target, condition: unconscious}
+              - remove: {target: target, condition: stable}
+              - set: {target.death_s: 0, target.death_f: 0}
+          - set: {target.hp: "min(target.hp_max, target.hp + amount)"}

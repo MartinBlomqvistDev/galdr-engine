@@ -4,14 +4,16 @@ A ruleset lives in ``packages/rulesets/<id>/``: ``ruleset.yaml`` (identity,
 source and options), ``abilities.yaml``, ``checks.yaml`` and
 ``tests/checks.yaml``, cases with fixed faces that the test suite plays. One
 whose games have encounters also has ``modes/<mode>.yaml``, the modes they are
-played in, ``actions.yaml``, what an actor can do in them, and
-``rules/<name>.yaml``, the rules they call; ``galdr.rules.modes`` checks those
-when the ruleset loads. A ruleset with a source needs ``ATTRIBUTION.md``
-beside it. The engine holds no ability, skill, tier or mode name of its own:
-every one comes from here.
+played in, ``actions.yaml``, what an actor can do in them, ``rules/<name>.yaml``,
+the rules they call, ``conditions.yaml``, the states those rules put someone
+in, and ``tests/rules.yaml``, cases for the rules; ``galdr.rules.modes`` checks
+them when the ruleset loads. A ruleset with a source needs ``ATTRIBUTION.md``
+beside it. The engine holds no ability, skill, tier, condition or mode name of
+its own: every one comes from here.
 
 ``galdr-classic`` is the engine's own rules since format 1, and every format 1
-scenario plays under it. ``srd521`` holds the checks of the SRD 5.2.1.
+scenario plays under it. ``srd521`` holds the checks and the combat of the SRD
+5.2.1, as far as the engine plays it.
 
 The documents that describe a ruleset's tiers and difficulty scale do not
 repeat them by hand: ``fill_ruleset_text`` writes them between the markers
@@ -34,12 +36,15 @@ from galdr.pkg.schemas import (
     ActionsFile,
     CheckKind,
     ChecksFile,
+    Condition,
+    ConditionsFile,
     ModeFile,
     RuleAction,
     RulesetFile,
     RulesetTestsFile,
     RulesFile,
     RuleSpec,
+    RuleTestsFile,
     StrictModel,
     Tier,
 )
@@ -59,12 +64,14 @@ class RuleFiles:
 
     Attributes:
         info: ``ruleset.yaml``, which holds the derived values.
+        conditions: ``conditions.yaml`` and its source, or None.
         actions: ``actions.yaml`` and its source, or None.
         rules: Each file under ``rules/`` and its source.
         modes: Each file under ``modes/`` and its source.
     """
 
     info: SourceDoc
+    conditions: tuple[SourceDoc, ConditionsFile] | None
     actions: tuple[SourceDoc, ActionsFile] | None
     rules: list[tuple[SourceDoc, RulesFile]]
     modes: list[tuple[SourceDoc, ModeFile]]
@@ -78,6 +85,7 @@ class Ruleset:
         abilities_file: ``abilities.yaml``.
         checks: ``checks.yaml``.
         folder: The package folder.
+        conditions: The conditions its rules give and take away, by id.
         actions: What an actor can do in a mode, by id.
         menus: The actions each menu offers.
         rules: The named rules.
@@ -90,6 +98,8 @@ class Ruleset:
         self.abilities_file = abilities
         self.checks = checks
         self.folder = folder
+        self.conditions: Mapping[str, Condition] = (
+            files.conditions[1].conditions if files.conditions is not None else {})
         listed = files.actions[1] if files.actions is not None else None
         self.actions: Mapping[str, RuleAction] = listed.actions if listed is not None else {}
         self.menus: Mapping[str, list[str]] = listed.menus if listed is not None else {}
@@ -181,7 +191,7 @@ class Ruleset:
 
     # Options and checks
 
-    def option(self, options: dict[str, str], name: str) -> str:
+    def option(self, options: Mapping[str, str | bool], name: str) -> str | bool:
         """An option's value: the game's choice, else the default."""
         return options.get(name, self.info.options[name].default)
 
@@ -202,12 +212,12 @@ class Ruleset:
         """What a kind's outcomes may be keyed by: its tiers, then the groups."""
         return [t.id for t in self.tiers(kind)] + ["success", "failure"]
 
-    def naturals_apply(self, options: dict[str, str]) -> bool:
-        """Whether the highest and lowest face decide a check."""
+    def naturals_apply(self, options: Mapping[str, str | bool], kind: str) -> bool:
+        """Whether the highest and lowest face decide a check of a kind."""
         naturals = self.checks.naturals
         if naturals is None:
             return False
-        if naturals.option is None:
+        if naturals.option is None or self.kind(kind).naturals == "always":
             return True
         return self.option(options, naturals.option) == naturals.when
 
@@ -226,9 +236,10 @@ def _rule_files(info: SourceDoc, folder: Path, label: str) -> RuleFiles:
         doc = load_yaml_file(path, f"{label}/{path.relative_to(folder).as_posix()}")
         return doc, validate_doc(doc, model)
 
-    actions = folder / "actions.yaml"
+    actions, conditions = folder / "actions.yaml", folder / "conditions.yaml"
     return RuleFiles(
         info=info,
+        conditions=load(conditions, ConditionsFile) if conditions.is_file() else None,
         actions=load(actions, ActionsFile) if actions.is_file() else None,
         rules=[load(path, RulesFile) for path in sorted((folder / "rules").glob("*.yaml"))],
         modes=[load(path, ModeFile) for path in sorted((folder / "modes").glob("*.yaml"))],
@@ -296,6 +307,15 @@ def ruleset_cases(ruleset: Ruleset) -> RulesetTestsFile:
     path = ruleset.folder / "tests" / "checks.yaml"
     return validate_doc(load_yaml_file(path, f"rulesets/{ruleset.info.id}/tests/checks.yaml"),
                         RulesetTestsFile)
+
+
+def rule_cases(ruleset: Ruleset) -> RuleTestsFile | None:
+    """The ruleset's own cases for its rules; None for one without rules."""
+    path = ruleset.folder / "tests" / "rules.yaml"
+    if not path.is_file():
+        return None
+    return validate_doc(load_yaml_file(path, f"rulesets/{ruleset.info.id}/tests/rules.yaml"),
+                        RuleTestsFile)
 
 
 def _margins(tiers: list[Tier]) -> list[str]:

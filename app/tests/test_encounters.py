@@ -161,7 +161,7 @@ def test_an_encounter_where_everyone_passes_runs_out_and_leads_back_to_the_scene
     result = table.choose("anfall", seat="Ada")
     fight = table.state.mode
     assert fight is not None and (fight.id, fight.round, fight.order) == ("strid", 1, ORDER)
-    assert fight.seat == "ada" and _menu(result) == ["pass_turn"]
+    assert fight.seat == "ada" and _menu(result) == ["dodge", "pass_turn"]
     assert [(roll.name, roll.faces) for roll in result.rolls] == [("ini", [15]), ("ini", [3])]
 
     # Between Ada's turn and Bo's the creatures take theirs.
@@ -223,7 +223,7 @@ def test_a_trigger_can_begin_an_encounter_and_is_the_last_of_its_turn(tmp_path):
     table.choose("vanta", seat="Ada")
     assert table.state.variables["counter.klockan"] == 1
     result = table.choose("vanta", seat="Ada")
-    assert table.state.mode is not None and _menu(result) == ["pass_turn"]
+    assert table.state.mode is not None and _menu(result) == ["dodge", "pass_turn"]
     assert table.state.variables["counter.klockan"] == 1
 
 
@@ -323,7 +323,8 @@ def test_who_asks_out_of_turn_what_there_is_to_do_hears_no_empty_menu(tmp_path):
     table = _table(tmp_path)
     table.choose("anfall", seat="Ada")
     assert spoken(table.say("vad kan jag göra", seat="Bo"))[-1][1] == "Jag lyssnar."
-    assert spoken(table.say("vad kan jag göra", seat="Ada"))[-1][1] == "Ni kan: Avstå."
+    assert spoken(table.say("vad kan jag göra", seat="Ada"))[-1][1] == \
+        "Ni kan: Ducka och värja sig, Avstå."
 
 
 def test_a_question_asked_before_an_encounter_is_not_waiting_in_it_or_after_it(tmp_path):

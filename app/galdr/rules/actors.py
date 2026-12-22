@@ -9,8 +9,9 @@ has one player character, ``PARTY_OF_ONE``.
 
 A creature has a stat block from ``content/statblocks.yaml`` instead
 (``Creatures``). A cast member with one keeps its hit points for the whole
-save, in and between encounters (decision 41); any other creature exists
-only during its encounter. No creature is in the party (decision 40).
+save, in and between encounters (decision 41), and so the conditions that
+last; any other creature exists only during its encounter. No creature is in
+the party (decision 40).
 
 Every effect that acts on an actor names it with a target selector:
 ``speaker``, the player character who spoke, which is the default, or a
@@ -30,8 +31,8 @@ from galdr.rules.store import checked_hp
 if TYPE_CHECKING:
     from galdr.pkg.compiler import CompiledPackage
 
-__all__ = ["DEFAULT_HP", "PARTY_OF_ONE", "SPEAKER", "ActorError", "Creatures", "party_actors",
-           "target_actor"]
+__all__ = ["DEFAULT_HP", "PARTY_OF_ONE", "SPEAKER", "ActorError", "Creatures", "hp_band",
+           "party_actors", "target_actor"]
 
 # The hit points of a player character whose party.yaml gives none, as format 1's.
 DEFAULT_HP = 20
@@ -79,6 +80,10 @@ class Creatures:
 
     def __init__(self, compiled: CompiledPackage) -> None:
         self._cast = compiled.cast.members
+        self._named = {
+            encounter.id: {one.id or one.ref: one.name for one in encounter.combatants if one.name}
+            for encounter in (compiled.encounters or {}).values()
+        }
         self.blocks = compiled.statblocks or {}
         self.lasting = {
             ident: member.statblock for ident, member in self._cast.items()
@@ -93,11 +98,14 @@ class Creatures:
         return self.blocks[ref] if ref is not None else None
 
     def name(self, state: GameState, ident: str) -> str | None:
-        """A creature's name: a cast member's own, else its stat block's."""
+        """A creature's name: a cast member's own, else the encounter's for it, else its block's."""
         block = self.block(state, ident)
         if block is None:
             return None
-        return self._cast[ident].name if ident in self.lasting else block.name
+        if ident in self.lasting:
+            return self._cast[ident].name
+        assert state.mode is not None
+        return self._named.get(state.mode.id, {}).get(ident, block.name)
 
     def hp(self, state: GameState, ident: str) -> int:
         """A creature's hit points now; its stat block's when nothing has changed them."""
@@ -124,6 +132,15 @@ class Creatures:
         else:
             assert state.mode is not None
             state.mode.combatants[ident].hp = value
+
+
+def hp_band(hp: int, max_hp: int) -> str:
+    """How hurt someone is, as a value of the ``hp_band`` enum."""
+    if hp >= max_hp:
+        return "unhurt"
+    if hp * 2 >= max_hp:
+        return "hurt"
+    return "badly_hurt" if hp > 0 else "down"
 
 
 def target_actor(state: GameState, selector: str | None, speaker: str | None) -> str:

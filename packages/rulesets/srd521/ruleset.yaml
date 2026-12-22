@@ -16,13 +16,41 @@ source:
     - Equal Initiative is decided by Dexterity and then by a draw; the SRD lets the Game Master decide.
     - A check names its outcome tiers, pass and fail, a contest's win, tie and lose, and a group check's group_pass and group_fail, so that a game can give each tier its own effects.
     - The option naturals_on_checks set to crit_tiers makes a natural 20 pass and a natural 1 fail on every check; the SRD applies this to attack rolls only.
+    - A creature or a character knocked out instead of killed stays at 0 hit points; the SRD leaves it with 1.
+    - Whoever wakes is on their feet at once; the SRD leaves them prone.
+    - A player character who comes into an encounter with 0 hit points is unconscious and stable.
+    - A condition ends with the encounter it was given in, death excepted.
+    - The options death_saves, massive_damage, nonlethal_melee and npc_death_at_zero let a game change what happens at 0 hit points; their defaults follow the SRD but for the points above.
+    - Movement, distance, bonus actions and reactions are not part of this version.
 # The options this version reads. The rest of the options in the plan's
 # section 5.1 come with the rules that read them.
 options:
   naturals_on_checks:
     values: [none, crit_tiers]
     default: none
-    description: Whether a natural 20 and a natural 1 decide a check. The SRD says no.
+    description: Whether a natural 20 and a natural 1 decide a check that is no attack roll and no death save. The SRD says no.
+  death_saves:
+    values: [true, false]
+    default: true
+    description: Whether a player character at 0 hit points makes death saves. Without them it is unconscious and stable.
+  massive_damage:
+    values: [true, false]
+    default: true
+    description: Whether damage left over at 0 hit points kills a player character outright when it is at least its hit point maximum.
+  nonlethal_melee:
+    values: [true, false]
+    default: true
+    description: Whether a melee attack can be made to knock the target out instead of killing it.
+  npc_death_at_zero:
+    values: [dies, unconscious, yields]
+    default: dies
+    description: What happens to a creature that drops to 0 hit points. One that yields has surrendered and is out of the fight.
+damage_types: [acid, bludgeoning, cold, fire, force, lightning, necrotic, piercing, poison, psychic, radiant, slashing, thunder]
+weapon_categories: [simple, martial]
 actor:
+  # What a turn holds. Movement and reactions come with the zones.
+  budget: {action: 1}
+  unarmoured: {base: 10, ability: dexterity}
   derived:
-    out: {type: bool, expr: self.hp == 0}
+    out: {type: bool, expr: "self.hp == 0 or has(self, 'dead') or has(self, 'surrendered')"}
+    can_act: {type: bool, expr: "not self.out and not has(self, 'incapacitated')"}

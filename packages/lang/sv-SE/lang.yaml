@@ -130,6 +130,17 @@ prompt:
     arrival: |-
       [Ankomst]
       {{ slot.actor }} kommer hit. Beskriv platsen och bjud in till handling.
+  encounter:
+    heading: "Detta hände i striden, i ordning. Berätta det och lägg inte till någon träff, skada eller följd:"
+    attack_hit: "{{ slot.name }} träffar {{ slot.target }} med {{ slot.weapon }}."
+    attack_missed: "{{ slot.name }} anfaller {{ slot.target }} med {{ slot.weapon }} och missar."
+    attack_crit: "{{ slot.name }} får in en fullträff på {{ slot.target }} med {{ slot.weapon }}."
+    hurt: "{{ slot.name }} är nu {{ slot.hp_band }}."
+    healed: "{{ slot.name }} mår bättre och är nu {{ slot.hp_band }}."
+    condition_gained: "{{ slot.name }} är nu {{ slot.condition }}."
+    condition_lost: "{{ slot.name }} är inte längre {{ slot.condition }}."
+    death_save_made: "{{ slot.name }} kämpar för sitt liv och håller sig kvar."
+    death_save_failed: "{{ slot.name }} kämpar för sitt liv och blir sämre."
   tiers:
     spectacular: "Lysande framgång. Beskriv ett enastående resultat, bättre än någon vågat hoppas."
     solid: "Framgång. Beskriv ett kunnigt och säkert resultat."
@@ -176,10 +187,43 @@ odds_bands:
   almost_none: "Nästan inga"
 # Vad en spelare kan göra i ett regelpakets lägen, efter handlingens id.
 actions:
+  attack:
+    label: "Slå {{ slot.target }} med {{ slot.weapon }}"
+    examples: ["jag slår {{ slot.target }}", "jag anfaller {{ slot.target }} med {{ slot.weapon }}", "jag hugger mot {{ slot.target }}"]
+    narration: "Rollpersonen anfaller {{ slot.target }} med {{ slot.weapon }}."
+  subdue:
+    label: "Slå ner {{ slot.target }} med {{ slot.weapon }}, inte för att döda"
+    examples: ["jag slår ner {{ slot.target }} men inte för att döda", "jag vill slå {{ slot.target }} medvetslös"]
+    narration: "Rollpersonen anfaller {{ slot.target }} med {{ slot.weapon }} för att slå ner och inte för att döda."
+  # Byts i menyn mot det som rollpersonens prylar kan användas till.
+  use_item:
+    label: "Använd en pryl"
+    examples: [jag använder en pryl]
+    narration: "Rollpersonen använder något den har med sig."
+  dodge:
+    label: "Ducka och värja sig"
+    examples: [jag duckar, jag värjer mig, jag försvarar mig]
+    narration: "Rollpersonen ägnar turen åt att undvika slag."
   pass_turn:
     label: "Avstå"
     examples: [jag avstår, jag gör ingenting, jag avvaktar]
     narration: "Rollpersonen avvaktar och gör ingenting den här turen."
+# Ordet för varje tillstånd i ett regelpaket, efter dess id, så som det sägs om någon.
+conditions:
+  prone: "på marken"
+  grappled: "fasthållen"
+  restrained: "fastspänd"
+  poisoned: "förgiftad"
+  frightened: "rädd"
+  incapacitated: "oförmögen att handla"
+  stunned: "omtöcknad"
+  unconscious: "medvetslös"
+  blinded: "förblindad"
+  exhaustion: "utmattad"
+  dead: "död"
+  stable: "utom fara"
+  surrendered: "besegrad och ger upp"
+  dodging: "på sin vakt"
 # Vädret i ord: WMO-koder (https://open-meteo.com/en/docs) och vindgränser i m/s.
 weather:
   light_wind_ms: 5
@@ -213,6 +257,14 @@ effects:
   hp_lost: "Du förlorade {{ slot.amount }} HP (nu: {{ slot.now }})"
   creature_hp_gained: "{{ slot.name }} fick {{ slot.amount }} HP (nu: {{ slot.now }})"
   creature_hp_lost: "{{ slot.name }} förlorade {{ slot.amount }} HP (nu: {{ slot.now }})"
+  attack_hit: "{{ slot.name }} träffade {{ slot.target }} med {{ slot.weapon }}"
+  attack_missed: "{{ slot.name }} missade {{ slot.target }} med {{ slot.weapon }}"
+  attack_crit: "{{ slot.name }} fick in en fullträff på {{ slot.target }} med {{ slot.weapon }}"
+  condition_gained: "{{ slot.name }} är nu {{ slot.condition }}"
+  condition_lost: "{{ slot.name }} är inte längre {{ slot.condition }}"
+  death_save_made: "{{ slot.name }} klarade ett dödsslag (klarade: {{ slot.now }})"
+  death_save_failed: "{{ slot.name }} misslyckades med ett dödsslag (misslyckade: {{ slot.now }})"
+  charge_spent: "{{ slot.item }}: en användning mindre (kvar: {{ slot.now }})"
   counter_raised: "{{ slot.name }} höjdes till {{ slot.now }}"
   counter_lowered: "{{ slot.name }} sänktes till {{ slot.now }}"
   weather_changed: "Vädret ändrades till {{ slot.value }}"

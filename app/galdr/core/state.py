@@ -9,7 +9,7 @@ from __future__ import annotations
 import random
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
@@ -52,6 +52,10 @@ class Character(BaseModel):
     stat_accumulator: dict[str, float] = Field(default_factory=dict)
     # Set by crystallize_stats; a crystallized character keeps its scores.
     stats_crystallized: bool = False
+    # The ruleset's conditions that outlast an encounter, and the charges left
+    # in each device that has been used, by item id.
+    conditions: list[str] = Field(default_factory=list)
+    charges: dict[str, int] = Field(default_factory=dict)
 
     def crystallize_stats(self, ruleset: Ruleset | None = None) -> bool:
         """Fix the ability scores from the accumulated weights, once.
@@ -140,17 +144,37 @@ class NarrativeFlags(BaseModel):
 # An encounter being played
 # ---------------------------------------------------------------------------
 
+class HeldCondition(BaseModel):
+    """A condition someone has been given (``galdr.rules.conditions``)."""
+    id: str
+    levels: int = Field(default=1, ge=0)
+    # It ends by itself at the start or the end of a turn of the actor in
+    # ``of``; ``skip`` lets the turn it was given in pass first.
+    until: Literal["turn_start", "turn_end"] | None = None
+    of: str = ""
+    skip: bool = False
+    # The actor it comes from, when the ruleset asks who that is.
+    source: str = ""
+
+
 class CombatantState(BaseModel):
     """Someone in an encounter, as long as it lasts.
 
     The hit points of a player character and of a cast member are kept with
     them, since they last; only a creature that stands in the encounter alone
-    has its own here, and its stat block.
+    has its own here, and its stat block. So it is with the conditions that
+    outlast an encounter; every other one is here.
     """
     side: str
     initiative: int | None = None
     block: str | None = None
     hp: int | None = Field(default=None, ge=0)
+    conditions: list[HeldCondition] = Field(default_factory=list)
+    # Death saves made and failed.
+    death_s: int = Field(default=0, ge=0)
+    death_f: int = Field(default=0, ge=0)
+    # What is left to spend this turn, by the names of the ruleset's budget.
+    budget: dict[str, int] = Field(default_factory=dict)
 
 
 class EncounterState(BaseModel):
@@ -212,6 +236,7 @@ class GameState(BaseModel):
     # hit points anything has changed (decisions 40 and 41).
     mode: EncounterState | None = None
     cast_hp: dict[str, int] = Field(default_factory=dict)
+    cast_conditions: dict[str, list[str]] = Field(default_factory=dict)
     dialog_history: list[DialogEntry] = Field(default_factory=list)
 
     # GPS — only set when the player is physically on location
