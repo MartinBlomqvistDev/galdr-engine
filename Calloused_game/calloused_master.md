@@ -149,7 +149,7 @@ Three rises always come: the fall, the screen and the climb. The other rises can
 
 ### The Seven Scenes
 
-The tables give the check, what the choice leans towards (ability, playstyle) and what it leads to. Text in capitals and the line on the data card are fixed wording.
+The tables give the check, what the choice leans towards (ability, playstyle) and what it leads to. Text in capitals and the line on the data card are fixed wording. A player who stays long in scenes 2 to 6 hears one line that points onwards. In scene 6 Lo goes home after eight turns without an answer.
 
 **1. crater_investigation.** The crater floor, three days after the Eternal Breath stopped. The player and Lo are the first people ever to stand there. The Cleft is up on the rim, and people are out on the edge, watching. The player and Lo are close to the cliff, by the nearest of several vents. Lo has a spear.
 
@@ -268,9 +268,9 @@ Every way gets there.
 | --- | --- | --- | --- |
 | Ask what Lo heard | none | WIS, Listener | Lo tells about the sounds and the people on the edge. The scene goes on. |
 | Tie up Lo's hands | none | CON, Anchor | Pressure -1. It costs the lining of the coat, so the player is cold at night. It gives no trust. Lo's hands heal before act one. The scene goes on. |
-| Tell Lo about the sleepers | none | CHA, Anchor | Ends the scene. Lo can say the player's words back when The Cleft is gone. |
+| Tell Lo about the sleepers | none | CHA, Anchor | The player gets three more turns to tell or show Lo the rest, and then Lo wants to go home. Lo can say the player's words back when The Cleft is gone. |
 | Hold something back, or lie | CHA 12 | CHA, Flow | Success: Lo leaves it at that and the scene ends. Lo hears the truth from somebody else later. Failure: Lo asks again, and the player chooses once more without a new check. |
-| Say nothing | none | CON, Listener | Ends the scene. Lo decides that somebody keeps it clean, so there are people down there, and passes that on. |
+| Say nothing | none | CON, Listener | Lo decides that somebody keeps it clean, so there are people down there, and passes that on. The player gets one more turn, and then the scene ends. |
 
 Lo can ask to keep the disc, the card or the piece if the player shows it. Then Lo has the only proof.
 
@@ -282,7 +282,7 @@ Lo can ask to keep the disc, the card or the piece if the player shows it. Then 
 | --- | --- | --- | --- |
 | Warn them about the glass | none | WIS, Anchor | More people pack. Those who are left stay up on the rim and are cold. |
 | Show where it holds | INT 12, no check after walking on Lo's marks | INT, Flow | More people go down towards the glass, some of them the same night, by the right way or the wrong one. |
-| Tell them what is down there | CHA 12, no check with something to show or if Lo already knows | CHA, Anchor | Believed: more people wait, since somebody down there might be able to start the Breath again. The player's word for the sleepers is saved and becomes their name. Not believed: they think the player hit their head. |
+| Tell them what is down there | CHA 12, no check with something to show or if Lo already knows | CHA, Anchor | Believed: more people wait, since somebody down there might be able to start the Breath again. The player's word for the sleepers is saved and becomes their name, if it is four words at most. Otherwise a kid calls them the sleepers. Not believed: they think the player hit their head. |
 | Say it is only a hole | none | CHA, Flow | Nothing changes between the camps until they see the light. |
 | Let Lo answer | none | WIS, Listener | Those who trust Lo pack. Those who can't stand Lo stay. Lo is the one they hold responsible. |
 
