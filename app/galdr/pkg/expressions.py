@@ -243,9 +243,9 @@ CHARGES = "charges"
 NUMBERS = "numbers."
 # The effects a ruleset's rules, actions and modes can use, and an item's actions.
 RULE_EFFECTS = frozenset({"set", "if", "for_each", "roll", "call", "check", "apply", "remove",
-                          "spend", "restore", "place", "engage", "announce"})
+                          "spend", "restore", "place", "engage", "announce", "cue"})
 # Those of a rule a scene calls.
-_CALLED_BY_A_SCENE = frozenset({"set", "if", "for_each", "call", "announce"})
+_CALLED_BY_A_SCENE = frozenset({"set", "if", "for_each", "call", "announce", "cue"})
 # The effects of an encounter's clock and of its own actions.
 ENCOUNTER_EFFECTS = (RULE_EFFECTS - {"check"}) | {"add", "line", "exit"}
 # Those among them that reach out of the fight, into the game.

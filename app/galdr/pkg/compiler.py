@@ -819,6 +819,9 @@ class _Resolver:
                     self.issues.append(_issue(doc, (item_id, "damage"), exc.code, f"{exc}"))
             for index, action in enumerate(item.actions):
                 self.slot_words(doc, (item_id, "actions", index), action)
+                for effect in nested(action.do):
+                    if effect.cue is not None:
+                        self.cue(doc, (item_id, "actions", index, "do"), effect.cue.id)
         return items
 
     def _unknown(
@@ -852,6 +855,8 @@ class _Resolver:
                 effect["goto"] = self.scene_ref(doc, (*here, "goto"), effect["goto"], folder)
             if "line" in effect:
                 self.cast_ref(doc, (*here, "line", "cast"), effect["line"]["cast"])
+            if "cue" in effect:
+                self.cue(doc, (*here, "cue", "id"), effect["cue"]["id"])
             if "set" in effect:
                 for key, value in effect["set"].items():
                     self.variable(doc, (*here, "set", key), key, value)
@@ -881,6 +886,14 @@ class _Resolver:
                            (*here, "check", "outcomes"))
                 for tier, listed in outcomes.items():
                     self.effects(doc, listed, (*here, "check", "outcomes", tier), folder)
+
+    def cue(self, doc: SourceDoc, path: DataPath, cue: str) -> None:
+        """Check that the game has a sound it asks for itself."""
+        voices = self.loaded.voices
+        system = voices.system if voices is not None else None
+        cues = set((system.cues if system is not None else None) or ())
+        if cue not in cues:
+            self._unknown(doc, path, "the sound", cue, cues)
 
     def variable(self, doc: SourceDoc, path: DataPath, ref: str, value: Any) -> None:
         """Check that a ``set`` or ``add`` names a declared variable, and a literal's type.

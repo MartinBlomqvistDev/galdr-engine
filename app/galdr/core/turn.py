@@ -252,6 +252,17 @@ class GuardEvent(BaseModel):
     player_text: bool = False
 
 
+class Cue(BaseModel):
+    """A sound for the client to play among what is said.
+
+    Attributes:
+        id: The sound, by its name in the game's ``voices.yaml: system.cues``.
+        before: How many of the turn's segments are said before it.
+    """
+    id: str
+    before: int
+
+
 class WrittenLine(BaseModel):
     """A written line of a game package, said verbatim: a ``line`` effect's or the announcer's.
 
@@ -266,6 +277,7 @@ class WrittenLine(BaseModel):
         player_text: The line inserts a player's words.
         announced: The key of a line the announcer says; empty for others.
         last: Said when the turn has been told.
+        cue: A sound in the line's place, which then has no words; empty for a line.
     """
     node_id: str
     voice: VoiceParams
@@ -274,6 +286,7 @@ class WrittenLine(BaseModel):
     player_text: bool = False
     announced: str = ""
     last: bool = False
+    cue: str = ""
 
 
 class TurnResolution(BaseModel):
@@ -430,6 +443,7 @@ class TurnResult(BaseModel):
         left: The encounters that ended in the turn, in order, each with the
             exit it left by.
         announced: The announcer's lines the turn said, in order, each by its key.
+        cues: The sounds of the turn, in order, each with its place among the segments.
         window: The roll that waits after the turn. Nothing of the action has
             happened yet, and the next input is read as an answer to it.
         heard: What was said while a roll waited, when this input was. When
@@ -459,6 +473,7 @@ class TurnResult(BaseModel):
     rolls: list[NamedRoll] = Field(default_factory=list)
     left: list[tuple[str, str]] = Field(default_factory=list)
     announced: list[str] = Field(default_factory=list)
+    cues: list[Cue] = Field(default_factory=list)
     window: RollWindow | None = None
     heard: WindowLine | None = None
     next: list[InputEvent] = Field(default_factory=list)

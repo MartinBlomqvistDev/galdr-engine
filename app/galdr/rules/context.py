@@ -128,6 +128,8 @@ class SpokenLine:
         announced: The key of a line the announcer says, which has no
             ``cast``; empty for a ``line`` effect's.
         last: Said when the turn has been told.
+        cue: A sound in the line's place, which then has no words; empty
+            for a line.
     """
 
     cast: str
@@ -137,6 +139,7 @@ class SpokenLine:
     template: str = ""
     announced: str = ""
     last: bool = False
+    cue: str = ""
 
 
 @dataclass(frozen=True)
@@ -210,6 +213,10 @@ class TurnOutput:
     def announce(self, key: str, text: str, *, last: bool = False) -> None:
         """Add a line the announcer says to the lines."""
         self.lines.append(SpokenLine(cast="", text=text, history="", announced=key, last=last))
+
+    def sound(self, cue: str, *, last: bool = False) -> None:
+        """Add a sound to the lines, in the place it is heard."""
+        self.lines.append(SpokenLine(cast="", text="", history="", cue=cue, last=last))
 
 
 @dataclass(frozen=True)
@@ -302,6 +309,8 @@ class RuleBook:
         self.creatures = Creatures(compiled)
         self.words: TemplateWords = lang.words
         self.announcer = compiled.game.announcer
+        system = compiled.voices.system
+        self.cues = frozenset((system.cues if system is not None else None) or ())
         self.dice: Callable[[GameState, DiceMode], Rng] = session_rng
         self._expressions: dict[tuple[object, ...], Checked] = {}
         self._assignments: dict[tuple[object, ...], Checked] = {}

@@ -343,6 +343,15 @@ class Ruleset:
                 return band.id
         raise AssertionError("the last band starts at 0")
 
+    def cues(self) -> set[str]:
+        """The sounds the ruleset asks for, by name; a game has those it wants."""
+        listed = [*(rule.do for rule in self.rules.values()),
+                  *(action.do for action in self.actions.values()),
+                  *(state.do for mode in self.modes.values() for state in mode.states.values())]
+        asked = {effect.cue.id for effects in listed for effect in nested(effects)
+                 if effect.cue is not None}
+        return asked | ({self.checks.cue} if self.checks.cue is not None else set())
+
     def announced(self) -> Iterator[tuple[str, Collection[str]]]:
         """Every line the rules, actions and modes announce, with the names of its slots."""
         states = [state for mode in self.modes.values() for state in mode.states.values()]

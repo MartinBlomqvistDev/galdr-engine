@@ -32,7 +32,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from galdr.core.state import GameState
-from galdr.core.turn import GuardEvent, InputEvent, Segment, SegmentSource, TurnResult
+from galdr.core.turn import Cue, GuardEvent, InputEvent, Segment, SegmentSource, TurnResult
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.game import PackageGame
 from galdr.pkg.proofs import NO_ACTION, literal_value, seat_actors
@@ -287,10 +287,12 @@ class _Player:
         turn: TurnResult | None = None
         spoken: list[Segment] = []
         announced: list[str] = []
+        cues: list[Cue] = []
         guards: list[GuardEvent] = []
         queue = [event]
         while queue:
             result = await self.engine.process_turn(state.session_id, queue.pop(0))
+            cues += [Cue(id=cue.id, before=cue.before + len(spoken)) for cue in result.cues]
             spoken += result.segments
             announced += result.announced
             guards += result.guard_events
@@ -301,7 +303,7 @@ class _Player:
             queue += result.next
         assert turn is not None
         return turn.model_copy(update={
-            "segments": spoken, "announced": announced, "guard_events": guards})
+            "segments": spoken, "announced": announced, "cues": cues, "guard_events": guards})
 
     def _compare(self, state: GameState, expect: StepExpect, result: TurnResult,
                  seat: str) -> Iterator[str]:
@@ -364,6 +366,9 @@ class _Player:
         if expect.announce is not None and result.announced != expect.announce:
             yield (f"the announcer said {_said(result.announced)}, "
                    f"not {_said(expect.announce)}")
+        sounds = [cue.id for cue in result.cues]
+        if expect.cues is not None and sounds != expect.cues:
+            yield f"the sounds were {_said(sounds)}, not {_said(expect.cues)}"
         digits = any(char.isdigit() for _, text, source in said
                      if source == SegmentSource.GENERATED for char in text)
         clean = expect.generated_segments_contain_no_digits

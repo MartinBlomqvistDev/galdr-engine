@@ -84,7 +84,7 @@ from galdr.pkg.expressions import (
 )
 from galdr.pkg.schemas import CheckArgs, Effect, RestoreArgs, SpendArgs, effect_name, nested
 from galdr.rules.actors import SPEAKER, hp_band
-from galdr.rules.announcer import announce, say, say_so
+from galdr.rules.announcer import announce, say, say_so, sound
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import beyond_healing, effective, give, take
 from galdr.rules.context import Frame, LiveContext, SpokenLine
@@ -538,6 +538,12 @@ def _announce(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     return frame
 
 
+def _cue(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    assert effect.cue is not None
+    sound(ctx, effect.cue.id, last=effect.cue.last)
+    return frame
+
+
 def _save(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     ctx.output.saved = True
     return frame
@@ -718,6 +724,7 @@ REGISTRY: dict[str, Handler] = {
     "check": _check,
     "keep_line": _keep_line,
     "announce": _announce,
+    "cue": _cue,
     "exit": _exit,
 }
 

@@ -2,7 +2,7 @@
 
 A lint names something the dramatist probably wants to fix but that the
 engine can play as it stands. ``galdr validate`` and ``galdr migrate`` print
-every warning and still compile. There are nine:
+every warning and still compile. There are ten:
 
 - An action without ``examples``, which is what ``galdr migrate`` writes for
   a format 1 action that has none.
@@ -21,7 +21,8 @@ every warning and still compile. There are nine:
   holds the same words more than once.
 - A game that gives its players something to spend for advantage where no roll
   waits after it has been read back, or where every roll waits for a yes.
-- In such a game, a check whose ``advantage_when`` reads a flag or a counter
+- A sound the game has and nothing plays.
+- In a game with something to spend, a check whose ``advantage_when`` reads a flag or a counter
   that is hidden from the narrator: a player who spends in vain hears that it
   changes nothing, and learns from it what the table has not been told.
 """
@@ -108,6 +109,10 @@ def lint(package: CompiledPackage) -> list[str]:
                 f"encounter {ident}: nobody is on the hostile side, so in a fight the party "
                 "has won at once"
             )
+    system = package.voices.system
+    unheard = set((system.cues if system is not None else None) or ()) - ruleset.cues() - {
+        effect.cue.id for effect in _effects(package) if effect.cue is not None}
+    warnings += [f"voices.yaml has the sound {cue}, and nothing plays it" for cue in sorted(unheard)]
     if spent := spent_in(package, ruleset):
         warnings += _spending(package, spent)
     return warnings
@@ -121,6 +126,13 @@ def _taken(package: CompiledPackage) -> list[str]:
     left_out = {"meta.back"} if package.game.announcer is not None \
         else {"meta.back", "meta.numbers", "meta.spend_inspiration"}
     return [key for key in SAID_ALONE if key not in left_out]
+
+
+def _effects(package: CompiledPackage) -> Iterator[Effect]:
+    """Every effect the game itself has, those of its items included."""
+    yield from (effect for _, effect in all_effects(package))
+    for item in (package.items or {}).values():
+        yield from nested(effect for action in item.actions for effect in action.do)
 
 
 def _spending(package: CompiledPackage, spent: str) -> Iterator[str]:

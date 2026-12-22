@@ -277,6 +277,15 @@ Bands of written text; the first band whose condition holds is used.
 | --- | --- | --- | --- |
 | `bands` | list of [Band] | required | The bands, first match wins. |
 
+### CueArgs
+
+A sound for the client to play, among what is said. Nothing sounds in a game that has no such sound in its `voices.yaml: system.cues`.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | id | required | The sound, by its name in `voices.yaml: system.cues`. |
+| `last` | true or false | false | It sounds when the turn has been told; otherwise before the narrator tells it. |
+
 ### DirectArgs
 
 Extra direction for the narrator in this turn.
@@ -315,7 +324,7 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 | `line` | [LineArgs] | none | Written words for a cast member. |
 | `direct` | [DirectArgs] | none | Extra direction for the narrator. |
 | `announce` | [AnnounceArgs] | none | An announcer line. |
-| `cue` | map from key to any value | none | A sound cue. |
+| `cue` | [CueArgs] | none | A sound for the client to play. |
 | `place` | [PlaceArgs] | none | Put an actor in a zone of the encounter; in a rule or an item's action. |
 | `engage` | [EngageArgs] | none | Put two actors in melee with each other; in a rule or an item's action. |
 | `save` | [SaveArgs] | none | Save the session. |
@@ -566,6 +575,7 @@ The voices that belong to nobody in the cast.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `announcer` | [Voice] | none | The announcer's voice. |
+| `cues` | map from id to text | none | The game's sounds that are nobody's words, each by its name with what it sounds like. A sound the ruleset asks for and the game leaves out is not heard. |
 
 ### Voice
 
@@ -1284,6 +1294,7 @@ What a step gives. A field left out is not checked.
 | `guard_events` | list of id | none | The guards that stopped a sentence, in order. |
 | `announce` | list of id | none | The announcer's lines in the step, in order, each by its key. |
 | `spoken` | list of text | none | Everything said in the step, in order, each as `[cast] words`; the announcer's lines as `[announcer] words`. |
+| `cues` | list of id | none | The sounds of the step, in order, each by its name in `voices.yaml: system.cues`. |
 | `spoken_voice` | id | none | The cast member who says all of it. |
 | `lines` | list of [ExpectedLine] | empty | Written lines said in the step, in this order. |
 | `ended` | true or false | none | The step ends the evening. No step may follow it. |
@@ -1580,6 +1591,7 @@ The values an ability score can have.
 | `group_tiers` | list of [Tier] | empty | The tiers of a group check, by twice the members who passed minus the members. |
 | `naturals` | [Naturals] | none | Faces that decide the tier. |
 | `odds_bands` | list of [OddsBandLimit] | required | Odds bands, highest first. |
+| `cue` | id | none | The sound when a check's dice have been rolled, before anyone says how it went. |
 | `difficulty` | list of [DifficultyStep] | empty | The difficulty scale, easiest first. |
 
 ### CheckKind

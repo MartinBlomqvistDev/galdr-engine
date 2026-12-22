@@ -288,6 +288,18 @@ class AnnounceArgs(StrictModel):
     ))
 
 
+class CueArgs(StrictModel):
+    """A sound for the client to play, among what is said.
+
+    Nothing sounds in a game that has no such sound in its `voices.yaml: system.cues`.
+    """
+
+    id: Id = Field(description="The sound, by its name in `voices.yaml: system.cues`.")
+    last: bool = Field(default=False, description=(
+        "It sounds when the turn has been told; otherwise before the narrator tells it."
+    ))
+
+
 class KeepLineArgs(StrictModel):
     """Keep the line that triggered the action, word for word, and who said it (decision 34)."""
 
@@ -457,7 +469,7 @@ class Effect(StrictModel):
     line: LineArgs | None = Field(default=None, description="Written words for a cast member.")
     direct: DirectArgs | None = Field(default=None, description="Extra direction for the narrator.")
     announce: AnnounceArgs | None = Field(default=None, description="An announcer line.")
-    cue: dict[str, JsonValue] | None = Field(default=None, description="A sound cue.")
+    cue: CueArgs | None = Field(default=None, description="A sound for the client to play.")
     place: PlaceArgs | None = Field(default=None, description=(
         "Put an actor in a zone of the encounter; in a rule or an item's action."
     ))
@@ -1669,6 +1681,10 @@ class SystemVoices(StrictModel):
     """The voices that belong to nobody in the cast."""
 
     announcer: Voice | None = Field(default=None, description="The announcer's voice.")
+    cues: dict[Id, Text] | None = Field(default=None, description=(
+        "The game's sounds that are nobody's words, each by its name with what it sounds like. A "
+        "sound the ruleset asks for and the game leaves out is not heard."
+    ))
 
 
 class VoicesFile(StrictModel):
@@ -2466,6 +2482,9 @@ class ChecksFile(StrictModel):
     )
     naturals: Naturals | None = Field(default=None, description="Faces that decide the tier.")
     odds_bands: list[OddsBandLimit] = Field(min_length=1, description="Odds bands, highest first.")
+    cue: Id | None = Field(default=None, description=(
+        "The sound when a check's dice have been rolled, before anyone says how it went."
+    ))
     difficulty: list[DifficultyStep] = Field(
         default_factory=list, description="The difficulty scale, easiest first.",
     )
@@ -3251,6 +3270,9 @@ class StepExpect(StrictModel):
         description=("Everything said in the step, in order, each as `[cast] words`; the "
                      "announcer's lines as `[announcer] words`."),
     )
+    cues: list[Id] | None = Field(default=None, description=(
+        "The sounds of the step, in order, each by its name in `voices.yaml: system.cues`."
+    ))
     spoken_voice: Id | None = Field(
         default=None, description="The cast member who says all of it.",
     )

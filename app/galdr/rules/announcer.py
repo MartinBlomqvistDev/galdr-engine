@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     from galdr.rules.rng import Rng
 
 __all__ = ["Counted", "Desk", "Waits", "action_over", "announce", "read_back", "say", "say_so",
-           "show_dice", "spend"]
+           "show_dice", "sound", "spend"]
 
 
 class Waits(Exception):
@@ -300,12 +300,23 @@ def action_over(ctx: LiveContext) -> None:
 
 
 def show_dice(ctx: LiveContext, by: str, result: CheckResult) -> None:
-    """Keep what a die at the table showed, and say it in a game that always does."""
+    """Keep what a die at the table showed, and say it in a game that always does.
+
+    The sound of the dice comes first, for whoever rolls.
+    """
+    if result.faces and (heard := ctx.book.ruleset.checks.cue) is not None:
+        sound(ctx, heard)
     if ctx.book.announcer is None or by not in ctx.state.party or not result.faces:
         return
     ctx.output.shown = result
     if ctx.book.announcer.numbers_aloud == "always":
         say(ctx, "numbers", face=result.face, total=result.total)
+
+
+def sound(ctx: LiveContext, cue: str, *, last: bool = False) -> None:
+    """Have a sound played there, in a game that has it."""
+    if cue in ctx.book.cues:
+        ctx.output.sound(cue, last=last)
 
 
 def _name(ctx: LiveContext, ident: str) -> str:

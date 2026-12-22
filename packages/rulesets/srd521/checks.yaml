@@ -1,6 +1,8 @@
 schema: galdr/checks@1
 die: 20
 advantage: true
+# The sound of a d20 on the table, in a game that has it.
+cue: dice
 kinds:
   # An ability check, with a skill when one applies; proficiency in the
   # skill adds the proficiency bonus.

@@ -42,6 +42,7 @@ from galdr.core.nodes import EffectEvent, NarrativeNode, NodeAction, Scenario
 from galdr.core.saves import CheckpointError
 from galdr.core.state import PARTY_OF_ONE, Character, GameState
 from galdr.core.turn import (
+    Cue,
     GuardEvent,
     InputEvent,
     InputKind,
@@ -745,9 +746,9 @@ class GaldrEngine:
         name = self.lang.text("announcer.name")
         return [
             WrittenLine(node_id=node_id, voice=self.package.announcer(node_id, name)
-                        if line.announced else self.package.voice(node_id, line.cast),
+                        if not line.cast else self.package.voice(node_id, line.cast),
                         text=line.text, history=line.history, player_text=line.player_text,
-                        announced=line.announced, last=line.last)
+                        announced=line.announced, last=line.last, cue=line.cue)
             for line in lines
         ]
 
@@ -1669,13 +1670,16 @@ class GaldrEngine:
         goes into the dialog history with the marker ``prompt.player_text``
         in place of each player's words it inserts. What the announcer says
         stays out of it: the narrator has the same facts in words of its own,
-        and never a number.
+        and never a number. A sound among the lines is noted with its place.
 
         Args are those of ``_narrate_own``.
         """
         if beat.kind != "lines":
             await self._narrate_own(state, beat, player_line, player_index, context, result, sink)
         for line in beat.lines:
+            if line.cue:
+                result.cues.append(Cue(id=line.cue, before=len(result.segments)))
+                continue
             segment = Segment(
                 source=SegmentSource.AUTHORED, node_id=line.node_id,
                 kind=SegmentKind.ANNOUNCER if line.announced else SegmentKind.NARRATION,

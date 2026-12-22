@@ -35,6 +35,7 @@ states:
       - {else: npc_turn}
   pc_turn:
     do:
+      - cue: {id: turn, last: true}
       - announce:
           key: turn
           slots: {name: current, next: {from: order, where: "next != current and not next.out"}}
