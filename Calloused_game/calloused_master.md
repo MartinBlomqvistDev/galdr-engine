@@ -312,7 +312,9 @@ Act one runs from the end of the prologue to the midpoint.
 
 The midpoint always happens. The count reacts to whoever carries the key, so going down into the facility is enough, whatever the reason.
 
-**Why the player goes down even without trusting the key:** The ones cutting steps down towards the heat have reached the hatch. Some of them went in to get warm and have not come back up. The player goes down to fetch them, with the key on them. Those who are down there are not at the rim when The Cleft burns, so they survive. How many they are is not decided.
+**Why the player goes down even without trusting the key:** The ones cutting steps down towards the heat have reached the hatch. Some of them went in to get warm and have not come back up. The player goes down to fetch them, with the key on them. Those who are down there are not at the rim when The Cleft burns, so they survive. How many they are depends on what the player told The Cleft in the prologue. If people believed the player about what is down there, more of them have gone. If the player said nothing, they are few.
+
+**If the player gets rid of the key:** The count doesn't need the player. One of those who are waiting for the heat finds the key and takes it down to save everybody. The player and Lo hurry after and get there too late.
 
 **Act two** begins when the player climbs up to show the others. What is left of The Cleft is the player, Lo, about twelve people who already lived elsewhere, those who had left in time, and those who had gone down into the facility.
 
@@ -354,7 +356,7 @@ Player can accelerate or decelerate
 
 ### accumulation_load (0–100)
 
-Kern-specific. It rises with what the player does in The Kern, and every time the player rests, wherever that is.
+Kern-specific. It rises with what the player does in The Kern, with every journey, and every time the player rests, wherever that is. Every journey adds enough for Vestal to fall sooner or later, also for a player who never goes to The Kern. A player who pushes hard sees it fall after the third journey, a careful one after the fifth.
 
 **Thresholds:**
 
@@ -927,9 +929,9 @@ Goods go from hand to hand at the edges, and almost nobody crosses a whole area.
 
 **Why the player can:** The player's body is not adapted to any of the dangerous areas, which helps a little everywhere (see Human Physiology). The same goes for everybody from The Cleft, but they have hardly ever had a reason to go. Lo has crossed an area before and knows what it takes. Now home is getting cold, and somebody has to. The player is not chosen.
 
-**A journey is a chapter of its own:** It takes about half an hour to play. The player and Lo get ready, meet events drawn at random and face one hard choice. Every journey has a price that stays, such as an injury. A playthrough has four or five journeys, and more for a player who goes back to an area. There is no fast travel. On foot an area of 200 km takes about two weeks on good ground, and the ground is seldom good.
+**A journey is a chapter of its own:** It takes about half an hour to play. The player and Lo get ready, meet events drawn at random and face one hard choice. Every journey has a price that stays, such as an injury. A playthrough has four to six journeys, and more for a player who goes back to an area. The last one goes to the Hub, when Vestal has fallen. There is no fast travel. On foot an area of 200 km takes about two weeks on good ground, and the ground is seldom good.
 
-**What holds the story together:** The main moments of the story follow how many journeys the player has made, whichever areas they chose. Which moments these are is not written yet. Every area has something to say about the same two questions: what is missing from the count, and where 200 people can live. Lo and a few other people come back, and the places remember what the player did. Time passes with every journey. The Cleft gets colder, and more people leave.
+**What holds the story together:** The main moments of the story follow how many journeys the player has made, whichever areas they chose. Between the first journeys they come from two sides in turn. The first is about home, such as somebody who has moved away from The Cleft. The next is about the count, and why one unit was struck from the register. What happens in each of them is not written yet. Then Vestal falls, the player finds the key, and the homecoming follows. Every area has something to say about the same two questions: what is missing from the count, and where 200 people can live. Lo and a few other people come back, and the places remember what the player did. Time passes with every journey. The Cleft gets colder, and more people leave.
 
 ### Out in the World
 
