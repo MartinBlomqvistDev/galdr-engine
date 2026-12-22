@@ -945,7 +945,7 @@ Goods go from hand to hand at the edges, and almost nobody crosses a whole area.
 
 **Short fights:** A fight out in the world lasts two to four turns. It has a clear reason and a price: an injury, pressure or something the player loses. It ends when somebody gives in, flees or gets scared. It uses the checks and the pressure that already exist.
 
-**What happens on the way:** The events of a journey are drawn at random. How they are mixed is not decided.
+**What happens on the way:** The events of a journey are drawn at random from three piles: something calm, something dangerous and somebody to meet. Two dangers never come right after each other. The hard choice comes last.
 
 ---
 
@@ -1020,7 +1020,7 @@ If saved: they are in Vestal when player returns. Small behavioral acknowledgmen
 
 **Design rule:** The Cleft's destruction must land as tragedy, not twist. Phase 1 establishes attachment (Lo, recognition). Phase 2 introduces doubt (system feels cold). Phase 3 delivers the event. Players who have been paying attention will have felt it coming. Players who were not will feel it as ambush — both responses are correct.
 
-**Living there first:** Before the journey the player spends a longer stretch in The Cleft, and learns the way around, who sings badly and who can't stand Lo.
+**Living there first:** Before the first journey the player spends several days in The Cleft, about an hour of play, and learns the way around, who sings badly and who can't stand Lo. It gets colder every day, and every day has something of its own happening. The player decides when it is time to go.
 
 **What survives:** Everyone who was not at the rim when the sequence ran. Those who had left The Cleft survive, and what the player said and did decides how many they are. The player's father can be one of them. Nobody gets to know this before the fire. The player and Lo survive because they are down in the facility. The census of survivors is the opening condition of Phase 4.
 
