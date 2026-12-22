@@ -1590,6 +1590,35 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** a player character's turn ends when its action is taken, so whoever wants to move does it first, and nobody can strike and then step back. Player characters make no opportunity attacks (9.8), a creature does not choose whom to attack or where to stand (9.4), and moving and attacking are two lines from the player until the grammar of combat can read them as one (9.6). There is no way to break free of a grapple, which nothing in a game gives yet.
 
+## 2026-12-22: Tactics tables, a clock and a game's own fights
+
+**Why:** whoever had no player hit someone in reach by a draw and otherwise walked to the nearest, so every opponent fought alike, and only the ruleset said how a fight goes. Each game now sets that in its own files, without engine code (plan 9.4).
+
+**Change, the engine:**
+
+- `content/tactics.yaml` holds tactics tables, and a stat block names one. A table is rows tried from the top, each with a condition, a target (`nearest`, `lowest_hp`, `highest_hp` or `any`) and steps. A step is always one of the choices on the actor's own menu, so nobody does what the rules would not let it. Between equals a keyed draw decides, and the journal keeps it. No model chooses a move.
+- A table serves both sides: a cast member at the party's side aims at the opponents, and they can aim at them.
+- An encounter can have a `clock`, effects that run as each round begins, with written lines. It can have actions of its own, with a check or without, and exits only it names, which the effect `exit` leads to.
+- `rules.yaml` in a game's folder changes the ruleset for that game: what a turn holds, when it goes on, who is out of the fight, actions, menus, rules, conditions, range bands and whole modes with their turn order and what counts as winning. An entry replaces the ruleset's or is added to it. The whole is checked as a ruleset is, and a name that replaces nothing and that nothing uses stops the load.
+- `galdr prove` goes through an encounter with a clock or actions of its own round by round. A condition only the fight can answer may go either way, and the proof then says what it hangs on. It warns of an encounter that no random evening came out of.
+
+**Change, the ruleset `srd521`:** the table `default`, the action `multiattack`, and two options: `turn_ends_with_action`, which can let a turn go on after the action, and `opportunity_attacks`, which can leave those out.
+
+**Change, `fixture_ship`:** the customs men, the snooper and the mate each go by a table. The mate counts down the rounds of the fight on deck and fights at the players' side, a call can end the fight on the gangway, and a shove is an action in the game's own `rules.yaml`.
+
+**Change, faults found when the part was reviewed:**
+
+- An action a game had written for its creatures struck their own side, since `enemies` meant one thing on the menu and another when the action was done.
+- A clock that felled the last of a side in the first round did not end the fight, and its line for a new round was said before the narrator had told of the round before.
+- A turn in a fight that stopped with an error left the player in charge of the creature. The session is now put back as it was before the turn.
+- `galdr test` and `galdr prove` read a game's files in another order than `galdr play`, so the same seed gave other draws.
+- `rules.yaml` could give a turn a part of its own that nobody ever got, and a misspelt name could pass for one that was used.
+- `galdr prove` called two things proven that were not: one that broke when a condition from the fight made a check fail, and one that broke when a mode gave an action back within the turn. It also said nothing of an action that nobody could aim, and stopped on a condition that reads who acts when several players are at the table.
+
+**Checks:** 1,932 tests in 77 modules; 1,925 pass and 7 are skipped without the game files kept outside the repository, and all pass with them. 320 seeded evenings of CALLOUSED, half from the scenario file and half from the package, give the same words, rolls and states as before the part, and its compiled package has the same content hash. `galdr prove` on `fixture_ship`: 9 of 9 proofs proven, 0 errors and 0 warnings. In random play the fight on deck was begun 149 times and ended by victory 67 times, by defeat 11 times and by the round limit 71 times. The fight on the gangway was begun 239 times and ended by the call 87 times, by victory 29 times, by defeat 3 times and by the round limit 120 times. Nothing has been played with a model or read aloud.
+
+**Not yet:** a game cannot give a combatant numbers of its own, such as mana or morale, or add to or take from an attack roll or an armour class other than by advantage and disadvantage. Contests and group checks do not play in a rule, a rule cannot ask a player something halfway, nobody joins or leaves a fight in the middle, there are two sides, and a table cannot aim at a friend. The abilities, the skills, the die and the outcome tiers are the ruleset's, so a game with others needs a ruleset of its own.
+
 ---
 
 ## Pending / Next

@@ -361,7 +361,7 @@ Four things are still the ruleset's alone: the abilities, the skills, the kinds 
 `galdr prove` plays the package on the engine's own rules, without a model, before anyone sits down at the table. It needs nothing from you to find these, each with the shortest way there:
 
 - Errors: a turn that stops with an error, a state where the narrator cannot be asked, triggers or routes that send the group round for ever, a state no end can be reached from, and an action with `match: any` and no `examples` that shares the menu with another action. For an action that keeps a player's line, also a missing `tests/lines.yaml`, a `plain` line that does not come through and an `unsafe` line that does.
-- Warnings: a scene nobody can reach, an action nobody can ever take, a trigger that never fires, an exit that never opens, an encounter nothing begins, a written line or an outcome that never comes, a scene whose `enter_when` refuses the group, one turn that goes round through the same scene, and an action the group can repeat without end while it adds to a counter, a weight or the items.
+- Warnings: a scene nobody can reach, an action nobody can ever take, a trigger that never fires, an exit that never opens, an encounter nothing begins or that no random evening came out of, a written line or an outcome that never comes, a scene whose `enter_when` refuses the group, one turn that goes round through the same scene, and an action the group can repeat without end while it adds to a counter, a weight or the items.
 
 `proofs.yaml` says what must hold in your game:
 

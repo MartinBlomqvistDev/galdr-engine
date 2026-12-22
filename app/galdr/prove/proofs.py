@@ -234,8 +234,18 @@ def find(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
         met says so.
     """
     found = [*_stops(checked, engine, walk, random is not None), *_never_met(checked, engine, walk),
-             *_player_lines(checked, engine, walk), *_gains(walk, engine)]
+             *_player_lines(checked, engine, walk), *_gains(walk, engine),
+             *(_unended(random) if random is not None else ())]
     return sorted(found, key=lambda finding: finding.level != "error")
+
+
+def _unended(random: RandomPlay) -> Iterable[Finding]:
+    """The encounters that random play began and never came out of."""
+    for one in random.encounters:
+        if one.begun and not any(one.exits.values()):
+            yield Finding(level="warning", code="never_ends", scene=f"{FOUGHT}{one.encounter}",
+                          message=("no random evening that began it came out of it in "
+                                   f"{random.turns} turns"))
 
 
 def _stops(checked: CheckedPackage, engine: ProofEngine, walk: Walk,

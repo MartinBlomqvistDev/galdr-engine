@@ -221,6 +221,16 @@ def test_an_encounter_no_way_begins_and_an_exit_that_is_refused_are_warnings(tmp
         "the exit timeout of the encounter strid leads to kvall1/efter, whose enter_when refused it"]
 
 
+def test_an_encounter_no_random_run_came_out_of_is_a_warning(tmp_path):
+    # Nobody in it is armed, so only the round limit ends it.
+    assert STRID.count("max_rounds: 2") == 1
+    endless = STRID.replace("max_rounds: 2", "max_rounds: 99")
+    warned = "no random evening that began it came out of it in 30 turns"
+    for name, encounter, said in (("short", STRID, []), ("endless", endless, [warned])):
+        path = _game(tmp_path / name, encounter=encounter, start=START, efter=EFTER, state=STATE)
+        assert messages(_proved(path, runs=4)[1], "never_ends") == said, name
+
+
 def test_an_encounter_a_trigger_began_is_not_the_same_state_as_one_an_action_began(tmp_path):
     """Both stand in it with the same flags and counters; only one has its triggers to come."""
     start = """\
