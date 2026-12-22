@@ -192,7 +192,7 @@ EffectKind = Literal[
     "flag_set", "item_gained", "item_lost", "hp_gained", "hp_lost",
     "counter_raised", "counter_lowered", "weather_changed", "time_changed",
     "location_visited", "stats_crystallized", "stats_already_crystallized",
-    "line_kept", "line_kept_no_speaker",
+    "line_kept", "line_kept_no_speaker", "creature_hp_gained", "creature_hp_lost",
 ]
 
 

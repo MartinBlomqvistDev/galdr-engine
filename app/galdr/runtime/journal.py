@@ -14,7 +14,7 @@ package's phrases (a meta phrase, a yes or a no word), the written lines
 that inserted a player's words and the guard events that quote such a line.
 
 ``replay_journal`` plays a journal again on a fresh session with the same
-seed and stops at the first turn whose dice, effects or nodes differ. What
+seed and stops at the first turn whose dice, effects, nodes or encounter differ. What
 the engine read out of a line, an action, a walk, whom it talked to or a no,
 is replayed from the record and not read again. A masked line is therefore
 replayed without its words: an effect that keeps the line is compared on the
@@ -32,7 +32,15 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from galdr.core.state import GameState
-from galdr.core.turn import GuardEvent, InputEvent, InputKind, TurnResult, TurnTiming, TurnUsage
+from galdr.core.turn import (
+    GuardEvent,
+    InputEvent,
+    InputKind,
+    NamedRoll,
+    TurnResult,
+    TurnTiming,
+    TurnUsage,
+)
 from galdr.runtime.metering import BudgetSwitch
 
 
@@ -53,6 +61,21 @@ class JournalDraw(BaseModel):
     dc: int
     modifier: int
     total: int
+
+
+class JournalEncounter(BaseModel):
+    """Where an encounter stood after the turn.
+
+    Attributes:
+        id: The encounter.
+        round: The round.
+        order: The combatants in the order they act.
+        seat: The player character it waited for.
+    """
+    id: str
+    round: int
+    order: list[str]
+    seat: str
 
 
 class JournalSegment(BaseModel):
@@ -98,6 +121,10 @@ class TurnRecord(BaseModel):
             floor, which the turn did not take; empty otherwise.
         draws: Every die the turn rolled.
         tier: The skill check's tier, if any.
+        rolls: The dice rolled for anything but a check, such as the turn
+            order's; None in a journal from before they were written.
+        encounter: The encounter being played after the turn, or None.
+        left: The encounter that ended in the turn and the exit it left by.
         effects: The state changes in order.
         from_node: The node the turn started in.
         to_node: The node the turn ended in.
@@ -137,6 +164,9 @@ class TurnRecord(BaseModel):
     declined: str = ""
     draws: list[JournalDraw] = Field(default_factory=list)
     tier: str | None = None
+    rolls: list[NamedRoll] | None = None
+    encounter: JournalEncounter | None = None
+    left: list[str] = Field(default_factory=list)
     effects: list[str] = Field(default_factory=list)
     from_node: str
     to_node: str
@@ -166,6 +196,7 @@ def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRec
     """
     event = result.event
     resolution = result.resolution
+    fight = state.mode
     draws: list[JournalDraw] = []
     tier = None
     if resolution is not None and resolution.dice is not None:
@@ -199,6 +230,10 @@ def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRec
         declined=resolution.declined if resolution else "",
         draws=draws,
         tier=tier,
+        rolls=list(result.rolls),
+        encounter=JournalEncounter(id=fight.id, round=fight.round, order=list(fight.order),
+                                   seat=fight.seat) if fight is not None else None,
+        left=list(result.left),
         effects=list(result.effects),
         from_node=from_node,
         to_node=result.node_id,
@@ -333,11 +368,13 @@ def compare_turns(number: int, record: TurnRecord, again: TurnRecord) -> None:
         again: The turn as it was replayed.
 
     Raises:
-        ReplayMismatch: The die faces, effects, nodes, matched action or
-            stopped action differ.
+        ReplayMismatch: The die faces, effects, nodes, encounter, matched
+            action or stopped action differ.
     """
-    for field in ("matched", "draws", "effects", "from_node", "to_node", "path", "blocked",
-                  "stopped"):
+    for field in ("matched", "draws", "rolls", "effects", "from_node", "to_node", "path",
+                  "blocked", "encounter", "left", "stopped"):
+        if field == "rolls" and record.rolls is None:
+            continue
         if getattr(again, field) != getattr(record, field):
             raise ReplayMismatch(
                 f"turn {number} ({record.kind} {record.text!r}): {field} was "
@@ -362,7 +399,7 @@ async def replay_journal(
 
     Raises:
         ReplayMismatch: At the first turn whose die faces, effects, nodes,
-            matched action or stopped action differ from the record.
+            encounter, matched action or stopped action differ from the record.
         ValueError: If the records are empty or belong to several sessions.
     """
     if not records:

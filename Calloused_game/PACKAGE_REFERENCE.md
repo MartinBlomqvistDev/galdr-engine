@@ -106,7 +106,7 @@ Caps that keep a turn finite.
 | --- | --- | --- | --- |
 | `trigger_chain` | whole number | `8` | Most triggers one turn may fire. When more are due the rest do not fire, and the chain is logged as an error and written to the journal. |
 | `max_words` | whole number | `60` | Most words in a generated reply. |
-| `steps_per_turn` | whole number | `64` | Most effects one turn may run. |
+| `steps_per_turn` | whole number | `64` | Most states an encounter may pass for one combatant's turn; one more is an error in the mode. |
 
 ### Players
 
@@ -424,6 +424,7 @@ A voice the game has: the narrator or a character the model may play.
 | `direction` | text | `` | How the model plays this member. |
 | `never_reveal` | list of text | empty | Never sent to a model; only the output guard reads it. Needs `cover`. |
 | `cover` | text | none | What the model is told instead of `never_reveal`. |
+| `statblock` | id | none | A stat block from `content/statblocks.yaml`, for a member that has hit points and can take part in encounters. Its hit points last between encounters. |
 
 ## `voices.yaml`
 
@@ -559,6 +560,81 @@ Effects that run when a condition holds after a turn.
 | `when` | text | required | The condition. |
 | `once` | true or false | false | Fire at most once per group save, across visits and evenings. |
 | `do` | list of [Effect] | required | The effects. |
+
+## `encounters/<id>.yaml`
+
+### EncounterFile
+
+`encounters/<id>.yaml`: an encounter, which a `start` effect begins.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/encounter@2` | required | Always `galdr/encounter@2`. |
+| `id` | id | required | The encounter's id; the file is `<id>.yaml`. |
+| `mode` | id | required | The ruleset's mode it is played in, such as `combat`. |
+| `combatants` | list of [Combatant] | required | Who is in it beside the player characters, in listing order. |
+| `max_rounds` | whole number | required | The encounter leaves by `timeout` when this many rounds have passed. |
+| `exits` | map from id to [EncounterExit] | required | Where each exit of the mode leads. Every mode has `timeout`. |
+
+### Combatant
+
+Someone in an encounter beside the player characters, who are always in it.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `ref` | id | required | A cast member with a stat block, who brings its hit points and keeps them afterwards, or a stat block, for a creature that exists only during the encounter. A name that is both is the cast member. |
+| `id` | id | none | The combatant's own id when the same stat block is in the encounter more than once. |
+| `side` | `party` or `hostile` | none | Its side in this encounter; its stat block's when left out. |
+
+### EncounterExit
+
+One way an encounter ends.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `goto` | text | required | The scene it leads to, as `evening/scene`. |
+| `do` | list of [Effect] | empty | Effects run before the scene is entered; they cannot read the combatants. |
+
+## `content/statblocks.yaml`
+
+### StatBlocksFile
+
+`content/statblocks.yaml`: every key besides `schema` is a stat block's id.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/statblocks@2` | required | Always `galdr/statblocks@2`. |
+
+Every other key is an id with a value of type [StatBlock].
+
+### StatBlock
+
+What the rules know of a creature that no player plays.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` | text | required | The name, as spoken. |
+| `source` | text | none | Where the numbers come from. |
+| `side` | `party` or `hostile` | `hostile` | The side it takes in an encounter. |
+| `hp` | [StatBlockHp] | required | Its hit points. |
+| `initiative` | [StatBlockInitiative] | required | Its place in the turn order. |
+| `abilities` | map from id to whole number | empty | Its ability scores; one left out has the ruleset's default. |
+
+### StatBlockHp
+
+A stat block's hit points.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `fixed` | whole number | required | The hit points at full health. |
+
+### StatBlockInitiative
+
+A stat block's place in the turn order.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `fixed` | whole number | required | The initiative score; a creature with a stat block never rolls. |
 
 ## `proofs.yaml`
 

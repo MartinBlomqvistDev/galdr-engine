@@ -35,7 +35,8 @@ direction, a cast member's
 ``{{ }}`` in an ``opening``, a          as the effect               spoken
 ``line`` effect, a ``save`` line
 ``enter_when``, a trigger's ``when``,   state                       branch
-``on_enter``, hooks
+``on_enter``, hooks, an encounter's
+exits
 ``available_when``, ``advantage_when``  state, ``speaker``,          branch
 and ``disadvantage_when``, ``do``       ``actor``, ``addressee``
 an action's ``outcomes``                as ``do``, and ``check.``   branch
@@ -79,7 +80,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
 from galdr.expr.dice_grammar import parse_dice
 from galdr.expr.evaluator import PURE
@@ -113,6 +114,7 @@ from galdr.pkg.schemas import (
     CastFile,
     Counter,
     Effect,
+    EncounterFile,
     Flag,
     ForEachArgs,
     GameFile,
@@ -120,6 +122,7 @@ from galdr.pkg.schemas import (
     PartyFile,
     RuleSpec,
     SceneFile,
+    Side,
     StateFile,
     effect_name,
 )
@@ -165,7 +168,7 @@ PLAYED = frozenset({"visited"})
 PLAYED_IN_MODE = PLAYED | {"mod"}
 
 # The sides of an encounter; the player characters are always on ``party``.
-SIDES = ("party", "hostile")
+SIDES: tuple[str, ...] = get_args(Side)
 # What a mode reads of an actor, and which of it a rule may set.
 ACTOR_FIELDS: dict[str, Decl] = {
     "name": Decl(type=TEXT),
@@ -759,6 +762,7 @@ def check_expressions(
     reads: dict[str, StateFile],
     words: TemplateWords | None = None,
     ruleset: Ruleset | None = None,
+    encounters: dict[str, tuple[str, EncounterFile]] | None = None,
 ) -> tuple[list[Site], list[PackageIssue]]:
     """Type-check every expression and template hole in a package.
 
@@ -775,6 +779,7 @@ def check_expressions(
         ruleset: The game's ruleset, whose abilities, skills and odds bands
             ``mod``, ``proficient`` and ``check.band`` read; None when it
             does not load, which the compiler reports.
+        encounters: Its encounters by id, each with its file.
 
     Returns:
         Every checked expression with its place, one issue per expression
@@ -789,6 +794,9 @@ def check_expressions(
     walker.cast(docs["cast.yaml"], cast)
     for _, (rel, scene) in sorted(scenes.items()):
         walker.scene(docs[rel], scene)
+    for rel, encounter in (encounters or {}).values():
+        for name, way in encounter.exits.items():
+            walker.effects(docs[rel], way.do, ("exits", name, "do"), STATE)
     return walker.found()
 
 

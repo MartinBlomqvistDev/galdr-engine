@@ -211,6 +211,8 @@ effects:
   item_lost: "Du förlorade: {{ slot.item }}"
   hp_gained: "Du fick {{ slot.amount }} HP (nu: {{ slot.now }})"
   hp_lost: "Du förlorade {{ slot.amount }} HP (nu: {{ slot.now }})"
+  creature_hp_gained: "{{ slot.name }} fick {{ slot.amount }} HP (nu: {{ slot.now }})"
+  creature_hp_lost: "{{ slot.name }} förlorade {{ slot.amount }} HP (nu: {{ slot.now }})"
   counter_raised: "{{ slot.name }} höjdes till {{ slot.now }}"
   counter_lowered: "{{ slot.name }} sänktes till {{ slot.now }}"
   weather_changed: "Vädret ändrades till {{ slot.value }}"

@@ -57,6 +57,7 @@ __all__ = [
     "WEIGHT_SCALE",
     "StateStore",
     "StoreError",
+    "checked_hp",
 ]
 
 # Counter prefixes kept where today's state keeps them: ability weights in
@@ -154,6 +155,19 @@ def _visit_slot(location: str, label: str) -> _Slot:
             state.visit_location(location, label)
 
     return _Slot(read, write)
+
+
+def checked_hp(value: Any, most: int) -> int:
+    """Hit points an actor can have.
+
+    Raises:
+        StoreError: The value is not a whole number from 0 to ``most``.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise StoreError("store.type", "actor.hp", f"takes a whole number, not {value!r}")
+    if not 0 <= value <= most:
+        raise StoreError("store.bounds", "actor.hp", f"{value} is outside 0 to {most}")
+    return value
 
 
 class StateStore:
@@ -318,12 +332,7 @@ class StateStore:
             StoreError: The value is not a whole number from 0 to the most.
         """
         character = state.pc(actor)
-        most = character.max_hp
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise StoreError("store.type", "actor.hp", f"takes a whole number, not {value!r}")
-        if not 0 <= value <= most:
-            raise StoreError("store.bounds", "actor.hp", f"{value} is outside 0 to {most}")
-        character.hp = value
+        character.hp = checked_hp(value, character.max_hp)
 
     def renderings(self, state: GameState, holds: Callable[[str], bool]) -> list[str]:
         """What the narrator is told about the state, in declaration order.

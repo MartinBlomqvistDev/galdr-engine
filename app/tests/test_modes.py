@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import shutil
 from collections.abc import Callable
-from pathlib import Path
 
 import pytest
 from galdr.pkg.lang import Lang, ruleset_word_issues, validate_lang_pack
@@ -17,27 +15,6 @@ TURNS = "rules/turns.yaml"
 ACTIONS = "actions.yaml"
 
 Load = Callable[..., rulesets.Ruleset]
-
-
-@pytest.fixture
-def house(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Load:
-    """Load srd521 with one file changed, each old text found exactly once."""
-
-    def load(file: str, *changes: tuple[str, str]) -> rulesets.Ruleset:
-        root = tmp_path / "rulesets"
-        shutil.copytree(RULESET_ROOT / "srd521", root / "srd521")
-        path = root / "srd521" / file
-        text = path.read_text(encoding="utf-8")
-        for old, new in changes:
-            assert text.count(old) == 1, old
-            text = text.replace(old, new)
-        path.write_text(text, encoding="utf-8")
-        monkeypatch.setattr(rulesets, "RULESET_ROOT", root)
-        load_ruleset.cache_clear()
-        return load_ruleset("srd521@1.0.0")
-
-    yield load
-    load_ruleset.cache_clear()
 
 
 def test_srd521_has_a_combat_mode_that_leaves_by_three_exits():

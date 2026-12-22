@@ -52,12 +52,17 @@ every scene, action, variable, tier and expression in them is checked with
 the rest (``galdr.pkg.proofs``), and none of it is part of the compiled
 package. ``load_package`` returns both.
 
-References to files that later steps read (``content/``, ``encounters/``)
-are not resolved yet. A ``start`` effect names an encounter, so until encounters are read it
-stops the compile with ``err.unsupported_effect``, whether or not the
-encounter file exists. ``expression_sites`` lists every checked expression
-of a package with where it stands; the compiled package does not hold the
-typed trees yet.
+An encounter (``encounters/<id>.yaml``) names a mode of the ruleset, and has
+an exit for every way that mode ends. Each combatant is a cast member with a
+stat block or a stat block of ``content/statblocks.yaml``, with an id no one
+else in the game has. A ``start`` effect names an encounter. A package without
+encounters compiles to the same content as before they existed, and so keeps
+its hash.
+
+The other files under ``content/`` and ``rules.yaml`` come with later steps
+and stop the load until then. ``expression_sites`` lists every checked
+expression of a package with where it stands; the compiled package does not
+hold the typed trees yet.
 
 ``write_compiled`` writes ``build/compiled.json`` atomically. Its
 ``content_hash`` is the SHA-256 of the compiled content in canonical JSON
@@ -108,6 +113,7 @@ from galdr.pkg.schemas import (
     ID_PATTERN,
     SCENE_REF_PATTERN,
     CastFile,
+    EncounterFile,
     GameFile,
     IntentsFile,
     LangOverrideFile,
@@ -119,6 +125,8 @@ from galdr.pkg.schemas import (
     ProofsFile,
     SceneFile,
     SceneRef,
+    StatBlock,
+    StatBlocksFile,
     StateFile,
     StrictModel,
     VoicesFile,
@@ -148,6 +156,7 @@ _ROOT_FILES: dict[str, type[StrictModel]] = {
     "party.yaml": PartyFile,
     "cast.yaml": CastFile,
     "voices.yaml": VoicesFile,
+    "content/statblocks.yaml": StatBlocksFile,
 }
 # The package's own checks, by path, each with where ``CheckFiles`` holds it.
 _CHECK_FILES: dict[str, tuple[str, type[StrictModel]]] = {
@@ -159,7 +168,7 @@ _PLAYTHROUGHS = "tests/playthroughs/"
 _REQUIRED = ("game.yaml", "cast.yaml", "voices.yaml")
 # Package parts that later steps read. Until then they stop the load, so that
 # nobody believes a file is in play when the engine does not read it.
-_LATER = ("content/", "encounters/", "rules.yaml")
+_LATER = ("content/", "rules.yaml")
 
 
 class CompiledPackage(StrictModel):
@@ -176,6 +185,12 @@ class CompiledPackage(StrictModel):
     cast: CastFile
     voices: VoicesFile
     scenes: dict[SceneRef, SceneFile]
+    encounters: dict[str, EncounterFile] | None = Field(
+        default=None, description="The encounters by id; None for a game without any.",
+    )
+    statblocks: dict[str, StatBlock] | None = Field(
+        default=None, description="The stat blocks by id; None for a game without any.",
+    )
     lang: dict[Locale, LangOverrideFile] = Field(default_factory=dict)
 
 
@@ -225,6 +240,8 @@ def _classify(rel: str) -> str | None:
     if rel.startswith("scenes/") and rel.endswith(".yaml"):
         return "scene"
     parts = rel.split("/")
+    if len(parts) == 2 and parts[0] == "encounters" and rel.endswith(".yaml"):
+        return "encounter"
     if len(parts) == 2 and parts[0] == "lang" and rel.endswith(".yaml"):
         return "lang"
     if rel in _CHECK_FILES:
@@ -278,7 +295,9 @@ class _Loaded:
         self.party: PartyFile | None = None
         self.cast: CastFile | None = None
         self.voices: VoicesFile | None = None
+        self.statblocks: StatBlocksFile | None = None
         self.scenes: dict[str, tuple[str, SceneFile]] = {}
+        self.encounters: dict[str, tuple[str, EncounterFile]] = {}
         self.lang: dict[str, tuple[str, LangOverrideFile]] = {}
         self.checks = CheckFiles()
 
@@ -305,6 +324,13 @@ def _load(package_dir: Path) -> _Loaded:
                     issues.append(_file_issue("err.invalid_name", rel, message))
                     continue
                 loaded.scenes[qualified] = (rel, scene)
+            elif kind == "encounter":
+                encounter = validate_doc(doc, EncounterFile)
+                stem = rel.removeprefix("encounters/").removesuffix(".yaml")
+                if encounter.id != stem:
+                    message = f"the encounter id '{encounter.id}' must be the file name '{stem}'."
+                    issues.append(_issue(doc, ("id",), "err.invalid_ref", message))
+                loaded.encounters[encounter.id] = (rel, encounter)
             elif kind == "lang":
                 loaded.lang[rel] = (rel, validate_doc(doc, LangOverrideFile))
             elif kind == "check":
@@ -317,7 +343,8 @@ def _load(package_dir: Path) -> _Loaded:
                     issues.append(_file_issue("err.invalid_name", rel, message))
                 loaded.checks.playthroughs[name] = validate_doc(doc, PlaythroughFile)
             else:
-                setattr(loaded, kind.removesuffix(".yaml"), validate_doc(doc, _ROOT_FILES[rel]))
+                name = rel.rpartition("/")[2].removesuffix(".yaml")
+                setattr(loaded, name, validate_doc(doc, _ROOT_FILES[rel]))
         except PackageError as exc:
             issues.extend(exc.issues)
     if loaded.game is not None:
@@ -459,17 +486,24 @@ class _Resolver:
         methods = {creation.id} if creation is not None else set()
         if party.creation not in methods:
             self._unknown(doc, ("creation",), "the creation method", party.creation, methods)
-        scores = ruleset.abilities_file.scores
         for pc_id, pc in party.pcs.items():
-            for ability, score in pc.abilities.items():
-                path = ("pcs", pc_id, "abilities", ability)
-                if ability not in ruleset.abilities:
-                    self._unknown(doc, path, "the ability", ability, set(ruleset.abilities))
-                elif not scores.min <= score <= scores.max:
-                    self.issues.append(_issue(
-                        doc, path, "err.invalid",
-                        f"the score {score} is outside {scores.min} to {scores.max}.",
-                    ))
+            self.scores(doc, ("pcs", pc_id, "abilities"), pc.abilities)
+
+    def scores(self, doc: SourceDoc, path: DataPath, abilities: dict[str, int]) -> None:
+        """Check that ability scores name the ruleset's abilities and stay within its bounds."""
+        ruleset = self.ruleset
+        if ruleset is None:
+            return
+        scores = ruleset.abilities_file.scores
+        for ability, score in abilities.items():
+            here = (*path, ability)
+            if ability not in ruleset.abilities:
+                self._unknown(doc, here, "the ability", ability, set(ruleset.abilities))
+            elif not scores.min <= score <= scores.max:
+                self.issues.append(_issue(
+                    doc, here, "err.invalid",
+                    f"the score {score} is outside {scores.min} to {scores.max}.",
+                ))
 
     def check(self, doc: SourceDoc, check: dict[str, Any], path: DataPath,
               outcomes: dict[str, Any], outcomes_path: DataPath) -> None:
@@ -548,13 +582,9 @@ class _Resolver:
                     self.variable(doc, (*here, "add", key), key, None)
             if "start" in effect:
                 encounter = effect["start"]["encounter"]
-                message = (
-                    f"the start effect names the encounter '{encounter}', but this engine "
-                    "version does not read encounters yet."
-                )
-                self.issues.append(
-                    _issue(doc, (*here, "start", "encounter"), "err.unsupported_effect", message)
-                )
+                if encounter not in self.loaded.encounters:
+                    self._unknown(doc, (*here, "start", "encounter"), "the encounter", encounter,
+                                  set(self.loaded.encounters))
             if "keep_line" in effect:
                 flags = self.state.flags
                 for key in ("text", "speaker"):
@@ -622,6 +652,70 @@ class _Resolver:
                     suggestion=suggest(str(value), flag.values),
                 )
             )
+
+    def stat_blocks(self) -> dict[str, StatBlock]:
+        """Check every stat block's scores, and return the blocks by id."""
+        file = self.loaded.statblocks
+        blocks = file.blocks if file is not None else {}
+        for block_id, block in blocks.items():
+            self.scores(self.loaded.docs["content/statblocks.yaml"], (block_id, "abilities"),
+                        block.abilities)
+        return blocks
+
+    def encounter(self, rel: str, encounter: EncounterFile,
+                  blocks: dict[str, StatBlock]) -> dict[str, Any]:
+        """Resolve one encounter: its mode, its combatants and where its exits lead."""
+        doc = self.loaded.docs[rel]
+        data = _dump(encounter)
+        assert self.loaded.cast is not None
+        cast = self.loaded.cast.members
+        party = self.loaded.party
+        if party is None or not party.pcs:
+            self.issues.append(_issue(doc, ("combatants",), "err.invalid_ref", (
+                "an encounter needs the player characters in party.yaml.")))
+        taken = {**dict.fromkeys(party.pcs if party is not None else (), "a player character"),
+                 **dict.fromkeys(cast, "a cast member")}
+        for index, combatant in enumerate(encounter.combatants):
+            here = ("combatants", index)
+            ident = combatant.id or combatant.ref
+            member = cast.get(combatant.ref)
+            if member is not None:
+                if member.statblock is None:
+                    self.issues.append(_issue(doc, (*here, "ref"), "err.invalid_ref", (
+                        f"the cast member '{combatant.ref}' has no statblock in cast.yaml.")))
+                elif ident != combatant.ref:
+                    self.issues.append(_issue(doc, (*here, "id"), "err.invalid_ref", (
+                        f"the cast member '{combatant.ref}' keeps its own id in an encounter.")))
+                elif taken[ident] == "a combatant":
+                    self.issues.append(_issue(doc, here, "err.duplicate_id", (
+                        f"the cast member '{ident}' is in the encounter twice.")))
+                taken[combatant.ref] = "a combatant"
+                continue
+            if combatant.ref not in blocks:
+                self._unknown(doc, (*here, "ref"), "the stat block or cast member", combatant.ref,
+                              {*blocks, *(m for m, spec in cast.items() if spec.statblock)})
+            if ident in taken:
+                self.issues.append(_issue(doc, here, "err.duplicate_id", (
+                    f"the combatant's id '{ident}' is also {taken[ident]}'s; give it an id of "
+                    "its own.")))
+            taken[ident] = "a combatant"
+        mode = self.ruleset.modes.get(encounter.mode) if self.ruleset is not None else None
+        if self.ruleset is not None and mode is None:
+            self._unknown(doc, ("mode",), f"the mode of {self.ruleset.ref}", encounter.mode,
+                          set(self.ruleset.modes))
+        elif mode is not None:
+            for name in mode.exits:
+                if name not in encounter.exits:
+                    self.issues.append(_issue(doc, ("exits",), "err.missing_field", (
+                        f"the mode {encounter.mode} can end in '{name}', which needs an exit.")))
+            for name in encounter.exits:
+                if name not in mode.exits:
+                    self._unknown(doc, ("exits", name), f"the exit of the mode {encounter.mode}",
+                                  name, set(mode.exits))
+        for name, way in data["exits"].items():
+            way["goto"] = self.scene_ref(doc, ("exits", name, "goto"), way["goto"], "")
+            self.effects(doc, way["do"], ("exits", name, "do"), "")
+        return data
 
     def _game_pack(self, game_doc: SourceDoc) -> LangPackFile | None:
         """Load the engine's language package for the game's language.
@@ -760,6 +854,12 @@ class _Resolver:
                         f"the exit to '{room}' arrives in {target}, which is not in that room.",
                     ))
 
+        blocks = self.stat_blocks()
+        encounters = {
+            ident: self.encounter(rel, encounter, blocks)
+            for ident, (rel, encounter) in sorted(loaded.encounters.items())
+        }
+
         state = _dump(self.state)
         state_doc = docs.get("state.yaml", SourceDoc(file="state.yaml", data=None))
         for hook, effects in state["hooks"].items():
@@ -770,6 +870,9 @@ class _Resolver:
         for member_id, member in loaded.cast.members.items():
             if member.voice not in voice_ids:
                 self._unknown(cast_doc, (member_id, "voice"), "the voice", member.voice, voice_ids)
+            if member.statblock is not None and member.statblock not in blocks:
+                self._unknown(cast_doc, (member_id, "statblock"), "the stat block",
+                              member.statblock, set(blocks))
 
         party = _dump(loaded.party) if loaded.party else None
         if loaded.party is not None:
@@ -815,6 +918,7 @@ class _Resolver:
         self.sites, issues = check_expressions(
             docs, self.game, self.state, loaded.party, loaded.cast, loaded.scenes, loaded.reads,
             template_words(game_pack) if game_pack is not None else None, self.ruleset,
+            loaded.encounters,
         )
         self.issues.extend(issues)
         self.issues.extend(self._check_files())
@@ -830,6 +934,10 @@ class _Resolver:
         }
         if party is not None:
             content["party"] = party
+        if encounters:
+            content["encounters"] = encounters
+        if blocks:
+            content["statblocks"] = {ident: _dump(block) for ident, block in blocks.items()}
         return content
 
 

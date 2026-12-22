@@ -394,7 +394,7 @@ class _Runner:
         if move.kind == "act" and move.addressee != member and luck.chance(_NAMES):
             move = replace(move, addressee="")  # the engine then asks whom, or knows
         # A ``match: any`` action alone on the menu takes every line.
-        alone = len(menu) == 1 and engine.rules.matches_any(node, menu[0])
+        alone = len(menu) == 1 and engine.rules.matches_any(state, node, menu[0])
         return move.event().model_copy(update={
             "confirmed": False, "match_input": move.kind != "line" or alone})
 

@@ -56,9 +56,17 @@ from galdr.core.state import InventoryItem
 from galdr.expr.dice_grammar import parse_dice
 from galdr.expr.evaluator import evaluate
 from galdr.expr.templates import render_line
-from galdr.expr.typecheck import INT
-from galdr.pkg.expressions import OUTCOME, is_literal_value
-from galdr.pkg.schemas import Effect, effect_name
+from galdr.expr.typecheck import INT, Decl
+from galdr.pkg.expressions import (
+    ACTOR_FIELDS,
+    MODE,
+    OUTCOME,
+    PARAM_TYPES,
+    RULE,
+    Param,
+    is_literal_value,
+)
+from galdr.pkg.schemas import Effect, effect_name, nested
 from galdr.rules.actors import SPEAKER
 from galdr.rules.context import Frame, LiveContext, SpokenLine
 from galdr.rules.rulesets import Ruleset
@@ -139,9 +147,22 @@ def _write_counter(ctx: LiveContext, path: str, new: int, raised: bool) -> None:
     _report(ctx, "counter_raised" if raised else "counter_lowered", name=name, now=new)
 
 
+def _set_field(ctx: LiveContext, path: str, source: Any, frame: Frame) -> None:
+    """A ruleset's ``set`` on a field of a combatant, which so far is its initiative."""
+    owner, _, name = path.partition(".")
+    ident = ctx.evaluate(owner, frame, PARAM_TYPES["actor"])
+    value = ctx.evaluate(source, frame, ACTOR_FIELDS[name].type) if isinstance(source, str) \
+        else source
+    assert ctx.state.mode is not None and isinstance(ident, str) and name == "initiative"
+    ctx.state.mode.combatants[ident].initiative = value
+
+
 def _set(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     store = ctx.book.store
     for path, source in (effect.set or {}).items():
+        if frame.place in (RULE, MODE):
+            _set_field(ctx, path, source, frame)
+            continue
         value = _value(ctx, path, source, frame)
         if path.startswith("counter."):
             old = store.read(ctx.state, path, ctx.speaker)
@@ -184,7 +205,16 @@ def _hp(sign: int) -> Handler:
     def handle(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
         args = (effect.damage if sign < 0 else effect.heal) or {}
         amount = sign * int(args["amount"])  # type: ignore[call-overload]
-        actor = ctx.acting(args.get("target"))
+        target, creatures = args.get("target"), ctx.book.creatures
+        if target in creatures.lasting:
+            block = creatures.block(ctx.state, target)
+            assert block is not None
+            now = max(0, min(block.hp.fixed, creatures.hp(ctx.state, target) + amount))
+            creatures.write_hp(ctx.state, target, now)
+            _report(ctx, "creature_hp_gained" if amount > 0 else "creature_hp_lost",
+                    name=creatures.name(ctx.state, target), amount=abs(amount), now=now)
+            return frame
+        actor = ctx.acting(target)
         character = ctx.state.party[actor]
         now = max(0, min(character.max_hp, character.hp + amount))
         ctx.book.store.write_hp(ctx.state, now, actor)
@@ -205,6 +235,31 @@ def _crystallize(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
 
 def _goto(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     ctx.output.goto = effect.goto
+    return frame
+
+
+def _start(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    """Name the encounter that begins when these effects have run (``galdr.story.runner``)."""
+    assert effect.start is not None
+    if ctx.output.start is not None or ctx.output.goto is not None:
+        raise EffectError(f"the encounter {effect.start.encounter} cannot begin: the effects "
+                          "already lead somewhere else")
+    ctx.output.start = effect.start.encounter
+    return frame
+
+
+def _call(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    """Run a ruleset's rule, which reads its parameters and none of the caller's names."""
+    args = effect.call
+    assert args is not None
+    rule = ctx.book.ruleset.rules[args.rule]
+    inner = Frame(RULE)
+    for name, kind in rule.params.items():
+        value = args.with_[name]
+        if isinstance(value, str):
+            value = ctx.evaluate(value, frame, PARAM_TYPES[kind])
+        inner = inner.bind(Param(name, Decl(type=PARAM_TYPES[kind])), value)
+    run(rule.do, ctx, inner)
     return frame
 
 
@@ -331,6 +386,8 @@ REGISTRY: dict[str, Handler] = {
     "heal": _hp(1),
     "crystallize": _crystallize,
     "goto": _goto,
+    "start": _start,
+    "call": _call,
     "save": _save,
     "line": _line,
     "if": _if,
@@ -355,8 +412,20 @@ def unplayable_check(ruleset: Ruleset, use: str) -> Iterator[str]:
         yield f"a {use} needs actors to roll with or against, which come in step 7"
 
 
-def unplayable(effects: Sequence[Effect], ruleset: Ruleset,
-               pcs: Collection[str] = ()) -> Iterator[str]:
+def _starts_and_leaves(effects: Sequence[Effect]) -> bool:
+    """Whether a ``start`` in a list can run together with another or with a ``goto``.
+
+    The branches of one ``if`` and the outcomes of one check exclude each
+    other, so they are read one at a time.
+    """
+    ways = [{effect_name(inner) for inner in nested([effect])} & {"start", "goto"}
+            for effect in effects]
+    ways = [way for way in ways if way]
+    return len(ways) > 1 and any("start" in way for way in ways)
+
+
+def unplayable(effects: Sequence[Effect], ruleset: Ruleset, pcs: Collection[str] = (),
+               creatures: Collection[str] = ()) -> Iterator[str]:
     """Why each effect in a list, nested lists included, cannot be played yet.
 
     Args:
@@ -364,18 +433,29 @@ def unplayable(effects: Sequence[Effect], ruleset: Ruleset,
         ruleset: The game's ruleset, which its checks are played under.
         pcs: The player characters' ids, which a ``target`` may name
             besides ``speaker``.
+        creatures: The ids of the cast members with a stat block, which
+            ``damage`` and ``heal`` may also name.
 
     Yields:
         One reason per effect the interpreter cannot run as written.
     """
+    if _starts_and_leaves(effects):
+        yield "start stands with another start or a goto on the same way, and only one can be taken"
     for effect in effects:
         name = effect_name(effect)
+        if name == "call":
+            yield "call runs a ruleset's rule, which only a mode can do yet"
+            continue
         if name not in REGISTRY:
             yield f"the effect {name} cannot be played yet"
             continue
         if name in ACTOR_EFFECTS:
             target = (getattr(effect, name) or {}).get("target", SPEAKER)
-            if target != SPEAKER and target not in pcs:
+            if name in ("damage", "heal"):
+                if target != SPEAKER and target not in pcs and target not in creatures:
+                    yield (f"{name} targets {target!r}, which is neither speaker, a player "
+                           "character nor a cast member with a stat block")
+            elif target != SPEAKER and target not in pcs:
                 yield f"{name} targets {target!r}, which is neither speaker nor a player character"
         if name == "grant":
             args = effect.grant or {}
@@ -394,11 +474,13 @@ def unplayable(effects: Sequence[Effect], ruleset: Ruleset,
             assert args_check is not None
             yield from unplayable_check(ruleset, args_check.use)
             for listed in args_check.outcomes.values():
-                yield from unplayable(listed, ruleset, pcs)
+                yield from unplayable(listed, ruleset, pcs, creatures)
         elif name == "if":
-            yield from unplayable(effect.then or [], ruleset, pcs)
-            yield from unplayable(effect.else_ or [], ruleset, pcs)
+            yield from unplayable(effect.then or [], ruleset, pcs, creatures)
+            yield from unplayable(effect.else_ or [], ruleset, pcs, creatures)
         elif name == "for_each":
             assert effect.for_each is not None
-            yield from unplayable(effect.for_each.do, ruleset, pcs)
+            if any(inner.start is not None for inner in nested(effect.for_each.do)):
+                yield "start stands in a for_each, and an encounter begins once"
+            yield from unplayable(effect.for_each.do, ruleset, pcs, creatures)
 

@@ -16,12 +16,15 @@ as format 1 counts them), ``party``, ``speaker`` and ``actor`` (the player
 character who spoke, or ``none``), ``addressee`` (the cast member the line
 talks to, or ``none``; decision 32), and ``check.odds_permille`` and ``check.band`` inside a check's
 outcomes: the chance the check had before its draw and the ruleset's band
-for it (decision 33). A flag that nothing has set and a field of nobody, such
+for it (decision 33). ``mode.active`` says whether an encounter is being
+played; what the encounter holds, such as ``current``, ``enemies`` and an
+actor's hit points, is read by the ruleset's rules and modes alone
+(``galdr.pkg.expressions``). A flag that nothing has set and a field of nobody, such
 as ``speaker.name`` before anyone has spoken, raise an ``ExprError`` with the
 code ``expr.unset``; ``holds`` treats it as a condition that does not hold, as
 format 1 does. ``memory.`` comes with the save files (step
 7.2) and raises until then, and so do the world functions other than
-``visited``.
+``visited`` and, in a rule, ``mod``.
 
 Checks are resolved by ``galdr.rules.checks.resolve_check`` under the
 game's ruleset, with dice from the port ``game.yaml``'s ``dice`` names.
@@ -29,7 +32,8 @@ game's ruleset, with dice from the port ``game.yaml``'s ``dice`` names.
 What a run of effects does that is not a state change is collected in
 ``TurnOutput``: the reported changes, the written lines to say, the guard
 events of a line whose player text broke a guard, the scene a ``goto``
-names and the player text variables written.
+names, the encounter a ``start`` begins, the dice rolled for anything but a
+check, and the player text variables written.
 """
 
 from __future__ import annotations
@@ -49,27 +53,37 @@ from galdr.expr.typecheck import (
     Checked,
     Decl,
     GelType,
+    Scope,
     Sink,
     check_assignment,
     check_expression,
 )
 from galdr.guardrails.filter import ContentFilter
-from galdr.pkg.expressions import Local, declarations, local_scope
+from galdr.pkg.expressions import (
+    MODE,
+    RULE,
+    Local,
+    declarations,
+    local_scope,
+    mode_declarations,
+)
 from galdr.pkg.schemas import Check, CheckArgs
-from galdr.rules.actors import target_actor
+from galdr.rules.actors import Creatures, target_actor
 from galdr.rules.checks import CheckResult, Roller, resolve_check
 from galdr.rules.rng import DiceMode, Rng, session_rng
 from galdr.rules.rulesets import load_ruleset
 from galdr.rules.store import UNSET, WEIGHT_PREFIX, StateStore
 
 if TYPE_CHECKING:
+    from galdr.core.state import EncounterState
     from galdr.pkg.compiler import CompiledPackage
     from galdr.pkg.lang import Lang
-    from galdr.pkg.schemas import Effect, SceneFile
+    from galdr.pkg.schemas import Effect, EncounterFile, SceneFile
 
 __all__ = [
     "Frame",
     "LiveContext",
+    "Rolled",
     "RuleBook",
     "RulesContext",
     "SpokenLine",
@@ -98,6 +112,21 @@ class SpokenLine:
     template: str = ""
 
 
+@dataclass(frozen=True)
+class Rolled:
+    """Dice rolled for anything but a check.
+
+    Attributes:
+        name: What they were for: a ``roll`` effect's name, or ``turn_order``.
+        sides: How many sides each die has.
+        faces: The faces, in order.
+    """
+
+    name: str
+    sides: int
+    faces: tuple[int, ...]
+
+
 @dataclass
 class TurnOutput:
     """What a run of effects leaves besides state changes.
@@ -107,7 +136,10 @@ class TurnOutput:
         lines: The written lines to say, in order.
         guards: A ``(kind, line)`` for each line whose player text broke a
             guard; its fallback was said instead.
-        goto: The scene the last ``goto`` named, or None.
+        goto: The scene the last ``goto`` named, or the one an encounter's exit leads to; or None.
+        start: The encounter a ``start`` named, which begins when the effects have run.
+        left: The encounter that ended and the exit it left by, or None.
+        rolls: The dice rolled for anything but a check, in order.
         directions: Extra direction for the narrator.
         kept: The player text variables ``keep_line`` wrote, in order.
         checks: The checks made inside the effects.
@@ -118,6 +150,9 @@ class TurnOutput:
     lines: list[SpokenLine] = field(default_factory=list)
     guards: list[tuple[str, str]] = field(default_factory=list)
     goto: str | None = None
+    start: str | None = None
+    left: tuple[str, str] | None = None
+    rolls: list[Rolled] = field(default_factory=list)
     directions: list[str] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
     checks: list[CheckResult] = field(default_factory=list)
@@ -129,7 +164,7 @@ class Frame:
     """Where in a rule an effect runs.
 
     Attributes:
-        place: ``state``, ``action`` or ``outcome``: the names it reads.
+        place: ``state``, ``action``, ``outcome``, ``rule`` or ``mode``: the names it reads.
         locals_: The names bound before it, for the type check.
         names: Their values.
     """
@@ -194,19 +229,25 @@ class RuleBook:
         self.decls = declarations(
             compiled.state, compiled.party, compiled.cast, list(compiled.scenes), {}, self.ruleset,
         )
+        self.mode_decls = mode_declarations(self.decls, self.ruleset)
+        self.creatures = Creatures(compiled)
         self.words: TemplateWords = lang.words
         self.dice: Callable[[GameState, DiceMode], Rng] = session_rng
         self._expressions: dict[tuple[object, ...], Checked] = {}
         self._assignments: dict[tuple[object, ...], Checked] = {}
         self._templates: dict[tuple[object, ...], CheckedTemplate] = {}
 
+    def scope(self, frame: Frame) -> Scope:
+        """The names an expression reads where it stands."""
+        decls = self.mode_decls if frame.place in (RULE, MODE) else self.decls
+        return local_scope(decls, frame.place, frame.locals_)
+
     def expression(self, source: str, frame: Frame, expected: GelType | None) -> Checked:
         """An expression checked for where it stands, checked once."""
         key = (source, frame.place, _key(frame.locals_), expected)
         checked = self._expressions.get(key)
         if checked is None:
-            scope = local_scope(self.decls, frame.place, frame.locals_)
-            checked = check_expression(source, scope, expected, Sink.BRANCH)
+            checked = check_expression(source, self.scope(frame), expected, Sink.BRANCH)
             self._expressions[key] = checked
         return checked
 
@@ -215,8 +256,8 @@ class RuleBook:
         key = (target, source, frame.place, _key(frame.locals_))
         checked = self._assignments.get(key)
         if checked is None:
-            scope = local_scope(self.decls, frame.place, frame.locals_)
-            checked = check_assignment(target, self.decls.variables[target], source, scope)
+            checked = check_assignment(target, self.decls.variables[target], source,
+                                       self.scope(frame))
             self._assignments[key] = checked
         return checked
 
@@ -232,9 +273,8 @@ class RuleBook:
         key = (text, frame.place, _key(frame.locals_), spoken)
         template = self._templates.get(key)
         if template is None:
-            scope = local_scope(self.decls, frame.place, frame.locals_)
             sink = Sink.SPOKEN if spoken else Sink.MODEL
-            template = check_template(text, scope, sink, self.words)
+            template = check_template(text, self.scope(frame), sink, self.words)
             self._templates[key] = template
         return template
 
@@ -249,6 +289,10 @@ class RuleBook:
         """The safety floor and the scene's forbidden topics, for a line with player text."""
         pack = self.lang.pack
         return ContentFilter(pack.guards.safety_floor_stems, scene.forbidden_topics, pack.matcher)
+
+    def encounter(self, ident: str) -> EncounterFile:
+        """An encounter of the package."""
+        return (self.compiled.encounters or {})[ident]
 
     def actor_name(self, ident: str | None) -> str:
         """A player character's name, or ``none``."""
@@ -273,6 +317,8 @@ class LiveContext:
         odds_permille: The chance of the check whose outcomes run, in
             thousandths; None outside a check's outcomes.
         band: That check's odds band, by id; None outside its outcomes.
+        current: The combatant ``current`` names while the turn order is
+            made; otherwise the one whose turn it is.
         run: The effect interpreter; ``galdr.rules.effects.run``.
     """
 
@@ -286,6 +332,7 @@ class LiveContext:
     output: TurnOutput = field(default_factory=TurnOutput)
     odds_permille: int | None = None
     band: str | None = None
+    current: str | None = None
 
     @property
     def scene(self) -> SceneFile:
@@ -319,6 +366,11 @@ class LiveContext:
             return self.speaker
         if path == "addressee":
             return self.addressee
+        if path == "mode.active":
+            return self.state.mode is not None
+        if self.state.mode is not None and path in ("current", "combatants", "enemies",
+                                                    "mode.round", "encounter.max_rounds"):
+            return self._encounter_value(self.state.mode, path)
         if path == "check.odds_permille" and self.odds_permille is not None:
             return self.odds_permille
         if path == "check.band" and self.band is not None:
@@ -326,19 +378,62 @@ class LiveContext:
         raise ExprError("expr.value", f"{path} cannot be read in play yet.")
 
     def field(self, kind: str, ident: str, name: str) -> Value:
-        """A field of a player character or a cast member."""
+        """A field of an actor or a cast member; most of an actor's are read in a mode alone."""
         compiled = self.book.compiled
         if name == "name" and kind == "actor" and compiled.party and ident in compiled.party.pcs:
             return compiled.party.pcs[ident].name
         if name == "name" and kind == "cast" and ident in compiled.cast.members:
             return compiled.cast.members[ident].name
+        if kind == "actor":
+            return self._actor_field(ident, name)
         raise ExprError("expr.value", f"the {kind} {ident} has no {name} in play yet.")
+
+    def _encounter_value(self, fight: EncounterState, path: str) -> Value:
+        """What a rule or a mode reads of the encounter being played."""
+        if path == "current":
+            return self.current if self.current is not None else fight.order[fight.turn]
+        if path == "mode.round":
+            return fight.round
+        if path == "encounter.max_rounds":
+            return self.book.encounter(fight.id).max_rounds
+        return tuple(ident for ident, combatant in fight.combatants.items()
+                     if path == "combatants" or combatant.side != "party")
+
+    def _actor_field(self, ident: str, name: str) -> Value:
+        """A field of a player character or a creature, as a rule or a mode reads it."""
+        state, creatures = self.state, self.book.creatures
+        pc = state.party.get(ident)
+        if name == "is_pc":
+            return pc is not None
+        combatant = state.mode.combatants.get(ident) if state.mode is not None else None
+        if name == "side" and combatant is not None:
+            return combatant.side
+        if name == "initiative" and combatant is not None and combatant.initiative is not None:
+            return combatant.initiative
+        if pc is not None:
+            known: dict[str, Value] = {"name": pc.name, "hp": pc.hp, "hp_max": pc.max_hp}
+        else:
+            block = creatures.block(state, ident)
+            known = {} if block is None else {
+                "name": creatures.name(state, ident), "hp": creatures.hp(state, ident),
+                "hp_max": block.hp.fixed, "init_fixed": block.initiative.fixed,
+            }
+        if name in known:
+            return known[name]
+        raise ExprError("expr.unset", f"{ident} has no {name}.")
 
     def call(self, func: str, args: tuple[Value, ...]) -> Value:
         """A function that reads the session; ``PLAYED`` (expressions.py) names those played."""
         if func == "visited" and len(args) == 1 and isinstance(args[0], str):
             place = self.state.world.locations.get(args[0].rpartition("/")[2])
             return place is not None and place.visited
+        if func == "mod" and len(args) == 2 and isinstance(args[0], str) \
+                and isinstance(args[1], str):
+            pc = self.state.party.get(args[0])
+            block = self.book.creatures.block(self.state, args[0])
+            if pc is not None or block is not None:
+                scores = pc.stats if pc is not None else block.abilities
+                return self.book.ruleset.modifier(scores, args[1])
         raise ExprError("expr.value", f"the function {func} cannot be played yet.")
 
     # Expressions
@@ -366,10 +461,14 @@ class LiveContext:
         return self.book.store.read(self.state, name, self.speaker)
 
     def roll(self, dice: Dice, key: str) -> tuple[int, list[int]]:
-        """Roll dice through the game's random number port; ``key`` names the purpose."""
-        del key  # the port keys a draw by its index in the session
+        """Roll dice through the game's random number port; ``key`` names the purpose.
+
+        The port keys a draw by its index in the session; the name is for
+        the journal.
+        """
         rng = self.book.dice(self.state, self.book.compiled.game.dice)
         faces = [rng.draw(dice.sides) for _ in range(dice.count)]
+        self.output.rolls.append(Rolled(key, dice.sides, tuple(faces)))
         return dice.total(faces), faces
 
     def check(self, args: CheckArgs | Check, frame: Frame) -> CheckResult:

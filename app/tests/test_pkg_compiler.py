@@ -10,6 +10,7 @@ import pytest
 
 from galdr.pkg.compiler import (
     compile_package,
+    compiled_json,
     load_compiled,
     validate_lang_pack,
     write_compiled,
@@ -210,14 +211,111 @@ def test_the_start_scene_and_evening_must_exist(tmp_path):
     assert "outside its folder" in issues[1].message
 
 
-def test_an_encounter_is_not_read_yet(tmp_path):
+def test_a_start_names_an_encounter_that_exists(tmp_path):
     scene = SLUTET + "on_enter:\n  - {start: {encounter: strid}}\n"
     package_dir = _small_game(tmp_path)
     (package_dir / "scenes/kvall1/slutet.yaml").write_text(scene, encoding="utf-8")
     [issue] = _issues(package_dir)
-    assert (issue.code, issue.line) == ("err.unsupported_effect", 6)
-    assert "does not read encounters yet" in issue.message
-    assert "does not exist" not in issue.message
+    assert (issue.code, issue.line) == ("err.unknown_ref", 6)
+    assert "the encounter 'strid' does not exist" in issue.message
+
+
+ENCOUNTER = """\
+schema: galdr/encounter@2
+id: strid
+mode: combat
+combatants:
+  - {ref: vera}
+  - {ref: vakt, id: vakt_1}
+  - {ref: vakt, id: vakt_2}
+max_rounds: 3
+exits:
+  victory: {goto: kvall1/slutet}
+  defeat: {goto: kvall1/slutet}
+  timeout: {goto: kvall1/slutet, do: [{set: {flag.ines_varnade: true}}]}
+"""
+STATBLOCKS = """\
+schema: galdr/statblocks@2
+kapten: {name: En kapten, side: party, hp: {fixed: 20}, initiative: {fixed: 10}}
+vakt: {name: En vakt, hp: {fixed: 7}, initiative: {fixed: 12}, abilities: {dexterity: 12}}
+"""
+PARTY = "schema: galdr/party@2\ncreation: standard_array\npcs: {ada: {name: Ada, hp_max: 10}}\n"
+
+
+def _encounter_game(tmp_path: Path, file: str = "", old: str = "", new: str = "") -> Path:
+    """The small game under srd521 with an encounter, and one text changed in one file."""
+    target = _small_game(tmp_path)
+    game = (target / "game.yaml").read_text(encoding="utf-8")
+    cast = (target / "cast.yaml").read_text(encoding="utf-8")
+    luckan = LUCKAN.replace("{use: skill_check, ability: strength, dc: 13}",
+                            "{use: ability_check, ability: strength, dc: 13}") \
+        .replace("success:", "pass:").replace("failure:", "fail:")
+    files = {
+        "scenes/kvall1/luckan.yaml": luckan,
+        "game.yaml": game.replace("galdr-classic@1.0.0", "srd521@1.0.0"),
+        "cast.yaml": cast + "vera: {name: Vera, voice: narrator, statblock: kapten}\n",
+        "party.yaml": PARTY,
+        "content/statblocks.yaml": STATBLOCKS,
+        "encounters/strid.yaml": ENCOUNTER,
+    }
+    for name, text in files.items():
+        if name == file:
+            assert text.count(old) == 1, old
+            text = text.replace(old, new)
+        (target / name).parent.mkdir(exist_ok=True)
+        (target / name).write_text(text, encoding="utf-8")
+    return target
+
+
+def test_an_encounter_and_its_stat_blocks_are_compiled(tmp_path):
+    compiled = compile_package(_encounter_game(tmp_path))
+    assert compiled.encounters is not None and compiled.statblocks is not None
+    assert compiled.encounters["strid"].exits["timeout"].goto == "kvall1/slutet"
+    assert compiled.statblocks["kapten"].hp.fixed == 20
+    # A game without them compiles to what it did before there were any.
+    bare = compile_package(_small_game(tmp_path / "bare"))
+    assert '"encounters"' not in compiled_json(bare)
+    assert '"statblocks"' not in compiled_json(bare)
+
+
+@pytest.mark.parametrize(("file", "old", "new", "code", "message"), [
+    ("encounters/strid.yaml", "mode: combat", "mode: kombat", "err.unknown_ref",
+     "the mode of srd521@1.0.0 'kombat' does not exist"),
+    ("encounters/strid.yaml", "id: strid", "id: striden", "err.invalid_ref",
+     "must be the file name 'strid'"),
+    ("encounters/strid.yaml", "{ref: vera}", "{ref: viktor}", "err.unknown_ref", "'viktor'"),
+    ("encounters/strid.yaml", "{ref: vera}", "{ref: vera, id: vera_2}", "err.invalid_ref",
+     "keeps its own id"),
+    ("encounters/strid.yaml", "{ref: vera}", "{ref: vera}\n  - {ref: vera}", "err.duplicate_id",
+     "in the encounter twice"),
+    ("encounters/strid.yaml", "{ref: vera}", "{ref: narrator}", "err.invalid_ref",
+     "has no statblock"),
+    ("encounters/strid.yaml", "id: vakt_2", "id: vakt_1", "err.duplicate_id", "is also a combatant"),
+    ("encounters/strid.yaml", "id: vakt_2", "id: ada", "err.duplicate_id",
+     "is also a player character"),
+    ("encounters/strid.yaml", "  victory: {goto: kvall1/slutet}\n", "", "err.missing_field",
+     "can end in 'victory'"),
+    ("encounters/strid.yaml", "  victory:", "  flykt: {goto: kvall1/slutet}\n  victory:",
+     "err.unknown_ref", "'flykt'"),
+    ("encounters/strid.yaml", "  victory: {goto: kvall1/slutet}", "  victory: {goto: kvall1/slut}",
+     "err.unknown_ref", "'kvall1/slut'"),
+    ("encounters/strid.yaml", "flag.ines_varnade: true", "flag.ines_varnad: true",
+     "err.unknown_ref", "ines_varnad"),
+    # The combatants are gone when the scenes go on, so an exit cannot read them.
+    ("encounters/strid.yaml", "[{set: {flag.ines_varnade: true}}]",
+     "[{if: 'all(e in enemies: e.is_pc)', then: []}]", "err.unknown_ref", "enemies"),
+    ("cast.yaml", "statblock: kapten", "statblock: kaptenen", "err.unknown_ref", "'kaptenen'"),
+    ("content/statblocks.yaml", "dexterity: 12", "smidighet: 12", "err.unknown_ref", "smidighet"),
+    ("party.yaml", "pcs: {ada: {name: Ada, hp_max: 10}}", "pcs: {}", "err.invalid_ref",
+     "needs the player characters"),
+])
+def test_an_encounter_that_could_not_be_played_does_not_compile(
+    tmp_path, file, old, new, code, message,
+):
+    issues = _issues(_encounter_game(tmp_path, file, old, new))
+    assert [(issue.file, issue.code) for issue in issues] == [
+        ("encounters/strid.yaml" if file == "party.yaml" else file, code)], issues
+    assert message in issues[0].message
 
 
 def test_an_unknown_field_stops_the_compile_with_file_line_and_suggestion(tmp_path):

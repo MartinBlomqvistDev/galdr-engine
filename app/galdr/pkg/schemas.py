@@ -6,9 +6,10 @@ number stops the load. ``CastFile`` takes its members as top-level keys and
 types each as a ``CastMember``; a top-level key that cannot be a member is
 reported as an unknown field. The file kinds
 are ``game.yaml``, ``state.yaml``, ``party.yaml``, ``cast.yaml``,
-``voices.yaml``, one file per scene under ``scenes/``, ``proofs.yaml``, the
-files under ``tests/``, a game's language overrides under ``lang/`` and the
-engine's language packages.
+``voices.yaml``, one file per scene under ``scenes/`` and per encounter under
+``encounters/``, ``content/statblocks.yaml``, ``proofs.yaml``, the files under
+``tests/``, a game's language overrides under ``lang/``, the engine's language
+packages and the files of a ruleset.
 
 What the schemas do not check yet, and where it is checked:
 
@@ -68,6 +69,8 @@ CounterRef = Annotated[str, StringConstraints(pattern=r"^counter\.[a-z][a-z0-9_]
 FlagRef = Annotated[str, StringConstraints(pattern=r"^flag\.[a-z][a-z0-9_]*$")]
 # What ``set`` writes: a flag, a counter or, in a ruleset's rules, a field of an actor.
 SetRef = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")]
+# The side a combatant is on; the player characters are always on ``party``.
+Side = Literal["party", "hostile"]
 LangKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$")]
 
 # The closed list of effects (plan, section 4.4). A missing mechanic becomes a
@@ -462,7 +465,13 @@ class Limits(StrictModel):
         ),
     )
     max_words: int = Field(default=60, ge=1, description="Most words in a generated reply.")
-    steps_per_turn: int = Field(default=64, ge=1, description="Most effects one turn may run.")
+    steps_per_turn: int = Field(
+        default=64, ge=1,
+        description=(
+            "Most states an encounter may pass for one combatant's turn; one more is an error "
+            "in the mode."
+        ),
+    )
 
 
 class Budget(StrictModel):
@@ -796,6 +805,13 @@ class CastMember(StrictModel):
     cover: Text | None = Field(
         default=None, description="What the model is told instead of `never_reveal`."
     )
+    statblock: Id | None = Field(
+        default=None,
+        description=(
+            "A stat block from `content/statblocks.yaml`, for a member that has hit points and "
+            "can take part in encounters. Its hit points last between encounters."
+        ),
+    )
 
     @model_validator(mode="after")
     def _cover(self) -> CastMember:
@@ -865,6 +881,106 @@ class CastFile(StrictModel):
     def members(self) -> dict[str, CastMember]:
         """The cast members by id."""
         return dict(self.__pydantic_extra__ or {})
+
+
+class StatBlockHp(StrictModel):
+    """A stat block's hit points."""
+
+    fixed: int = Field(ge=1, description="The hit points at full health.")
+
+
+class StatBlockInitiative(StrictModel):
+    """A stat block's place in the turn order."""
+
+    fixed: int = Field(description="The initiative score; a creature with a stat block never rolls.")
+
+
+class StatBlock(StrictModel):
+    """What the rules know of a creature that no player plays."""
+
+    name: Text = Field(description="The name, as spoken.")
+    source: Text | None = Field(default=None, description="Where the numbers come from.")
+    side: Side = Field(default="hostile", description="The side it takes in an encounter.")
+    hp: StatBlockHp = Field(description="Its hit points.")
+    initiative: StatBlockInitiative = Field(description="Its place in the turn order.")
+    abilities: dict[Id, int] = Field(
+        default_factory=dict,
+        description="Its ability scores; one left out has the ruleset's default.",
+    )
+
+
+class StatBlocksFile(StrictModel):
+    """`content/statblocks.yaml`: every key besides `schema` is a stat block's id."""
+
+    model_config = ConfigDict(extra="allow", strict=True)
+
+    schema_: Literal["galdr/statblocks@2"] = Field(
+        alias="schema", description="Always `galdr/statblocks@2`.",
+    )
+    __pydantic_extra__: dict[str, StatBlock] = Field(init=False)
+
+    @model_validator(mode="after")
+    def _ids(self) -> StatBlocksFile:
+        for key in self.blocks:
+            if not _is_id(key):
+                raise ValueError(f"'{key}' is not a valid stat block id")
+        return self
+
+    @property
+    def blocks(self) -> dict[str, StatBlock]:
+        """The stat blocks by id."""
+        return dict(self.__pydantic_extra__ or {})
+
+
+# ---------------------------------------------------------------------------
+# encounters/
+# ---------------------------------------------------------------------------
+
+
+class Combatant(StrictModel):
+    """Someone in an encounter beside the player characters, who are always in it."""
+
+    ref: Id = Field(description=(
+        "A cast member with a stat block, who brings its hit points and keeps them afterwards, "
+        "or a stat block, for a creature that exists only during the encounter. A name that is "
+        "both is the cast member."
+    ))
+    id: Id | None = Field(default=None, description=(
+        "The combatant's own id when the same stat block is in the encounter more than once."
+    ))
+    side: Side | None = Field(
+        default=None, description="Its side in this encounter; its stat block's when left out.",
+    )
+
+
+class EncounterExit(StrictModel):
+    """One way an encounter ends."""
+
+    goto: SceneRef = Field(description="The scene it leads to, as `evening/scene`.")
+    do: list[Effect] = Field(
+        default_factory=list,
+        description="Effects run before the scene is entered; they cannot read the combatants.",
+    )
+
+
+class EncounterFile(StrictModel):
+    """`encounters/<id>.yaml`: an encounter, which a `start` effect begins."""
+
+    schema_: Literal["galdr/encounter@2"] = Field(
+        alias="schema", description="Always `galdr/encounter@2`.",
+    )
+    id: Id = Field(description="The encounter's id; the file is `<id>.yaml`.")
+    mode: Id = Field(description="The ruleset's mode it is played in, such as `combat`.")
+    combatants: list[Combatant] = Field(
+        min_length=1, description="Who is in it beside the player characters, in listing order.",
+    )
+    max_rounds: int = Field(
+        ge=1, description="The encounter leaves by `timeout` when this many rounds have passed.",
+    )
+    exits: dict[Id, EncounterExit] = Field(
+        min_length=1,
+        description="Where each exit of the mode leads. Every mode has `timeout`.",
+    )
 
 
 def _is_id(value: str) -> bool:
@@ -2038,6 +2154,8 @@ FILE_SCHEMAS: dict[str, type[StrictModel]] = {
     "cast": CastFile,
     "voices": VoicesFile,
     "scene": SceneFile,
+    "encounter": EncounterFile,
+    "statblocks": StatBlocksFile,
     "proofs": ProofsFile,
     "lines": LinesFile,
     "intents": IntentsFile,
@@ -2060,6 +2178,8 @@ FILE_TITLES: dict[str, str] = {
     "cast": "`cast.yaml`",
     "voices": "`voices.yaml`",
     "scene": "`scenes/<evening>/<scene>.yaml`",
+    "encounter": "`encounters/<id>.yaml`",
+    "statblocks": "`content/statblocks.yaml`",
     "proofs": "`proofs.yaml`",
     "lines": "`tests/lines.yaml`",
     "intents": "`tests/intents.yaml`",

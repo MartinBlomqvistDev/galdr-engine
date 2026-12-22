@@ -137,6 +137,37 @@ class NarrativeFlags(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# An encounter being played
+# ---------------------------------------------------------------------------
+
+class CombatantState(BaseModel):
+    """Someone in an encounter, as long as it lasts.
+
+    The hit points of a player character and of a cast member are kept with
+    them, since they last; only a creature that stands in the encounter alone
+    has its own here, and its stat block.
+    """
+    side: str
+    initiative: int | None = None
+    block: str | None = None
+    hp: int | None = Field(default=None, ge=0)
+
+
+class EncounterState(BaseModel):
+    """Where an encounter stands (``galdr.story.runner``)."""
+    id: str
+    # The state of the mode that waits, and the player character it waits for.
+    at: str = ""
+    seat: str = ""
+    round: int = Field(default=1, ge=1)
+    # The combatants in the order they act, and whose turn it is.
+    order: list[str] = Field(default_factory=list)
+    turn: int = Field(default=0, ge=0)
+    # By actor id, in listing order: the player characters, then the encounter's.
+    combatants: dict[str, CombatantState] = Field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
 # Full session state
 # ---------------------------------------------------------------------------
 
@@ -174,6 +205,10 @@ class GameState(BaseModel):
     # such as ``counter.heat``: a package's as the state store writes them,
     # and format 1's two counters.
     variables: dict[str, Any] = Field(default_factory=dict)
+    # The encounter being played, and the hit points of each cast member whose
+    # hit points anything has changed (decisions 40 and 41).
+    mode: EncounterState | None = None
+    cast_hp: dict[str, int] = Field(default_factory=dict)
     dialog_history: list[DialogEntry] = Field(default_factory=list)
 
     # GPS — only set when the player is physically on location

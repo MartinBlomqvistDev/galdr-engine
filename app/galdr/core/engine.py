@@ -45,6 +45,7 @@ from galdr.core.turn import (
     GuardEvent,
     InputEvent,
     InputKind,
+    NamedRoll,
     Segment,
     SegmentKind,
     SegmentSink,
@@ -95,6 +96,7 @@ from galdr.services.interfaces import (
     VoiceParams,
     collect_usage,
 )
+from galdr.story.runner import lost
 from galdr.story.seats import Seats, named_members
 from galdr.utils.sentence_splitter import split_sentences
 
@@ -484,7 +486,8 @@ class GaldrEngine:
             The session.
 
         Raises:
-            CheckpointError: The save lacks a player character of the game.
+            CheckpointError: The save lacks a player character of the game,
+                or stands in an encounter the game has changed.
         """
         actors = self.rules.book.store.actors if self.rules is not None else ()
         if len(actors) == 1 and list(state.party) == [PARTY_OF_ONE]:
@@ -492,6 +495,8 @@ class GaldrEngine:
         if missing := [actor for actor in actors if actor not in state.party]:
             raise CheckpointError(
                 f"the save has no player character {', '.join(missing)}, which the game now has")
+        if self.rules is not None and (reason := lost(self.rules.book, state)):
+            raise CheckpointError(f"the save stands in {reason}")
         for memory in (self._pending, self._seats, self._last_spoken, self._menu_shown):
             memory.pop(state.session_id, None)
         self.sessions[state.session_id] = state
@@ -631,7 +636,7 @@ class GaldrEngine:
         if self.rules is None or not event.text.strip():
             return None
         available = self.available_actions(state, node, event.seat)
-        if len(available) == 1 and self.rules.matches_any(node.id, available[0].id):
+        if len(available) == 1 and self.rules.matches_any(state, node.id, available[0].id):
             return available[0]
         return None
 
@@ -669,7 +674,9 @@ class GaldrEngine:
         """What a package's effects left: the changes in words and the lines to say.
 
         A guard event is added to the result for each written line whose
-        player text broke a guard, and a save makes the turn a checkpoint.
+        player text broke a guard, and a save makes the turn a checkpoint. The
+        dice rolled for anything but a check, and the encounter that ended,
+        are added too.
 
         Args:
             output: What the effects left.
@@ -686,6 +693,10 @@ class GaldrEngine:
             )
         if output.saved:
             result.checkpoint = True
+        result.rolls += [NamedRoll(name=roll.name, sides=roll.sides, faces=list(roll.faces))
+                         for roll in output.rolls]
+        if output.left is not None:
+            result.left = list(output.left)
         lines = [
             WrittenLine(node_id=node_id, voice=self.package.voice(node_id, line.cast),
                         text=line.text, history=line.history, player_text=line.player_text)
@@ -935,7 +946,7 @@ class GaldrEngine:
         if meta in UNMATCHED_META:
             event = event.model_copy(update={"match_input": False})
             result.event = event
-        player_line = event.answer or self._player_line(event, node)
+        player_line = event.answer or self._player_line(state, event, node)
         player_index = len(state.dialog_history)
         state.record_dialog("player", player_line, node_id=node.id, seat=event.seat)
         resolution, legs = await self._resolve_turn(state, node, event, result)
@@ -1074,7 +1085,7 @@ class GaldrEngine:
             The question, or empty when the action runs now, and the addressee.
         """
         assert self.rules is not None
-        confirm, wanted = self.rules.asks(node.id, action.id)
+        confirm, wanted = self.rules.asks(state, node.id, action.id)
         if wanted:
             present = self.rules.addressees(node.id)
             candidates = [member for member in wanted if member in present]
@@ -1100,7 +1111,7 @@ class GaldrEngine:
             return self.lang.text("engine_lines.confirm", action=action.label), addressee
         return "", addressee
 
-    def _for_someone_else(self, node: NarrativeNode, event: InputEvent,
+    def _for_someone_else(self, state: GameState, node: NarrativeNode, event: InputEvent,
                           action: NodeAction) -> bool:
         """Whether a line that took an action limited to certain cast members is said to another.
 
@@ -1109,7 +1120,7 @@ class GaldrEngine:
         scene's rule for unmatched input answers it.
         """
         assert self.rules is not None
-        _, wanted = self.rules.asks(node.id, action.id)
+        _, wanted = self.rules.asks(state, node.id, action.id)
         if not wanted:
             return False
         present = self.rules.addressees(node.id)
@@ -1242,20 +1253,23 @@ class GaldrEngine:
         }
         return self.lang.text(f"effects.{event.kind}", **slots)
 
-    def _player_line(self, event: InputEvent, node: NarrativeNode) -> str:
+    def _player_line(self, state: GameState, event: InputEvent, node: NarrativeNode) -> str:
         """The words recorded and narrated for a player input.
 
         Args:
+            state: The session state.
             event: A ``say`` or ``choose`` input.
             node: The node the turn starts in.
 
         Returns:
             The player's text, or for a ``choose`` without text the chosen
-            action's label (its id when the node has no such action).
+            action's label (its id when there is no such action).
         """
         if event.text or event.kind == InputKind.SAY:
             return event.text
-        for action in node.actions:
+        known = node.actions if state.mode is None \
+            else self.available_actions(state, node, event.seat)
+        for action in known:
             if action.id == event.action_id:
                 return action.label
         return event.action_id
@@ -1302,6 +1316,9 @@ class GaldrEngine:
                     effects: list[str]) -> None:
         """Run the ``after_turn`` hook and the triggers of the scene the turn ended in.
 
+        Neither runs while an encounter is played: to the scenes, the whole
+        encounter is the one turn that began it.
+
         That is the scene the action's transition and its ``route`` led to. A
         trigger that moves the session on enters the next scene as an action's
         transition does, with its ``route``, and that scene's triggers are
@@ -1320,6 +1337,8 @@ class GaldrEngine:
                 triggers' are added.
         """
         assert self.rules is not None and self.package is not None
+        if state.mode is not None:
+            return
         seat = result.event.seat
 
         def take(output: TurnOutput) -> None:
@@ -2074,7 +2093,8 @@ class GaldrEngine:
         """Steps 2 to 4: match the input, apply the mechanics, move between nodes.
 
         The turn counts once in ``player_turns`` and in ``turns_in_node``,
-        which starts again from 0 when the turn enters another node.
+        which starts again from 0 when the turn enters another node. A turn
+        that begins in an encounter is not counted in ``turns_in_node``.
 
         The target node's entry conditions are checked before the action's
         consequences are applied. When they refuse the player, the turn stays
@@ -2100,6 +2120,7 @@ class GaldrEngine:
             first.
         """
         step_times = result.step_latencies
+        in_encounter = state.mode is not None
         # Step 2: Intent matching
         t0 = time.perf_counter()
         addressee = self._addressee(state, node, event)
@@ -2125,7 +2146,7 @@ class GaldrEngine:
             )
         step_times["intent_match"] = (time.perf_counter() - t0) * 1000
         if (self.rules is not None and matched_action is not None
-                and self._for_someone_else(node, event, matched_action)):
+                and self._for_someone_else(state, node, event, matched_action)):
             matched_action, method, confidence = None, "none", None
 
         # Step 3: Mechanics
@@ -2202,7 +2223,8 @@ class GaldrEngine:
             else:
                 next_node_id = walk_to
         state.player_turns += 1
-        state.turns_in_node += 1
+        if not in_encounter:
+            state.turns_in_node += 1
         step_times["mechanics"] = (time.perf_counter() - t0) * 1000
 
         # Step 4: Node transition

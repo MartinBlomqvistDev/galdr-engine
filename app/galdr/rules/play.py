@@ -12,6 +12,13 @@ through the state store, GEL and the effect interpreter:
 A format 1 scenario file keeps its own conditions and consequences; the
 engine plays it without this module.
 
+A ``start`` in an action or a trigger begins an encounter when the effects
+have run (``galdr.story.runner``). While the encounter is played, the scene
+rests: its actions, its ways out and its triggers wait, ``available`` gives
+the player whose turn it is the mode's menu and everyone else nothing, and
+``resolve`` hands the choice to the runner. The scene an exit leads to is
+tried and entered as the scene of a ``goto`` found by running.
+
 The order of a resolution follows format 1, so a migrated game plays the
 same: the check is rolled, then the scene the outcome's ``goto`` names is
 tried with its ``enter_when``, and only then do the effects run. When the
@@ -27,6 +34,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from galdr.core.nodes import NodeAction
 from galdr.core.state import Character, GameState
 from galdr.pkg.expressions import ACTION, OUTCOME, STATE
 from galdr.pkg.lang import normalize_phrase
@@ -35,11 +43,12 @@ from galdr.rules.actors import party_actors
 from galdr.rules.checks import CheckResult
 from galdr.rules.context import Frame, LiveContext, RuleBook, TurnOutput
 from galdr.rules.effects import outcome_effects, run
+from galdr.story import runner
 from galdr.story.triggers import due, trigger_key
 from galdr.story.walk import group_goes
 
 if TYPE_CHECKING:
-    from galdr.core.nodes import NarrativeNode, NodeAction
+    from galdr.core.nodes import NarrativeNode
     from galdr.pkg.compiler import CompiledPackage
     from galdr.pkg.lang import Lang
 
@@ -131,7 +140,8 @@ class PackageRules:
         """Fire a scene's triggers after a turn, in order, until one moves the session.
 
         A trigger whose target cannot be entered moves no one, and the
-        triggers after it are still read.
+        triggers after it are still read. None fires while an encounter is
+        played, so one that begins an encounter is the last of its turn.
 
         Args:
             state: The session; it is changed in place.
@@ -149,7 +159,7 @@ class PackageRules:
         package = self.book.compiled.game.id
         scene_ref = self.scene_refs[node_id]
         done = TriggerPass()
-        while True:
+        while state.mode is None:
             ctx = self.context(state, node_id, speaker=self.speaker(seat))
             trigger = due(self.scene(node_id).triggers, [*state.fired_triggers, *fired],
                           package, scene_ref, lambda t, c=ctx: c.holds(t.when, Frame(STATE)))
@@ -169,7 +179,7 @@ class PackageRules:
             if trigger.once:  # used up when it runs, not while its way is closed
                 state.fired_triggers.append(key)
             done.ran.append(key)
-            run(trigger.do, ctx, Frame(STATE))
+            self._run(trigger.do, ctx, Frame(STATE))
             target = self.node_ids[ctx.output.goto] if ctx.output.goto is not None else node_id
             if target != node_id and not self.can_enter(state, target, seat):
                 done.steps.append(Resolution(dice=None, node_id=node_id, output=ctx.output,
@@ -178,6 +188,14 @@ class PackageRules:
             done.steps.append(Resolution(dice=None, node_id=target, output=ctx.output))
             if target != node_id:
                 return done
+        return done
+
+    @staticmethod
+    def _run(effects: list[Effect], ctx: LiveContext, frame: Frame) -> None:
+        """Run effects, and then the encounter they began until it waits for a player or ends."""
+        run(effects, ctx, frame)
+        if ctx.output.start is not None:
+            runner.begin(ctx, ctx.output.start)
 
     def context(self, state: GameState, node_id: str, *, speaker: str | None = None,
                 line: str = "", addressee: str | None = None) -> LiveContext:
@@ -223,6 +241,8 @@ class PackageRules:
                   addressee: str | None = None) -> list[NodeAction]:
         """The node's actions whose ``available_when`` holds, in the scene's order.
 
+        In an encounter it is the mode's menu, for the player whose turn it is.
+
         Args:
             state: The session.
             node: The node it stands on.
@@ -230,11 +250,21 @@ class PackageRules:
             addressee: The cast member the seat talks to, by id.
         """
         ctx = self.context(state, node.id, speaker=self.speaker(seat), addressee=addressee)
+        if state.mode is not None:
+            if ctx.speaker != state.mode.seat:
+                return []
+            return [self.mode_action(action) for action in runner.menu(ctx)]
         offered = {
             action.id for action in self.scene(node.id).actions
             if ctx.holds(action.available_when, Frame(ACTION))
         }
         return [action for action in node.actions if action.id in offered]
+
+    def mode_action(self, action_id: str) -> NodeAction:
+        """An action of the ruleset's modes, in the language package's words."""
+        words = self.book.lang.action(action_id)
+        return NodeAction(id=action_id, label=words.label, description=words.narration,
+                          examples=list(words.examples))
 
     def walk(self, state: GameState, node_id: str, line: str,
              offered: Collection[str] = ()) -> tuple[bool, str | None]:
@@ -247,7 +277,8 @@ class PackageRules:
         and neither does the name of the room the group stands in. A room
         that is not among the exits can still be reached by an action: when
         one on offer leads to a scene there, the line is no walk, and the
-        matcher and the action's check decide. No model is asked here.
+        matcher and the action's check decide. Nobody walks out of an
+        encounter. No model is asked here.
 
         Args:
             state: The session.
@@ -260,7 +291,7 @@ class PackageRules:
             walk to a room that is not among the exits.
         """
         scene = self.scene(node_id)
-        if not scene.exits:
+        if not scene.exits or state.mode is not None:
             return False, None
         lang = self.book.lang
         if lang.is_phrase(line, "meta.back"):
@@ -302,15 +333,18 @@ class PackageRules:
                 ref = scene.route.goto if scene.route is not None else None
         return rooms
 
-    def asks(self, node_id: str, action_id: str) -> tuple[bool, list[str]]:
+    def asks(self, state: GameState, node_id: str, action_id: str) -> tuple[bool, list[str]]:
         """Whether an action asks for a yes, and the cast members it must be said to."""
+        if state.mode is not None:
+            return False, []
         action = self._action(node_id, action_id)
         return action.confirm, list(action.addressees)
 
-    def matches_any(self, node_id: str, action_id: str) -> bool:
-        """True when an action of a node's scene has ``match: any``."""
-        return any(action.id == action_id and action.match == "any"
-                   for action in self.scene(node_id).actions)
+    def matches_any(self, state: GameState, node_id: str, action_id: str) -> bool:
+        """True when an action of a node's scene has ``match: any``; one in a mode never has."""
+        return state.mode is None and any(
+            action.id == action_id and action.match == "any"
+            for action in self.scene(node_id).actions)
 
     def renderings(self, state: GameState, node_id: str, seat: str = "") -> list[str]:
         """What the narrator may be told about the state, for a session on a node.
@@ -367,9 +401,12 @@ class PackageRules:
         Returns:
             The check, what the effects left and where the turn goes.
         """
-        action = self._action(node_id, action_id)
         ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line,
                            addressee=addressee)
+        if state.mode is not None:
+            runner.act(ctx, action_id)
+            return self._arrive(state, node_id, seat, ctx, None)
+        action = self._action(node_id, action_id)
         dice = None
         listed = action.do
         frame = Frame(ACTION)
@@ -382,7 +419,12 @@ class PackageRules:
         target = self._top_goto(listed)
         if target is not None and target != node_id and not self.can_enter(state, target, seat):
             return Resolution(dice=dice, node_id=node_id, output=ctx.output, blocked=target)
-        run(listed, ctx, frame)
+        self._run(listed, ctx, frame)
+        return self._arrive(state, node_id, seat, ctx, dice)
+
+    def _arrive(self, state: GameState, node_id: str, seat: str, ctx: LiveContext,
+                dice: CheckResult | None) -> Resolution:
+        """Where the turn goes once its effects have run, if that scene lets the session in."""
         target = self.node_ids[ctx.output.goto] if ctx.output.goto is not None else node_id
         if target != node_id and not self.can_enter(state, target, seat):
             return Resolution(dice=dice, node_id=node_id, output=ctx.output, blocked=target)

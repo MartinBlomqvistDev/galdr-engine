@@ -170,6 +170,8 @@ REGISTRY: dict[str, frozenset[str]] = {
     "effects.item_lost": _slots("item"),
     "effects.hp_gained": _slots("amount", "now"),
     "effects.hp_lost": _slots("amount", "now"),
+    "effects.creature_hp_gained": _slots("name", "amount", "now"),
+    "effects.creature_hp_lost": _slots("name", "amount", "now"),
     "effects.counter_raised": _slots("name", "now"),
     "effects.counter_lowered": _slots("name", "now"),
     "effects.weather_changed": _slots("value"),

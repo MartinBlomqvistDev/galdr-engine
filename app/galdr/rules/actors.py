@@ -1,26 +1,36 @@
-"""Actors: the player characters and their opponents, under one contract.
+"""Actors: the player characters, and the creatures no player plays.
 
-An actor is a ``Character``: a name, ability scores, hit points, an
-inventory and the weights its actions add before its scores crystallize.
+A player character is a ``Character``: a name, ability scores, hit points,
+an inventory and the weights its actions add before its scores crystallize.
 The player characters come from ``party.yaml``, with their start scores,
 hit points and level, and the ruleset's default for every ability the file
 leaves out (MODELL-05). A game without ``party.yaml``, format 1 included,
-has one player character, ``PARTY_OF_ONE``. Opponents come from the cast
-under the same contract, with the ruleset's default scores, until
-``content/`` gives them their own (step 7 and later).
+has one player character, ``PARTY_OF_ONE``.
+
+A creature has a stat block from ``content/statblocks.yaml`` instead
+(``Creatures``). A cast member with one keeps its hit points for the whole
+save, in and between encounters (decision 41); any other creature exists
+only during its encounter. No creature is in the party (decision 40).
 
 Every effect that acts on an actor names it with a target selector:
 ``speaker``, the player character who spoke, which is the default, or a
-player character's id. ``target_actor`` resolves it.
+player character's id. ``target_actor`` resolves it. ``damage`` and ``heal``
+may also name a cast member with a stat block.
 """
 
 from __future__ import annotations
 
-from galdr.core.state import PARTY_OF_ONE, Character, GameState
-from galdr.pkg.schemas import CastFile, PartyFile
-from galdr.rules.rulesets import Ruleset
+from typing import TYPE_CHECKING
 
-__all__ = ["DEFAULT_HP", "PARTY_OF_ONE", "SPEAKER", "ActorError", "cast_actor", "party_actors",
+from galdr.core.state import PARTY_OF_ONE, Character, GameState
+from galdr.pkg.schemas import PartyFile, StatBlock
+from galdr.rules.rulesets import Ruleset
+from galdr.rules.store import checked_hp
+
+if TYPE_CHECKING:
+    from galdr.pkg.compiler import CompiledPackage
+
+__all__ = ["DEFAULT_HP", "PARTY_OF_ONE", "SPEAKER", "ActorError", "Creatures", "party_actors",
            "target_actor"]
 
 # The hit points of a player character whose party.yaml gives none, as format 1's.
@@ -56,19 +66,64 @@ def party_actors(party: PartyFile | None, ruleset: Ruleset, name: str) -> dict[s
     return actors
 
 
-def cast_actor(cast: CastFile, member_id: str, ruleset: Ruleset) -> Character:
-    """A cast member as an actor: an opponent with the ruleset's default scores.
+class Creatures:
+    """The creatures of a package that no player plays, by actor id.
 
     Args:
-        cast: The game's ``cast.yaml``.
-        member_id: The member.
-        ruleset: The game's ruleset.
+        compiled: The compiled package.
 
-    Returns:
-        The actor.
+    Attributes:
+        blocks: The stat blocks by id.
+        lasting: The cast members with a stat block, each with its block's id.
     """
-    member = cast.members[member_id]
-    return Character(name=member.name, stats=ruleset.default_scores())
+
+    def __init__(self, compiled: CompiledPackage) -> None:
+        self._cast = compiled.cast.members
+        self.blocks = compiled.statblocks or {}
+        self.lasting = {
+            ident: member.statblock for ident, member in self._cast.items()
+            if member.statblock is not None
+        }
+
+    def block(self, state: GameState, ident: str) -> StatBlock | None:
+        """A creature's stat block; None for anyone who has none now."""
+        ref = self.lasting.get(ident)
+        if ref is None and state.mode is not None and ident in state.mode.combatants:
+            ref = state.mode.combatants[ident].block
+        return self.blocks[ref] if ref is not None else None
+
+    def name(self, state: GameState, ident: str) -> str | None:
+        """A creature's name: a cast member's own, else its stat block's."""
+        block = self.block(state, ident)
+        if block is None:
+            return None
+        return self._cast[ident].name if ident in self.lasting else block.name
+
+    def hp(self, state: GameState, ident: str) -> int:
+        """A creature's hit points now; its stat block's when nothing has changed them."""
+        block = self.block(state, ident)
+        assert block is not None
+        if ident in self.lasting:
+            # A saved value may be over the most the stat block gives after an update.
+            return min(state.cast_hp.get(ident, block.hp.fixed), block.hp.fixed)
+        assert state.mode is not None
+        now = state.mode.combatants[ident].hp
+        return block.hp.fixed if now is None else now
+
+    def write_hp(self, state: GameState, ident: str, value: int) -> None:
+        """Set a creature's hit points through the gate, where they are kept.
+
+        Raises:
+            StoreError: The value is not a whole number from 0 to the most.
+        """
+        block = self.block(state, ident)
+        assert block is not None
+        value = checked_hp(value, block.hp.fixed)
+        if ident in self.lasting:
+            state.cast_hp[ident] = value
+        else:
+            assert state.mode is not None
+            state.mode.combatants[ident].hp = value
 
 
 def target_actor(state: GameState, selector: str | None, speaker: str | None) -> str:

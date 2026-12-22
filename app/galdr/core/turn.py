@@ -294,6 +294,19 @@ class TurnResolution(BaseModel):
     asked: str = ""
 
 
+class NamedRoll(BaseModel):
+    """Dice a turn rolled for anything but a check.
+
+    Attributes:
+        name: What they were for, such as ``turn_order``.
+        sides: How many sides each die has.
+        faces: The faces, in order.
+    """
+    name: str
+    sides: int
+    faces: list[int]
+
+
 class TurnResult(BaseModel):
     """Everything one turn decided and said.
 
@@ -313,6 +326,10 @@ class TurnResult(BaseModel):
             that missed (``intent_miss``).
         available_actions: The actions the player can take next, as id and label.
         checkpoint: True when the turn entered a checkpoint node.
+        rolls: The dice rolled for anything but a check, such as an
+            encounter's turn order.
+        left: The encounter that ended in the turn and the exit it left by;
+            empty when none did.
         ended: True when the session stands on an end node.
         error: The code of why the turn could not run, such as
             ``session_not_found``; empty when it ran. Never spoken.
@@ -332,6 +349,8 @@ class TurnResult(BaseModel):
     blocked: list[str] = Field(default_factory=list)
     guard_events: list[GuardEvent] = Field(default_factory=list)
     available_actions: list[dict[str, str]] = Field(default_factory=list)
+    rolls: list[NamedRoll] = Field(default_factory=list)
+    left: list[str] = Field(default_factory=list)
     checkpoint: bool = False
     ended: bool = False
     error: str = ""

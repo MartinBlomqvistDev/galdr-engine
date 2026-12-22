@@ -22,6 +22,9 @@ only what this engine version cannot play yet:
   legacy_unset``, that does not start as today's world does
   (``galdr.rules.store``);
 - a hook that moves the scene on, and ``reads`` (the save files of step 7.2);
+- an encounter begun anywhere but in an action or a trigger, where a player
+  has just acted, and an encounter's exit that moves the scene on or begins
+  another encounter by an effect;
 - an effect on the player character who spoke where nobody has: in
   ``on_session_start``, ``on_scene_enter`` and the ``on_enter`` of the first
   scene and those its ``route`` leads to, in a game with several player characters;
@@ -235,11 +238,21 @@ class _View:
             self._effects(hook, "state.yaml", name)
             if any(effect.goto is not None for effect in nested(hook)):
                 self.refuse("state.yaml", f"{name} cannot move the scene on")
+            self._no_start(hook, "state.yaml", name)
             if name != "after_turn":
                 self._needs_speaker(hook, "state.yaml", name)
         for ref in self._first_scenes():
             self._needs_speaker(self.compiled.scenes[ref].on_enter, f"scenes/{ref}.yaml",
                                 "on_enter")
+        for encounter_id, encounter in (self.compiled.encounters or {}).items():
+            file = f"encounters/{encounter_id}.yaml"
+            for name, way in encounter.exits.items():
+                where = f"exit '{name}'"
+                self._effects(way.do, file, where)
+                if any(effect.goto is not None for effect in nested(way.do)):
+                    self.refuse(file, f"{where}: its effects cannot move the scene on; "
+                                "the exit's own goto does")
+                self._no_start(way.do, file, where)
         for member_id, member in self.compiled.cast.members.items():
             if _templated(member.direction, member.cover):
                 self.refuse("cast.yaml", f"{member_id}: a direction or cover with a template "
@@ -274,12 +287,19 @@ class _View:
                 self.refuse(file, f"{where}: an ability weight belongs to the player character "
                             "who spoke, and nobody has spoken yet")
 
+    def _no_start(self, effects: list[Effect], file: str, where: str) -> None:
+        """Refuse an encounter begun where no player has just acted."""
+        if any(effect.start is not None for effect in nested(effects)):
+            self.refuse(file, f"{where} cannot begin an encounter; an action or a trigger can")
+
     def _effects(self, effects: list[Effect], file: str, where: str) -> None:
         """Refuse what of a list of effects the interpreter cannot run, and note save lines."""
         from galdr.rules.effects import unplayable
 
         pcs = self.compiled.party.pcs if self.compiled.party is not None else {}
-        for reason in dict.fromkeys(unplayable(effects, self.ruleset, pcs)):
+        creatures = [ident for ident, member in self.compiled.cast.members.items()
+                     if member.statblock is not None]
+        for reason in dict.fromkeys(unplayable(effects, self.ruleset, pcs, creatures)):
             self.refuse(file, f"{where}: {reason}")
         for effect in nested(effects):
             if effect.save is not None:
@@ -314,6 +334,7 @@ class _View:
         self._effects(scene.on_enter, file, "on_enter")
         if any(effect.goto is not None for effect in nested(scene.on_enter)):
             self.refuse(file, "on_enter cannot move the scene on; use route")
+        self._no_start(scene.on_enter, file, "on_enter")
         legacy = scene.legacy
         biome = legacy.biome if legacy else None
         return NarrativeNode(

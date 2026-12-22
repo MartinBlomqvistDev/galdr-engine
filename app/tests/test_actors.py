@@ -109,9 +109,10 @@ def test_a_target_that_names_no_character_stops_the_load(tmp_path):
     start = START.replace("target: ada", "target: cecilia")
     with pytest.raises(PackageError) as excinfo:
         load_game(_package(tmp_path, start))
-    assert [i.message for i in excinfo.value.issues] == [
-        "action 'slag': heal targets 'cecilia', which is neither speaker nor a player character",
-    ]
+    [issue] = excinfo.value.issues
+    assert issue.message == (
+        "action 'slag': heal targets 'cecilia', which is neither speaker, a player "
+        "character nor a cast member with a stat block")
 
 
 def test_a_party_of_several_needs_a_speaker():
