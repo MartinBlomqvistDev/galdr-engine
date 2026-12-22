@@ -4,7 +4,7 @@ A case puts made-up actors in an encounter, runs one rule on them through the
 ``LiveContext`` a game is played with, with every face given, and compares
 what is so afterwards. It needs a package to play in, so one is made of the
 case: an empty scene, a party of the case's player characters, a stat block
-for each creature and the file's items.
+for each creature, the file's items and the case's zones.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from galdr.rules.context import Frame, LiveContext, RuleBook
 from galdr.rules.effects import run
 from galdr.rules.rng import ForcedRng
 from galdr.rules.rulesets import Ruleset
+from galdr.rules.spatial import engage, engaged_with
 
 __all__ = ["check_rule_case"]
 
@@ -73,9 +74,15 @@ def _bench(ruleset: Ruleset, tests: RuleTestsFile, case: RuleCase) -> LiveContex
         ident: CombatantState(side="party" if actor.is_pc else "hostile",
                               block=None if actor.is_pc else ident,
                               hp=None if actor.is_pc else actor.hp,
+                              zone=actor.zone,
+                              budget={**dict.fromkeys(ruleset.info.actor.budget, 0),
+                                      **actor.budget},
                               death_s=actor.death_s, death_f=actor.death_f)
         for ident, actor in case.actors.items()
     })
+    for ident, actor in case.actors.items():
+        for other in actor.engaged:
+            engage(state.mode, ident, other)
     for ident, actor in pcs.items():
         state.party[ident].hp = actor.hp
     for ident, actor in case.actors.items():
@@ -90,6 +97,7 @@ def _package(ruleset: Ruleset, tests: RuleTestsFile, case: RuleCase, pcs: dict[s
              creatures: dict[str, BenchActor]) -> CompiledPackage:
     """The smallest package the case's actors can be in."""
     evening = _SCENE.partition("/")[0]
+    first = next(iter(case.zones), None)
     content: dict[str, Any] = {
         "format": "galdr/compiled@1", "engine_api": 1, "content_hash": "sha256:" + "0" * 64,
         "game": {
@@ -107,8 +115,11 @@ def _package(ruleset: Ruleset, tests: RuleTestsFile, case: RuleCase, pcs: dict[s
                             "title": _BENCH}},
         "encounters": {_BENCH: {
             "schema": "galdr/encounter@2", "id": _BENCH, "mode": next(iter(ruleset.modes)),
-            "combatants": [{"ref": ident} for ident in creatures or [_BENCH]],
+            "combatants": [{"ref": ident, "zone": first} for ident in creatures or [_BENCH]],
             "max_rounds": 1, "exits": {"timeout": {"goto": _SCENE}},
+            **({"zones": {ident: {"name": ident, "adjacent": beside}
+                          for ident, beside in case.zones.items()},
+                "start_positions": {"party": first}} if case.zones else {}),
         }},
         "statblocks": {ident: {
             "name": ident, "side": "hostile", "hp": {"fixed": actor.hp_max},
@@ -145,6 +156,14 @@ def _compared(ctx: LiveContext, case: RuleCase, frame: Frame) -> Iterator[tuple[
             assert isinstance(wanted, list)
             have = {one.id for one in effective(ctx.book.ruleset, ctx.state, name)}
             yield ref, sorted(have), sorted(wanted)
+        elif field == "engaged":
+            assert isinstance(wanted, list) and ctx.state.mode is not None
+            yield ref, sorted(other for other in case.actors
+                              if engaged_with(ctx.state.mode, name, other)), sorted(wanted)
+        elif field == "zone":
+            yield ref, ctx.evaluate(f"zone({name})", frame), wanted
+        elif field in ctx.book.ruleset.info.actor.budget:
+            yield ref, ctx.evaluate(f"{name}.budget.{field}", frame), wanted
         else:
             yield ref, ctx.evaluate(ref, frame), wanted
 

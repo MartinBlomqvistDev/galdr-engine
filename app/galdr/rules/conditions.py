@@ -205,7 +205,8 @@ def roll_sum(ruleset: Ruleset, state: GameState, by: str, use: str, *, standing:
         standing: Who has hit points left, for a condition that asks for it.
         ability: The ability the check adds, if any.
         target: Whom an attack roll is made against, if anyone.
-        ranged: The attack is made with a ranged weapon.
+        ranged: The attack is made from a distance: with a ranged weapon, and
+            not at someone in melee with the attacker.
 
     Returns:
         The sum.

@@ -348,8 +348,9 @@ def package_guard_spec(
         ``limits.max_words``) and ``forbidden_topics``, every cast member's
         ``never_reveal``, the game's ``turn_policy.numbers_aloud``, the
         numbers written in the game's identity and rules, in the scene's
-        title, direction and opening and in the names of those the game has
-        and of their items, and the labels of the scene's actions.
+        title, direction and opening and in the names of those the game has,
+        of their items and of the zones they stand in, and the labels of the
+        scene's actions.
 
     Raises:
         KeyError: The package has no such scene.
@@ -359,7 +360,8 @@ def package_guard_spec(
     named = [
         *package.cast.members.values(), *(package.party.pcs if package.party else {}).values(),
         *(package.statblocks or {}).values(), *(package.items or {}).values(),
-        *(one for encounter in (package.encounters or {}).values() for one in encounter.combatants),
+        *(one for encounter in (package.encounters or {}).values()
+          for one in (*encounter.combatants, *(encounter.zones or {}).values())),
     ]
     return GuardSpec(
         max_words=scene.max_words or game.limits.max_words,

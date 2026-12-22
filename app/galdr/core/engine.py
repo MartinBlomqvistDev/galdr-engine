@@ -2155,7 +2155,10 @@ class GaldrEngine:
 
         A ``choose`` input takes the available action with its id and skips
         matching; a ``say`` input goes through ``_match_action`` unless its
-        ``match_input`` is False, which resolves it to no action.
+        ``match_input`` is False, which resolves it to no action. In an
+        encounter either can name something that is not possible now, such as
+        a blow at someone out of reach. The engine then says why, and the
+        turn is not spent.
 
         Args:
             state: The session state; it is changed in place.
@@ -2176,12 +2179,14 @@ class GaldrEngine:
         # Step 2: Intent matching
         t0 = time.perf_counter()
         addressee = self._addressee(state, node, event)
+        barred = self.rules.barred(state, node.id, event.seat) if self.rules is not None else {}
         confidence: float | None = None
         declined = ""
         walk_to = ""
         if event.kind == InputKind.CHOOSE:
             matched_action = next(
-                (a for a in self.available_actions(state, node, event.seat)
+                (a for a in (*self.available_actions(state, node, event.seat),
+                             *(action for action, _ in barred.values()))
                  if a.id == event.action_id),
                 None,
             )
@@ -2215,6 +2220,8 @@ class GaldrEngine:
 
         if matched_action and self.rules is not None:
             asked, addressee = self._ask_first(state, node, event, matched_action, addressee)
+            if not asked and matched_action.id in barred:
+                asked = barred[matched_action.id][1]
             if asked:
                 return TurnResolution(
                     action=matched_action, method=method, confidence=confidence,
@@ -2515,9 +2522,11 @@ class GaldrEngine:
         none. An answer that names no available action, or JSON that breaks
         the answer's schema, is a miss: it is logged as an error and
         journalled as the guard event ``intent_miss`` with the answer as it
-        came. A call that fails is counted in the usage's ``intent_errors``.
-        The offline word matcher runs only when the model call fails or
-        misses, and when no intent model was passed in.
+        came. In an encounter the model also reads what is not possible now
+        (``PackageRules.barred``). A call that fails is counted in the
+        usage's ``intent_errors``. The offline word matcher runs only when
+        the model call fails or misses, and when no intent model was passed
+        in.
 
         Args:
             player_input: The player's line.
@@ -2534,14 +2543,16 @@ class GaldrEngine:
         available = self.available_actions(state, node, result.event.seat)
         if not available:
             return None, "none", None, ""
-        exact = match_exact(player_input, available)
+        barred = [action for action, _ in self.rules.barred(
+            state, node.id, result.event.seat).values()] if self.rules is not None else []
+        exact = match_exact(player_input, available, barred)
         if exact is not None:
             return exact, "exact", None, ""
 
         if self.intent_llm is not None:
             with collect_usage() as reported:
                 verdict = await self._match_action_llm(
-                    player_input, available, state, result.event.seat
+                    player_input, [*available, *barred], state, result.event.seat
                 )
             usage = result.usage
             usage.intent_calls += 1
@@ -2578,7 +2589,8 @@ class GaldrEngine:
                     result.guard_events.append(GuardEvent(
                         kind=GuardKind.INTENT_MISS, node_id=node.id, sentence=verdict.raw,
                     ))
-        action = self._match_action_offline(player_input, available, self.lang.pack.matcher)
+        action = self._match_action_offline(
+            player_input, available, self.lang.pack.matcher, barred)
         return action, "offline" if action else "none", None, ""
 
     @staticmethod
@@ -2586,6 +2598,7 @@ class GaldrEngine:
         player_input: str,
         available: list[NodeAction],
         matcher: Matcher,
+        barred: list[NodeAction] | None = None,
     ) -> NodeAction | None:
         """Offline matching, no LLM required. Priority order:
 
@@ -2607,15 +2620,22 @@ class GaldrEngine:
         as "where am I" or "what was that" resolve to nothing instead of an
         action with a roll.
 
+        What is barred in an encounter competes too, so that a line about
+        someone out of reach is never taken for someone within it; with the
+        same score, what can be done wins. Several that are barred with the
+        same score are as good as one, since none of them is done.
+
         Args:
             player_input: The player's line.
             available: The actions the player can take now.
             matcher: The language package's matcher words.
+            barred: Those that could be taken if they were possible now.
 
         Returns:
             The matched action, or None.
         """
-        exact = match_exact(player_input, available)
+        barred = barred or []
+        exact = match_exact(player_input, available, barred)
         if exact is not None:
             return exact
 
@@ -2630,16 +2650,19 @@ class GaldrEngine:
             )
 
         scores: list[tuple[tuple[int, int], NodeAction]] = []
-        for action in available:
+        for action in (*available, *barred):
             label_words = _content_words(f"{action.label} {action.id}", matcher)
             all_words = label_words | _content_words(action.description, matcher)
             scores.append(((hits(label_words), hits(all_words)), action))
 
         best = max(score for score, _ in scores)
-        winners = [action for score, action in scores if score == best]
-        if best == (0, 0) or len(winners) > 1:
+        if best == (0, 0):
             return None
-        return winners[0]
+        winners = [action for score, action in scores if score == best]
+        possible = [action for action in winners if action not in barred]
+        if len(possible) > 1:
+            return None
+        return (possible or winners)[0]
 
     async def _match_action_llm(
         self,

@@ -36,7 +36,7 @@ needs that a package lacks, and loading a game stops on any.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -69,7 +69,8 @@ DEFAULT_LOCALE = "en-GB"
 _NONE: frozenset[str] = frozenset()
 # The keys whose slots the rules fill with names and, for these slots, whole numbers.
 _PLAIN = ("prompt.encounter.", "effects.creature_", "effects.attack_", "effects.condition_",
-          "effects.death_save_", "effects.charge_spent", "effects.unharmed")
+          "effects.death_save_", "effects.charge_spent", "effects.unharmed", "effects.moved",
+          "engine_lines.illegal")
 _NUMBERS = frozenset({"amount", "now"})
 
 
@@ -101,6 +102,9 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.confirm": _slots("action"),
     "engine_lines.confirm_no": _NONE,
     "engine_lines.which_addressee": _slots("names"),
+    # Said when what a player asks for in an encounter is not possible now; the
+    # reason is the ``reason_words`` a ruleset's or a device's action names.
+    "engine_lines.illegal": _slots("reason"),
     # Lines the text runner (galdr play) writes around the game.
     "engine_lines.play_title": _slots("title", "seed"),
     "engine_lines.play_options": _slots("options"),
@@ -166,6 +170,9 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.encounter.condition_lost": _slots("name", "condition"),
     "prompt.encounter.death_save_made": _slots("name"),
     "prompt.encounter.death_save_failed": _slots("name"),
+    "prompt.encounter.moved": _slots("name", "zone"),
+    # Who stands in a zone, among the lines on how things stand.
+    "prompt.encounter.standing": _slots("names", "zone"),
     "prompt.encounter.only": _NONE,
     "prompt.geo.arrived": _slots("distance"),
     "prompt.geo.approaching": _slots("distance"),
@@ -205,6 +212,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "effects.death_save_failed": _slots("name", "now"),
     "effects.charge_spent": _slots("item", "now"),
     "effects.unharmed": _slots("name"),
+    "effects.moved": _slots("name", "zone"),
     "effects.line_kept": _slots("key", "speaker"),
     "effects.line_kept_no_speaker": _slots("key"),
     # Errors a client shows.
@@ -225,7 +233,6 @@ PLAY_TIER = "play_tier_"
 FREE_SECTIONS: tuple[DataPath, ...] = (
     ("engine_lines",),
     ("meta",),
-    ("reason_words",),
     ("validator",),
     ("effects",),
     ("errors",),
@@ -244,9 +251,10 @@ OVERRIDABLE: frozenset[str] = frozenset(
 )
 
 # The prefixes of a ruleset's words, keyed by its ids; a game may override
-# or add them, for a ruleset the engine's package has no words for.
+# or add them, for a ruleset the engine's package has no words for, or for the
+# reasons its own devices give.
 RULESET_WORD_PREFIXES = ("prompt.abilities.", "prompt.tiers.", f"engine_lines.{PLAY_TIER}",
-                         "odds_bands.")
+                         "odds_bands.", "reason_words.")
 
 
 def is_ruleset_word(key: str) -> bool:
@@ -575,6 +583,14 @@ class Lang:
         """
         return self.pack.actions[action_id]
 
+    def reason(self, reason_id: str) -> str:
+        """Why something is not possible now, as ``engine_lines.illegal`` says it.
+
+        Raises:
+            KeyError: The package has no word for the reason.
+        """
+        return self.pack.reason_words[reason_id]
+
     def phrases(self, key: str) -> list[str]:
         """Return a registered phrase list, such as ``meta.quit``."""
         return list(self._phrases[key])
@@ -804,4 +820,19 @@ def ruleset_word_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
         for condition in ruleset.conditions
         if "{{" in (word := lang.pack.conditions.get(condition, ""))
     ]
+    issues += [
+        f"{message}, which the ruleset {ruleset.ref} needs"
+        for message in reason_issues(lang, (
+            reason for spec in ruleset.actions.values() for reason in spec.legal_when))
+    ]
     return issues
+
+
+def reason_issues(lang: Lang, reasons: Iterable[str]) -> list[str]:
+    """The reasons of some ``legal_when`` that a language package has no plain words for."""
+    words = lang.pack.reason_words
+    return [
+        f"the language package {lang.locale} has no word for reason_words.{reason}"
+        if reason not in words else f"{lang.locale}: reason_words.{reason} cannot hold {{{{ }}}}"
+        for reason in dict.fromkeys(reasons) if "{{" in words.get(reason, "{{")
+    ]

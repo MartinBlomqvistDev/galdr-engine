@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from enum import Enum
 from typing import Any, Protocol
 
@@ -130,7 +131,8 @@ def _normalize_line(text: str) -> str:
     return " ".join(text.lower().strip(_INPUT_TRIM).split())
 
 
-def match_exact(player_input: str, available: list[MatchableAction]) -> MatchableAction | None:
+def match_exact(player_input: str, available: Sequence[MatchableAction],
+                barred: Sequence[MatchableAction] = ()) -> MatchableAction | None:
     """The action a line names exactly, without a model.
 
     In order: a number is the 1-based place in the available actions; an
@@ -141,6 +143,9 @@ def match_exact(player_input: str, available: list[MatchableAction]) -> Matchabl
     Args:
         player_input: The player's line.
         available: The actions the player can take now.
+        barred: Those that could be taken if they were possible now. One of
+            them is named only when no available action is, and by its id or
+            an example, never by a number.
 
     Returns:
         The action, or None.
@@ -156,11 +161,14 @@ def match_exact(player_input: str, available: list[MatchableAction]) -> Matchabl
     line = _normalize_line(player_input)
     if not line:
         return None
-    named = [
-        action for action in available
-        if any(_normalize_line(example) == line for example in action.examples)
-    ]
-    return named[0] if len(named) == 1 else None
+
+    def named(actions: Sequence[MatchableAction]) -> list[MatchableAction]:
+        return [action for action in actions
+                if any(_normalize_line(example) == line for example in action.examples)]
+
+    meant = named(available) or [action for action in barred if action.id.lower() == text] \
+        or named(barred)
+    return meant[0] if len(meant) == 1 else None
 
 
 def _json_dict(raw: str) -> dict[str, Any] | None:

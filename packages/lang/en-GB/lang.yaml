@@ -21,6 +21,8 @@ engine_lines:
   confirm: "{{ slot.action }}, is that right?"
   confirm_no: "Then we leave it."
   which_addressee: "To whom, {{ slot.names }}?"
+  # The answer when what a player asks for in a fight is not possible now; reason_words has the reason.
+  illegal: "That can't be done right now: {{ slot.reason }}."
   # Written by the text runner (galdr play) around the game.
   play_title: "{{ slot.title }} (seed {{ slot.seed }})"
   play_options: "options: {{ slot.options }}"
@@ -142,6 +144,8 @@ prompt:
     condition_lost: "{{ slot.name }} is no longer {{ slot.condition }}."
     death_save_made: "{{ slot.name }} fights for life and holds on."
     death_save_failed: "{{ slot.name }} fights for life and gets worse."
+    moved: "{{ slot.name }} moves to {{ slot.zone }}."
+    standing: "Place: {{ slot.zone }}. There: {{ slot.names }}."
     only: "Narrate only this, in one or two short sentences."
   tiers:
     spectacular: "Spectacular success. Describe an outstanding result, beyond what was hoped for."
@@ -202,6 +206,19 @@ actions:
     label: "Use a device"
     examples: [I use a device]
     narration: "The character uses something they carry."
+  move:
+    label: "Move to {{ slot.to }}"
+    examples: ["I move to {{ slot.to }}", "I go to {{ slot.to }}", "I run to {{ slot.to }}", "I head for {{ slot.to }}"]
+    narration: "The character sets off for {{ slot.to }}."
+  withdraw:
+    label: "Withdraw to {{ slot.to }}"
+    examples: ["I withdraw to {{ slot.to }}", "I back away to {{ slot.to }}", "I back off to {{ slot.to }}"]
+    narration: "The character backs away to {{ slot.to }} with their guard up, and no blow follows them."
+  # A creature's move towards the nearest enemy; no player chooses it.
+  approach:
+    label: "Close in"
+    examples: [I close in]
+    narration: "The creature closes in."
   dodge:
     label: "Dodge"
     examples: [I dodge, I defend myself, I keep my guard up]
@@ -210,6 +227,9 @@ actions:
     label: "Pass"
     examples: [I pass, I do nothing, I hold back]
     narration: "The character holds back and does nothing this turn."
+# Why something in a fight cannot be done, by the reason's id, as it is said after a colon.
+reason_words:
+  out_of_range: "it is out of reach from here"
 # The word for each of a ruleset's conditions, by its id, as it is said of someone.
 conditions:
   prone: "on the ground"
@@ -269,6 +289,7 @@ effects:
   death_save_failed: "{{ slot.name }} failed a death save (failed: {{ slot.now }})"
   charge_spent: "{{ slot.item }}: one use fewer (left: {{ slot.now }})"
   unharmed: "{{ slot.name }} took no harm"
+  moved: "{{ slot.name }} moved to {{ slot.zone }}"
   counter_raised: "{{ slot.name }} rose to {{ slot.now }}"
   counter_lowered: "{{ slot.name }} fell to {{ slot.now }}"
   weather_changed: "The weather changed to {{ slot.value }}"

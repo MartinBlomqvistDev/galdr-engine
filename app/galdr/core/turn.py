@@ -277,9 +277,10 @@ class TurnResolution(BaseModel):
         addressee_id: That cast member's id.
         walk_to: The node a walk led to, or was refused by.
         stopped: The action a no stopped before it ran.
-        asked: The question the engine asked before the action could run,
-            the read-back of a ``confirm`` or whom a line is for; the
-            action did not run and the turn did not count.
+        asked: What the engine said in place of running the action: the
+            read-back of a ``confirm``, whom a line is for, or why what the
+            player chose in an encounter is not possible now. The action
+            did not run and the turn did not count.
     """
     action: NodeAction | None = None
     method: str = "none"

@@ -138,7 +138,8 @@ class _Checker:
         Every id that can be written: which of them are on offer is known in play.
         """
         there = [*self.actors, *(one.id or one.ref for encounter in encounters.values()
-                                 for one in encounter.combatants), *items]
+                                 for one in encounter.combatants), *items,
+                 *(zone for encounter in encounters.values() for zone in encounter.zones or ())]
         actions = [((name,), action.slots) for name, action in ruleset.actions.items()
                    if action.expand is None]
         actions += [((ident, action.id), action.slots) for ident, item in items.items()

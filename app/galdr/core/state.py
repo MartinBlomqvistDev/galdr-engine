@@ -175,6 +175,8 @@ class CombatantState(BaseModel):
     death_f: int = Field(default=0, ge=0)
     # What is left to spend this turn, by the names of the ruleset's budget.
     budget: dict[str, int] = Field(default_factory=dict)
+    # Where it stands; None in an encounter without zones.
+    zone: str | None = None
 
 
 class EncounterState(BaseModel):
@@ -191,6 +193,8 @@ class EncounterState(BaseModel):
     combatants: dict[str, CombatantState] = Field(default_factory=dict)
     # The sides that were taken by surprise as it began.
     surprised: list[str] = Field(default_factory=list)
+    # Who is in melee with whom (``galdr.rules.spatial``), each pair once, by id.
+    engaged: list[tuple[str, str]] = Field(default_factory=list)
     # The triggers of the turn that began it, when a trigger did; None after an
     # action. The encounter is a part of that turn, so they do not fire again.
     fired: list[str] | None = None

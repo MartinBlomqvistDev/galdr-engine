@@ -24,7 +24,8 @@ as ``speaker.name`` before anyone has spoken, raise an ``ExprError`` with the
 code ``expr.unset``; ``holds`` treats it as a condition that does not hold, as
 format 1 does. ``memory.`` comes with the save files (step
 7.2) and raises until then, and so do the world functions other than
-``visited`` and, in a rule, ``mod`` and ``has``.
+``visited`` and, in a rule, ``mod``, ``has``, ``distance``, ``engaged_with``
+and ``zone`` (``galdr.rules.spatial``).
 
 Checks are resolved by ``galdr.rules.checks.resolve_check`` under the
 game's ruleset, with dice from the port ``game.yaml``'s ``dice`` names. The
@@ -71,13 +72,15 @@ from galdr.pkg.expressions import (
     declarations,
     local_scope,
     mode_declarations,
+    with_zones,
 )
-from galdr.pkg.schemas import Check, CheckArgs, Item, Proficiencies
+from galdr.pkg.schemas import Check, CheckArgs, Item, Proficiencies, Zone
 from galdr.rules.actors import Creatures, target_actor
 from galdr.rules.checks import CheckError, CheckResult, Roller, resolve_check
 from galdr.rules.conditions import RollSum, has, roll_sum
 from galdr.rules.rng import DiceMode, Rng, session_rng
 from galdr.rules.rulesets import Ruleset, load_ruleset
+from galdr.rules.spatial import distance, engaged_with
 from galdr.rules.store import UNSET, WEIGHT_PREFIX, StateStore
 
 if TYPE_CHECKING:
@@ -245,9 +248,9 @@ class RuleBook:
         self.ruleset = ruleset or load_ruleset(compiled.game.ruleset.use)
         self.store = StateStore(compiled.state, compiled.party, self.ruleset.abilities)
         self.options = dict(compiled.game.ruleset.options)
-        self.decls = declarations(
+        self.decls = with_zones(declarations(
             compiled.state, compiled.party, compiled.cast, list(compiled.scenes), {}, self.ruleset,
-        )
+        ), [zone for one in (compiled.encounters or {}).values() for zone in one.zones or ()])
         self.items: Mapping[str, Item] = compiled.items or {}
         self.mode_decls = mode_declarations(self.decls, self.ruleset, self.items)
         self.creatures = Creatures(compiled)
@@ -313,6 +316,23 @@ class RuleBook:
     def encounter(self, ident: str) -> EncounterFile:
         """An encounter of the package."""
         return (self.compiled.encounters or {})[ident]
+
+    def zones(self, ident: str) -> Mapping[str, Zone]:
+        """The zones of an encounter; none when everyone in it is in one place."""
+        return self.encounter(ident).zones or {}
+
+    def weapon(self, items: Sequence[str]) -> str | None:
+        """The first melee weapon among what someone carries, or None."""
+        return next((one for one in items
+                     if self.items[one].kind == "weapon" and not self.items[one].ranged), None)
+
+    def reach(self, ident: str) -> int:
+        """How many steps a weapon reaches: its own range band, or that of its kind."""
+        item, info = self.items[ident], self.ruleset.info
+        if item.kind != "weapon" or info.weapon_range is None:
+            raise ExprError("expr.unset", f"{ident} has no reach.")
+        band = item.range or (info.weapon_range.ranged if item.ranged else info.weapon_range.melee)
+        return info.range_bands[band]
 
     def proficiencies(self, pc_id: str) -> Proficiencies:
         """What a player character is proficient in: its role's proficiencies."""
@@ -399,7 +419,7 @@ class LiveContext:
         if path == "mode.active":
             return self.state.mode is not None
         if self.state.mode is not None and (
-                path in ("current", "combatants", "enemies", "mode.round")
+                path in ("current", "combatants", "enemies", "zones", "mode.round")
                 or namespace == "encounter"):
             return self._encounter_value(self.state.mode, path)
         if path.startswith("ruleset."):
@@ -419,6 +439,8 @@ class LiveContext:
             return compiled.cast.members[ident].name
         if kind == "actor":
             return self._actor_field(ident, name)
+        if kind == "item" and name == "reach":
+            return self.book.reach(ident)
         if kind == "item":
             value = getattr(self.book.items[ident], name)
             if value is None:
@@ -434,6 +456,8 @@ class LiveContext:
             return fight.round
         if path == "encounter.max_rounds":
             return self.book.encounter(fight.id).max_rounds
+        if path == "zones":
+            return tuple(self.book.zones(fight.id))
         if path.startswith(SURPRISED):
             return path.removeprefix(SURPRISED) in fight.surprised
         return tuple(ident for ident, combatant in fight.combatants.items()
@@ -464,6 +488,8 @@ class LiveContext:
                 "items": tuple(listed.items) if listed is not None else (),
                 "immune": (), "resist": (), "vulnerable": (),
             }
+            if name == "reaction_weapon":
+                return self.book.weapon(listed.items) if listed is not None else None
         else:
             block = creatures.block(state, ident)
             known = {} if block is None else {
@@ -471,6 +497,7 @@ class LiveContext:
                 "hp_max": block.hp.fixed, "init_fixed": block.initiative.fixed,
                 "items": tuple(block.items), "immune": tuple(block.immune),
                 "resist": tuple(block.resist), "vulnerable": tuple(block.vulnerable),
+                "reaction_weapon": block.reaction_weapon or self.book.weapon(block.items),
             }
         if name in known:
             return known[name]
@@ -517,6 +544,18 @@ class LiveContext:
         if func == "has" and len(args) == 2 and isinstance(args[0], str) \
                 and isinstance(args[1], str):
             return has(self.book.ruleset, self.state, args[0], args[1])
+        fight = self.state.mode
+        if fight is not None and all(isinstance(arg, str) for arg in args):
+            named = [str(arg) for arg in args]
+            if func == "distance":
+                return distance(self.book.zones(fight.id), fight, *named)
+            if func == "engaged_with":
+                return engaged_with(fight, *named)
+            if func == "zone":
+                where = fight.combatants[named[0]].zone
+                if where is None:
+                    raise ExprError("expr.unset", f"{named[0]} stands in no zone.")
+                return where
         raise ExprError("expr.value", f"the function {func} cannot be played yet.")
 
     # Expressions
@@ -594,8 +633,9 @@ class LiveContext:
             book.ruleset, args.use, ability, [roller],
             self.book.dice(self.state, book.compiled.game.dice), skill=args.skill,
             dc=self._armour_class(aimed) if kind.versus == "ac" and aimed else args.dc,
-            advantage=total.advantage, disadvantage=total.disadvantage, crits=total.crits,
-            options=book.options,
+            advantage=total.advantage or self._given(args.advantage_when, frame),
+            disadvantage=total.disadvantage or self._given(args.disadvantage_when, frame),
+            crits=total.crits, options=book.options,
         )
         self.output.checks.append(result)
         self.output.rolls.append(Rolled(args.name, book.ruleset.checks.die, tuple(result.faces)))
@@ -626,9 +666,12 @@ class LiveContext:
         }[book.ruleset.kind(use).proficiency]
         party = book.compiled.party
         fight = state.mode.combatants if state.mode is not None else {}
+        # A shot at someone in melee with the shooter is made from as near as a blow.
+        near = target is not None and state.mode is not None \
+            and engaged_with(state.mode, ident, target)
         total = roll_sum(
             book.ruleset, state, ident, use, ability=ability, target=target,
-            ranged=weapon is not None and weapon.ranged,
+            ranged=weapon is not None and weapon.ranged and not near,
             standing={one for one in fight if self._actor_field(one, "hp")},
         )
         return Roller(
@@ -654,15 +697,17 @@ class LiveContext:
         """
         book = self.book
         assert args.ability is not None
-        advantage = isinstance(args, Check) and args.advantage_when is not None \
-            and self.holds(args.advantage_when, frame)
-        disadvantage = isinstance(args, Check) and args.disadvantage_when is not None \
-            and self.holds(args.disadvantage_when, frame)
+        advantage = self._given(args.advantage_when, frame)
+        disadvantage = self._given(args.disadvantage_when, frame)
         roller, total = self.roller(self.acting(), args.use, args.ability, args.skill)
         return roller, {
             "skill": args.skill, "dc": args.dc, "advantage": advantage or total.advantage,
             "disadvantage": disadvantage or total.disadvantage, "options": book.options,
         }
+
+    def _given(self, when: str | None, frame: Frame) -> bool:
+        """Whether a check's ``advantage_when`` or ``disadvantage_when`` is there and holds."""
+        return when is not None and self.holds(when, frame)
 
     def acting(self, selector: Any = None) -> str:
         """The actor id a target selector names this turn; ``speaker`` when None.

@@ -2,7 +2,7 @@
 
 A lint names something the dramatist probably wants to fix but that the
 engine can play as it stands. ``galdr validate`` and ``galdr migrate`` print
-every warning and still compile. There are five:
+every warning and still compile. There are six:
 
 - An action without ``examples``, which is what ``galdr migrate`` writes for
   a format 1 action that has none.
@@ -13,6 +13,7 @@ every warning and still compile. There are five:
   scene until the encounter ends, so it does not lead on.
 - An encounter with nobody on the other side.
 - Two in an encounter with one name.
+- Two zones of an encounter that can be called the same.
 - A device's action whose label leaves out what it is aimed at, so the menu
   holds the same words more than once.
 """
@@ -20,7 +21,7 @@ every warning and still compile. There are five:
 from __future__ import annotations
 
 from galdr.pkg.compiler import CompiledPackage
-from galdr.pkg.lang import template_slots
+from galdr.pkg.lang import normalize_phrase, template_slots
 from galdr.pkg.schemas import Action, Effect
 from galdr.rules.effects import outcome_effects
 from galdr.rules.rulesets import Ruleset, load_ruleset
@@ -71,6 +72,15 @@ def lint(package: CompiledPackage) -> list[str]:
                     f"'{name}', so a player cannot tell them apart; give one a name here"
                 )
             called[one.id or one.ref] = name
+        places: dict[str, str] = {}
+        for zone_id, zone in (encounter.zones or {}).items():
+            for spoken in (zone.name, *zone.spoken_aliases):
+                other = places.setdefault(normalize_phrase(spoken), zone_id)
+                if other != zone_id:
+                    warnings.append(
+                        f"encounter {ident}: the zones {other} and {zone_id} are both called "
+                        f"'{spoken}', so a player cannot tell them apart"
+                    )
         sides = {
             one.side or blocks[cast[one.ref].statblock if one.ref in cast else one.ref].side
             for one in encounter.combatants

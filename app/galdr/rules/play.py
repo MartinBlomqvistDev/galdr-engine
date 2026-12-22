@@ -30,7 +30,7 @@ scene is tried after them, and a refusal there keeps the effects.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -265,6 +265,26 @@ class PackageRules:
         }
         return [action for action in node.actions if action.id in offered]
 
+    def barred(self, state: GameState, node_id: str, seat: str = "") -> dict[str, tuple[
+            NodeAction, str]]:
+        """What the player whose turn it is could choose in an encounter if it were possible now.
+
+        Args:
+            state: The session.
+            node_id: The node it stands on.
+            seat: Who would act.
+
+        Returns:
+            The actions that are not on offer, by id, each with the line that
+            says why; none outside an encounter.
+        """
+        if state.mode is None or self.speaker(seat) != state.mode.seat:
+            return {}
+        ctx, lang = self.context(state, node_id, speaker=state.mode.seat), self.book.lang
+        return {choice.id: (self.mode_action(ctx, choice), lang.text(
+                    "engine_lines.illegal", reason=lang.reason(choice.reason)))
+                for choice in runner.barred(ctx)}
+
     def mode_action(self, ctx: LiveContext, choice: runner.Choice) -> NodeAction:
         """A choice in an encounter, in the language package's words or the device's own."""
         lang, items = self.book.lang, self.book.items
@@ -272,9 +292,12 @@ class PackageRules:
             one for one in items[choice.item].actions if one.id == choice.name)
         slots, others = {}, {}
         party, cast = self.book.compiled.party, self.book.compiled.cast.members
+        assert ctx.state.mode is not None
+        zones = self.book.zones(ctx.state.mode.id)
         for name, held in choice.slots.items():
-            if choice.frame.kind(name) == "item":
-                slots[name], others[name] = items[held].name, items[held].spoken_aliases
+            if (kind := choice.frame.kind(name)) in ("item", "zone"):
+                spec = items[held] if kind == "item" else zones[held]
+                slots[name], others[name] = spec.name, spec.spoken_aliases
             else:
                 listed = party.pcs.get(held) if party is not None else None
                 slots[name] = ctx.field("actor", held, "name")
@@ -373,7 +396,9 @@ class PackageRules:
 
         A flag is said only through its narrator text, never by its key, and
         a counter through the first band whose ``when`` holds (MODELL-17).
-        The composer reads these from step 7.4.
+        The composer reads these from step 7.4. In an encounter with zones
+        they also say who stands where, so that the narrator lets nobody
+        reach across.
 
         Args:
             state: The session.
@@ -384,7 +409,20 @@ class PackageRules:
             The texts, in declaration order.
         """
         ctx = self.context(state, node_id, speaker=self.speaker(seat))
-        return self.book.store.renderings(state, lambda when: ctx.holds(when, Frame(STATE)))
+        return [*self.book.store.renderings(state, lambda when: ctx.holds(when, Frame(STATE))),
+                *self._standing(ctx)]
+
+    def _standing(self, ctx: LiveContext) -> Iterator[str]:
+        """Who stands in each zone of the encounter being played, a line for each with anyone."""
+        fight, lang = ctx.state.mode, self.book.lang
+        if fight is None:
+            return
+        for ident, zone in self.book.zones(fight.id).items():
+            there = [str(ctx.field("actor", one, "name"))
+                     for one, combatant in fight.combatants.items() if combatant.zone == ident]
+            if there:
+                yield lang.text("prompt.encounter.standing", zone=zone.name,
+                                names=lang.pack.list_join.sep.join(there))
 
     def can_enter(self, state: GameState, node_id: str, seat: str = "") -> bool:
         """Whether a node's scene lets the session in, on a turn a seat took."""

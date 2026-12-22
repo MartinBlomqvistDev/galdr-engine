@@ -105,7 +105,7 @@ __all__ = [
 NAMESPACES: tuple[str, ...] = (
     "flag", "counter", "scene", "mode", "encounter", "check", "ruleset", "slot", "memory",
 )
-COLLECTIONS: tuple[str, ...] = ("party", "enemies", "combatants")
+COLLECTIONS: tuple[str, ...] = ("party", "enemies", "combatants", "zones")
 CONTEXT_NAMES: tuple[str, ...] = ("actor", "speaker", "target", "addressee", "current", "self")
 
 
@@ -382,13 +382,15 @@ class Checked(_Frozen):
 # ---------------------------------------------------------------------------
 
 _ACTOR = id_of("actor")
+_PLACE = (_ACTOR, id_of("zone"))
 
-# The whitelist (plan, section 4.5). A parameter is a type, or one of the
-# markers "ints" (two or more whole numbers) and "sized" (a list or text).
+# The whitelist (plan, section 4.5). A parameter is a type, several types of
+# which it takes any, or one of the markers "ints" (two or more whole numbers)
+# and "sized" (a list or text).
 # `mod` is an ability modifier, as in `mod(actor, <ability>)`; the remainder of
 # a division is `%`. The functions after `len` read the session through the
 # evaluator's world.
-FUNCTIONS: dict[str, tuple[tuple[GelType, ...] | str, GelType]] = {
+FUNCTIONS: dict[str, tuple[tuple[GelType | tuple[GelType, ...], ...] | str, GelType]] = {
     "min": ("ints", INT),
     "max": ("ints", INT),
     "clamp": ((INT, INT, INT), INT),
@@ -400,7 +402,7 @@ FUNCTIONS: dict[str, tuple[tuple[GelType, ...] | str, GelType]] = {
     "has": ((_ACTOR, id_of("condition")), BOOL),
     "has_item": ((_ACTOR, id_of("item")), BOOL),
     "visited": ((id_of("scene"),), BOOL),
-    "distance": ((_ACTOR, _ACTOR), INT),
+    "distance": ((_PLACE, _PLACE), INT),
     "engaged_with": ((_ACTOR, _ACTOR), BOOL),
     "zone": ((_ACTOR,), id_of("zone")),
     "cover": ((_ACTOR, _ACTOR), INT),
@@ -924,12 +926,25 @@ class _Checker:
                     f"{'' if len(params) == 1 else 's'}, not {len(node.args)}.", node.offset,
                 )
             typed = [
-                self.want(self.check(arg, scope, param), param, arg.offset,
-                          f"argument {index} of '{node.func}'")
+                self.argument(arg, scope, param, f"argument {index} of '{node.func}'")
                 for index, (arg, param) in enumerate(zip(node.args, params, strict=True), 1)
             ]
         tree = TCall(type=result, func=node.func, args=tuple(t[0] for t in typed))
         return tree, _join(*(t[1] for t in typed))
+
+    def argument(self, node: Node, scope: Scope, param: GelType | tuple[GelType, ...],
+                 what: str) -> Typed:
+        """An argument of the type its parameter has, or of any one of several."""
+        if isinstance(param, GelType):
+            return self.want(self.check(node, scope, param), param, node.offset, what)
+        name = node.value if isinstance(node, Text) else node.name if isinstance(node, Name) else ""
+        meant = next((one for one in param if name in self.decls.ids.get(one.name, ())), param[0])
+        typed = self.check(node, scope, meant)
+        if not any(typed[0].type.same(one) for one in param):
+            either = " or ".join(one.describe() for one in param)
+            raise ExprError("expr.type", f"{what} is {either}, not {typed[0].type.describe()}.",
+                            node.offset)
+        return typed
 
 
 def _unreadable(namespace: str) -> str:

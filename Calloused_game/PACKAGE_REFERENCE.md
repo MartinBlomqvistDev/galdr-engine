@@ -220,6 +220,8 @@ A check inside a list of effects, with its own outcomes. In a ruleset's rule and
 | `by` | text | none | In a rule: the actor who rolls. |
 | `target` | text | none | In a rule: the actor an attack roll is made against. |
 | `weapon` | text | none | In a rule: the weapon an attack roll is made with. |
+| `advantage_when` | text | none | In a rule: advantage while this holds. |
+| `disadvantage_when` | text | none | In a rule: disadvantage while this holds. |
 
 ### Counter
 
@@ -283,12 +285,21 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 | `direct` | [DirectArgs] | none | Extra direction for the narrator. |
 | `announce` | map from key to any value | none | An announcer line. |
 | `cue` | map from key to any value | none | A sound cue. |
-| `place` | map from key to any value | none | Place an actor in a zone. |
-| `engage` | map from key to any value | none | Engage two actors. |
+| `place` | [PlaceArgs] | none | Put an actor in a zone of the encounter; in a rule or an item's action. |
+| `engage` | [EngageArgs] | none | Put two actors in melee with each other; in a rule or an item's action. |
 | `save` | [SaveArgs] | none | Save the session. |
 | `crystallize` | map from key to any value | none | Crystallize the ability scores of `target`: `speaker` (the default) or a player character's id. |
 | `level_up` | map from key to any value | none | Raise a character's level. |
 | `keep_line` | [KeepLineArgs] | none | Keep the line that triggered the action word for word, and its speaker. |
+
+### EngageArgs
+
+Put two actors in the same zone in melee with each other, until one of them moves.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `a` | text | required | The one, an actor. |
+| `b` | text | required | The other, an actor. |
 
 ### Flag
 
@@ -343,6 +354,15 @@ Written words for one cast member, spoken as written.
 | `cast` | id | required | The cast member who speaks; any declared member. |
 | `text` | text | required | The words, spoken verbatim. May hold `{{ }}` templates. |
 | `fallback` | text | none | Written words said instead when `text` inserts player text and the rendered line breaks the safety floor or a forbidden topic; needed exactly then (decision 34). |
+
+### PlaceArgs
+
+Put an actor in a zone of the encounter, out of melee with everyone it leaves.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `target` | text | required | Who, an actor. |
+| `zone` | text | required | Where, one of the encounter's zones. |
 
 ### RemoveArgs
 
@@ -623,6 +643,8 @@ Effects that run when a condition holds after a turn.
 | `mode` | id | required | The ruleset's mode it is played in, such as `combat`. |
 | `combatants` | list of [Combatant] | required | Who is in it beside the player characters, in listing order. |
 | `surprised` | [Surprised] | none | Who is taken by surprise, read once as it begins from the state of the game. |
+| `zones` | map from id to [Zone] | none | The places in it. Without them everyone is within reach of everyone else, and nobody moves. |
+| `start_positions` | [StartPositions] | none | Where the player characters stand as it begins; needed when there are zones. |
 | `max_rounds` | whole number | required | The encounter leaves by `timeout` when this many rounds have passed. |
 | `exits` | map from id to [EncounterExit] | required | Where each exit of the mode leads. Every mode has `timeout`. |
 
@@ -636,6 +658,7 @@ Someone in an encounter beside the player characters, who are always in it.
 | `id` | id | none | The combatant's own id when the same stat block is in the encounter more than once. |
 | `name` | text | none | What it is called in this encounter, as spoken; its stat block's name when left out. A cast member keeps its own name. In Swedish, a word that goes with `död` and `skadad`, as `vakten` does and `spöket` does not. |
 | `side` | `party` or `hostile` | none | Its side in this encounter; its stat block's when left out. |
+| `zone` | text | none | Where it stands as the encounter begins: one of the encounter's zones, or an expression on the state of the game that gives one. Needed when there are zones. |
 
 ### EncounterExit
 
@@ -646,6 +669,14 @@ One way an encounter ends.
 | `goto` | text | required | The scene it leads to, as `evening/scene`. |
 | `do` | list of [Effect] | empty | Effects run before the scene is entered; they cannot read the combatants. |
 
+### StartPositions
+
+Where the player characters stand as an encounter begins.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `party` | text | required | One of the encounter's zones, or an expression on the state of the game that gives one. |
+
 ### Surprised
 
 Which sides an encounter takes by surprise; the ruleset says what that does to them.
@@ -654,6 +685,16 @@ Which sides an encounter takes by surprise; the ruleset says what that does to t
 | --- | --- | --- | --- |
 | `party` | text | none | The party's side is taken by surprise when this holds. |
 | `hostile` | text | none | The other side is taken by surprise when this holds. |
+
+### Zone
+
+A place in an encounter, which combatants stand in and move between.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` | text | required | What it is called, as spoken after `to`: `the gangway`, `landgången`. |
+| `spoken_aliases` | list of text | empty | Other words a player may say. |
+| `adjacent` | list of id | empty | The zones one move away; each of them names this one too. |
 
 ## `content/statblocks.yaml`
 
@@ -686,6 +727,7 @@ What the rules know of a creature that no player plays.
 | `resist` | list of id | empty | Damage types that do half, rounded down. |
 | `vulnerable` | list of id | empty | Damage types that do double. |
 | `items` | list of id | empty | Its weapons, from `content/items.yaml`. |
+| `reaction_weapon` | id | none | The melee weapon among its `items` it uses outside its own turn; the first one there when left out. |
 
 ### StatBlockHp
 
@@ -728,6 +770,7 @@ A weapon or a device someone in the game can carry.
 | `category` | id | none | A weapon's category, one of the ruleset's. |
 | `ability` | id | none | The ability a weapon's attack and damage add. |
 | `ranged` | true or false | false | Whether a weapon is used at a distance. |
+| `range` | id | none | How far a weapon reaches in an encounter with zones, one of the ruleset's `range_bands`; the ruleset's `weapon_range` when left out. |
 | `damage` | text | none | A weapon's damage dice, such as `1d8`. |
 | `damage_type` | id | none | A weapon's damage type, one of the ruleset's. |
 | `charges` | [ItemCharges] | none | A device's charges; without them it is never spent. |
@@ -745,6 +788,7 @@ Something a device can be used for in an encounter, by the one whose turn it is.
 | `narration` | text | required | What the action means, told to the narrator; it may name a slot. |
 | `available_when` | text | none | The action is offered while this holds. |
 | `slots` | map from id to [Slot] | empty | What it is aimed at, by name. |
+| `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. |
 | `cost` | map from id to whole number | required | What it costs: a part of the turn, such as `action`, and `charges` of the item. It is offered only while there is enough. |
 | `do` | list of [Effect] | required | The effects of a ruleset's rule; `call` runs one of the ruleset's rules. They read `current`, who acts, and the slots by name. |
 
@@ -763,7 +807,7 @@ What an action is aimed at: the menu offers the action once for each that fits.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `from` | text | required | A list of actors or items, such as `combatants` or `current.items`. |
+| `from` | text | required | A list of actors, items or zones, such as `combatants`, `current.items` or `zones`. |
 | `where` | text | none | Which of them fit; it reads the slot, and those before it, by name. |
 
 ## `proofs.yaml`
@@ -1077,6 +1121,8 @@ How the weather is put into words in this language.
 | `options` | map from id to [RulesetOption] | empty | Options by id. |
 | `damage_types` | list of id | empty | The kinds of damage. |
 | `weapon_categories` | list of id | empty | The kinds of weapon someone can be proficient in. |
+| `range_bands` | map from id to whole number | empty | How far a weapon can reach, by name, in steps between zones: 0 is the same zone. An expression reads a weapon's band as `weapon.reach`. |
+| `weapon_range` | [WeaponRange] | none | The band of a weapon whose item names none; needed with `range_bands`. |
 | `actor` | [ActorSpec] | see the model | What the ruleset adds to the actors of a mode. |
 
 ### ActorSpec
@@ -1128,6 +1174,15 @@ The armour class of someone whose file gives none.
 | --- | --- | --- | --- |
 | `base` | whole number | required | The number to begin from. |
 | `ability` | id | required | The ability whose modifier is added. |
+
+### WeaponRange
+
+The range band of a weapon whose item names none.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `melee` | id | required | The band of a melee weapon. |
+| `ranged` | id | required | The band of a ranged weapon. |
 
 ## `packages/rulesets/<id>/abilities.yaml`
 
@@ -1354,6 +1409,7 @@ Something an actor can do on its turn in a mode; its words are in the language p
 | `available_when` | text | none | The action is offered while this holds. |
 | `expand` | `item_actions` | none | `item_actions`: in its place the menu offers what the actor's devices can be used for. |
 | `slots` | map from id to [Slot] | empty | What it is aimed at, by name; the menu offers it once for each combination that fits. |
+| `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. |
 | `cost` | map from id to whole number | empty | What it costs of `actor.budget`; it is offered only while there is enough. |
 | `do` | list of [Effect] | empty | The action's effects. |
 
@@ -1374,7 +1430,7 @@ A named rule, which a `call` effect runs.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `params` | map from id to `actor` or `item` or `damage_type` or `int` or `bool` | empty | What the rule is given, by name. |
+| `params` | map from id to `actor` or `item` or `zone` or `damage_type` or `int` or `bool` | empty | What the rule is given, by name. |
 | `do` | list of [Effect] | required | The rule's effects. |
 
 ## `packages/rulesets/<id>/tests/rules.yaml`
@@ -1410,6 +1466,9 @@ Someone in a rule's case.
 | `conditions` | list of id or [BenchCondition] | empty | The conditions it begins with. |
 | `death_s` | whole number | `0` | Death saves made. |
 | `death_f` | whole number | `0` | Death saves failed. |
+| `zone` | id | none | The zone it stands in, one of the case's. |
+| `engaged` | list of id | empty | Whom it is in melee with; the other need not say it too. |
+| `budget` | map from id to whole number | empty | What it has left of its turn; nothing of what is left out. |
 
 ### BenchCondition
 
@@ -1433,8 +1492,9 @@ One rule, run on made-up actors with fixed faces.
 | `actors` | map from id to [BenchActor] | required | Who is there, by name. |
 | `with` | map from id to any value | required | The rule's parameters; text is an expression, which reads the actors by name. |
 | `surprised` | list of `party` or `hostile` | empty | The sides taken by surprise. |
+| `zones` | map from id to list of id | empty | The zones of the encounter, each with the zones next to it. |
 | `faces` | list of whole number | empty | The faces drawn, in order; all of them are used. |
-| `expect` | map from key to true or false or whole number or id or list of id | required | What is so afterwards: an actor's field, its `conditions` with those they imply, or a named check's `success`, `crit`, `natural`, `total` or `tier`. |
+| `expect` | map from key to true or false or whole number or id or list of id | required | What is so afterwards: an actor's field, its `conditions` with those they imply, the `zone` it stands in, whom it is `engaged` with, what it has left of a part of its turn, such as `reaction`, or a named check's `success`, `crit`, `natural`, `total` or `tier`. |
 
 ## `packages/rulesets/<id>/modes/<mode>.yaml`
 

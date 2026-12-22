@@ -21,6 +21,8 @@ engine_lines:
   confirm: "{{ slot.action }}, stämmer det?"
   confirm_no: "Då låter vi bli."
   which_addressee: "Till vem, {{ slot.names }}?"
+  # Svaret när det en spelare vill göra i en strid inte går just nu; skälet står under reason_words.
+  illegal: "Det går inte just nu: {{ slot.reason }}."
   # Skrivs av textköraren (galdr play) runt spelet.
   play_title: "{{ slot.title }} (frö {{ slot.seed }})"
   play_options: "val: {{ slot.options }}"
@@ -142,6 +144,8 @@ prompt:
     condition_lost: "{{ slot.name }} är inte längre {{ slot.condition }}."
     death_save_made: "{{ slot.name }} kämpar för sitt liv och håller sig kvar."
     death_save_failed: "{{ slot.name }} kämpar för sitt liv och blir sämre."
+    moved: "{{ slot.name }} tar sig till {{ slot.zone }}."
+    standing: "Plats: {{ slot.zone }}. Där är {{ slot.names }}."
     only: "Berätta bara detta, i en eller två korta meningar."
   tiers:
     spectacular: "Lysande framgång. Beskriv ett enastående resultat, bättre än någon vågat hoppas."
@@ -202,6 +206,19 @@ actions:
     label: "Använd en pryl"
     examples: [jag använder en pryl]
     narration: "Rollpersonen använder något den har med sig."
+  move:
+    label: "Gå till {{ slot.to }}"
+    examples: ["jag går till {{ slot.to }}", "jag springer till {{ slot.to }}", "jag tar mig till {{ slot.to }}", "jag rör mig mot {{ slot.to }}"]
+    narration: "Rollpersonen är på väg till {{ slot.to }}."
+  withdraw:
+    label: "Dra dig undan till {{ slot.to }}"
+    examples: ["jag drar mig undan till {{ slot.to }}", "jag backar till {{ slot.to }}", "jag tar mig ur striden och går till {{ slot.to }}"]
+    narration: "Rollpersonen drar sig undan till {{ slot.to }} med garden uppe och får inget slag efter sig."
+  # En varelses förflyttning mot närmaste motståndare; ingen spelare väljer den.
+  approach:
+    label: "Närma sig"
+    examples: [jag går närmare]
+    narration: "Varelsen närmar sig."
   dodge:
     label: "Ducka och parera"
     examples: [jag duckar, jag värjer mig, jag försvarar mig]
@@ -210,6 +227,9 @@ actions:
     label: "Avstå"
     examples: [jag avstår, jag gör ingenting, jag avvaktar]
     narration: "Rollpersonen avvaktar och gör ingenting den här turen."
+# Varför något i en strid inte går, efter skälets id, så som det sägs efter ett kolon.
+reason_words:
+  out_of_range: "det når inte dit härifrån"
 # Ordet för varje tillstånd i ett regelpaket, efter dess id, så som det sägs om någon.
 conditions:
   prone: "på marken"
@@ -268,6 +288,7 @@ effects:
   death_save_failed: "{{ slot.name }} misslyckades med ett dödsslag (misslyckade: {{ slot.now }})"
   charge_spent: "{{ slot.item }}: en användning mindre (kvar: {{ slot.now }})"
   unharmed: "{{ slot.name }} tog ingen skada"
+  moved: "{{ slot.name }} tog sig till {{ slot.zone }}"
   counter_raised: "{{ slot.name }} höjdes till {{ slot.now }}"
   counter_lowered: "{{ slot.name }} sänktes till {{ slot.now }}"
   weather_changed: "Vädret ändrades till {{ slot.value }}"

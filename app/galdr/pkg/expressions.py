@@ -46,10 +46,14 @@ A ruleset's rules, actions and modes and the actions of a game's devices
 (``RuleWalker``) and nothing else read what an encounter holds
 (``mode_declarations``): ``mode.round``, ``encounter.max_rounds``,
 ``encounter.surprised.<side>``, the collections ``enemies`` (the side against
-the party) and ``combatants``, and an actor's ``side``, ``is_pc``, ``hp``,
-``hp_max``, ``ac``, ``items``, ``initiative``, ``init_fixed``, ``death_s``,
-``death_f``, ``immune``, ``resist``, ``vulnerable``, ``budget`` and the
-ruleset's derived values.
+the party), ``combatants`` and ``zones``, and an actor's ``side``, ``is_pc``,
+``hp``, ``hp_max``, ``ac``, ``items``, ``reaction_weapon``, ``initiative``,
+``init_fixed``, ``death_s``, ``death_f``, ``immune``, ``resist``,
+``vulnerable``, ``budget`` and the ruleset's derived values. Where someone
+stands is read with ``zone()``, ``distance()`` and ``engaged_with()``, and how
+far a weapon reaches as ``weapon.reach``. Where a combatant of an encounter
+begins is an expression on the state of the game that gives one of the
+encounter's zones.
 A mode's states also read ``current``, the combatant whose turn it is; the
 ``start`` state runs before there is an order, so its effects do not, and a
 rule reads the parameters it is given. A game's other expressions read none of
@@ -128,6 +132,7 @@ from galdr.pkg.schemas import (
     ItemCharges,
     KeepLineArgs,
     PartyFile,
+    PlaceArgs,
     RemoveArgs,
     RestoreArgs,
     RollArgs,
@@ -166,6 +171,7 @@ __all__ = [
     "mode_declarations",
     "rule_declarations",
     "scope_for",
+    "with_zones",
 ]
 
 # The namespaces each place reads, and the context names it binds.
@@ -180,7 +186,7 @@ _GLOBAL = frozenset({"flag", "counter", "scene", "memory", "mode"})
 # scene and in a ruleset's rules and modes. A scene's conditions do not read a
 # score with ``mod``: the prover does not tell two states apart by the scores.
 PLAYED = frozenset({"visited"})
-PLAYED_IN_MODE = PLAYED | {"mod", "has"}
+PLAYED_IN_MODE = PLAYED | {"mod", "has", "distance", "engaged_with", "zone"}
 
 # The sides of an encounter; the player characters are always on ``party``.
 SIDES: tuple[str, ...] = get_args(Side)
@@ -191,14 +197,14 @@ ITEM_KINDS = ("weapon", "device")
 SET_IN_RULES = frozenset({"hp", "initiative", "death_s", "death_f"})
 # The effects a ruleset's rules, actions and modes can use, and an item's actions.
 RULE_EFFECTS = frozenset({"set", "if", "for_each", "roll", "call", "check", "apply", "remove",
-                          "spend", "restore"})
+                          "spend", "restore", "place", "engage"})
 # What a rule's parameter holds.
 PARAM_TYPES: dict[str, GelType] = {
-    "actor": id_of("actor"), "item": id_of("item"), "damage_type": id_of("damage_type"),
-    "int": INT, "bool": BOOL,
+    "actor": id_of("actor"), "item": id_of("item"), "zone": id_of("zone"),
+    "damage_type": id_of("damage_type"), "int": INT, "bool": BOOL,
 }
 # What the slots of an action choose between.
-CHOICE = (id_of("actor"), id_of("item"))
+CHOICE = (id_of("actor"), id_of("item"), id_of("zone"))
 
 ROLL = Decl(type=record_of("roll"))
 CHECK = Decl(type=record_of("check"))
@@ -336,11 +342,17 @@ def actor_fields(ruleset: Ruleset) -> dict[str, Decl]:
         "death_s": Decl(type=INT, low=0),
         "death_f": Decl(type=INT, low=0),
         "items": Decl(type=list_of(id_of("item"))),
+        "reaction_weapon": Decl(type=id_of("item")),
         "immune": kinds, "resist": kinds, "vulnerable": kinds,
     }
     if ruleset.info.actor.budget:
         fields["budget"] = Decl(type=record_of("budget"))
     return fields
+
+
+def with_zones(decls: Declarations, zones: Collection[str]) -> Declarations:
+    """Declarations with the ids of an encounter's zones, or of every encounter's."""
+    return decls.model_copy(update={"ids": {**decls.ids, "zone": tuple(sorted(set(zones)))}})
 
 
 def mode_declarations(decls: Declarations, ruleset: Ruleset,
@@ -375,6 +387,7 @@ def mode_declarations(decls: Declarations, ruleset: Ruleset,
             **{f"{SURPRISED}{side}": Decl(type=BOOL) for side in SIDES},
             "enemies": actors,
             "combatants": actors,
+            "zones": Decl(type=list_of(id_of("zone"))),
         },
         "ids": {
             **decls.ids, "condition": tuple(ruleset.conditions), "item": tuple(items),
@@ -390,6 +403,7 @@ def mode_declarations(decls: Declarations, ruleset: Ruleset,
                 "name": Decl(type=TEXT), "kind": Decl(type=enum_of(ITEM_KINDS, "item.kind")),
                 "ranged": Decl(type=BOOL), "ability": Decl(type=id_of("ability")),
                 "damage_type": Decl(type=id_of("damage_type")),
+                **({"reach": Decl(type=INT, low=0)} if ruleset.info.range_bands else {}),
             },
         },
         "derived": {**decls.derived, "actor": derived},
@@ -611,6 +625,19 @@ class _Walker:
         if decl is not None and not is_literal_value(decl, value):
             self.assignment(doc, path, target, value, place, rolls)
 
+    def standing(self, doc: SourceDoc, encounter: EncounterFile, decls: Declarations) -> None:
+        """Where everyone in an encounter begins; ``decls`` knows its zones."""
+        package, self.decls = self.decls, decls
+        begins: list[tuple[DataPath, str | None]] = [
+            (("combatants", index, "zone"), one.zone)
+            for index, one in enumerate(encounter.combatants)]
+        if encounter.start_positions is not None:
+            begins.append((("start_positions", "party"), encounter.start_positions.party))
+        for path, source in begins:
+            if source is not None:
+                self.expression(doc, path, source, STATE, PARAM_TYPES["zone"], Sink.BRANCH)
+        self.decls = package
+
     def call(self, doc: SourceDoc, path: DataPath, args: CallArgs, place: str,
              rolls: tuple[Local, ...]) -> None:
         """A ``call``: only a ruleset's rules can be played with one, so a scene's is refused."""
@@ -699,7 +726,8 @@ class _Walker:
     def check(self, doc: SourceDoc, path: DataPath, args: CheckArgs, place: str,
               rolls: tuple[Local, ...]) -> tuple[Local, ...]:
         """A ``check`` with its outcomes; the names after it are the ones before it."""
-        self.in_a_rule(doc, path, args, ("name", "by", "target", "weapon"), place, rolls)
+        self.in_a_rule(doc, path, args, ("name", "by", "target", "weapon", "advantage_when",
+                                         "disadvantage_when"), place, rolls)
         for tier, listed in args.outcomes.items():
             self.effects(doc, listed, (*path, "outcomes", tier), OUTCOME, rolls)
         return rolls
@@ -841,13 +869,16 @@ class RuleWalker(_Walker):
     def targets(self, doc: SourceDoc, path: DataPath, effect: Effect, place: str,
                 rolls: tuple[Local, ...]) -> None:
         """The expressions of an effect on an actor's conditions or turn."""
-        for name in ("apply", "remove", "spend", "restore"):
+        for name in ("apply", "remove", "spend", "restore", "place", "engage"):
             args = getattr(effect, name)
-            for key in ("target", "of", "source"):
+            for key in ("target", "of", "source", "a", "b"):
                 source = getattr(args, key, None)
                 if source is not None:
                     self.argument(doc, (*path, name, key), source, PARAM_TYPES["actor"], place,
                                   rolls)
+            if isinstance(args, PlaceArgs):
+                self.argument(doc, (*path, name, "zone"), args.zone, PARAM_TYPES["zone"], place,
+                              rolls)
             amount = getattr(args, "amount", None)
             if amount is not None:
                 self.argument(doc, (*path, name, "amount"), amount, INT, place, rolls)
@@ -884,7 +915,7 @@ class RuleWalker(_Walker):
             ))
 
     def slots(self, doc: SourceDoc, path: DataPath, slots: Mapping[str, Slot]) -> tuple[Local, ...]:
-        """The slots of an action: each goes over a list of actors or items.
+        """The slots of an action: each goes over a list of actors, items or zones.
 
         Returns:
             The slots as the names the action's effects read.
@@ -899,7 +930,8 @@ class RuleWalker(_Walker):
                 continue
             if over.type.of not in CHOICE:
                 self.issue(doc, (*here, "from"), "err.type_mismatch", (
-                    f"a slot goes over a list of actors or items, not {over.type.describe()}."))
+                    f"a slot goes over a list of actors, items or zones, not "
+                    f"{over.type.describe()}."))
                 continue
             self.sites.append(Site(doc.file, (*here, "from"), doc.line_of((*here, "from")),
                                    slot.from_, over))
@@ -921,7 +953,14 @@ class RuleWalker(_Walker):
                 self.condition(doc, (*here, "available_when"), action.available_when, MODE)
                 self.cost(doc, (*here, "cost"), action.cost, item.charges)
                 slots = self.slots(doc, (*here, "slots"), action.slots)
+                self.legal(doc, (*here, "legal_when"), action.legal_when, slots)
                 self.effects(doc, action.do, (*here, "do"), MODE, slots)
+
+    def legal(self, doc: SourceDoc, path: DataPath, legal_when: Mapping[str, str],
+              slots: tuple[Local, ...]) -> None:
+        """The conditions of ``legal_when``, which read what the choice is aimed at."""
+        for reason, source in legal_when.items():
+            self.condition(doc, (*path, reason), source, MODE, rolls=slots)
 
     def cost(self, doc: SourceDoc, path: DataPath, cost: Mapping[str, int],
              charges: ItemCharges | None = None) -> None:
@@ -939,7 +978,8 @@ class RuleWalker(_Walker):
     def in_a_rule(self, doc: SourceDoc, path: DataPath, args: RollArgs | CheckArgs,
                   names: tuple[str, ...], place: str, rolls: tuple[Local, ...]) -> None:
         """The parts of a roll or a check that only a rule has, as expressions."""
-        kinds = {"weapon": PARAM_TYPES["item"], "crit": BOOL}
+        kinds = {"weapon": PARAM_TYPES["item"],
+                 **dict.fromkeys(("crit", "advantage_when", "disadvantage_when"), BOOL)}
         for name in names:
             source = getattr(args, name)
             if source is not None:
@@ -953,7 +993,13 @@ class RuleWalker(_Walker):
             self.issue(doc, path, "err.invalid",
                        "a check in a rule has a name, which the effects after it read, and by.")
             return rolls
-        self.in_a_rule(doc, path, args, ("by", "target", "weapon"), place, rolls)
+        self.in_a_rule(doc, path, args, ("by", "target", "weapon", "advantage_when",
+                                         "disadvantage_when"), place, rolls)
+        if not self.rules.checks.advantage:
+            for key in ("advantage_when", "disadvantage_when"):
+                if getattr(args, key) is not None:
+                    self.issue(doc, (*path, key), "err.invalid_ref",
+                               f"{self.rules.ref} has no advantage or disadvantage.")
         kinds = self.rules.checks.kinds
         self.known(doc, (*path, "use"), "the check kind", args.use, kinds)
         if args.use in kinds:
@@ -1084,8 +1130,11 @@ def check_expressions(
                                  getattr(encounter.surprised, side), STATE)
         for name, way in encounter.exits.items():
             walker.effects(docs[rel], way.do, ("exits", name, "do"), STATE)
+        if encounter.zones is not None:
+            walker.standing(docs[rel], encounter, with_zones(decls, encounter.zones))
     sites, issues = walker.found()
     if items and ruleset is not None:
+        # No zone's id: a device is used in any encounter, and finds its zones in ``zones``.
         used = RuleWalker(mode_declarations(decls, ruleset, items), words, ruleset=ruleset)
         used.items(docs["content/items.yaml"], items)
         more_sites, more_issues = used.found()

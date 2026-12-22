@@ -78,7 +78,7 @@ def test_srd521_has_a_combat_mode_that_leaves_by_three_exits():
     (ACTIONS, PASS, f"{PASS}    available_when: current.is_pc\n",
      "every action in combat_actions has an available_when"),
     (ACTIONS, PASS, f"{PASS}    cost: {{action: 1}}\n",
-     "every action in combat_actions has an available_when, slots, a cost or expands"),
+     "every action in combat_actions has an available_when, slots, a legal_when, a cost or expands"),
     (ACTIONS, "  dodge:\n    cost: {action: 1}", "  dodge:\n    cost: {acton: 1}",
      "the part of a turn 'acton' does not exist."),
     (ACTIONS, "resource: action,", "resource: movement,",

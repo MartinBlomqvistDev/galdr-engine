@@ -22,7 +22,14 @@ its ``Choice``s: an action once for each combination of what its slots go over,
 such as one attack for each weapon and each opponent, and in the place of an
 action that expands, what the actor's devices can be used for. Only what the
 actor can pay for is offered, and what is chosen is paid before its effects
-run. A choice's id names all of it, as in ``attack/rapier/guard``.
+run. A choice's id names all of it, as in ``attack/rapier/guard``. A choice
+that fails its action's ``legal_when``, such as a blow at someone two zones
+away, is not on the menu: ``barred`` gives those, each with the reason, so
+that a player who asks for one can be told.
+
+An encounter with zones (``galdr.rules.spatial``) places everyone as it
+begins, by its ``start_positions`` and each combatant's ``zone``, read once
+from the state of the game. After that a rule's ``place`` moves them.
 
 Passing the turn on ends what lasted until the end of that turn, and then what
 lasted until the start of the next one's (``galdr.rules.conditions``).
@@ -38,8 +45,8 @@ most ``limits.steps_per_turn`` states before it waits or passes the turn on;
 the ruleset's check (``galdr.rules.modes``) finds a mode that goes round for
 ever before anyone plays it.
 
-An exit runs its effects while the encounter still stands, ends the
-encounter, and names the scene it leads to as a ``goto`` does.
+An exit ends the encounter, then runs its effects, and names the scene it
+leads to as a ``goto`` does.
 """
 
 from __future__ import annotations
@@ -60,8 +67,8 @@ from galdr.rules.context import Frame, LiveContext, RuleBook
 from galdr.rules.effects import EffectError, conditions_over, report
 from galdr.rules.modes import START
 
-__all__ = ["CHARGES", "CHOICE", "TIMEOUT", "TURN_ORDER", "Choice", "act", "begin", "leave", "lost",
-           "menu", "stand"]
+__all__ = ["CHARGES", "CHOICE", "TIMEOUT", "TURN_ORDER", "Choice", "act", "barred", "begin",
+           "leave", "lost", "menu", "stand"]
 
 # What a device's action costs of the device, beside its cost of the turn.
 CHARGES = "charges"
@@ -87,6 +94,8 @@ class Choice:
         item: The device; empty for one of the ruleset's actions.
         slots: What each slot holds, by its name.
         frame: The names its effects read.
+        reason: Why it cannot be done now, a key of the language package's
+            ``reason_words``; empty for one that can.
     """
 
     id: str
@@ -95,6 +104,7 @@ class Choice:
     item: str
     slots: dict[str, str]
     frame: Frame
+    reason: str = ""
 
 
 def begin(ctx: LiveContext, encounter_id: str) -> None:
@@ -127,15 +137,29 @@ def stand(ctx: LiveContext, encounter_id: str) -> None:
     state.mode = EncounterState(
         id=encounter_id, combatants=_combatants(ctx.book, state, encounter_id),
         surprised=_surprised(ctx, encounter_id))
+    for ident, where in _positions(ctx.book, state, encounter_id).items():
+        zone = ctx.evaluate(where, Frame(STATE), PARAM_TYPES["zone"])
+        assert isinstance(zone, str)
+        state.mode.combatants[ident].zone = zone
 
 
 def menu(ctx: LiveContext) -> list[Choice]:
     """What the player who is waited for can choose, in the menu's order."""
+    return [one for one in _awaited(ctx) if not one.reason]
+
+
+def barred(ctx: LiveContext) -> list[Choice]:
+    """What the player who is waited for could choose if it were possible now, with the reasons."""
+    return [one for one in _awaited(ctx) if one.reason]
+
+
+def _awaited(ctx: LiveContext) -> Iterator[Choice]:
+    """Every choice on the menu the encounter waits with, those that are barred included."""
     fight, state = _standing(ctx)
     waiting = state.await_
     if waiting is None:
         raise EffectError(f"the encounter {fight.id} waits for nobody in its state '{fight.at}'")
-    return list(_open(ctx, waiting.menu))
+    return _open(ctx, waiting.menu)
 
 
 def act(ctx: LiveContext, action_id: str) -> None:
@@ -182,6 +206,10 @@ def lost(book: RuleBook, state: GameState) -> str:
     ruleset = book.ruleset
     if set(fight.combatants[fight.seat].budget) != set(ruleset.info.actor.budget):
         return f"the encounter {fight.id} with other parts of a turn than its ruleset now has"
+    zones = book.zones(fight.id)
+    if any(one.zone not in zones if zones else one.zone is not None
+           for one in fight.combatants.values()):
+        return f"the encounter {fight.id} with other zones than it now has"
     for one in fight.combatants.values():
         for held in one.conditions:
             if held.id not in ruleset.conditions:
@@ -206,6 +234,17 @@ def _combatants(book: RuleBook, state: GameState, encounter_id: str) -> dict[str
             budget={**spent},
         )
     return combatants
+
+
+def _positions(book: RuleBook, state: GameState, encounter_id: str) -> dict[str, str]:
+    """The expression that says where each combatant begins; none without zones."""
+    encounter = book.encounter(encounter_id)
+    if encounter.zones is None:
+        return {}
+    party = encounter.start_positions
+    assert party is not None and all(one.zone for one in encounter.combatants)
+    return {**dict.fromkeys(state.party, party.party),
+            **{one.id or one.ref: one.zone for one in encounter.combatants if one.zone}}
 
 
 def _surprised(ctx: LiveContext, encounter_id: str) -> list[str]:
@@ -238,7 +277,7 @@ def _acting(ctx: LiveContext) -> str:
 
 
 def _open(ctx: LiveContext, name: str) -> Iterator[Choice]:
-    """What the one whose turn it is can choose from a menu, in the menu's order."""
+    """What stands on a menu for the one whose turn it is, in the menu's order."""
     ruleset = ctx.book.ruleset
     for action_id in ruleset.menus[name]:
         action = ruleset.actions[action_id]
@@ -273,12 +312,14 @@ def _choices(ctx: LiveContext, action: RuleAction | ItemAction, name: str,
         ways = longer
     for held, frame in ways:
         path = [item, name] if item else [name]
-        yield Choice("/".join([*path, *held.values()]), action, name, item, held, frame)
+        reason = next((reason for reason, source in action.legal_when.items()
+                       if not ctx.holds(source, frame)), "")
+        yield Choice("/".join([*path, *held.values()]), action, name, item, held, frame, reason)
 
 
 def _chosen(ctx: LiveContext, name: str) -> Choice | None:
     """What an actor without a player does from a menu, or None when it can do nothing."""
-    choices = list(_open(ctx, name))
+    choices = [one for one in _open(ctx, name) if not one.reason]
     same = [one for one in choices if one.action is choices[0].action]
     drawn = ctx.roll(Dice(1, len(same)), CHOICE)[0] if len(same) > 1 else 1
     return same[drawn - 1] if same else None

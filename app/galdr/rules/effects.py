@@ -33,7 +33,9 @@ the composer that reads it (step 7).
 
 A ruleset's rules and an item's actions also have ``apply`` and ``remove``,
 which give and take a condition (``galdr.rules.conditions``), ``spend`` and
-``restore``, which change what is left of an actor's turn, ``call``, and
+``restore``, which change what is left of an actor's turn, ``place`` and
+``engage``, which move an actor between zones and put two in melee
+(``galdr.rules.spatial``), ``call``, and
 ``set`` on an actor's hit points, initiative and death saves. What they decide
 is reported twice: as the changes a client shows and the journal keeps, with
 numbers, and as facts in words for the narrator, without any.
@@ -49,7 +51,8 @@ The changes are reported as format 1 reports them, so a migrated game says
 the same: a flag set, the time of day changed, a counter raised or lowered
 (by an ``add`` whose amount is above 0, or a ``set`` above the old value),
 a visit, an item, hit points and crystallized ability scores. An ability
-weight, a secret variable, an initiative and what a turn has left report nothing.
+weight, a secret variable, an initiative, what a turn has left and who is in
+melee report nothing.
 
 An effect the interpreter has no handler for raises ``EffectError``;
 ``unplayable`` lists them for a package before it is played.
@@ -81,6 +84,7 @@ from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import effective, give, take
 from galdr.rules.context import Frame, LiveContext, SpokenLine
 from galdr.rules.rulesets import Ruleset
+from galdr.rules.spatial import engage, place
 from galdr.rules.store import TIME_FLAG, VISIT_PREFIX, WEIGHT_PREFIX
 
 __all__ = [
@@ -423,6 +427,34 @@ def _change_budget(ctx: LiveContext, args: SpendArgs | RestoreArgs, frame: Frame
     combatant.budget[args.resource] = max(0, min(most, now))
 
 
+def _place(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    """Move an actor to a zone, out of melee.
+
+    One that stands there already does not move, and in an encounter without
+    zones nobody does.
+    """
+    args, fight = effect.place, ctx.state.mode
+    assert args is not None and fight is not None
+    zones = ctx.book.zones(fight.id)
+    if not zones:
+        return frame
+    target = _actor(ctx, args.target, frame)
+    zone = ctx.evaluate(args.zone, frame, PARAM_TYPES["zone"])
+    assert isinstance(zone, str)
+    if place(fight, target, zone):
+        slots = {"name": _name(ctx, target), "zone": zones[zone].name}
+        report(ctx, "moved", **slots)
+        tell(ctx, "moved", **slots)
+    return frame
+
+
+def _engage(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    args, fight = effect.engage, ctx.state.mode
+    assert args is not None and fight is not None
+    engage(fight, _actor(ctx, args.a, frame), _actor(ctx, args.b, frame))
+    return frame
+
+
 def _save(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     ctx.output.saved = True
     return frame
@@ -563,7 +595,7 @@ def _words(line: str) -> Iterator[tuple[int, int]]:
 
 
 # The effects only a ruleset's rules and an item's actions have.
-RULES_ONLY = ("call", "apply", "remove", "spend", "restore")
+RULES_ONLY = ("call", "apply", "remove", "spend", "restore", "place", "engage")
 # The effects that act on one actor, which their ``target`` names; ``speaker`` by default.
 ACTOR_EFFECTS = ("grant", "damage", "heal", "crystallize")
 
@@ -581,6 +613,8 @@ REGISTRY: dict[str, Handler] = {
     "remove": _remove,
     "spend": _spend,
     "restore": _restore,
+    "place": _place,
+    "engage": _engage,
     "save": _save,
     "line": _line,
     "if": _if,

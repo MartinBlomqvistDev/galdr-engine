@@ -202,6 +202,7 @@ class _Check:
             self.walker.condition(doc, (*here, "available_when"), action.available_when, MODE)
             self.walker.cost(doc, (*here, "cost"), action.cost)
             slots = self.walker.slots(doc, (*here, "slots"), action.slots)
+            self.walker.legal(doc, (*here, "legal_when"), action.legal_when, slots)
             self.walker.effects(doc, action.do, (*here, "do"), MODE, slots)
 
     # -- modes --------------------------------------------------------------
@@ -258,8 +259,8 @@ class _Check:
         always = [action for action in listed if _always(self.ruleset.actions[action])]
         if awaited and listed and not always:
             self.issue(doc, path, "err.dead_end", (
-                f"every action in {name} has an available_when, slots, a cost or expands; a "
-                "player whose turn it is needs one that is always there."
+                f"every action in {name} has an available_when, slots, a legal_when, a cost or "
+                "expands; a player whose turn it is needs one that is always there."
             ))
         if not awaited and always and always[0] != listed[-1]:
             self.issue(doc, path, "err.dead_end", (
@@ -299,7 +300,7 @@ class _Check:
 def _always(action: RuleAction) -> bool:
     """Whether an action is on offer whatever has happened."""
     return action.available_when is None and action.expand is None \
-        and not action.slots and not action.cost
+        and not action.slots and not action.cost and not action.legal_when
 
 
 def _reached(start: str, onward: Callable[[str], Iterable[str]]) -> set[str]:

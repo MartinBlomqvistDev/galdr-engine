@@ -197,6 +197,20 @@ class RestoreArgs(StrictModel):
     amount: int | Expr | None = Field(default=None, description="How many; all when left out.")
 
 
+class PlaceArgs(StrictModel):
+    """Put an actor in a zone of the encounter, out of melee with everyone it leaves."""
+
+    target: Expr = Field(description="Who, an actor.")
+    zone: Expr = Field(description="Where, one of the encounter's zones.")
+
+
+class EngageArgs(StrictModel):
+    """Put two actors in the same zone in melee with each other, until one of them moves."""
+
+    a: Expr = Field(description="The one, an actor.")
+    b: Expr = Field(description="The other, an actor.")
+
+
 class CallArgs(StrictModel):
     """Run a named rule from the ruleset or the game's `rules.yaml`."""
 
@@ -252,13 +266,21 @@ class CheckArgs(StrictModel):
     weapon: Expr | None = Field(
         default=None, description="In a rule: the weapon an attack roll is made with.",
     )
+    advantage_when: Expr | None = Field(
+        default=None, description="In a rule: advantage while this holds.",
+    )
+    disadvantage_when: Expr | None = Field(
+        default=None, description="In a rule: disadvantage while this holds.",
+    )
 
     @model_validator(mode="after")
     def _one_form(self) -> CheckArgs:
-        named = [self.name, self.by, self.target, self.weapon]
+        named = [self.name, self.by, self.target, self.weapon, self.advantage_when,
+                 self.disadvantage_when]
         if self.outcomes:
             if any(part is not None for part in named):
-                raise ValueError("a check with outcomes has no name, by, target or weapon")
+                raise ValueError("a check with outcomes has no name, by, target, weapon, "
+                                 "advantage_when or disadvantage_when")
         elif self.name is None and self.by is None:
             raise ValueError("a check needs its outcomes, or in a rule or an item's action its "
                              "name and by")
@@ -356,10 +378,12 @@ class Effect(StrictModel):
     direct: DirectArgs | None = Field(default=None, description="Extra direction for the narrator.")
     announce: dict[str, JsonValue] | None = Field(default=None, description="An announcer line.")
     cue: dict[str, JsonValue] | None = Field(default=None, description="A sound cue.")
-    place: dict[str, JsonValue] | None = Field(
-        default=None, description="Place an actor in a zone.",
-    )
-    engage: dict[str, JsonValue] | None = Field(default=None, description="Engage two actors.")
+    place: PlaceArgs | None = Field(default=None, description=(
+        "Put an actor in a zone of the encounter; in a rule or an item's action."
+    ))
+    engage: EngageArgs | None = Field(default=None, description=(
+        "Put two actors in melee with each other; in a rule or an item's action."
+    ))
     save: SaveArgs | None = Field(default=None, description="Save the session.")
     crystallize: dict[str, JsonValue] | None = Field(
         default=None,
@@ -1031,6 +1055,10 @@ class StatBlock(StrictModel):
     items: list[Id] = Field(
         default_factory=list, description="Its weapons, from `content/items.yaml`.",
     )
+    reaction_weapon: Id | None = Field(default=None, description=(
+        "The melee weapon among its `items` it uses outside its own turn; the first one there "
+        "when left out."
+    ))
 
 
 class StatBlocksFile(StrictModel):
@@ -1065,7 +1093,7 @@ class Slot(StrictModel):
     """What an action is aimed at: the menu offers the action once for each that fits."""
 
     from_: Expr = Field(alias="from", description=(
-        "A list of actors or items, such as `combatants` or `current.items`."
+        "A list of actors, items or zones, such as `combatants`, `current.items` or `zones`."
     ))
     where: Expr | None = Field(default=None, description=(
         "Which of them fit; it reads the slot, and those before it, by name."
@@ -1085,6 +1113,14 @@ class ItemCharges(StrictModel):
         return self
 
 
+# A choice that makes sense but cannot be done now: the condition each reason falls on.
+LegalWhen = Annotated[dict[Id, Expr], Field(description=(
+    "What must hold for a choice to be possible, by the reason said when it does not: a key of "
+    "the language package's `reason_words`, such as `out_of_range`. A choice that is not possible "
+    "is left out of the menu, and a player who asks for it is told why."
+))]
+
+
 class ItemAction(StrictModel):
     """Something a device can be used for in an encounter, by the one whose turn it is."""
 
@@ -1102,6 +1138,7 @@ class ItemAction(StrictModel):
         default=None, description="The action is offered while this holds.",
     )
     slots: dict[Id, Slot] = Field(default_factory=dict, description="What it is aimed at, by name.")
+    legal_when: LegalWhen = Field(default_factory=dict)
     cost: dict[Id, Annotated[int, Field(ge=1)]] = Field(min_length=1, description=(
         "What it costs: a part of the turn, such as `action`, and `charges` of the item. It is "
         "offered only while there is enough."
@@ -1128,6 +1165,10 @@ class Item(StrictModel):
         default=None, description="The ability a weapon's attack and damage add.",
     )
     ranged: bool = Field(default=False, description="Whether a weapon is used at a distance.")
+    range: Id | None = Field(default=None, description=(
+        "How far a weapon reaches in an encounter with zones, one of the ruleset's "
+        "`range_bands`; the ruleset's `weapon_range` when left out."
+    ))
     damage: Text | None = Field(default=None, description="A weapon's damage dice, such as `1d8`.")
     damage_type: Id | None = Field(
         default=None, description="A weapon's damage type, one of the ruleset's.",
@@ -1149,8 +1190,9 @@ class Item(StrictModel):
                 raise ValueError(f"a weapon needs {', '.join(missing)}")
             if self.charges is not None or self.actions:
                 raise ValueError("only a device has charges and actions")
-        elif self.ranged or any(value is not None for value in weapon.values()):
-            raise ValueError(f"only a weapon has {', '.join(weapon)} and ranged")
+        elif self.ranged or self.range is not None \
+                or any(value is not None for value in weapon.values()):
+            raise ValueError(f"only a weapon has {', '.join(weapon)}, ranged and range")
         _unique([action.id for action in self.actions], "the action")
         for action in self.actions:
             if "charges" in action.cost and self.charges is None:
@@ -1203,6 +1245,32 @@ class Combatant(StrictModel):
     side: Side | None = Field(
         default=None, description="Its side in this encounter; its stat block's when left out.",
     )
+    zone: Expr | None = Field(default=None, description=(
+        "Where it stands as the encounter begins: one of the encounter's zones, or an expression "
+        "on the state of the game that gives one. Needed when there are zones."
+    ))
+
+
+class Zone(StrictModel):
+    """A place in an encounter, which combatants stand in and move between."""
+
+    name: Text = Field(description=(
+        "What it is called, as spoken after `to`: `the gangway`, `landgången`."
+    ))
+    spoken_aliases: list[Text] = Field(
+        default_factory=list, description="Other words a player may say.",
+    )
+    adjacent: list[Id] = Field(default_factory=list, description=(
+        "The zones one move away; each of them names this one too."
+    ))
+
+
+class StartPositions(StrictModel):
+    """Where the player characters stand as an encounter begins."""
+
+    party: Expr = Field(description=(
+        "One of the encounter's zones, or an expression on the state of the game that gives one."
+    ))
 
 
 class EncounterExit(StrictModel):
@@ -1239,6 +1307,13 @@ class EncounterFile(StrictModel):
     )
     surprised: Surprised | None = Field(default=None, description=(
         "Who is taken by surprise, read once as it begins from the state of the game."
+    ))
+    zones: dict[Id, Zone] | None = Field(default=None, min_length=1, description=(
+        "The places in it. Without them everyone is within reach of everyone else, and nobody "
+        "moves."
+    ))
+    start_positions: StartPositions | None = Field(default=None, description=(
+        "Where the player characters stand as it begins; needed when there are zones."
     ))
     max_rounds: int = Field(
         ge=1, description="The encounter leaves by `timeout` when this many rounds have passed.",
@@ -1848,6 +1923,13 @@ class ActorSpec(StrictModel):
     )
 
 
+class WeaponRange(StrictModel):
+    """The range band of a weapon whose item names none."""
+
+    melee: Id = Field(description="The band of a melee weapon.")
+    ranged: Id = Field(description="The band of a ranged weapon.")
+
+
 class RulesetFile(StrictModel):
     """`ruleset.yaml`: the ruleset's identity, source and options."""
 
@@ -1864,9 +1946,26 @@ class RulesetFile(StrictModel):
     weapon_categories: list[Id] = Field(
         default_factory=list, description="The kinds of weapon someone can be proficient in.",
     )
+    range_bands: dict[Id, Annotated[int, Field(ge=0)]] = Field(default_factory=dict, description=(
+        "How far a weapon can reach, by name, in steps between zones: 0 is the same zone. An "
+        "expression reads a weapon's band as `weapon.reach`."
+    ))
+    weapon_range: WeaponRange | None = Field(default=None, description=(
+        "The band of a weapon whose item names none; needed with `range_bands`."
+    ))
     actor: ActorSpec = Field(
         default_factory=ActorSpec, description="What the ruleset adds to the actors of a mode.",
     )
+
+    @model_validator(mode="after")
+    def _bands(self) -> RulesetFile:
+        if bool(self.range_bands) != (self.weapon_range is not None):
+            raise ValueError("range_bands and weapon_range come together")
+        if self.weapon_range is not None:
+            for band in (self.weapon_range.melee, self.weapon_range.ranged):
+                if band not in self.range_bands:
+                    raise ValueError(f"weapon_range: {band} is not one of the range_bands")
+        return self
 
 
 class ScoreRange(StrictModel):
@@ -2179,7 +2278,7 @@ class ConditionsFile(StrictModel):
 class RuleSpec(StrictModel):
     """A named rule, which a `call` effect runs."""
 
-    params: dict[Id, Literal["actor", "item", "damage_type", "int", "bool"]] = Field(
+    params: dict[Id, Literal["actor", "item", "zone", "damage_type", "int", "bool"]] = Field(
         default_factory=dict, description="What the rule is given, by name.",
     )
     do: list[Effect] = Field(min_length=1, description="The rule's effects.")
@@ -2224,6 +2323,13 @@ class BenchActor(StrictModel):
     )
     death_s: int = Field(default=0, ge=0, le=3, description="Death saves made.")
     death_f: int = Field(default=0, ge=0, le=3, description="Death saves failed.")
+    zone: Id | None = Field(default=None, description="The zone it stands in, one of the case's.")
+    engaged: list[Id] = Field(
+        default_factory=list, description="Whom it is in melee with; the other need not say it too.",
+    )
+    budget: dict[Id, Annotated[int, Field(ge=0)]] = Field(default_factory=dict, description=(
+        "What it has left of its turn; nothing of what is left out."
+    ))
 
     @model_validator(mode="after")
     def _of_its_kind(self) -> BenchActor:
@@ -2251,18 +2357,29 @@ class RuleCase(StrictModel):
     surprised: list[Side] = Field(
         default_factory=list, description="The sides taken by surprise.",
     )
+    zones: dict[Id, list[Id]] = Field(default_factory=dict, description=(
+        "The zones of the encounter, each with the zones next to it."
+    ))
     faces: list[int] = Field(
         default_factory=list, description="The faces drawn, in order; all of them are used.",
     )
     expect: dict[SetRef, bool | int | Id | list[Id]] = Field(min_length=1, description=(
-        "What is so afterwards: an actor's field, its `conditions` with those they imply, or a "
-        "named check's `success`, `crit`, `natural`, `total` or `tier`."
+        "What is so afterwards: an actor's field, its `conditions` with those they imply, the "
+        "`zone` it stands in, whom it is `engaged` with, what it has left of a part of its turn, "
+        "such as `reaction`, or a named check's `success`, `crit`, `natural`, `total` or `tier`."
     ))
 
     @model_validator(mode="after")
     def _one_level(self) -> RuleCase:
         if len({actor.level for actor in self.actors.values() if actor.is_pc}) > 1:
             raise ValueError("the player characters of a case are at one level, as a party is")
+        for name, actor in self.actors.items():
+            if (actor.zone is None) == bool(self.zones):
+                raise ValueError("everyone in a case with zones stands in one, and nobody else does")
+            if actor.zone is not None and actor.zone not in self.zones:
+                raise ValueError(f"{name} stands in {actor.zone}, which is not one of the zones")
+            if not set(actor.engaged) <= set(self.actors) - {name}:
+                raise ValueError(f"{name} is engaged with someone who is not another actor")
         return self
 
 
@@ -2288,6 +2405,7 @@ class RuleAction(StrictModel):
     slots: dict[Id, Slot] = Field(default_factory=dict, description=(
         "What it is aimed at, by name; the menu offers it once for each combination that fits."
     ))
+    legal_when: LegalWhen = Field(default_factory=dict)
     cost: dict[Id, Annotated[int, Field(ge=1)]] = Field(default_factory=dict, description=(
         "What it costs of `actor.budget`; it is offered only while there is enough."
     ))
@@ -2295,8 +2413,9 @@ class RuleAction(StrictModel):
 
     @model_validator(mode="after")
     def _only_expands(self) -> RuleAction:
-        if self.expand is not None and (self.slots or self.cost or self.do):
-            raise ValueError("an action that expands has no slots, cost or effects of its own")
+        if self.expand is not None and (self.slots or self.legal_when or self.cost or self.do):
+            raise ValueError("an action that expands has no slots, legal_when, cost or effects of "
+                             "its own")
         return self
 
     @model_validator(mode="before")

@@ -82,6 +82,7 @@ import hashlib
 import json
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -101,6 +102,7 @@ from galdr.pkg.lang import (
     load_lang,
     normalize_phrase,
     override_issues,
+    reason_issues,
     ruleset_word_issues,
     slot_issues,
     template_words,
@@ -143,6 +145,7 @@ from galdr.pkg.schemas import (
     VoicesFile,
 )
 from galdr.rules.rulesets import Ruleset, load_ruleset
+from galdr.rules.spatial import reached
 
 __all__ = [
     "CheckedPackage",
@@ -482,6 +485,14 @@ class _Resolver:
             return  # the issues on the language and its override say why
         for message in ruleset_word_issues(lang, self.ruleset):
             self.issues.append(_issue(doc, ("language",), "err.missing_lang_key", f"{message}."))
+        for item_id, item in (self.loaded.items.items if self.loaded.items else {}).items():
+            for index, action in enumerate(item.actions):
+                for reason in action.legal_when:
+                    for message in reason_issues(lang, [reason]):
+                        self.issues.append(_issue(
+                            self.loaded.docs["content/items.yaml"],
+                            (item_id, "actions", index, "legal_when", reason),
+                            "err.missing_lang_key", f"{message}."))
 
     def spoken_names(self, doc: SourceDoc, present: list[str], cast: CastFile) -> None:
         """Stop two present cast members whose spoken names begin with the same word (decision 32)."""
@@ -616,6 +627,9 @@ class _Resolver:
                 name = getattr(item, key)
                 if name is not None and name not in names:
                     self._unknown(doc, (item_id, key), what, name, set(names))
+            if item.range is not None and item.range not in ruleset.info.range_bands:
+                self._unknown(doc, (item_id, "range"), f"the range band of {ruleset.ref}",
+                              item.range, set(ruleset.info.range_bands))
             if item.damage is not None:
                 try:
                     parse_dice(item.damage)
@@ -756,6 +770,11 @@ class _Resolver:
                     self.issues.append(_issue(doc, (block_id, "items", index), "err.not_playable", (
                         f"a stat block carries weapons, and '{item}' is a {items[item].kind}; no "
                         "creature can choose to use one yet.")))
+            struck = block.reaction_weapon
+            if struck is not None and (
+                    struck not in block.items or struck not in items or items[struck].ranged):
+                self.issues.append(_issue(doc, (block_id, "reaction_weapon"), "err.invalid_ref", (
+                    f"'{struck}' is not one of the melee weapons in the block's items.")))
             types = self.ruleset.info.damage_types if self.ruleset is not None else []
             for key in ("immune", "resist", "vulnerable"):
                 for index, kind in enumerate(getattr(block, key)):
@@ -801,6 +820,7 @@ class _Resolver:
                     f"the combatant's id '{ident}' is also {taken[ident]}'s; give it an id of "
                     "its own.")))
             taken[ident] = "a combatant"
+        self.zones(doc, encounter, taken)
         mode = self.ruleset.modes.get(encounter.mode) if self.ruleset is not None else None
         if self.ruleset is not None and mode is None:
             self._unknown(doc, ("mode",), f"the mode of {self.ruleset.ref}", encounter.mode,
@@ -818,6 +838,51 @@ class _Resolver:
             way["goto"] = self.scene_ref(doc, ("exits", name, "goto"), way["goto"], "")
             self.effects(doc, way["do"], ("exits", name, "do"), "")
         return data
+
+    def zones(self, doc: SourceDoc, encounter: EncounterFile, taken: Mapping[str, str]) -> None:
+        """Check an encounter's zones: that they hang together, and that everyone stands in one.
+
+        Args:
+            doc: The encounter's file.
+            encounter: The encounter.
+            taken: The ids of those who can be in an encounter, with whose they are.
+        """
+        zones = encounter.zones or {}
+        begins: list[tuple[DataPath, str, bool]] = [
+            (("combatants", index), f"'{one.id or one.ref}' needs a zone", one.zone is not None)
+            for index, one in enumerate(encounter.combatants)]
+        begins.append((("start_positions",), "the party needs start_positions",
+                       encounter.start_positions is not None))
+        for path, needs, given in begins:
+            if zones and not given:
+                self.issues.append(_issue(doc, path, "err.missing_field", (
+                    f"{needs}, for the encounter has zones.")))
+            elif given and not zones:
+                self.issues.append(_issue(doc, path, "err.invalid_ref", (
+                    "the encounter has no zones to begin in.")))
+        for ident, zone in zones.items():
+            here = ("zones", ident)
+            if ident in taken:
+                self.issues.append(_issue(doc, here, "err.duplicate_id", (
+                    f"the zone's id '{ident}' is also {taken[ident]}'s; give it an id of its own.")))
+            for index, other in enumerate(zone.adjacent):
+                step = (*here, "adjacent", index)
+                if other not in zones:
+                    self._unknown(doc, step, "the zone", other, set(zones))
+                elif other == ident or other in zone.adjacent[:index]:
+                    self.issues.append(_issue(doc, step, "err.duplicate_id", (
+                        f"'{other}' is the zone itself." if other == ident
+                        else f"'{other}' is listed twice.")))
+                elif ident not in zones[other].adjacent:
+                    self.issues.append(_issue(doc, step, "err.invalid_ref", (
+                        f"the zone '{other}' does not name '{ident}' as adjacent; a way between "
+                        "two zones goes both ways.")))
+        if zones and all(other in zones for zone in zones.values() for other in zone.adjacent):
+            first = next(iter(zones))
+            beyond = [ident for ident in zones if ident not in reached(zones, first)]
+            if beyond:
+                self.issues.append(_issue(doc, ("zones", beyond[0]), "err.invalid_ref", (
+                    f"no way leads from the zone '{first}' to {', '.join(beyond)}.")))
 
     def _game_pack(self, game_doc: SourceDoc) -> LangPackFile | None:
         """Load the engine's language package for the game's language.
