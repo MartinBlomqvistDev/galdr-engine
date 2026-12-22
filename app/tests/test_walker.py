@@ -356,7 +356,7 @@ def test_an_action_that_takes_any_line_and_shares_the_menu_is_an_error_with_the_
 
 def test_both_test_lines_say_the_written_line_and_its_fallback(tmp_path):
     seen, found = proved(GAMES / "fixture_ship")
-    assert seen.lines["kvall1/dacket", "I loggen står det nu: {{ flag.loggrad }}"] \
+    assert set(seen.lines["kvall1/dacket", "I loggen står det nu: {{ flag.loggrad }}"]) \
         == {"words", "said"}
     assert found.ok
 

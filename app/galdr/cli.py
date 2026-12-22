@@ -166,18 +166,23 @@ def _replay_run(checked: CheckedPackage, engine: ProofEngine, path: Path) -> int
         return 2
     try:
         records = read_journal(path)
-        failure = replay_run(checked, engine, records)
+        found = replay_run(checked, engine, records)
     except ReplayMismatch as exc:
         _write(sys.stdout, f"differs at {exc}\n")
         return 1
     except ValueError as exc:
         _write(sys.stderr, f"{path.name} is not the journal of a run: {exc}\n")
         return 2
-    if failure is None:
+    masked = sum(record.masked for record in records)
+    if masked:
+        _write(sys.stdout, f"The words of {masked} masked turn{'s' if masked != 1 else ''} are "
+                           "not in the journal: what depends on them was not tried\n")
+    if found is None:
         _write(sys.stdout, f"{len(records)} turns replayed the same, and nothing fails\n")
         return 0
+    failure, turn = found
     _write(sys.stdout, f"FAILED {failure.code} in {failure.scene}: {failure.message}, at turn "
-                       f"{len(records) - 1}\n")
+                       f"{turn}\n")
     return 1
 
 
@@ -498,6 +503,14 @@ def _positive(text: str) -> int:
     return number
 
 
+def _count(text: str) -> int:
+    """A whole number of at least 0, for an option."""
+    number = int(text)
+    if number < 0:
+        raise argparse.ArgumentTypeError(f"{number} is less than 0")
+    return number
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser for the ``galdr`` command."""
     parser = argparse.ArgumentParser(prog="galdr", description="GALDR package tools.")
@@ -523,7 +536,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"the most turns on a way (default: {Limits.turns})",
     )
     prove_.add_argument(
-        "--runs", type=int, default=100,
+        "--runs", type=_count, default=100,
         help="how many evenings each persona plays at random; 0 plays none (default: 100)",
     )
     prove_.add_argument(

@@ -11,8 +11,10 @@ from galdr.core.engine import GaldrEngine
 from galdr.pkg.game import load_game
 from galdr.prove import random_walker
 from galdr.prove.random_walker import PERSONAS, Failure, play_at_random, replay
+from galdr.prove.report import _share
 from galdr.prove.table import Move, ProofEngine, open_table, quiet
-from galdr.runtime.journal import ReplayMismatch, read_journal, replay_journal
+from galdr.prove.walker import walk
+from galdr.runtime.journal import ReplayMismatch, mask_journal, read_journal, replay_journal
 from galdr.services.mock_service import MockAIService
 
 from tests.small_game import package
@@ -58,7 +60,7 @@ def test_a_broken_invariant_gives_a_journal_that_comes_to_the_same_failure(tmp_p
     assert len(list((tmp_path / "failed").iterdir())) == failed.runs
     for journal in (tmp_path / "failed").iterdir():
         records = read_journal(journal)
-        assert replay(checked, engine, records) == failed.failure
+        assert replay(checked, engine, records) == (failed.failure, len(records) - 1)
         # The game's own engine rolls the same dice: the run is one a table could play.
         ai, game = MockAIService(), load_game(path)
         state = asyncio.run(replay_journal(
@@ -83,7 +85,7 @@ def test_a_turn_that_stops_with_an_error_ends_the_run_and_replays_to_it(tmp_path
     assert [f.failure.code for f in play.failures] == ["turn_fails"]
     assert "counter.guld" in play.failures[0].failure.message
     records = read_journal(Path(play.failures[0].journal))
-    assert replay(checked, engine, records) == play.failures[0].failure
+    assert replay(checked, engine, records) == (play.failures[0].failure, len(records) - 1)
 
 
 def test_a_trigger_chain_the_engine_stops_fails_the_run(tmp_path):
@@ -182,3 +184,134 @@ def test_each_persona_chooses_by_its_own_rule():
     assert given["explorer"] == {2: 400}
     assert 160 < given["talker"][1] < 240
     assert 260 < given["lingerer"][1] < 340
+
+
+GOLV = "counters: {varv: {start: 3, min: 0, max: 9, overflow: error, narrator: hidden}}\n"
+
+
+def _every_failure_replays(path: Path, folder: Path, **options) -> None:
+    """Play at random and play every failed run's journal again, to the same failure."""
+    checked, engine = _open(path)
+    play = play_at_random(checked, engine, journals=folder, **options)
+    assert play.failures
+    for journal in folder.iterdir():
+        records = read_journal(journal)
+        found = replay(checked, engine, records)
+        assert found is not None and found[1] == len(records) - 1
+        assert found[0] in [one.failure for one in play.failures]
+
+
+def test_a_walk_and_a_line_to_someone_that_stop_replay_to_the_same_failure(tmp_path):
+    """The record of a turn that stopped has the walk and the addressee."""
+    _every_failure_replays(package(tmp_path, {
+        "start": "title: Hallen\nlocation: hall\nexits: {brunn: brunn}\nactions:\n"
+                 "  - {id: vila, label: Vila, narration: Vilar., do: []}\n",
+        "brunn": "title: Brunnen\nlocation: brunn\non_enter: [{add: {counter.varv: -9}}]\n"
+                 "actions: [{id: hem, label: Hem, narration: Hem., do: [{goto: slut}]}]\n",
+        "slut": SLUT}, state=GOLV, game_id="brunnen",
+        game="rooms: {hall: {name: hallen}, brunn: {name: brunnen}}\n"),
+        tmp_path / "walks", runs=5)
+    _every_failure_replays(package(tmp_path, {"start": """\
+title: Hallen
+present: [narrator, torga, ileja]
+actions:
+  - {id: hota, label: Hota, narration: Hotar., addressees: [torga, ileja], do: [{add: {counter.varv: -9}}]}
+"""}, state=GOLV, game_id="hotet"), tmp_path / "lines", runs=5)
+
+
+def test_an_action_named_after_a_cast_member_replays(tmp_path):
+    """A replayed choice has the words it was made with, and none are taken from its id."""
+    _every_failure_replays(package(tmp_path, {"start": """\
+title: Hallen
+present: [narrator, torga, ileja]
+actions:
+  - {id: fraga_torga, label: Fråga, narration: Frågar., addressees: [torga, ileja], do: [{add: {counter.varv: -1}}]}
+"""}, state=GOLV), tmp_path / "failed", runs=10)
+
+
+def test_a_line_separator_in_the_words_does_not_cut_a_journal(tmp_path):
+    path = package(tmp_path, {"start": """\
+title: Hallen
+opening: [{narrator: "Regnet faller.\\u2028Dörren står öppen.\\u0085Kliv in."}]
+actions: [{id: dra, label: Dra, narration: Drar., do: [{add: {counter.varv: -1}}]}]
+"""}, state=GOLV)
+    _every_failure_replays(path, tmp_path / "failed", runs=2)
+
+
+def test_the_dice_of_the_start_are_the_seeds_own_also_after_a_walk(tmp_path):
+    path = package(tmp_path, {
+        "start": "title: Hallen\nactions: [{id: hem, label: Hem, narration: Hem., "
+                 "available_when: counter.varv > 1, do: [{goto: slut}]}]\n", "slut": SLUT},
+        state="counters: {varv: {start: 3, min: 0, max: 100, narrator: hidden}}\n"
+              "hooks: {on_session_start: [{roll: {name: k, dice: 1d100}}, "
+              "{set: {counter.varv: k.total}}]}\n")
+    checked, engine = _open(path)
+    alone = play_at_random(checked, engine, runs=2, turns=20)
+    assert not sum(one.unfinished for one in alone.personas)
+    walk(checked, engine)  # it ends on a roll of 1 at the start
+    assert play_at_random(checked, engine, runs=2, turns=20) == alone
+
+
+def test_a_replay_stops_at_the_turn_that_fails_and_says_which(tmp_path, capsys):
+    path = _ship(tmp_path, "never: [counter.larar == 3]\n")
+    checked, engine = _open(path)
+    play = play_at_random(checked, engine, runs=10, journals=tmp_path / "failed")
+    journal = Path(play.failures[0].journal)
+    last = len(read_journal(journal)) - 1
+    (path / "proofs.yaml").write_text(
+        "schema: galdr/proofs@2\nnever: [counter.larar == 1]\n", encoding="utf-8")
+    checked, engine = _open(path)
+    found = replay(checked, engine, read_journal(journal))
+    assert found is not None and found[1] < last
+    assert not engine.sessions
+    assert main(["prove", str(path), "--replay", str(journal)]) == 1
+    assert capsys.readouterr().out.endswith(f"at turn {found[1]}\n")
+
+
+def test_a_masked_journal_says_that_words_were_not_tried(tmp_path, capsys):
+    path = _ship(tmp_path, "never: [counter.larar == 2]\n")
+    checked, engine = _open(path)
+    play = play_at_random(checked, engine, runs=10, journals=tmp_path / "failed")
+    journal = Path(play.failures[0].journal)
+    journal.write_text("".join(
+        one.model_dump_json() + "\n" for one in mask_journal(read_journal(journal), [])),
+        encoding="utf-8")
+    hidden = sum(one.masked for one in read_journal(journal))
+    main(["prove", str(path), "--replay", str(journal)])
+    out = capsys.readouterr().out
+    assert hidden and out.startswith(f"The words of {hidden} masked turn")
+
+
+def test_the_folder_holds_the_failures_of_the_last_call_only(tmp_path):
+    folder = tmp_path / "failed"
+    checked, engine = _open(_ship(tmp_path, "never: [counter.larar == 2]\n"))
+    play_at_random(checked, engine, runs=10, journals=folder)
+    (folder / "anteckning.txt").write_text("min egen", encoding="utf-8")
+    before = len(list(folder.iterdir()))
+    play_at_random(checked, engine, runs=1, journals=folder)
+    assert (folder / "anteckning.txt").exists() and 1 <= len(list(folder.iterdir())) < before
+
+
+def test_what_stopped_the_evening_is_counted_as_taken(tmp_path):
+    checked, engine = _open(package(tmp_path, {"start": (
+        "title: Hallen\nactions: [{id: dra, label: Dra, narration: Drar., "
+        "do: [{add: {counter.varv: -9}}]}]\n")}, state=GOLV))
+    play = play_at_random(checked, engine, runs=3)
+    assert play.scenes[0].runs == 12 and play.scenes[0].actions[0].taken == 12
+
+
+def test_a_line_takes_the_action_that_takes_any_line(tmp_path):
+    checked, engine = _open(package(tmp_path, {"start": (
+        "title: Hallen\nactions: [{id: svara, label: Svara, narration: Svarar., match: any, "
+        "do: [{goto: slut}]}]\n"), "slut": SLUT}))
+    play = play_at_random(checked, engine, runs=10)
+    assert {one.turns.most for one in play.personas if one.turns} == {1}
+
+
+def test_a_share_is_100_only_when_it_is_all(capsys):
+    assert [_share(number, 3000) for number in (3000, 2999, 2990, 1000)] \
+        == ["100", "99.97", "99.7", "33.3"]
+    assert _share(99_999, 100_000) == "99.99"
+    with pytest.raises(SystemExit):
+        main(["prove", str(GAMES / "fixture_ship"), "--runs", "-1"])
+    assert "-1 is less than 0" in capsys.readouterr().err

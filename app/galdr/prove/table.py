@@ -1,9 +1,10 @@
 """The engine as the prover plays it: real rules, chosen dice, nothing told.
 
-``ProofEngine`` is ``GaldrEngine`` with two additions. Its rules run in a
-context that can choose what a die gives (``Chooser``), and it tells a
-listener each time a scene has been entered, also one the group only passes
-through. Everything else is the engine a game is played on, so what the
+``ProofEngine`` is ``GaldrEngine`` with three additions. Its rules run in a
+context that can choose what a die gives (``Chooser``). It tells a listener
+each time a scene has been entered, also one the group only passes through.
+And it keeps why the narrator could not be asked, which the engine only logs.
+Everything else is the engine a game is played on, so what the
 prover finds is what the table would meet.
 
 A turn is played on a copy of a ``Position``: the session and whom each seat
@@ -12,8 +13,9 @@ is called; ``Turn`` keeps what the turn decided and what was left to say.
 
 ``every`` plays one input once for each way its dice can fall: one draw per
 tier of each check, and one per total of each other roll. A roll with more
-than ``MOST_TOTALS`` totals is played at its lowest and its highest only, and
-is named in ``Branch.spans``.
+than ``MOST_TOTALS`` totals, or one that would give the turn more than
+``MOST_WAYS`` ways, is played at its lowest and its highest only, and is
+named in ``Branch.spans``.
 
 An ``Invariant`` is a condition of ``proofs.yaml`` that must hold, or never
 hold, whenever a scene has been entered and after every turn. Both walkers
@@ -28,12 +30,14 @@ from collections.abc import Callable, Coroutine, Iterable, Iterator, Mapping, Se
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
+from math import prod
 from pathlib import Path
 from typing import Any, Protocol
 
 from galdr.core.engine import GaldrEngine, Telling, _Beat, _Pending
 from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, InputKind, TurnResolution, TurnResult
+from galdr.expr import ExprError
 from galdr.expr.dice_grammar import Dice
 from galdr.pkg.compiler import CheckedPackage, load_package
 from galdr.pkg.expressions import STATE
@@ -44,12 +48,14 @@ from galdr.rules.context import Frame, LiveContext
 from galdr.rules.effects import run
 from galdr.rules.play import PackageRules, Resolution, TriggerPass
 from galdr.rules.rng import ForcedRng
+from galdr.rules.store import WEIGHT_PREFIX
 from galdr.services.interfaces import LLMService
 from galdr.services.mock_service import MockAIService
 from galdr.story.seats import Seats
 
 __all__ = [
     "MOST_TOTALS",
+    "MOST_WAYS",
     "Branch",
     "Chooser",
     "Invariant",
@@ -67,6 +73,9 @@ __all__ = [
 
 # A roll is played at each of its totals up to this many, else at its ends.
 MOST_TOTALS = 100
+# One turn is played in this many ways before its next roll is played at its
+# ends only; three rolls of a d20 would else make 8000.
+MOST_WAYS = 1000
 # What a player says who means nothing the scene can do.
 NOTHING = "…"
 
@@ -180,6 +189,11 @@ class Branch:
         return Branch([*(index for _, _, index, _ in rest[:-1]), rest[-1][2] + 1])
 
     @property
+    def ways(self) -> int:
+        """In how many ways what was picked so far could have gone."""
+        return prod(number for _, _, _, number in self.picked)
+
+    @property
     def gave(self) -> tuple[str, ...]:
         """What the dice gave, in order, such as ``solid``."""
         return tuple(option for _, option, _, _ in self.picked)
@@ -251,16 +265,17 @@ class ChosenContext(LiveContext):
     def check(self, args: CheckArgs | Check, frame: Frame) -> CheckResult:
         """Resolve a check with the tier the chooser picks.
 
-        A character whose scores came from ``crystallize`` is taken to have
-        any score of the ruleset's creation array: which one depends on
-        every choice so far, and the walker does not tell those apart.
+        In the exhaustive walk a character whose scores came from
+        ``crystallize`` is taken to have any score of the ruleset's creation
+        array: which one depends on every choice so far, and the walker does
+        not tell those apart.
         """
         assert args.ability is not None
         ruleset, actor = self.book.ruleset, self.acting()
         roller, terms = self.terms(args, frame)
         scores = [roller.score]
         creation = ruleset.abilities_file.creation
-        if self.chooser is not None and creation is not None \
+        if isinstance(self.chooser, Branch) and creation is not None \
                 and self.state.party[actor].stats_crystallized:
             scores = sorted(set(creation.array))
         odds = {score: tier_odds(ruleset, args.use, args.ability,
@@ -290,7 +305,8 @@ class ChosenContext(LiveContext):
         if self.chooser is None:
             return super().roll(dice, key)
         totals = list(range(dice.lowest, dice.highest + 1))
-        if len(totals) > MOST_TOTALS:
+        ways = self.chooser.ways if isinstance(self.chooser, Branch) else 1
+        if len(totals) > MOST_TOTALS or ways * len(totals) > MOST_WAYS:
             totals = [totals[0], totals[-1]]
             if isinstance(self.chooser, Branch):
                 self.chooser.spans.append(f"{key} {dice}")
@@ -469,6 +485,8 @@ class ProofEngine(GaldrEngine):
             nothing.
         said: How much the last turn told aloud, for a turn that is told
             (``process_turn``).
+        unasked: Why the narrator could not be asked in the last turn; empty
+            when it could. In play the engine logs it and says nothing.
     """
 
     def __init__(self, package: PackageGame, intent_llm: LLMService | None = None,
@@ -480,6 +498,7 @@ class ProofEngine(GaldrEngine):
         self.rules: ProofRules = ProofRules(package.compiled, self.lang, package.scene_refs)
         self.entered: Callable[[GameState, str], None] | None = None
         self.said = Told()
+        self.unasked = ""
 
     def _apply_entry(self, state, node, result):
         lines = super()._apply_entry(state, node, result)
@@ -490,6 +509,13 @@ class ProofEngine(GaldrEngine):
     async def _tell(self, state, telling, result, sink):
         self.said = self.told(telling)
         await super()._tell(state, telling, result, sink)
+
+    def _compose(self, *args, **kwargs):
+        try:
+            return super()._compose(*args, **kwargs)
+        except Exception as exc:
+            self.unasked = f"{type(exc).__name__}: {exc}"
+            raise
 
     def position(self, state: GameState) -> Position:
         """Where one of the engine's own sessions stands."""
@@ -503,6 +529,7 @@ class ProofEngine(GaldrEngine):
         """Forget what the last turn's rules did, and set who decides the next one's dice."""
         self.rules.chooser = chooser
         self.rules.contexts, self.rules.fired, self.rules.refused = [], [], []
+        self.unasked = ""
 
     def forget(self, session_id: str) -> None:
         """Drop a session that has been played to its end, and what the mock was asked."""
@@ -510,6 +537,7 @@ class ProofEngine(GaldrEngine):
                      self._seats, self._locks):
             kept.pop(session_id, None)
         self.ai.requests.clear()
+        self.ai.replies.clear()
 
     def begin(self, chooser: Chooser | None, seed: int = 0) -> Turn:
         """Start a session and enter the first scene."""
@@ -542,6 +570,8 @@ class ProofEngine(GaldrEngine):
         event = move.event()
         result = TurnResult(session_id=session, event=event)
         telling = _finished(self.resolve_input(state, event, result))
+        # A turn ends with the menu of the seat that spoke (``_finish``).
+        self.available_actions(state, self.scenario.nodes[state.current_node_id], event.seat)
         state.dialog_history = []  # no rule reads it, and it would grow with the way there
         return Turn(position, result, telling, self.rules.contexts, self.rules.fired,
                     self.rules.refused, from_node)
@@ -561,9 +591,16 @@ class ProofEngine(GaldrEngine):
                 words += beat.node.max_response_length
         return Told(written, replies, words)
 
-    def prompt(self, state: GameState, seat: str) -> str:
-        """What the narrator would be asked for a line from a seat that means nothing here."""
-        node = self.scenario.nodes[state.current_node_id]
+    def prompt(self, state: GameState, seat: str, node_id: str) -> str:
+        """What the narrator would be asked in a scene for a line that means nothing there.
+
+        Args:
+            state: The session; the scene may be one the turn only passed
+                through, since a turn is told once all of it has happened.
+            seat: The player character who says the line.
+            node_id: The scene's node.
+        """
+        node = self.scenario.nodes[node_id]
         event = Move("line", seat).event()
         result = TurnResult(session_id=state.session_id, event=event, resolution=TurnResolution(
             from_node=node.id, node_id=node.id))
@@ -610,7 +647,8 @@ class ProofEngine(GaldrEngine):
         Returns:
             The actions, a line that means nothing here and the walks. An
             action limited to certain cast members is said to each of those
-            present.
+            present. Where a ``match: any`` action is alone on the menu, a
+            meta phrase is still a line that no action takes.
         """
         present = self.rules.addressees(node)
         actions = {action.id: action for action in self.rules.scene(node).actions}
@@ -625,15 +663,35 @@ class ProofEngine(GaldrEngine):
         listed += [Move("walk", seat, to=to) for to in sorted(self.rules.ways_out(node))]
         return listed
 
-    def breaks(self, state: GameState, due: Iterable[Invariant]) -> list[Invariant]:
-        """Which of some invariants a session breaks where it stands."""
-        due = [one for one in due if one.kind == "never" or one.node == state.current_node_id]
-        if not due:
-            return []
-        ctx = self.rules.context(state, state.current_node_id)
-        self.rules.contexts.pop()  # it is none of the turn's
-        return [one for one in due
-                if ctx.holds(one.source, Frame(STATE)) == (one.kind == "never")]
+    def breaks(self, state: GameState, due: Iterable[Invariant]) -> list[tuple[Invariant, str]]:
+        """Which of some invariants a session breaks where it stands, each with a note.
+
+        An ability weight is each player character's own, so a condition
+        that reads one is judged for every one of them: a ``never`` breaks
+        when it holds for anyone, an ``at`` when it does not hold for all. A
+        condition that cannot be worked out is broken too.
+        """
+        node, found = state.current_node_id, []
+        before = len(self.rules.contexts)
+        contexts: dict[str, ChosenContext] = {}
+        for one in due:
+            if one.kind == "at" and one.node != node:
+                continue
+            whose = list(state.party) if f"counter.{WEIGHT_PREFIX}" in one.source \
+                else list(state.party)[:1]
+            for actor in whose:
+                ctx = contexts.get(actor) or contexts.setdefault(
+                    actor, self.rules.context(state, node, speaker=actor))
+                try:
+                    broken = ctx.holds(one.source, Frame(STATE)) == (one.kind == "never")
+                    note = f"for {actor}" if len(whose) > 1 else ""
+                except ExprError as exc:
+                    broken, note = True, f"it cannot be worked out: {exc}"
+                if broken:
+                    found.append((one, note))
+                    break
+        del self.rules.contexts[before:]  # they are none of the turn's
+        return found
 
 
 def _finished[T](turn: Coroutine[Any, Any, T]) -> T:

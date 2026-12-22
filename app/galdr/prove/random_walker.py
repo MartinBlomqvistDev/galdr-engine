@@ -7,8 +7,9 @@ through ``process_turn`` on the mock services, so the telling runs too. A
 end is the odds of that end for a table that plays like it, and for no other.
 
 A run stops at the first thing that must not happen: a turn that stops with
-an error, a trigger chain the engine had to stop, or a ``never`` or an ``at``
-of ``proofs.yaml`` that does not hold. It is then written as a turn journal
+an error, a narrator that could not be asked, a trigger chain the engine had
+to stop, or a ``never`` or an ``at`` of ``proofs.yaml`` that does not hold. It
+is then written as a turn journal
 (``galdr.runtime.journal``), and ``replay`` plays that journal again and
 comes to the same failure.
 
@@ -30,7 +31,7 @@ from statistics import median_high
 from pydantic import BaseModel, Field
 
 from galdr.core.state import GameState
-from galdr.core.turn import InputEvent, TurnResult
+from galdr.core.turn import InputEvent, InputKind, Signal, TurnResolution, TurnResult
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.proofs import seat_actors
 from galdr.prove.table import (
@@ -123,8 +124,9 @@ class Persona:
 PERSONAS = (
     Persona("wanderer", "takes anything on offer", _anything),
     Persona("explorer", "takes what it has tried least often in the scene", _least_tried),
-    Persona("talker", "says something that means nothing there every other turn", _talk),
-    Persona("lingerer", "does the same thing again three times out of four", _again),
+    Persona("talker", "says something that means nothing there at least every other turn", _talk),
+    Persona("lingerer", "does the same thing again at least three times out of four while it can",
+            _again),
 )
 
 
@@ -132,7 +134,8 @@ class Failure(BaseModel):
     """What must not happen, and happened.
 
     Attributes:
-        code: ``turn_fails``, ``trigger_loop``, ``never`` or ``at``.
+        code: ``turn_fails``, ``no_reply``, ``trigger_loop``, ``never`` or
+            ``at``.
         scene: The scene, as ``evening/scene``.
         message: What it is.
     """
@@ -254,28 +257,56 @@ class _Session:
     def __init__(self, engine: ProofEngine, checks: list[Invariant], seed: int | None) -> None:
         self.engine = engine
         self.checks = checks
-        self.state = engine.create_session(rng_seed=seed)
         self.records: list[TurnRecord] = []
         self.failure: Failure | None = None
+        self.state: GameState | None = None
         engine.entered = lambda state, node: self._hold(state)
+        engine.fresh(None)
+        start = engine.scenario.start_node
+        try:
+            self.state = engine.create_session(rng_seed=seed)
+        except Exception as exc:  # noqa: BLE001  the evening does not begin at the table either
+            self._fail("turn_fails", start, f"{type(exc).__name__}: {exc}")
+            self.records.append(TurnRecord(
+                session_id="none", seed=seed, player_turns=0, kind=InputKind.SIGNAL.value,
+                signal=Signal.START.value, from_node=start, to_node=start))
+
+    def close(self) -> None:
+        """Let the engine drop the session."""
+        if self.state is not None:
+            self.engine.forget(self.state.session_id)
 
     @property
     def ended(self) -> bool:
-        return self.state.current_node_id in self.engine.scenario.end_nodes
+        return self.state is not None \
+            and self.state.current_node_id in self.engine.scenario.end_nodes
+
+    @property
+    def scene(self) -> str:
+        """The scene the session stands in."""
+        assert self.state is not None
+        return self.engine.rules.scene_refs[self.state.current_node_id]
 
     async def turn(self, event: InputEvent) -> TurnResult | None:
         """Play a turn and record it; one that stops with an error gives None."""
         state, engine = self.state, self.engine
+        assert state is not None
         engine.fresh(None)
         from_node = state.current_node_id
         try:
             result = await engine.process_turn(state.session_id, event)
         except Exception as exc:  # noqa: BLE001  what stops it here stops it at the table
             self._fail("turn_fails", from_node, f"{type(exc).__name__}: {exc}")
+            # The record has the walk and the addressee, or a replay goes another way.
             self.records.append(record_turn(TurnResult(
-                session_id=state.session_id, event=event, node_id=from_node), state, from_node))
+                session_id=state.session_id, event=event, node_id=from_node,
+                resolution=TurnResolution(
+                    from_node=from_node, node_id=from_node, walk_to=event.walk_to,
+                    addressee_id=event.addressee)), state, from_node))
             return None
         self.records.append(record_turn(result, state, from_node))
+        if engine.unasked:
+            self._fail("no_reply", state.current_node_id, engine.unasked)
         for guard in result.guard_events:
             if guard.kind == GuardKind.TRIGGER_CHAIN:
                 self._fail("trigger_loop", guard.node_id, guard.sentence)
@@ -283,8 +314,9 @@ class _Session:
         return result
 
     def _hold(self, state: GameState) -> None:
-        for broken in self.engine.breaks(state, self.checks):
-            self._fail(broken.kind, state.current_node_id, broken.what)
+        for broken, note in self.engine.breaks(state, self.checks):
+            self._fail(broken.kind, state.current_node_id,
+                       f"{broken.what} ({note})" if note else broken.what)
 
     def _fail(self, code: str, node: str, message: str) -> None:
         """Keep the first failure."""
@@ -322,26 +354,30 @@ class _Runner:
         luck = _Luck(self.seed, persona.name, number)
         session = _Session(self.engine, self.checks, luck.below(2**32))
         past, told, turns = _Past(), Told(), 0
+        if session.state is None:
+            return _Run(session, turns, told)
         visited: set[str] = set()
         event = InputEvent.start()
         while True:
             result = await session.turn(event)
+            visited.add(session.state.current_node_id)
             if result is not None:
                 told += self.engine.said
-                visited |= {*result.path, session.state.current_node_id}
-                self._count(result)
+                visited |= set(result.path)
+            self._count(result)
             if session.failure is not None or session.ended or turns >= self.turns:
                 break
             event = self._next(session, event.seat, persona, past, luck)
             turns += 1
         self.entered.update(visited)
-        self.engine.forget(session.state.session_id)
+        session.close()
         return _Run(session, turns, told)
 
     def _next(self, session: _Session, last_seat: str, persona: Persona, past: _Past,
               luck: _Luck) -> InputEvent:
         """What the persona does now; the seat the engine asked something answers first."""
         engine, state = self.engine, session.state
+        assert state is not None
         node = state.current_node_id
         waiting = engine.waiting(state.session_id)
         if waiting is not None:
@@ -357,7 +393,10 @@ class _Runner:
         past.last = _what(move)
         if move.kind == "act" and move.addressee != member and luck.chance(_NAMES):
             move = replace(move, addressee="")  # the engine then asks whom, or knows
-        return move.event().model_copy(update={"confirmed": False})
+        # A ``match: any`` action alone on the menu takes every line.
+        alone = len(menu) == 1 and engine.rules.matches_any(node, menu[0])
+        return move.event().model_copy(update={
+            "confirmed": False, "match_input": move.kind != "line" or alone})
 
     def _answer(self, candidates: dict[str, list[str]], luck: _Luck) -> str:
         """An answer to the engine's question: a name, a yes or a no."""
@@ -366,9 +405,16 @@ class _Runner:
         words = self.engine.lang.pack
         return luck.one(words.yes_words if luck.chance(_YES) else words.no_words)
 
-    def _count(self, result: TurnResult) -> None:
-        refs, resolution = self.engine.rules.scene_refs, result.resolution
-        if resolution is not None and resolution.action is not None and not resolution.asked:
+    def _count(self, result: TurnResult | None) -> None:
+        """Count what a turn took and rolled, also in one that stopped with an error."""
+        refs = self.engine.rules.scene_refs
+        if result is None:
+            acted = next(((ctx.scene_ref, ctx.action) for ctx in self.engine.rules.contexts
+                          if ctx.action), None)
+            if acted is not None:
+                self.taken[acted] += 1
+        elif (resolution := result.resolution) is not None and resolution.action is not None \
+                and not resolution.asked:
             self.taken[refs[resolution.from_node], resolution.action.id] += 1
         for ctx in self.engine.rules.contexts:
             for made in ctx.made:
@@ -397,9 +443,11 @@ def _spread(values: list[int]) -> Spread | None:
 
 
 async def _play(runner: _Runner, runs: int, journals: Path | None) -> RandomPlay:
-    refs = runner.engine.rules.scene_refs
     played: list[PersonaRuns] = []
     failures: list[Failed] = []
+    if journals is not None and journals.is_dir():
+        for old in [path for one in PERSONAS for path in journals.glob(f"{one.name}-*.jsonl")]:
+            old.unlink()  # an earlier call's failures, perhaps fixed since
     for persona in PERSONAS:
         ends: Counter[str] = Counter()
         ended: list[_Run] = []
@@ -418,7 +466,7 @@ async def _play(runner: _Runner, runs: int, journals: Path | None) -> RandomPlay
                                            first=f"{persona.name} {number}"))
             elif session.ended:
                 ended.append(run)
-                ends[refs[session.state.current_node_id]] += 1
+                ends[session.scene] += 1
         played.append(PersonaRuns(
             persona=persona.name, about=persona.about, runs=runs, ended=dict(ends.most_common()),
             unfinished=runs - failed - len(ended), failed=failed,
@@ -461,7 +509,7 @@ def play_at_random(checked: CheckedPackage, engine: ProofEngine, *, seed: int = 
 
 
 def replay(checked: CheckedPackage, engine: ProofEngine,
-           records: list[TurnRecord]) -> Failure | None:
+           records: list[TurnRecord]) -> tuple[Failure, int] | None:
     """Play a failed run's journal again.
 
     Args:
@@ -470,7 +518,8 @@ def replay(checked: CheckedPackage, engine: ProofEngine,
         records: The run's records, in order.
 
     Returns:
-        The failure it comes to, or None when nothing goes wrong.
+        The failure it comes to and the number of its turn, the start being
+        0; None when nothing goes wrong. The turns after it are not played.
 
     Raises:
         ReplayMismatch: A turn came out differently from its record, as when
@@ -480,13 +529,18 @@ def replay(checked: CheckedPackage, engine: ProofEngine,
     if len({record.session_id for record in records}) != 1:
         raise ValueError("the journal of a run holds the turns of one session")
 
-    async def play() -> Failure | None:
+    async def play() -> tuple[Failure, int] | None:
         session = _Session(engine, invariants(checked, engine.rules.node_ids), records[0].seed)
-        for number, record in enumerate(records):
-            await session.turn(replay_event(record))
-            compare_turns(number, record, session.records[-1])
-        engine.forget(session.state.session_id)
-        return session.failure
+        try:
+            for number, record in enumerate(records):
+                if session.state is not None:
+                    await session.turn(replay_event(record))
+                if session.failure is not None:
+                    return session.failure, number
+                compare_turns(number, record, session.records[-1])
+        finally:
+            session.close()
+        return None
 
     with quiet():
         return asyncio.run(play())

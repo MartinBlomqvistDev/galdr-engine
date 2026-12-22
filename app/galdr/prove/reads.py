@@ -13,7 +13,9 @@ from the package's checked expressions:
 - a player text flag that a written line inserts is in the slice, since its
   words decide whether the line or its fallback is said;
 - a counter whose ``overflow`` is ``error`` is in the slice, since its value
-  decides whether a turn can be played at all.
+  decides whether a turn can be played at all, and so is what decides whether
+  an expression gives a value: a divisor compared with 0, the actor flag whose
+  name is read, a flag nothing has set.
 
 Everything else can differ between two sessions the walker counts as one:
 what the narrator is told, a counter nobody reads, hit points.
@@ -23,6 +25,11 @@ is set to a fixed number) needs no telling apart above the highest of those
 numbers, and one that only goes down none below the lowest. ``Bounds`` holds
 that; the turns in the scene are bounded the same way. Without it a visit
 counter would give a new state every turn, for ever.
+
+A flag with a player's own words can hold anything. Where it is only compared
+with written texts the walker says each of them and lines that are none of
+them, which is every case there is; where it is read in any other way
+(``Reads.free``) nothing the walk did not meet is called impossible.
 """
 
 from __future__ import annotations
@@ -30,15 +37,32 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
-from galdr.expr.typecheck import TBinary, TCall, TConst, TExpr, TUnary, TVar
+from galdr.expr.typecheck import (
+    BOOL,
+    INT,
+    TBinary,
+    TCall,
+    TConst,
+    TDerived,
+    TExpr,
+    TField,
+    TIf,
+    TQuant,
+    TUnary,
+    TVar,
+    nodes_of,
+    parts_of,
+)
 from galdr.pkg.compiler import CheckedPackage, CompiledPackage
 from galdr.pkg.expressions import Site
 from galdr.pkg.schemas import Effect, nested
 from galdr.rules.store import VISIT_PREFIX, WEIGHT_PREFIX
 
-__all__ = ["TURNS", "Bounds", "Reads", "all_effects", "reads"]
+__all__ = ["TURNS", "Bounds", "Reads", "all_effects", "reads", "variables_in"]
 
 TURNS = "scene.player_turns"
+# Who acts is never nobody: the walker plays the player characters' lines.
+_SOMEBODY = ("speaker", "actor")
 _COMPARED = ("==", "!=", "<", "<=", ">", ">=")
 # The last step of the path of every expression that is a condition or, like a
 # roll's plus and a for_each's list, decides what the effects after it do.
@@ -74,11 +98,15 @@ class Reads:
             apart past a value.
         turns: The scenes where ``scene.player_turns`` is read.
         visited: The scenes ``visited()`` asks about.
-        speaker: Something reads who spoke, so the seats are not alike.
+        speaker: Something reads who spoke or whom they talk to, so the seats
+            are not alike.
         addressee: Something reads whom the line talks to.
         odds: Some condition reads ``check.odds_permille`` or ``check.band``.
         crystallizes: Some effect gives a player character new scores.
         constants: The numbers each variable is compared with.
+        words: The texts a flag with a player's words is compared with.
+        free: The flags with a player's words that something reads in any
+            other way, so that no list of lines covers what a player can say.
     """
 
     variables: list[str] = field(default_factory=list)
@@ -91,6 +119,8 @@ class Reads:
     odds: bool = False
     crystallizes: bool = False
     constants: dict[str, list[int]] = field(default_factory=dict)
+    words: list[str] = field(default_factory=list)
+    free: list[str] = field(default_factory=list)
 
 
 def all_effects(package: CompiledPackage) -> Iterator[tuple[str, Effect]]:
@@ -112,18 +142,9 @@ def all_effects(package: CompiledPackage) -> Iterator[tuple[str, Effect]]:
                 yield ref, effect
 
 
-def _nodes(tree: TExpr) -> Iterator[TExpr]:
-    """Every node of a typed tree, the tree itself first."""
-    yield tree
-    for name in type(tree).model_fields:
-        value = getattr(tree, name)
-        for part in value if isinstance(value, tuple) else (value,):
-            if hasattr(part, "node"):
-                yield from _nodes(part)
-
-
-def _names(trees: Iterable[TExpr]) -> set[str]:
-    return {node.path for tree in trees for node in _nodes(tree) if isinstance(node, TVar)}
+def variables_in(trees: Iterable[TExpr]) -> set[str]:
+    """The names some expressions read, such as ``counter.kod`` or ``speaker``."""
+    return {node.path for tree in trees for node in nodes_of(tree) if isinstance(node, TVar)}
 
 
 def _number(tree: TExpr) -> int | None:
@@ -151,15 +172,68 @@ def _constants(trees: Iterable[TExpr]) -> tuple[dict[str, list[int]], set[str]]:
                     return
         if isinstance(tree, TVar):
             otherwise.add(tree.path)
-        for name in type(tree).model_fields:
-            value = getattr(tree, name)
-            for part in value if isinstance(value, tuple) else (value,):
-                if hasattr(part, "node"):
-                    visit(part)
+        for part in parts_of(tree):
+            visit(part)
 
     for tree in trees:
         visit(tree)
     return {path: sorted(numbers) for path, numbers in compared.items()}, otherwise
+
+
+def _players_words(trees: Iterable[TExpr], flags: set[str]) -> tuple[list[str], list[str]]:
+    """The texts some flags are compared with, and those of them read in any other way."""
+    words: set[str] = set()
+    free: set[str] = set()
+
+    def visit(tree: TExpr) -> None:
+        if isinstance(tree, TBinary) and tree.op in ("==", "!="):
+            for var, other in ((tree.left, tree.right), (tree.right, tree.left)):
+                if isinstance(var, TVar) and var.path in flags and isinstance(other, TConst):
+                    words.add(str(other.value))
+                    return
+        if isinstance(tree, TVar) and tree.path in flags:
+            free.add(tree.path)
+        for part in parts_of(tree):
+            visit(part)
+
+    for tree in trees:
+        visit(tree)
+    return sorted(words - {""}), sorted(free)
+
+
+def _deciding(tree: TExpr, unset: set[str]) -> list[TExpr]:
+    """What decides whether an expression can be worked out at all.
+
+    A field of nobody, a division by zero, a ``clamp`` whose limits have
+    changed places and a flag nothing has set stop the turn, also where the
+    value itself decides nothing.
+
+    Args:
+        tree: The expression.
+        unset: The flags that start without a value.
+
+    Returns:
+        Its divisors compared with 0, whose fields it reads, the limits of
+        its clamps and the flags among ``unset``; all of it when it also
+        chooses what to work out. Empty when it always gives a value.
+    """
+    found: list[TExpr] = []
+    chooses = False
+    for node in nodes_of(tree):
+        if isinstance(node, TBinary) and node.op in ("//", "%") and _number(node.right) is None:
+            found.append(TBinary(type=BOOL, op="==", left=node.right,
+                                 right=TConst(type=INT, value=0)))
+        elif isinstance(node, TField | TDerived):
+            if not (isinstance(node.obj, TVar) and node.obj.path in _SOMEBODY):
+                found.append(node.obj)
+        elif isinstance(node, TCall) and node.func == "clamp" \
+                and any(_number(limit) is None for limit in node.args[1:]):
+            found += node.args[1:]
+        elif isinstance(node, TVar) and node.path in unset:
+            found.append(node)
+        chooses = chooses or isinstance(node, TIf | TQuant) \
+            or (isinstance(node, TBinary) and node.op in ("and", "or"))
+    return [tree] if found and chooses else found
 
 
 def _directions(package: CompiledPackage) -> dict[str, set[str]]:
@@ -192,10 +266,11 @@ def _bounds(package: CompiledPackage, trees: list[TExpr], variables: Iterable[st
                 or counter.overflow == "error":
             continue
         moves = set(ways.get(path, ()))
-        if path.startswith(f"counter.{VISIT_PREFIX}"):
-            moves.add("up")  # each entry counts a visit
+        visits = path.startswith(f"counter.{VISIT_PREFIX}")
+        if visits:
+            moves.add("up")  # each entry counts a visit, also past the counter's max
         low, high = constants[path][0] - 1, constants[path][-1] + 1
-        if "down" not in moves and high < counter.max:
+        if "down" not in moves and (visits or high < counter.max):
             bounds[path] = Bounds(high=high)
         elif "up" not in moves and low > counter.min:
             bounds[path] = Bounds(low=low)
@@ -216,7 +291,7 @@ def _values_that_count(sites: list[Site], conditions: list[TExpr], names: set[st
             return trees, names
         assigned = [pair for pair in assigned if pair not in more]
         trees += [tree for _, tree in more]
-        names = names | _names(tree for _, tree in more)
+        names = names | variables_in(tree for _, tree in more)
 
 
 def _turns_read_in(checked: CheckedPackage) -> list[str]:
@@ -224,7 +299,7 @@ def _turns_read_in(checked: CheckedPackage) -> list[str]:
     scenes = checked.package.scenes
     files = {f"scenes/{ref}.yaml": ref for ref in scenes}
     sites = [site for site in [*checked.sites, *checked.checks.sites]
-             if TURNS in _names([site.checked.tree])]
+             if TURNS in variables_in([site.checked.tree])]
     if any(site.file not in files or site.path[-1] == "enter_when" for site in sites):
         return list(scenes)
     return [ref for file, ref in files.items() if any(site.file == file for site in sites)]
@@ -248,14 +323,18 @@ def reads(checked: CheckedPackage) -> Reads:
     package = checked.package
     conditions = [site.checked.tree for site in checked.sites if site.path[-1] in _DECIDES]
     conditions += [site.checked.tree for site in checked.checks.sites]
+    unset = {f"flag.{name}" for name, flag in package.state.flags.items()
+             if package.state.flag_start == "legacy_unset" and flag.type in ("bool", "enum")}
+    conditions += [part for site in checked.sites if site.path[-1] not in _DECIDES
+                   for part in _deciding(site.checked.tree, unset)]
     effects = [effect for _, effect in all_effects(package)]
     said = [name for site in checked.sites
             if len(site.path) > 1 and site.path[-2] == "line" and site.checked.player_text
-            for name in _names([site.checked.tree])]
+            for name in variables_in([site.checked.tree])]
     strict = [f"counter.{name}" for name, counter in package.state.counters.items()
               if counter.overflow == "error"]
     trees, names = _values_that_count(checked.sites, conditions,
-                                      _names(conditions).union(said, strict))
+                                      variables_in(conditions).union(said, strict))
 
     declared = [f"flag.{name}" for name in package.state.flags]
     declared += [f"counter.{name}" for name in package.state.counters]
@@ -267,21 +346,25 @@ def reads(checked: CheckedPackage) -> Reads:
     crystallizes = any(effect.crystallize is not None for effect in effects)
     several = package.party is not None and len(package.party.pcs) > 1
     weights = [path for path in variables if path.startswith(f"counter.{WEIGHT_PREFIX}")]
-    asked = [node.args[0] for tree in trees for node in _nodes(tree)
+    asked = [node.args[0] for tree in trees for node in nodes_of(tree)
              if isinstance(node, TCall) and node.func == "visited"]
     named = [arg.value for arg in asked if isinstance(arg, TConst)]
     bounds, constants = _bounds(package, trees, variables, TURNS in names)
+    words, free = _players_words(trees, {
+        f"flag.{name}" for name, flag in package.state.flags.items() if flag.player_text})
     return Reads(
         variables=variables,
         weights=weights,
         bounds=bounds,
-        turns=_turns_read_in(checked),
+        turns=_turns_read_in(checked) if TURNS in names else [],
         visited=sorted(package.scenes if len(named) < len(asked) else {str(ref) for ref in named}),
         speaker=several and (
-            bool({"speaker", "actor"} & names or weights or kept_by & names)
+            bool({"speaker", "actor", "addressee"} & names or weights or kept_by & names)
             or (checks and (crystallizes or _scores_differ(package)))),
         addressee="addressee" in names,
         odds=bool({"check.odds_permille", "check.band"} & names),
-        crystallizes=checks and crystallizes,
+        crystallizes=(checks or bool(weights)) and crystallizes,
         constants=constants,
+        words=words,
+        free=free,
     )

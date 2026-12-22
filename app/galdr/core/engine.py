@@ -547,7 +547,11 @@ class GaldrEngine:
         return addressee
 
     def _hear_openings(self, state: GameState, beats: list[_Beat]) -> None:
-        """Remember the cast members who talk to the table in the openings about to be read."""
+        """Remember the cast members who talk to the table in the openings about to be read.
+
+        This is part of step 4, so they count as having spoken before the
+        opening is told.
+        """
         if self.rules is None:
             return
         for beat in beats:

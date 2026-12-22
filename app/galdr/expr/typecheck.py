@@ -50,6 +50,7 @@ same marks (``check_assignment``).
 from __future__ import annotations
 
 import difflib
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Literal
@@ -96,6 +97,8 @@ __all__ = [
     "enum_of",
     "id_of",
     "list_of",
+    "nodes_of",
+    "parts_of",
     "record_of",
 ]
 
@@ -341,6 +344,21 @@ TExpr = Annotated[
 
 for _model in (TField, TDerived, TUnary, TBinary, TIf, TQuant, TCall):
     _model.model_rebuild()
+
+
+def parts_of(tree: TExpr) -> Iterator[TExpr]:
+    """The typed trees a tree is put together from."""
+    for name in type(tree).model_fields:
+        value = getattr(tree, name)
+        yield from (part for part in (value if isinstance(value, tuple) else (value,))
+                    if isinstance(part, _TNode))
+
+
+def nodes_of(tree: TExpr) -> Iterator[TExpr]:
+    """Every node of a typed tree, the tree itself first."""
+    yield tree
+    for part in parts_of(tree):
+        yield from nodes_of(part)
 
 
 class Checked(_Frozen):

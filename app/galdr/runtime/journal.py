@@ -248,7 +248,8 @@ def read_journal(path: Path) -> list[TurnRecord]:
     Returns:
         The records in order.
     """
-    lines = path.read_text(encoding="utf-8").splitlines()
+    # Not splitlines: a record's words may hold a line separator of their own.
+    lines = path.read_text(encoding="utf-8").split("\n")
     return [TurnRecord.model_validate_json(line) for line in lines if line.strip()]
 
 
@@ -308,9 +309,8 @@ def replay_event(record: TurnRecord) -> InputEvent:
     if record.matched:
         return InputEvent(
             kind=InputKind.CHOOSE, action_id=record.matched,
-            text=record.text if record.masked else record.text or record.matched,
-            seat=record.seat, addressee=record.addressee,
-            confirmed=record.confirmed, answer=record.answer,
+            text=record.text, seat=record.seat,
+            addressee=record.addressee, confirmed=record.confirmed, answer=record.answer,
         )
     if record.kind == InputKind.CHOOSE.value:
         # An id that named no available action resolves to nothing again.

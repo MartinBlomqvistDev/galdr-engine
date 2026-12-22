@@ -102,6 +102,15 @@ class _FullDiskJournal(TurnJournal):
         raise OSError("No space left on device")
 
 
+def test_a_journal_is_read_by_its_line_breaks_only(tmp_path):
+    """The words of a record may hold a line separator of their own."""
+    _play(tmp_path / "kvall.jsonl")
+    first = read_journal(tmp_path / "kvall.jsonl")[0]
+    said = first.model_copy(update={"text": "ett\u2028två\u0085tre"})
+    (tmp_path / "en.jsonl").write_text(said.model_dump_json() + "\n", encoding="utf-8")
+    assert read_journal(tmp_path / "en.jsonl") == [said]
+
+
 def test_a_failed_journal_write_still_returns_the_turn(tmp_path, caplog):
     ai = MockAIService()
     engine = GaldrEngine(

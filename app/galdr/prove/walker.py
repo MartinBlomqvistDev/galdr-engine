@@ -8,8 +8,10 @@ fired and everything the rules read is the same (``galdr.prove.reads``), so
 the way to a state is a shortest one, counted in turns.
 
 A walk stops at ``Limits``: at that many states no more are kept, and a way
-that long is not followed further. ``Walk.cut`` says so, and nothing is then
-called impossible because it was not seen.
+that long is not followed further. ``Walk.cut`` says so. Nothing is then
+called impossible because it was not seen, and ``Walk.unseen`` says why; so it
+is when a turn stops with an error, when a roll was played at its ends only
+and when a rule reads a player's own words.
 
 The walker records; ``galdr.prove.proofs`` says what it means.
 """
@@ -18,8 +20,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
-from itertools import product
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from galdr.core.state import GameState
@@ -27,6 +28,7 @@ from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.proofs import seat_actors
 from galdr.prove.reads import TURNS, Reads, reads
 from galdr.prove.table import (
+    Branch,
     Invariant,
     Move,
     Position,
@@ -142,21 +144,24 @@ class Walk:
         taken: The actions taken, by scene and action.
         fired: The triggers that ran, by key.
         walked: The exits taken, by scene and the node they lead to.
-        given: The tiers each check gave, by scene and action.
+        given: The tiers each action's own check gave, by scene and action.
         odds: The tiers each check can give for each score, by scene,
-            action, ability and difficulty.
+            action, ability, difficulty and whether it has advantage and
+            disadvantage.
         lines: The written lines said, by scene and the line as written:
             ``words`` with a player's words in it, ``said`` without, which
             for a line that inserts them is its fallback.
         broken: The ``never`` and ``at`` of ``proofs.yaml`` that did not hold.
         leaked: The variables the narrator's prompt depends on and must not.
         failed: The turns that stopped with an error, by scene and message.
+        unasked: Why the narrator could not be asked, by scene and message.
         looped: The trigger chains the engine had to stop, by the chain.
         routed: The scenes a route went round in.
         rounds: The scenes one turn went round in, by the scenes; the note is
             the turn's whole way.
-        refused: The actions and triggers a scene's ``enter_when`` stopped,
-            by scene, what was stopped and the scene it led to.
+        refused: The actions, triggers and routes a scene's ``enter_when``
+            stopped, by scene, what was stopped (empty for a route) and the
+            scene it led to.
         shared: The ``match: any`` actions without examples that shared a menu.
         spans: The rolls played at their lowest and highest only.
         counters: The lowest and highest value of each counter in each scene.
@@ -172,11 +177,13 @@ class Walk:
     fired: dict[str, Met] = field(default_factory=dict)
     walked: dict[tuple[str, str], Met] = field(default_factory=dict)
     given: dict[tuple[str, str], set[str]] = field(default_factory=dict)
-    odds: dict[tuple[str, str, str, int], dict[int, list[TierOdds]]] = field(default_factory=dict)
-    lines: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+    odds: dict[tuple[str, str, str, int, bool, bool], dict[int, list[TierOdds]]] = field(
+        default_factory=dict)
+    lines: dict[tuple[str, str], dict[str, Met]] = field(default_factory=dict)
     broken: dict[Invariant, Met] = field(default_factory=dict)
     leaked: dict[str, Met] = field(default_factory=dict)
     failed: dict[tuple[str, str], Met] = field(default_factory=dict)
+    unasked: dict[tuple[str, str], Met] = field(default_factory=dict)
     looped: dict[str, Met] = field(default_factory=dict)
     routed: dict[str, Met] = field(default_factory=dict)
     rounds: dict[frozenset[str], Met] = field(default_factory=dict)
@@ -195,8 +202,13 @@ class Walk:
         """Why something the walk did not meet may still be possible; empty when it is not."""
         if self.cut:
             return "not met before the walk was cut"
+        if self.failed:
+            return "not met, but a turn stopped with an error on the way"
         if self.spans:
             return "not met, but some rolls were played at their lowest and highest only"
+        if self.reads.free:
+            return (f"not met, but a rule reads a player's own words in "
+                    f"{', '.join(self.reads.free)}, and only a few lines were tried")
         return ""
 
     def way(self, met: Met | int) -> list[Step]:
@@ -231,7 +243,11 @@ class _Walker:
         self.rules.odds_read = self.reads.odds
         seats = seat_actors(self.package.party)
         self.walk = Walk(self.reads, limits, seats if self.reads.speaker else seats[:1])
-        self.texts = player_lines(checked)
+        self.texts = [*player_lines(checked), *self.reads.words]
+        # A scene's opening is read once, and it decides whom the table talks
+        # to next when a cast member speaks in it.
+        self.openings = [node for node in self.rules.scene_refs if self._opens(node)] \
+            if self.reads.addressee else []
         self.invariants = invariants(checked, self.rules.node_ids)
         proofs = checked.checks.proofs
         self.hidden: list[str] = [
@@ -247,14 +263,22 @@ class _Walker:
                          and (path not in self.reads.variables or path in self.reads.bounds)]
         self.indexes: dict[tuple[Any, ...], int] = {}
         self.known: set[tuple[Any, ...]] = set()
+        self.asked: set[tuple[Any, ...]] = set()
         self.queue: deque[int] = deque()
-        self.met = Met(None)
+        self.playing: tuple[int | None, Move, Branch] = (None, Move("start"), Branch())
+
+    def _opens(self, node: str) -> bool:
+        """Whether a cast member who is present speaks in a scene's opening."""
+        names = {names[0] for names in self.rules.addressees(node).values()}
+        lines = self.engine._opening_lines(self.engine.scenario.nodes[node])
+        return any(voice.character_name in names for voice, _ in lines)
 
     def run(self) -> Walk:
         """Walk from the start until nothing new is found or a limit is reached."""
         self.engine.entered = self._entered
-        for branch, turn in every(lambda b: self._try(None, Step(Move("start")),
+        for branch, turn in every(lambda b: self._try(None, Move("start"), b,
                                                       lambda: self.engine.begin(b))):
+            self.walk.spans.update(branch.spans)
             if turn is not None:
                 self._arrive(None, Step(Move("start"), branch.gave), turn)
         walked = 0
@@ -284,7 +308,11 @@ class _Walker:
         moves: dict[Move, None] = {}
         for seat in self.walk.seats:
             for member in ["", *present]:
-                menu = self.engine.menu(position, seat, member)
+                try:
+                    menu = self.engine.menu(position, seat, member)
+                except Exception as exc:  # noqa: BLE001  it stops this seat's next turn
+                    self._fails(node, exc, Met(index))
+                    continue
                 self._look_at_menu(index, seat, menu)
                 moves.update(dict.fromkeys(
                     self.engine.moves(node, menu, seat, member, self.texts)))
@@ -305,22 +333,34 @@ class _Walker:
 
     # Turns
 
-    def _try(self, index: int | None, step: Step, play: Callable[[], Turn]) -> Turn | None:
+    def _met(self) -> Met:
+        """The turn being played, with what its dice have given so far."""
+        index, move, branch = self.playing
+        return Met(index, Step(move, branch.gave))
+
+    def _fails(self, node: str, exc: Exception, met: Met) -> None:
+        self.walk.failed.setdefault(
+            (self.rules.scene_refs[node], f"{type(exc).__name__}: {exc}"), met)
+
+    def _try(self, index: int | None, move: Move, branch: Branch,
+             play: Callable[[], Turn]) -> Turn | None:
         """Play a turn; one that stops with an error is noted and gives None."""
-        self.met = Met(index, step)
+        self.playing = (index, move, branch)
         try:
             return play()
         except Exception as exc:  # noqa: BLE001  what stops it here stops it at the table
             node = self.walk.places[index].node if index is not None \
                 else self.engine.scenario.start_node
-            message = f"{type(exc).__name__}: {exc}"
-            self.walk.failed.setdefault((self.rules.scene_refs[node], message), self.met)
+            self._fails(node, exc, self._met())
+            if move.kind == "act":
+                self.walk.taken.setdefault((self.rules.scene_refs[node], move.action),
+                                           self._met())
             return None
 
     def _play(self, index: int, position: Position, move: Move) -> None:
         """Play a move in every way its dice can fall."""
         for branch, turn in every(lambda b: self._try(
-                index, Step(move), lambda: self.engine.play(position, move, b))):
+                index, move, b, lambda: self.engine.play(position, move, b))):
             self.walk.spans.update(branch.spans)
             if turn is None:
                 continue
@@ -342,13 +382,13 @@ class _Walker:
         self._record(met, turn)
         self._hold(state, met)
         key = self._key(turn.position)
+        self._ask(state, key, turn, met)
         found = self.indexes.get(key)
         if found is not None:
             return found
         source = walk.places[index] if index is not None else None
         if len(walk.places) >= walk.limits.states:
-            assert source is not None
-            source.open = True
+            (source or walk.places[0]).open = True
             return None
         self.indexes[key] = len(walk.places)
         self.queue.append(len(walk.places))
@@ -360,7 +400,6 @@ class _Walker:
             ended=state.current_node_id in self.engine.scenario.end_nodes,
             position=turn.position))
         self._count(state)
-        self._ask_the_prompt(state, len(walk.places) - 1)
         return len(walk.places) - 1
 
     def _record(self, met: Met, turn: Turn) -> None:
@@ -371,6 +410,8 @@ class _Walker:
         resolution = turn.result.resolution
         if move.kind == "act" and resolution is not None and resolution.action is not None:
             walk.taken.setdefault((ref, move.action), met)
+            if resolution.dice is not None:
+                walk.given.setdefault((ref, move.action), set()).add(resolution.dice.tier)
             if resolution.blocked:
                 walk.refused.setdefault((ref, move.action, refs[resolution.blocked]), met)
         if move.kind == "walk" and resolution is not None and not resolution.blocked:
@@ -380,14 +421,13 @@ class _Walker:
         for key, target in turn.refused:
             walk.refused.setdefault((ref, key, refs[target]), met)
         for scene, made in turn.checks:
-            walk.given.setdefault((scene, made.action), set()).add(made.result.tier)
-            odds = walk.odds.setdefault(
-                (scene, made.action, made.result.ability, made.result.dc or 0), {})
-            odds.update(made.odds)
+            rolled = made.result
+            walk.odds.setdefault((scene, made.action, rolled.ability, rolled.dc or 0,
+                                  rolled.advantage, rolled.disadvantage), {}).update(made.odds)
         for ctx in turn.contexts:
             for line in ctx.output.lines:
-                walk.lines.setdefault((ctx.scene_ref, line.template), set()).add(
-                    "words" if line.player_text else "said")
+                walk.lines.setdefault((ctx.scene_ref, line.template), {}).setdefault(
+                    "words" if line.player_text else "said", met)
         for event in turn.result.guard_events:
             if event.kind == GuardKind.TRIGGER_CHAIN:
                 walk.looped.setdefault(event.sentence, met)
@@ -396,20 +436,25 @@ class _Walker:
             walk.rounds.setdefault(frozenset(path),
                                    Met(met.place, met.step, " > ".join(path)))
         end = self.engine.scenario.nodes[turn.position.state.current_node_id]
-        if end.auto_next and not end.actions and end.auto_next not in turn.result.blocked \
+        # A route is followed only from a scene the turn has just entered.
+        if path and end.auto_next and not end.actions \
                 and end.id not in self.engine.scenario.end_nodes:
-            walk.routed.setdefault(refs[end.id], met)
+            if end.auto_next in turn.result.blocked:
+                walk.refused.setdefault((refs[end.id], "", refs[end.auto_next]), met)
+            else:
+                walk.routed.setdefault(refs[end.id], met)
 
     def _entered(self, state: GameState, node: str) -> None:
         """A scene has been entered: what must hold there is checked."""
-        self.walk.entered.setdefault(node, self.met)
-        self._hold(state, self.met)
+        met = self._met()
+        self.walk.entered.setdefault(node, met)
+        self._hold(state, met)
 
     def _hold(self, state: GameState, met: Met) -> None:
         """Check every ``never``, and the ``at`` of the scene the group stands in."""
         due = [one for one in self.invariants if one not in self.walk.broken]
-        for one in self.engine.breaks(state, due):
-            self.walk.broken[one] = met
+        for one, note in self.engine.breaks(state, due):
+            self.walk.broken[one] = replace(met, note=note)
 
     # States
 
@@ -433,6 +478,8 @@ class _Walker:
         if found.addressee:
             parts += [position.seats.table_speaker,
                       *sorted(position.seats.last_addressee.items())]
+            rooms = state.world.locations
+            parts += [node in rooms and rooms[node].entries > 0 for node in self.openings]
         return tuple(parts)
 
     def _count(self, state: GameState) -> None:
@@ -463,18 +510,46 @@ class _Walker:
         return tuple((name, value - old[name]) for name, value in self._measure(after)
                      if value != old[name])
 
-    def _ask_the_prompt(self, state: GameState, index: int) -> None:
-        """Compose the narrator's request with each hidden variable at each other value."""
-        due = [path for path in self.hidden if path not in self.walk.leaked]
-        for path, seat in product(due, self.walk.seats):
-            real = self.engine.prompt(state, seat)
+    def _ask(self, state: GameState, key: tuple[Any, ...], turn: Turn, met: Met) -> None:
+        """Compose what the narrator is asked after a turn, scene by scene.
+
+        The scenes are the one the group stands in and those the turn passed
+        through where something is generated: a turn is told when all of it
+        has happened, so each is told with the state the turn ended in.
+        """
+        here = state.current_node_id
+        told = [beat.node.id for beat in turn.telling.beats or []
+                if beat.kind not in ("opening", "listen", "lines")]
+        if here not in self.engine.scenario.end_nodes:  # nobody is answered at an end
+            told.append(here)
+        for node in dict.fromkeys(told):
+            if (node, *key) in self.asked:
+                continue
+            self.asked.add((node, *key))
+            for seat in self.walk.seats:
+                try:
+                    self._depends(state, seat, node, met)
+                except Exception as exc:  # noqa: BLE001  the table would get no reply
+                    self.walk.unasked.setdefault(
+                        (self.rules.scene_refs[node], f"{type(exc).__name__}: {exc}"), met)
+
+    def _depends(self, state: GameState, seat: str, node: str, met: Met) -> None:
+        """Compose the request again with each hidden variable at each other value."""
+        real = self.engine.prompt(state, seat, node)
+        for path in self.hidden:
+            if path in self.walk.leaked:
+                continue
             actor = self.rules.speaker(seat) if _is_weight(path) else None
             copy = state.model_copy(deep=True)
             for value in self._other_values(path, self.store.read(state, path, actor)):
                 self.store.write(copy, path, value, actor)
-                if self.engine.prompt(copy, seat) != real:
-                    self.walk.leaked.setdefault(
-                        path, Met(index, note=f"another request when it is {value!r}"))
+                try:
+                    same = self.engine.prompt(copy, seat, node) == real
+                except Exception:  # noqa: BLE001  no request at all is another one too
+                    same = False
+                if not same:
+                    self.walk.leaked[path] = replace(
+                        met, note=f"another request when it is {value!r}")
                     break
 
     def _other_values(self, path: str, value: Any) -> list[Any]:

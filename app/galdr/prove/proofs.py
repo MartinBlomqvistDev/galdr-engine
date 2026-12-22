@@ -1,25 +1,28 @@
 """What a walk shows: the proofs of ``proofs.yaml``, and what is wrong with the game.
 
-A proof is ``proven``, ``broken`` or ``open``. It is open when the walk did
-not see everything (``Walk.unseen``): a scene nobody reached may still be
+A proof is ``proven``, ``broken`` or ``open``. It is open when the walk may
+not have seen everything (``Walk.unseen``): a scene nobody reached may still be
 reachable, and a condition that never held may still hold further on. What
 was met is met, however much was seen.
 
 Beside the proofs the walk is searched for what an author wants to know:
-errors that stop an evening (a turn that fails, triggers or routes that send
-the group round, a state no end can be reached from) and warnings (an action
-never offered, a line never said, a gain that can be repeated for ever).
+errors that stop an evening (a turn that fails, a narrator that cannot be
+asked, triggers or routes that send the group round, a state no end can be
+reached from) and warnings (an action never offered, a line never said, a gain
+that can be repeated for ever).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import replace
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from galdr.expr.templates import Hole, parse_template
 from galdr.pkg.compiler import CheckedPackage, CompiledPackage
-from galdr.prove.reads import all_effects
+from galdr.prove.reads import all_effects, variables_in
 from galdr.prove.table import ProofEngine, invariants, keeps_line
 from galdr.prove.walker import Edge, Met, Walk
 from galdr.rules.effects import outcome_effects
@@ -122,13 +125,40 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> list[Proo
                 proof = proof.model_copy(update={
                     "status": "broken", "note": "no way leads there, so it says nothing"})
             judged.append(proof)
+    said = _said_aloud(checked, walk)
     named = proofs.prompt_independent_of if proofs is not None else []
     state = checked.package.state
     secrets = [*(f"flag.{name}" for name, flag in state.flags.items() if flag.secret),
                *(f"counter.{name}" for name, counter in state.counters.items() if counter.secret)]
-    judged += [lasting("prompt_independent_of", path, walk.leaked.get(path))
-               for path in dict.fromkeys([*named, *secrets])]
+    for path in dict.fromkeys([*named, *secrets]):
+        proof = lasting("prompt_independent_of", path, walk.leaked.get(path) or said.get(path))
+        if proof.status == "proven" and walk.unasked:
+            proof = proof.model_copy(update={
+                "status": "open", "note": "the narrator could not be asked everywhere"})
+        judged.append(proof)
     return judged
+
+
+def _said_aloud(checked: CheckedPackage, walk: Walk) -> dict[str, Met]:
+    """The variables a written line said, which leaves them in the narrator's history.
+
+    A player's own words are not among them: the history holds a marker in
+    their place.
+    """
+    holes = {site.source: site.checked for site in checked.sites
+             if len(site.path) > 1 and site.path[-2] == "line"}
+    found: dict[str, Met] = {}
+    for (_, text), ways in walk.lines.items():
+        if "said" not in ways:
+            continue
+        for part in parse_template(text):
+            checked_hole = holes.get(part.source) if isinstance(part, Hole) else None
+            if checked_hole is not None and not checked_hole.player_text:
+                for path in variables_in([checked_hole.tree]):
+                    found.setdefault(path, replace(ways["said"], note=(
+                        "a written line says it, and what is said stays in the narrator's "
+                        "history")))
+    return found
 
 
 def find(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> list[Finding]:
@@ -158,6 +188,9 @@ def _stops(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iterable
 
     for (scene, message), met in walk.failed.items():
         yield error("turn_fails", scene, f"the turn stops with an error: {message}", met)
+    for (scene, message), met in walk.unasked.items():
+        yield error("no_reply", scene, (
+            f"the narrator cannot be asked here, so the table hears nothing: {message}"), met)
     for chain, met in walk.looped.items():
         yield error("trigger_loop", _scene_of(walk, engine, met), (
             f"the triggers run on past limits.trigger_chain: {chain}"), met)
@@ -175,10 +208,10 @@ def _stops(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iterable
         yield Finding(level="warning", code="round", scene=_scene_of(walk, engine, met),
                       message=f"one turn goes round: {met.note}", way=_way(walk, met))
     for (scene, what, target), met in walk.refused.items():
-        kind = "trigger" if "#" in what else "action"
+        kind = "route" if not what else f"trigger {what.rpartition('#')[2]}" if "#" in what \
+            else f"action {what}"
         yield Finding(level="warning", code="refused", scene=scene, message=(
-            f"the {kind} {what.rpartition('#')[2]} leads to {target}, whose enter_when refused "
-            "it"), way=_way(walk, met))
+            f"the {kind} leads to {target}, whose enter_when refused it"), way=_way(walk, met))
 
 
 def _scene_of(walk: Walk, engine: ProofEngine, met: Met) -> str:
@@ -224,6 +257,8 @@ def _never_met(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iter
     for ref, action in _dead(checked, walk):
         if ref in reached:
             yield warning("dead_action", ref, f"nobody can ever take {action}")
+    for message in _unsaid(package, walk, ""):
+        yield warning("dead_line", "", f"state.yaml: {message}")
     ruleset = engine.rules.book.ruleset
     for ref in reached:
         scene = package.scenes[ref]
@@ -248,11 +283,16 @@ def _never_met(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iter
 
 
 def _unsaid(package: CompiledPackage, walk: Walk, ref: str) -> Iterable[str]:
-    """The written lines of a scene that were never said, or not both ways."""
+    """The written lines of a scene that were never said, or not both ways.
+
+    Lines are told apart by their words. A line of ``state.yaml``'s hooks, for
+    an empty ``ref``, may be said in any scene.
+    """
     texts = {effect.line.text: effect.line.fallback for scene, effect in all_effects(package)
              if scene == ref and effect.line is not None}
     for text, fallback in texts.items():
-        said = walk.lines.get((ref, text), set())
+        said = {how for (scene, line), ways in walk.lines.items()
+                if line == text and ref in ("", scene) for how in ways}
         if fallback is None and not said:
             yield f"the line '{text}' is never said"
         if fallback is not None and "words" not in said:
@@ -331,7 +371,7 @@ def groups(count: int, edges: list[Edge]) -> list[int]:
         work = [(start, 0)]
         while work:
             place, child = work.pop()
-            if child == 0:
+            if order[place] < 0:
                 order[place] = low[place] = met
                 met += 1
                 stack.append(place)

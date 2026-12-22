@@ -53,6 +53,8 @@ class Odds(BaseModel):
         ability: The ability.
         dc: The difficulty.
         score: The score in the ability.
+        advantage: It is rolled with advantage.
+        disadvantage: It is rolled with disadvantage; with both, neither counts.
         tiers: The chance of each tier in thousandths, best tier first.
         success: The chance it succeeds, in thousandths, rounded down.
         band: The odds band, by id.
@@ -64,6 +66,8 @@ class Odds(BaseModel):
     ability: str
     dc: int
     score: int
+    advantage: bool = False
+    disadvantage: bool = False
     tiers: dict[str, float]
     success: int
     band: str
@@ -140,8 +144,8 @@ class Report(BaseModel):
 
     @property
     def ok(self) -> bool:
-        """Whether every proof is proven, nothing is an error and no run failed."""
-        return all(proof.status == "proven" for proof in self.proofs) \
+        """Whether every way was walked, every proof is proven and nothing went wrong."""
+        return not self.cut and all(proof.status == "proven" for proof in self.proofs) \
             and all(finding.level != "error" for finding in self.findings) \
             and not (self.random is not None and self.random.failures)
 
@@ -190,7 +194,7 @@ def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
         scenes=scenes,
         loops=_loops(engine, walk),
         random=random,
-        limits=list(_limits(checked, walk)),
+        limits=list(_limits(checked, walk, proofs)),
     )
 
 
@@ -202,11 +206,12 @@ def _range(low: int, high: int, bounds: Bounds) -> Range:
 def _odds(engine: ProofEngine, walk: Walk) -> Iterable[Odds]:
     ruleset, words = engine.rules.book.ruleset, engine.lang.pack.odds_bands
     good = {tier.id for tier in ruleset.checks.tiers if tier.group == "success"}
-    for (scene, action, ability, dc), scores in walk.odds.items():
+    for (scene, action, ability, dc, advantage, disadvantage), scores in walk.odds.items():
         for score, tiers in sorted(scores.items()):
             success = sum(tier.faces for tier in tiers if tier.tier in good) * 1000 // tiers[0].of
             band = ruleset.band(success)
             yield Odds(scene=scene, action=action, ability=ability, dc=dc, score=score,
+                       advantage=advantage, disadvantage=disadvantage,
                        tiers={tier.tier: tier.faces * 1000 / tier.of for tier in tiers},
                        success=success, band=band, word=words.get(band, band))
 
@@ -222,7 +227,7 @@ def _loops(engine: ProofEngine, walk: Walk) -> list[list[str]]:
                   if not any(scenes < other for other in several))
 
 
-def _limits(checked: CheckedPackage, walk: Walk) -> Iterable[str]:
+def _limits(checked: CheckedPackage, walk: Walk, proofs: list[Proof]) -> Iterable[str]:
     """What the walk did not see or tell apart."""
     package = checked.package
     if walk.cut:
@@ -232,6 +237,15 @@ def _limits(checked: CheckedPackage, walk: Walk) -> Iterable[str]:
     if len(walk.seats) < len(seats):
         yield (f"Only {walk.seats[0]}'s turns were played: no rule tells the "
                f"{len(seats)} player characters apart.")
+    if len(seats) > 1:
+        yield ("Every line was said by a player character: a line that nobody is named for was "
+               "not played.")
+        if package.game.players.min < len(seats):
+            yield (f"All {len(seats)} player characters were at the table: an evening for fewer "
+                   "was not played.")
+    if any(action.confirm for scene in package.scenes.values() for action in scene.actions):
+        yield ("An action that asks for a yes has got it: the ways count neither the question "
+               "nor the turn for the answer.")
     unread = [name for name in package.state.counters
               if f"counter.{name}" not in walk.reads.variables]
     if unread:
@@ -240,6 +254,13 @@ def _limits(checked: CheckedPackage, walk: Walk) -> Iterable[str]:
     if walk.reads.crystallizes:
         yield ("After crystallize a character is taken to have any score of the creation array "
                "in every ability; which one it gets depends on the whole way there.")
+    if walk.reads.free:
+        yield (f"A rule reads a player's own words in {', '.join(walk.reads.free)}, which can be "
+               "anything: only a few lines were tried.")
+    if any(proof.kind == "prompt_independent_of" for proof in proofs):
+        yield ("Whether the narrator's request depends on a variable was tried on the request "
+               "for each state. That a written line was said at all may still tell the narrator "
+               "something, since it stays in the history.")
     if walk.spans:
         yield f"Rolled at their lowest and highest only: {', '.join(sorted(walk.spans))}."
     yield ("The odds are those of single checks. The odds of an end depend on what the players "
@@ -286,8 +307,10 @@ def render(found: Report) -> str:
         lines += ["", "Checks"]
     for odds in found.odds:
         tiers = ", ".join(f"{tier} {chance / 10:g} %" for tier, chance in odds.tiers.items())
+        terms = (" and advantage" if odds.advantage else "") + (
+            " and disadvantage" if odds.disadvantage else "")
         lines.append(f"  {odds.scene}, {odds.action or 'an effect'}: {odds.ability} {odds.dc} "
-                     f"with {odds.score}: {odds.success / 10:g} % ({odds.word}); {tiers}")
+                     f"with {odds.score}{terms}: {odds.success / 10:g} % ({odds.word}); {tiers}")
     lines += ["", "Scenes"]
     for scene in found.scenes:
         counters = "".join(f", {path} {values}" for path, values in scene.counters.items())
@@ -315,7 +338,7 @@ def _random(play: RandomPlay) -> list[str]:
     lines = ["", f"Random play, seed {play.seed}, at most {_count(play.turns, 'turn')} a run"]
     for one in play.personas:
         shares = [*one.ended.items(), ("not ended", one.unfinished), ("failed", one.failed)]
-        ends = ", ".join(f"{name} {number * 100 / one.runs:.3g} %"
+        ends = ", ".join(f"{name} {_share(number, one.runs)} %"
                          for name, number in shares if number)
         lines.append(f"  {one.persona}, {_count(one.runs, 'run')} ({one.about}): {ends}")
         for which, amount in (("the middle", "middle"), ("the most", "most")):
@@ -342,6 +365,12 @@ def _random(play: RandomPlay) -> list[str]:
                          + (f" {hits.taken}" if hits.action else "")
                          + (f" ({tiers})" if tiers else ""))
     return lines
+
+
+def _share(number: int, of: int) -> str:
+    """A share in percent, which is 100 only when it is all of them."""
+    share = number * 100 / of
+    return f"{min(share, 99.99):.2f}" if 99.9 < share < 100 else f"{share:.3g}"
 
 
 def _steps(way: list[str]) -> list[str]:
