@@ -190,7 +190,8 @@ def _stops(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iterable
         yield error("turn_fails", scene, f"the turn stops with an error: {message}", met)
     for (scene, message), met in walk.unasked.items():
         yield error("no_reply", scene, (
-            f"the narrator cannot be asked here, so the table hears nothing: {message}"), met)
+            f"the narrator cannot be asked here, so the table hears only the fallback line: "
+            f"{message}"), met)
     for chain, met in walk.looped.items():
         yield error("trigger_loop", _scene_of(walk, engine, met), (
             f"the triggers run on past limits.trigger_chain: {chain}"), met)

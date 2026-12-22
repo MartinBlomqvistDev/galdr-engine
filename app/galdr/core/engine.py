@@ -1440,6 +1440,9 @@ class GaldrEngine:
     ) -> None:
         """Speak one beat's own words and record what was spoken.
 
+        A narrator request that cannot be composed is logged as an error, and
+        the table hears the fallback line, as when the narrator model fails.
+
         Args:
             state: The session state.
             beat: What to say and in which node's voice.
@@ -1479,6 +1482,15 @@ class GaldrEngine:
                 messages = self._compose(state, beat, player_line, player_index, context, result)
             except Exception as exc:
                 logger.error("Narrator request for %s could not be built: %s", node.id, exc)
+                segment = Segment(
+                    source=SegmentSource.AUTHORED, node_id=node.id, speaker=voice.character_name,
+                    text=self._generate_fallback(), delay_seconds=beat.delay_seconds,
+                )
+                if segment.text:
+                    state.record_dialog(voice.character_name, segment.text, node_id=node.id,
+                                        emotion=voice.emotion)
+                    await self._emit(segment, None, sink)
+                    result.segments.append(segment)
                 return
             segment = Segment(
                 source=SegmentSource.GENERATED, node_id=node.id, speaker=voice.character_name,

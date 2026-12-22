@@ -486,7 +486,7 @@ class ProofEngine(GaldrEngine):
         said: How much the last turn told aloud, for a turn that is told
             (``process_turn``).
         unasked: Why the narrator could not be asked in the last turn; empty
-            when it could. In play the engine logs it and says nothing.
+            when it could. In play the engine logs it and says the fallback line.
     """
 
     def __init__(self, package: PackageGame, intent_llm: LLMService | None = None,

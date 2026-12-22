@@ -288,15 +288,16 @@ counters:
 
 
 def test_a_narrator_that_cannot_be_asked_is_an_error_in_every_command(tmp_path, capsys):
-    """In play the engine logs the error and the table hears nothing."""
+    """In play the engine logs the error and the table hears the fallback line."""
     path = package(tmp_path, {"start": _scene(
         "id: dra, label: Dra, narration: Drar., examples: [jag drar], "
         "do: [{add: {counter.varv: -1}}]",
         "id: hem, label: Hem, narration: Hem., do: [{goto: slut}]"), "slut": SLUT}, state=BANDS,
         game="narrator_input: outcome\n")
     table = Table(path)
-    assert table.choose("dra").segments
-    assert table.choose("dra").segments and not table.choose("dra").segments
+    fallback = table.engine.fallback_line
+    said = [[s.text for s in table.choose("dra").segments] for _ in range(3)]
+    assert said[2] == [fallback] and fallback not in said[0] + said[1]
 
     _, found = proved(path)
     silent = next(f for f in found.findings if f.code == "no_reply")
