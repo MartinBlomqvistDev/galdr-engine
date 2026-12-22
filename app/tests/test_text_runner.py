@@ -181,6 +181,18 @@ def test_fixture_ship_is_played_in_text_without_an_english_line_from_the_engine(
     assert {"misslyckande", "slut", "(berättarens svar)"} <= seen
 
 
+def test_a_fight_in_text_says_what_the_rules_decided():
+    attack = "Jag slår tullaren Holm med båtshaken"
+    lines = ["Vi går till däcket", "Vi ställer oss vid relingen mot tullarna", *[attack] * 4]
+    turns = [line for seed in range(1, 8)
+             for line in _play(lines, FIXTURE_SHIP, seed=seed)[0].splitlines() if "Holm med" in line]
+    missed = "Hanna anfaller tullaren Holm med båtshaken och missar]"
+    beaten = ("Hanna träffar tullaren Holm med båtshaken; "
+              "Tullaren Holm är nu besegrad och ger upp]")
+    assert any(line.endswith(missed) for line in turns)
+    assert any(line.endswith(beaten) for line in turns)
+
+
 def test_galdr_play_needs_a_game_and_the_mock_for_mock_replies(tmp_path, capsys):
     with pytest.raises(SystemExit):
         main(["play"])

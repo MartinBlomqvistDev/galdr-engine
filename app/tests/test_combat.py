@@ -204,7 +204,7 @@ def test_the_narrator_is_told_what_happened_without_a_number(tmp_path):
     table.choose("attack/varja/vakt", text="jag hugger", seat="Ada")
     told = _told(table)
     assert "Rollpersonen anfaller vakten med värjan." in told
-    assert "Ada träffar vakten med värjan.\nvakten är nu svårt skadad." in told
+    assert "Ada träffar vakten med värjan.\nVakten är nu svårt skadad." in told
     assert "ingen tärning" not in told.lower()
     assert not any(char.isdigit() for char in told)
 

@@ -123,9 +123,9 @@ def describe(result: TurnResult, lang: Lang) -> str:
 
     Returns:
         The matched action by label (or that there was none), the check's
-        ability and result tier, the scenes entered, a blocked move and a
-        checkpoint, in brackets; an empty string when the turn decided
-        nothing to report.
+        ability and result tier, what an encounter's rules decided, the
+        scenes entered, a blocked move and a checkpoint, in brackets; an
+        empty string when the turn decided nothing to report.
     """
     parts: list[str] = []
     resolution = result.resolution
@@ -141,6 +141,7 @@ def describe(result: TurnResult, lang: Lang) -> str:
                 ability=lang.ruleset_word(f"prompt.abilities.{dice.ability}"),
                 tier=lang.ruleset_word(f"engine_lines.play_tier_{dice.tier}"),
             ))
+        parts.extend(fact.rstrip(".") for fact in resolution.facts)
     if result.path:
         parts.append(lang.text("engine_lines.play_path", path=" > ".join(result.path)))
     parts.extend(lang.text("engine_lines.play_blocked", scene=node) for node in result.blocked)

@@ -138,8 +138,13 @@ def report(ctx: LiveContext, kind: str, **slots: Any) -> None:
 
 
 def tell(ctx: LiveContext, key: str, **slots: Any) -> None:
-    """Give the narrator a fact from an encounter, in the words of ``prompt.encounter.<key>``."""
-    ctx.output.facts.append(ctx.book.lang.text(f"prompt.encounter.{key}", **slots))
+    """Give the narrator a fact from an encounter, in the words of ``prompt.encounter.<key>``.
+
+    A name may be written as it stands inside a sentence, such as "the guard", so the
+    fact's first letter is made a capital here.
+    """
+    fact = ctx.book.lang.text(f"prompt.encounter.{key}", **slots)
+    ctx.output.facts.append(fact[:1].upper() + fact[1:])
 
 
 def _value(ctx: LiveContext, target: str, value: Any, frame: Frame) -> Any:
