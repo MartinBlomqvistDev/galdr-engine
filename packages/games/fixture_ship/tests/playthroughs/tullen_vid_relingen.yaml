@@ -1,25 +1,28 @@
 schema: galdr/playthrough@2
-# The customs men stand at the rail until the rounds are spent, and the quay is where it was.
+# One customs man gives up, the other is knocked out, and the crew keeps the deck.
 seed: 7
 steps:
   - say: Vi går till däcket
     expect: {scene: kvall1/dacket}
   - say: Vi ställer oss vid relingen mot tullarna
-    # Hanna rolls 5, so Märta and the customs men act before her in every round.
-    force: {faces: [5]}
+    force: {faces: [15]}
     expect: {action: mota_tullen, scene: kvall1/dacket}
-  - say: Vi går till kajen
-    # Nobody walks out of an encounter.
-    expect: {action: none, scene: kvall1/dacket}
-  - say: Jag avstår
-    expect: {action: pass_turn, scene: kvall1/dacket}
-  - say: Avstå
-    expect: {action: pass_turn, scene: kvall1/dacket}
-  - say: Jag avstår
+  - say: Jag slår tullaren Holm med båtshaken
+    # The attack roll and the damage: he has 5 hit points and gives up.
+    force: {faces: [14, 6]}
+    expect: {action: attack/batshake/tullare_1, scene: kvall1/dacket}
+  - say: Jag slår ner tullaren Ek men inte för att döda
+    # A natural 1 misses.
+    force: {faces: [1]}
+    expect: {action: subdue/batshake/tullare_2, scene: kvall1/dacket}
+  - say: Jag slår ner tullaren Ek men inte för att döda
+    # A natural 20 rolls the damage twice.
+    force: {faces: [20, 1, 4]}
     expect:
-      action: pass_turn
-      scene: kvall1/kajen
+      action: subdue/batshake/tullare_2
+      scene: kvall1/dacket
       set: {flag.tullen_har_gatt: true}
-      lines: [{cast: styrman, text: "Så. Nu gick de. Kom med ner på kajen."}]
-  - say: Vi går till däcket
-    expect: {scene: kvall1/dacket}
+      lines: [{cast: styrman, text: "Låt dem gå. De kommer inte tillbaka i kväll."}]
+  - say: Vi går till kajen
+    # The encounter is over, and the exits are open again.
+    expect: {scene: kvall1/kajen}

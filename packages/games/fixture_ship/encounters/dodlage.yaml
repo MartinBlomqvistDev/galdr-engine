@@ -1,15 +1,20 @@
 schema: galdr/encounter@2
-# The customs men want aboard, and nobody lets go of the rail. All anyone can do
-# is pass, so it ends by timeout; the ruleset has no attacks yet.
+# The customs men want aboard, and nobody lets go of the rail. A customs man who
+# is beaten gives up. The two of them and Märta pass until the tactics tables
+# choose for them, so the crew cannot lose yet.
 id: dodlage
 mode: combat
 combatants:
   - {ref: styrman}
   - {ref: tullare, id: tullare_1, name: tullaren Holm}
   - {ref: tullare, id: tullare_2, name: tullaren Ek}
-max_rounds: 3
+max_rounds: 4
 exits:
-  victory: {goto: kvall1/dacket}
+  victory:
+    goto: kvall1/dacket
+    do:
+      - {set: {flag.tullen_har_gatt: true}}
+      - line: {cast: styrman, text: "Låt dem gå. De kommer inte tillbaka i kväll."}
   defeat: {goto: kvall1/kajen}
   timeout:
     goto: kvall1/kajen

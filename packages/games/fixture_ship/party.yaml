@@ -1,5 +1,7 @@
 schema: galdr/party@2
 # Format 1's way to make a character: scores crystallize from the weights of the actions taken.
 creation: standard_array
+roles:
+  dackshand: {proficiencies: {weapons: [simple]}}
 pcs:
-  hanna: {name: Hanna, spoken_aliases: [Hanna Berg], hp_max: 16}
+  hanna: {name: Hanna, spoken_aliases: [Hanna Berg], role: dackshand, hp_max: 16, items: [batshake, plunta]}

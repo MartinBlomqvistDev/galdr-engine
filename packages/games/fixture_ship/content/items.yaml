@@ -1,0 +1,24 @@
+schema: galdr/items@2
+# The numbers are made up for this fixture and come from no rulebook.
+batshake:
+  name: båtshaken
+  kind: weapon
+  category: simple
+  ability: strength
+  damage: 1d8
+  damage_type: bludgeoning
+plunta:
+  name: pluntan
+  kind: device
+  charges: {max: 2}
+  actions:
+    - id: klunk
+      label: "Ge {{ slot.vem }} en klunk ur pluntan"
+      examples: ["jag ger {{ slot.vem }} en klunk ur pluntan", "en klunk till {{ slot.vem }}"]
+      narration: "Rollpersonen ger {{ slot.vem }} en klunk ur pluntan."
+      slots:
+        vem: {from: combatants, where: "vem.side == current.side and vem.hp < vem.hp_max"}
+      cost: {action: 1, charges: 1}
+      do:
+        - roll: {name: varme, dice: 1d4, plus: 1}
+        - call: {rule: restore_hp, with: {target: vem, amount: varme.total}}

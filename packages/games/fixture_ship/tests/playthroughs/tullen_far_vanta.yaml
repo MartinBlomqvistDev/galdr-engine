@@ -1,0 +1,27 @@
+schema: galdr/playthrough@2
+# The customs men stand at the rail until the rounds are spent, and the quay is where it was.
+seed: 7
+steps:
+  - say: Vi går till däcket
+    expect: {scene: kvall1/dacket}
+  - say: Vi ställer oss vid relingen mot tullarna
+    # Hanna rolls 5, so Märta and the customs men act before her in every round.
+    force: {faces: [5]}
+    expect: {action: mota_tullen, scene: kvall1/dacket}
+  - say: Vi går till kajen
+    # Nobody walks out of an encounter.
+    expect: {action: none, scene: kvall1/dacket}
+  - say: Jag avstår
+    expect: {action: pass_turn, scene: kvall1/dacket}
+  - say: Avstå
+    expect: {action: pass_turn, scene: kvall1/dacket}
+  - say: Jag avstår
+    expect: {action: pass_turn, scene: kvall1/dacket}
+  - say: Jag avstår
+    expect:
+      action: pass_turn
+      scene: kvall1/kajen
+      set: {flag.tullen_har_gatt: true}
+      lines: [{cast: styrman, text: "Så. Nu gick de. Kom med ner på kajen."}]
+  - say: Vi går till däcket
+    expect: {scene: kvall1/dacket}

@@ -1,12 +1,13 @@
 schema: galdr/statblocks@2
 # The numbers are made up for this fixture and come from no rulebook.
 styrman:
-  name: En styrman
+  name: styrmannen
   side: party
   hp: {fixed: 14}
   initiative: {fixed: 12}
 tullare:
-  name: En tullare
-  hp: {fixed: 9}
+  name: tullaren
+  hp: {fixed: 5}
+  ac: 12
   initiative: {fixed: 10}
   abilities: {dexterity: 12}

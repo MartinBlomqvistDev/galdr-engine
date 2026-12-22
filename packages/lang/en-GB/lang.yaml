@@ -189,12 +189,12 @@ odds_bands:
 actions:
   attack:
     label: "Attack {{ slot.target }} with {{ slot.weapon }}"
-    examples: ["I attack {{ slot.target }}", "I strike {{ slot.target }} with {{ slot.weapon }}", "I go for {{ slot.target }}"]
+    examples: ["I attack {{ slot.target }}", "I attack {{ slot.target }} with {{ slot.weapon }}", "I strike {{ slot.target }} with {{ slot.weapon }}", "I go for {{ slot.target }}"]
     narration: "The character attacks {{ slot.target }} with {{ slot.weapon }}."
   subdue:
-    label: "Knock {{ slot.target }} out with {{ slot.weapon }}, not to kill"
+    label: "Knock {{ slot.target }} out with {{ slot.weapon }} without killing"
     examples: ["I knock {{ slot.target }} out", "I hit {{ slot.target }} but not to kill"]
-    narration: "The character attacks {{ slot.target }} with {{ slot.weapon }} to knock them out, not to kill."
+    narration: "The character attacks {{ slot.target }} with {{ slot.weapon }} to knock them out without killing them."
   # Replaced in the menu by what the character's devices can be used for.
   use_item:
     label: "Use a device"

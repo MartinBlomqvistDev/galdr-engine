@@ -189,12 +189,12 @@ odds_bands:
 actions:
   attack:
     label: "Slå {{ slot.target }} med {{ slot.weapon }}"
-    examples: ["jag slår {{ slot.target }}", "jag anfaller {{ slot.target }} med {{ slot.weapon }}", "jag hugger mot {{ slot.target }}"]
+    examples: ["jag slår {{ slot.target }}", "jag slår {{ slot.target }} med {{ slot.weapon }}", "jag anfaller {{ slot.target }} med {{ slot.weapon }}", "jag hugger mot {{ slot.target }}"]
     narration: "Rollpersonen anfaller {{ slot.target }} med {{ slot.weapon }}."
   subdue:
-    label: "Slå ner {{ slot.target }} med {{ slot.weapon }}, inte för att döda"
-    examples: ["jag slår ner {{ slot.target }} men inte för att döda", "jag vill slå {{ slot.target }} medvetslös"]
-    narration: "Rollpersonen anfaller {{ slot.target }} med {{ slot.weapon }} för att slå ner och inte för att döda."
+    label: "Slå ner {{ slot.target }} med {{ slot.weapon }} utan att döda"
+    examples: ["jag slår ner {{ slot.target }} men inte för att döda", "jag slår ner {{ slot.target }} utan att döda", "jag vill slå {{ slot.target }} medvetslös"]
+    narration: "Rollpersonen anfaller {{ slot.target }} med {{ slot.weapon }} för att slå ner, utan att döda."
   # Byts i menyn mot det som rollpersonens prylar kan användas till.
   use_item:
     label: "Använd en pryl"
