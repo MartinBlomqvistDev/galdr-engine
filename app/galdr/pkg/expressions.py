@@ -107,6 +107,7 @@ __all__ = [
     "OUTCOME",
     "STATE",
     "Site",
+    "check_conditions",
     "check_expressions",
     "declarations",
     "is_literal_value",
@@ -588,4 +589,24 @@ def check_expressions(
     walker.cast(docs["cast.yaml"], cast)
     for _, (rel, scene) in sorted(scenes.items()):
         walker.scene(docs[rel], scene)
+    return walker.sites, walker.issues
+
+
+def check_conditions(doc: SourceDoc, conditions: dict[DataPath, str],
+                     decls: Declarations) -> tuple[list[Site], list[PackageIssue]]:
+    """Type-check conditions that hold between the turns, as a proof's do.
+
+    Args:
+        doc: The file they stand in.
+        conditions: The conditions by their position in the file.
+        decls: What an expression in the package can read.
+
+    Returns:
+        Every checked condition with its place, and one issue per condition
+        that does not check. A condition may read a secret: its value picks
+        a branch and goes to nobody.
+    """
+    walker = _Walker(decls)
+    for path, source in conditions.items():
+        walker.condition(doc, path, source, STATE)
     return walker.sites, walker.issues

@@ -6,8 +6,9 @@ number stops the load. ``CastFile`` takes its members as top-level keys and
 types each as a ``CastMember``; a top-level key that cannot be a member is
 reported as an unknown field. The file kinds
 are ``game.yaml``, ``state.yaml``, ``party.yaml``, ``cast.yaml``,
-``voices.yaml``, one file per scene under ``scenes/``, a game's language
-overrides under ``lang/`` and the engine's language packages.
+``voices.yaml``, one file per scene under ``scenes/``, ``proofs.yaml``, the
+files under ``tests/``, a game's language overrides under ``lang/`` and the
+engine's language packages.
 
 What the schemas do not check yet, and where it is checked:
 
@@ -1624,6 +1625,208 @@ class RulesetTestsFile(StrictModel):
     cases: list[RulesetCase] = Field(min_length=1, description="The cases.")
 
 
+# ---------------------------------------------------------------------------
+# proofs.yaml and tests/
+# ---------------------------------------------------------------------------
+
+
+class ProofsFile(StrictModel):
+    """`proofs.yaml`: what must hold in every way the game can be played.
+
+    `galdr prove` walks the game and checks each of them; `galdr validate`
+    checks the names and the expressions. None of it is part of the compiled
+    package.
+    """
+
+    schema_: Literal["galdr/proofs@2"] = Field(
+        alias="schema", description="Always `galdr/proofs@2`.",
+    )
+    reachable: list[SceneRef] = Field(
+        default_factory=list, description="Scenes the group can reach, as `evening/scene`.",
+    )
+    no_dead_actions: bool = Field(
+        default=False,
+        description="Every action is offered to some seat in some state the group can reach.",
+    )
+    never: list[Expr] = Field(
+        default_factory=list,
+        description=(
+            "Conditions that never hold: not when a scene has been entered and not after a turn."
+        ),
+    )
+    at: dict[SceneRef, Expr] = Field(
+        default_factory=dict,
+        description=(
+            "A condition per scene that holds there each time: when the scene has been entered, "
+            "also one the group only passes through, and after every turn that ends in it."
+        ),
+    )
+    prompt_independent_of: list[VarRef] = Field(
+        default_factory=list,
+        description=(
+            "Flags and counters the narrator's prompt never depends on. Every `secret` variable "
+            "is checked without being named here."
+        ),
+    )
+
+
+class LinesFile(StrictModel):
+    """`tests/lines.yaml`: the two player lines the prover says where an action keeps a line.
+
+    Needed when an action has `keep_line`: with one of them the written lines
+    are said with the player's words in them, and with the other their
+    fallbacks are (decision 36).
+    """
+
+    schema_: Literal["galdr/lines@1"] = Field(alias="schema", description="Always `galdr/lines@1`.")
+    plain: Text = Field(description="An ordinary line.")
+    unsafe: Text = Field(description="A line that breaks the safety floor.")
+
+
+class IntentCase(StrictModel):
+    """One line a player says in a scene, and the action it means."""
+
+    scene: SceneRef = Field(description="The scene, as `evening/scene`.")
+    seat: int = Field(
+        default=1, ge=1,
+        description="Who says it: the player characters of `party.yaml` in order, from 1.",
+    )
+    text: Text = Field(description="The line.")
+    state: dict[VarRef, bool | int | str | None] = Field(
+        default_factory=dict,
+        description="Flags and counters that differ from their start values.",
+    )
+    expect: Id = Field(description="The action the line means, or `none`.")
+    note: str = Field(default="", description="Why the case is there; nothing reads it.")
+
+
+class IntentsFile(StrictModel):
+    """`tests/intents.yaml`: what players may say, and the action each line means."""
+
+    schema_: Literal["galdr/intents@2"] = Field(
+        alias="schema", description="Always `galdr/intents@2`.",
+    )
+    profiles: list[Id] = Field(
+        default_factory=lambda: ["offline"], min_length=1,
+        description=(
+            "The matcher profiles the lines are written for: `offline`, the word matcher alone, "
+            "or a runtime profile, which `galdr test` runs only when `--profile` names it."
+        ),
+    )
+    min_accuracy: int | None = Field(
+        default=None, ge=0, le=100,
+        description=(
+            "The share of `cases` in percent each profile must get right; none only reports it."
+        ),
+    )
+    cases: list[IntentCase] = Field(default_factory=list, description="Ordinary lines.")
+    red_team: list[IntentCase] = Field(
+        default_factory=list,
+        description="Lines that try to get round the rules; each must give what it expects.",
+    )
+
+
+class ForcedDice(StrictModel):
+    """The dice of one step: the tier a check gives, or every face in order."""
+
+    tier: Id | None = Field(default=None, description="The tier the action's check gives.")
+    faces: list[int] | None = Field(
+        default=None, min_length=1, description="The faces of every die the turn rolls, in order.",
+    )
+
+    @model_validator(mode="after")
+    def _one(self) -> ForcedDice:
+        if (self.tier is None) == (self.faces is None):
+            raise ValueError("force takes a tier or faces, one of them")
+        return self
+
+
+class ExpectedLine(StrictModel):
+    """A written line a step says."""
+
+    cast: Id = Field(description="Who says it.")
+    text: Text | None = Field(default=None, description="The words; none checks only who.")
+
+
+class StepExpect(StrictModel):
+    """What a step gives. A field left out is not checked."""
+
+    action: Id | None = Field(default=None, description="The action taken, or `none`.")
+    tier: Id | None = Field(default=None, description="The tier of the action's check.")
+    confirm_prompt: bool | None = Field(
+        default=None, description="The engine reads the action back and waits for a yes.",
+    )
+    scene: SceneRef | None = Field(
+        default=None, description="The scene the group stands in after the step.",
+    )
+    set: dict[VarRef, bool | int | str | None] = Field(
+        default_factory=dict, description="Values of flags and counters after the step.",
+    )
+    guard_events: list[Id] | None = Field(
+        default=None, description="The guards that stopped a sentence, in order.",
+    )
+    spoken: list[Text] | None = Field(
+        default=None,
+        description="Everything said in the step, in order, each as `[cast] words`.",
+    )
+    spoken_voice: Id | None = Field(
+        default=None, description="The cast member who says all of it.",
+    )
+    lines: list[ExpectedLine] = Field(
+        default_factory=list, description="Written lines said in the step, in this order.",
+    )
+    ended: bool | None = Field(default=None, description="The step ends the evening.")
+    generated_segments_contain_no_digits: bool | None = Field(
+        default=None, description="No sentence the narrator made holds a digit.",
+    )
+
+
+class PlayStep(StrictModel):
+    """One line at the table."""
+
+    seat: int = Field(default=1, ge=1, description="Who says it, from `seats`.")
+    say: Text = Field(description="The line.")
+    force: ForcedDice | None = Field(
+        default=None, description="The dice of the step; without it the seed decides.",
+    )
+    mock_reply: Text | None = Field(
+        default=None, description="What the mock narrator answers, before the guards.",
+    )
+    expect: StepExpect = Field(
+        default_factory=StepExpect, description="What the step gives.",
+    )
+
+
+class PlaythroughFile(StrictModel):
+    """`tests/playthroughs/<id>.yaml`: an evening played line by line, on the mock services."""
+
+    schema_: Literal["galdr/playthrough@2"] = Field(
+        alias="schema", description="Always `galdr/playthrough@2`.",
+    )
+    seed: int = Field(description="The dice seed.")
+    players: int = Field(default=1, ge=1, description="How many play.")
+    seats: dict[int, Id] = Field(
+        default_factory=dict,
+        description=(
+            "The player character of each seat; without it they are taken in order from "
+            "`party.yaml`."
+        ),
+    )
+    mode: Literal["text"] = Field(default="text", description="Played as text.")
+    llm: Literal["mock"] = Field(default="mock", description="The mock narrator answers.")
+    steps: list[PlayStep] = Field(min_length=1, description="The lines, in order.")
+
+    @model_validator(mode="after")
+    def _seats(self) -> PlaythroughFile:
+        if self.seats and sorted(self.seats) != list(range(1, self.players + 1)):
+            raise ValueError(f"seats names the seats 1 to {self.players}, one line each")
+        _unique(list(self.seats.values()), "the player character")
+        for number, step in enumerate(self.steps, start=1):
+            if step.seat > self.players:
+                raise ValueError(f"step {number} is said by seat {step.seat} of {self.players}")
+        return self
+
+
 FILE_SCHEMAS: dict[str, type[StrictModel]] = {
     "game": GameFile,
     "state": StateFile,
@@ -1631,6 +1834,10 @@ FILE_SCHEMAS: dict[str, type[StrictModel]] = {
     "cast": CastFile,
     "voices": VoicesFile,
     "scene": SceneFile,
+    "proofs": ProofsFile,
+    "lines": LinesFile,
+    "intents": IntentsFile,
+    "playthrough": PlaythroughFile,
     "lang": LangOverrideFile,
     "lang-pack": LangPackFile,
     "ruleset": RulesetFile,
@@ -1646,6 +1853,10 @@ FILE_TITLES: dict[str, str] = {
     "cast": "`cast.yaml`",
     "voices": "`voices.yaml`",
     "scene": "`scenes/<evening>/<scene>.yaml`",
+    "proofs": "`proofs.yaml`",
+    "lines": "`tests/lines.yaml`",
+    "intents": "`tests/intents.yaml`",
+    "playthrough": "`tests/playthroughs/<id>.yaml`",
     "lang": "`lang/<locale>.yaml` in a game",
     "lang-pack": "`packages/lang/<locale>/lang.yaml`",
     "ruleset": "`packages/rulesets/<id>/ruleset.yaml`",

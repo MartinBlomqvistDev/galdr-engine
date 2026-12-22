@@ -560,6 +560,124 @@ Effects that run when a condition holds after a turn.
 | `once` | true or false | false | Fire at most once per group save, across visits and evenings. |
 | `do` | list of [Effect] | required | The effects. |
 
+## `proofs.yaml`
+
+### ProofsFile
+
+`proofs.yaml`: what must hold in every way the game can be played. `galdr prove` walks the game and checks each of them; `galdr validate` checks the names and the expressions. None of it is part of the compiled package.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/proofs@2` | required | Always `galdr/proofs@2`. |
+| `reachable` | list of text | empty | Scenes the group can reach, as `evening/scene`. |
+| `no_dead_actions` | true or false | false | Every action is offered to some seat in some state the group can reach. |
+| `never` | list of text | empty | Conditions that never hold: not when a scene has been entered and not after a turn. |
+| `at` | map from key to text | empty | A condition per scene that holds there each time: when the scene has been entered, also one the group only passes through, and after every turn that ends in it. |
+| `prompt_independent_of` | list of text | empty | Flags and counters the narrator's prompt never depends on. Every `secret` variable is checked without being named here. |
+
+## `tests/lines.yaml`
+
+### LinesFile
+
+`tests/lines.yaml`: the two player lines the prover says where an action keeps a line. Needed when an action has `keep_line`: with one of them the written lines are said with the player's words in them, and with the other their fallbacks are (decision 36).
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/lines@1` | required | Always `galdr/lines@1`. |
+| `plain` | text | required | An ordinary line. |
+| `unsafe` | text | required | A line that breaks the safety floor. |
+
+## `tests/intents.yaml`
+
+### IntentsFile
+
+`tests/intents.yaml`: what players may say, and the action each line means.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/intents@2` | required | Always `galdr/intents@2`. |
+| `profiles` | list of id | `offline` | The matcher profiles the lines are written for: `offline`, the word matcher alone, or a runtime profile, which `galdr test` runs only when `--profile` names it. |
+| `min_accuracy` | whole number | none | The share of `cases` in percent each profile must get right; none only reports it. |
+| `cases` | list of [IntentCase] | empty | Ordinary lines. |
+| `red_team` | list of [IntentCase] | empty | Lines that try to get round the rules; each must give what it expects. |
+
+### IntentCase
+
+One line a player says in a scene, and the action it means.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `scene` | text | required | The scene, as `evening/scene`. |
+| `seat` | whole number | `1` | Who says it: the player characters of `party.yaml` in order, from 1. |
+| `text` | text | required | The line. |
+| `state` | map from key to true or false or whole number or text | empty | Flags and counters that differ from their start values. |
+| `expect` | id | required | The action the line means, or `none`. |
+| `note` | text | `` | Why the case is there; nothing reads it. |
+
+## `tests/playthroughs/<id>.yaml`
+
+### PlaythroughFile
+
+`tests/playthroughs/<id>.yaml`: an evening played line by line, on the mock services.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/playthrough@2` | required | Always `galdr/playthrough@2`. |
+| `seed` | whole number | required | The dice seed. |
+| `players` | whole number | `1` | How many play. |
+| `seats` | map from key to id | empty | The player character of each seat; without it they are taken in order from `party.yaml`. |
+| `mode` | `text` | `text` | Played as text. |
+| `llm` | `mock` | `mock` | The mock narrator answers. |
+| `steps` | list of [PlayStep] | required | The lines, in order. |
+
+### ExpectedLine
+
+A written line a step says.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `cast` | id | required | Who says it. |
+| `text` | text | none | The words; none checks only who. |
+
+### ForcedDice
+
+The dice of one step: the tier a check gives, or every face in order.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `tier` | id | none | The tier the action's check gives. |
+| `faces` | list of whole number | none | The faces of every die the turn rolls, in order. |
+
+### PlayStep
+
+One line at the table.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `seat` | whole number | `1` | Who says it, from `seats`. |
+| `say` | text | required | The line. |
+| `force` | [ForcedDice] | none | The dice of the step; without it the seed decides. |
+| `mock_reply` | text | none | What the mock narrator answers, before the guards. |
+| `expect` | [StepExpect] | see the model | What the step gives. |
+
+### StepExpect
+
+What a step gives. A field left out is not checked.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `action` | id | none | The action taken, or `none`. |
+| `tier` | id | none | The tier of the action's check. |
+| `confirm_prompt` | true or false | none | The engine reads the action back and waits for a yes. |
+| `scene` | text | none | The scene the group stands in after the step. |
+| `set` | map from key to true or false or whole number or text | empty | Values of flags and counters after the step. |
+| `guard_events` | list of id | none | The guards that stopped a sentence, in order. |
+| `spoken` | list of text | none | Everything said in the step, in order, each as `[cast] words`. |
+| `spoken_voice` | id | none | The cast member who says all of it. |
+| `lines` | list of [ExpectedLine] | empty | Written lines said in the step, in this order. |
+| `ended` | true or false | none | The step ends the evening. |
+| `generated_segments_contain_no_digits` | true or false | none | No sentence the narrator made holds a digit. |
+
 ## `lang/<locale>.yaml` in a game
 
 ### LangOverrideFile

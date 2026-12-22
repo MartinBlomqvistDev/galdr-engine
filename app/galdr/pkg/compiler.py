@@ -47,6 +47,11 @@ the kind or ``success`` or ``failure``. The game's language must have a
 word for each of the ruleset's abilities, tiers and odds bands, in the
 engine's package or the game's override (``galdr.pkg.lang``).
 
+``proofs.yaml`` and the files under ``tests/`` are the package's own checks:
+every scene, action, variable, tier and expression in them is checked with
+the rest (``galdr.pkg.proofs``), and none of it is part of the compiled
+package. ``load_package`` returns both.
+
 References to files that later steps read (``content/``, ``encounters/``)
 are not resolved yet. A ``start`` effect names an encounter, so until encounters are read it
 stops the compile with ``err.unsupported_effect``, whether or not the
@@ -67,12 +72,19 @@ import hashlib
 import json
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import Field, ValidationError
 
-from galdr.pkg.expressions import Site, check_expressions, flag_decl, is_literal_value
+from galdr.pkg.expressions import (
+    Site,
+    check_expressions,
+    declarations,
+    flag_decl,
+    is_literal_value,
+)
 from galdr.pkg.lang import (
     load_lang,
     normalize_phrase,
@@ -90,15 +102,21 @@ from galdr.pkg.loader import (
     suggest,
     validate_doc,
 )
+from galdr.pkg.proofs import CheckFiles, check_files
 from galdr.pkg.schemas import (
     ENGINE_API,
+    ID_PATTERN,
     SCENE_REF_PATTERN,
     CastFile,
     GameFile,
+    IntentsFile,
     LangOverrideFile,
     LangPackFile,
+    LinesFile,
     Locale,
     PartyFile,
+    PlaythroughFile,
+    ProofsFile,
     SceneFile,
     SceneRef,
     StateFile,
@@ -108,12 +126,14 @@ from galdr.pkg.schemas import (
 from galdr.rules.rulesets import Ruleset, load_ruleset
 
 __all__ = [
+    "CheckedPackage",
     "CompiledPackage",
     "compile_package",
     "compiled_json",
     "content_hash",
     "expression_sites",
     "load_compiled",
+    "load_package",
     "validate_lang_pack",
     "write_compiled",
 ]
@@ -129,10 +149,17 @@ _ROOT_FILES: dict[str, type[StrictModel]] = {
     "cast.yaml": CastFile,
     "voices.yaml": VoicesFile,
 }
+# The package's own checks, by path, each with where ``CheckFiles`` holds it.
+_CHECK_FILES: dict[str, tuple[str, type[StrictModel]]] = {
+    "proofs.yaml": ("proofs", ProofsFile),
+    "tests/lines.yaml": ("lines", LinesFile),
+    "tests/intents.yaml": ("intents", IntentsFile),
+}
+_PLAYTHROUGHS = "tests/playthroughs/"
 _REQUIRED = ("game.yaml", "cast.yaml", "voices.yaml")
 # Package parts that later steps read. Until then they stop the load, so that
 # nobody believes a file is in play when the engine does not read it.
-_LATER = ("content/", "encounters/", "rules.yaml", "proofs.yaml", "tests/")
+_LATER = ("content/", "encounters/", "rules.yaml")
 
 
 class CompiledPackage(StrictModel):
@@ -200,6 +227,10 @@ def _classify(rel: str) -> str | None:
     parts = rel.split("/")
     if len(parts) == 2 and parts[0] == "lang" and rel.endswith(".yaml"):
         return "lang"
+    if rel in _CHECK_FILES:
+        return "check"
+    if len(parts) == 3 and rel.startswith(_PLAYTHROUGHS) and rel.endswith(".yaml"):
+        return "playthrough"
     return None
 
 
@@ -249,6 +280,7 @@ class _Loaded:
         self.voices: VoicesFile | None = None
         self.scenes: dict[str, tuple[str, SceneFile]] = {}
         self.lang: dict[str, tuple[str, LangOverrideFile]] = {}
+        self.checks = CheckFiles()
 
 
 def _load(package_dir: Path) -> _Loaded:
@@ -275,6 +307,15 @@ def _load(package_dir: Path) -> _Loaded:
                 loaded.scenes[qualified] = (rel, scene)
             elif kind == "lang":
                 loaded.lang[rel] = (rel, validate_doc(doc, LangOverrideFile))
+            elif kind == "check":
+                name, model = _CHECK_FILES[rel]
+                setattr(loaded.checks, name, validate_doc(doc, model))
+            elif kind == "playthrough":
+                name = rel.removeprefix(_PLAYTHROUGHS).removesuffix(".yaml")
+                if re.fullmatch(ID_PATTERN, name) is None:
+                    message = "a playthrough's file is named like an id: a-z, 0-9 and _."
+                    issues.append(_file_issue("err.invalid_name", rel, message))
+                loaded.checks.playthroughs[name] = validate_doc(doc, PlaythroughFile)
             else:
                 setattr(loaded, kind.removesuffix(".yaml"), validate_doc(doc, _ROOT_FILES[rel]))
         except PackageError as exc:
@@ -613,6 +654,17 @@ class _Resolver:
         _, issues = override_issues(pack, override.override, doc, doc.file)
         self.issues.extend(issues)
 
+    def _check_files(self) -> list[PackageIssue]:
+        """Check ``proofs.yaml`` and the files under ``tests/`` against the package."""
+        loaded = self.loaded
+        scenes = {ref: scene for ref, (_, scene) in loaded.scenes.items()}
+        decls = declarations(self.state, loaded.party, loaded.cast, list(scenes), loaded.reads,
+                             self.ruleset)
+        return check_files(
+            loaded.checks, loaded.docs, decls, scenes, self.state, loaded.party,
+            sorted(self.cast_ids), (self.game.players.min, self.game.players.max), self.ruleset,
+        )
+
     def run(self) -> dict[str, Any]:
         """Resolve everything and return the compiled content without its hash."""
         loaded = self.loaded
@@ -761,6 +813,7 @@ class _Resolver:
             template_words(game_pack) if game_pack is not None else None, self.ruleset,
         )
         self.issues.extend(issues)
+        self.issues.extend(self._check_files())
         content: dict[str, Any] = {
             "format": COMPILED_FORMAT,
             "engine_api": ENGINE_API,
@@ -776,6 +829,42 @@ class _Resolver:
         return content
 
 
+@dataclass(frozen=True)
+class CheckedPackage:
+    """A package that compiled, with what the compiled package leaves out.
+
+    Attributes:
+        package: The compiled package.
+        sites: Every expression the game reads, type-checked, file by file.
+        checks: The package's proofs and tests.
+    """
+
+    package: CompiledPackage
+    sites: list[Site]
+    checks: CheckFiles
+
+
+def load_package(package_dir: Path) -> CheckedPackage:
+    """Compile a game package and keep its checked expressions, proofs and tests.
+
+    Args:
+        package_dir: The package folder, which holds ``game.yaml``.
+
+    Returns:
+        The compiled package with its expressions, proofs and tests.
+
+    Raises:
+        PackageError: With every issue found, each with its file and line.
+    """
+    loaded = _load(package_dir)
+    resolver = _Resolver(loaded)
+    content = resolver.run()
+    if resolver.issues:
+        raise PackageError(resolver.issues)
+    content["content_hash"] = content_hash(content)
+    return CheckedPackage(CompiledPackage.model_validate(content), resolver.sites, loaded.checks)
+
+
 def compile_package(package_dir: Path) -> CompiledPackage:
     """Validate a game package, resolve its references and compile it.
 
@@ -788,33 +877,22 @@ def compile_package(package_dir: Path) -> CompiledPackage:
     Raises:
         PackageError: With every issue found, each with its file and line.
     """
-    loaded = _load(package_dir)
-    resolver = _Resolver(loaded)
-    content = resolver.run()
-    if resolver.issues:
-        raise PackageError(resolver.issues)
-    content["content_hash"] = content_hash(content)
-    return CompiledPackage.model_validate(content)
+    return load_package(package_dir).package
 
 
 def expression_sites(package_dir: Path) -> list[Site]:
-    """Every expression in a package, type-checked, with where it stands.
+    """Every expression the game reads, type-checked, with where it stands.
 
     Args:
         package_dir: The package folder.
 
     Returns:
-        The checked expressions, file by file.
+        The checked expressions, file by file, without those in ``proofs.yaml``.
 
     Raises:
         PackageError: The package does not compile.
     """
-    loaded = _load(package_dir)
-    resolver = _Resolver(loaded)
-    resolver.run()
-    if resolver.issues:
-        raise PackageError(resolver.issues)
-    return resolver.sites
+    return load_package(package_dir).sites
 
 
 def compiled_json(package: CompiledPackage) -> str:
