@@ -1,8 +1,9 @@
 schema: galdr/rules@1
 rules:
-  # SRD 5.2.1: a player character rolls a Dexterity check for Initiative; a
-  # monster has a fixed Initiative score in its stat block. Whoever is taken by
-  # surprise rolls with Disadvantage, and a fixed score is 5 lower.
+  # SRD 5.2.1: a player character rolls a Dexterity check for Initiative; for a
+  # monster its Initiative score can be used in place of a roll (p. 254).
+  # Whoever is taken by surprise rolls with Disadvantage (p. 13), which makes a
+  # score 5 lower (p. 184).
   roll_initiative:
     params: {who: actor}
     do:

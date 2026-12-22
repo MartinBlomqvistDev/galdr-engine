@@ -5,7 +5,7 @@ This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1
 ## Changes from the SRD 5.2.1
 
 - Equal Initiative is decided by the higher Dexterity modifier and then by a draw; the SRD lets the Game Master decide.
-- Surprise takes a whole side at once, and a fixed Initiative score is then 5 lower.
+- Surprise takes a whole side at once; the SRD looks at each combatant.
 - A check names its outcome tiers, pass and fail, a contest's win, tie and lose, and a group check's group_pass and group_fail, so that a game can give each tier its own effects.
 - The option `naturals_on_checks` set to `crit_tiers` makes a natural 20 pass and a natural 1 fail on every check; the SRD applies this to attack rolls only.
 - A creature or a character knocked out instead of killed stays at 0 hit points; the SRD leaves it with 1.
