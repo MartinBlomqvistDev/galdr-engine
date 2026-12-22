@@ -84,7 +84,7 @@ from galdr.pkg.schemas import CheckArgs, Effect, RestoreArgs, SpendArgs, effect_
 from galdr.rules.actors import SPEAKER, hp_band
 from galdr.rules.announcer import announce, say, say_so
 from galdr.rules.checks import CheckResult
-from galdr.rules.conditions import effective, give, take
+from galdr.rules.conditions import beyond_healing, effective, give, take
 from galdr.rules.context import Frame, LiveContext, SpokenLine
 from galdr.rules.rulesets import Ruleset
 from galdr.rules.spatial import engage, place
@@ -357,9 +357,7 @@ def _hp(sign: int) -> Handler:
 def _bars_healing(ctx: LiveContext, target: Any) -> bool:
     """Whether whoever a ``heal`` names has a condition no healing helps, such as death."""
     ident = target if target in ctx.book.creatures.lasting else ctx.acting(target)
-    conditions = ctx.book.ruleset.conditions
-    return any(conditions[one.id].bars_healing
-               for one in effective(ctx.book.ruleset, ctx.state, ident))
+    return beyond_healing(ctx.book.ruleset, ctx.state, ident)
 
 
 def _crystallize(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:

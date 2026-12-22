@@ -83,7 +83,7 @@ def test_a_dying_character_rolls_with_the_announcer(tmp_path):
     table, _ = _fight(_aloud(_path(tmp_path)), [12], bo=0)
     turned = table.choose("pass_turn", seat="Ada")
     assert _said(turned) == [
-        "Bo kämpar för sitt liv.", "Jämna odds.", "Bo håller sig kvar i livet.", "*",
+        "Bo kämpar för sitt liv.", "Bo håller sig kvar i livet.", "*",
         "Ada, din tur. Efter dig kommer vakten."]
 
 
@@ -118,6 +118,38 @@ def test_the_odds_can_be_kept_from_the_table(tmp_path):
     table, _ = _fight(_aloud(_path(tmp_path), "announcer: {odds: never}\n"), [3])
     assert table.choose("attack/varja/vakt", seat="Ada").announced == [
         "readback", "attack_missed", "turn"]
+
+
+# What the narrator says against it
+
+
+@pytest.mark.parametrize(("faces", "reply", "stopped"), [
+    ([3], "Klingan träffar vakten i sidan.", True),
+    ([3], "Klingan träffar inte.", False),
+    ([3], "Klingan träffar inte marken utan mannen. Du tvekar inte och slår in porten.", True),
+    ([3], "Porten är tung och dörren står på glänt.", False),
+    ([14, 3], "Klingan träffar vakten i sidan.", False),
+    ([14, 3], "Vakten dör på fläcken.", True),
+    ([14, 3], "Vakten är inte död.", False),
+    ([20, 8, 8], "Vakten är död.", False),
+])
+def test_the_narrator_cannot_contradict_the_announcer(tmp_path, faces, reply, stopped):
+    for name, path in (("med", _aloud(_path(tmp_path / "med"))), ("utan", _path(tmp_path / "utan"))):
+        table, _ = _fight(path, faces)
+        table.ai.mock_reply(reply)
+        told = table.choose("attack/varja/vakt", seat="Ada")
+        kinds = [event.kind for event in told.guard_events]
+        assert kinds == (["contradiction"] if stopped and name == "med" else [])
+        said = " ".join(one.text for one in told.segments if one.source == SegmentSource.GENERATED)
+        assert ("Förlåt, jag tappade tråden." in said) == (stopped and name == "med")
+
+
+def test_a_failed_check_in_a_scene_hits_nothing_either(tmp_path):
+    table = Table(_hall(tmp_path))
+    _force(table.engine, [2])
+    table.ai.mock_reply("Spettet träffar stenen mitt på.")
+    assert [event.kind for event in table.choose("lyft", seat="Ada").guard_events] \
+        == ["contradiction"]
 
 
 # Numbers

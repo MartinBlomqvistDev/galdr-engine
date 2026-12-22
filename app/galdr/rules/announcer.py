@@ -136,7 +136,8 @@ def read_back(ctx: LiveContext, use: str, ability: str | None, by: str, roller: 
     """Say what is about to be rolled and, for someone at the table, how good the odds are.
 
     The first roll of the action a player took is read back as the menu says
-    the action. Any other roll is said as what the character has to do. What
+    the action. Any other roll is said as what the character has to do, and
+    without odds when nothing is added to its die, as in a death save. What
     someone no player plays does is said without odds, and of its rolls only
     an attack is said before it is made.
 
@@ -162,7 +163,9 @@ def read_back(ctx: LiveContext, use: str, ability: str | None, by: str, roller: 
             weapon=book.items[weapon].name)
     elif seated:
         say(ctx, f"{ROLL_LINE}{use}", name=_name(ctx, by))
-    if seated and not roller.fails and book.announcer.odds == "before_roll":
+    # A roll that nothing adds to always has the same odds, so they tell the table nothing.
+    if (seated and not roller.fails and ability is not None
+            and book.announcer.odds == "before_roll"):
         odds = check_odds(book.ruleset, use, ability, [roller], **terms)
         word = book.lang.ruleset_word(f"odds_bands.{book.ruleset.band(odds)}")
         say(ctx, "odds", odds=word[:1].lower() + word[1:])

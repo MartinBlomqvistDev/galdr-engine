@@ -289,6 +289,8 @@ class TurnResolution(BaseModel):
             read-back of a ``confirm``, whom a line is for, or why what the
             player chose in an encounter is not possible now. The action
             did not run and the turn did not count.
+        ruled_out: What the turn's outcome rules out, in a game with an
+            announcer: ``hit`` or ``death`` (``guards.contradiction``).
     """
     action: NodeAction | None = None
     method: str = "none"
@@ -309,6 +311,7 @@ class TurnResolution(BaseModel):
     walk_to: str = ""
     stopped: str = ""
     asked: str = ""
+    ruled_out: list[str] = Field(default_factory=list)
 
 
 class NamedRoll(BaseModel):

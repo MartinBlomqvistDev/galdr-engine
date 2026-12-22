@@ -26,14 +26,19 @@ The narrator's answer is checked sentence by sentence, in this order:
    the scene's action labels, shortened as a forbidden topic's words are,
    and a stem of ``guards.contradiction.resolved``, which tells an outcome
    nobody decided (plan section 4.6);
-8. ``word_cap``: the sentence that would take the answer over the scene's
+8. ``contradiction``, in a game with an announcer: a sentence with one of
+   the whole words the turn's outcome rules out, from
+   ``guards.contradiction``: ``hit`` when every roll that was read out
+   failed and nobody was hurt, and ``death`` in an encounter where nobody is
+   dead. A word that a negation stands right before or after is let through;
+9. ``word_cap``: the sentence that would take the answer over the scene's
    word cap. The answer ends at the sentence boundary before it.
 
 An answer whose speakers are tagged (``[torga] Ni kommer sent.``) is read as
 it is heard: the tags are taken out first, so a tag neither breaks a run of
 words nor counts towards the word cap.
 
-A sentence stopped by guards 1 to 7 is replaced by the fallback line, at most
+A sentence stopped by guards 1 to 8 is replaced by the fallback line, at most
 once in an answer; a second stopped sentence is dropped. The word cap ends
 the answer, and it is replaced by the fallback line only when nothing was
 said yet. Every stop is journalled as a guard event with its kind.
@@ -68,7 +73,13 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from galdr.guardrails.filter import ContentFilter, stem_pattern, topic_stems, words_of
+from galdr.guardrails.filter import (
+    ContentFilter,
+    stem_pattern,
+    topic_stems,
+    whole_words_pattern,
+    words_of,
+)
 from galdr.pkg.lang import Lang
 from galdr.regi.tagstream import without_tags
 
@@ -117,6 +128,7 @@ class GuardKind(StrEnum):
     NUMBERS = "numbers"
     LANGUAGE = "language"
     UNRESOLVED_OUTCOME = "unresolved_outcome"
+    CONTRADICTION = "contradiction"
     WORD_CAP = "word_cap"
     TOKEN_CAP = "token_cap"
     REFUSAL = "refusal"
@@ -147,6 +159,8 @@ class GuardSpec(BaseModel):
         action_labels: The labels of the scene's actions.
         unresolved: True when the answer follows player input that resolved
             no action.
+        ruled_out: What the turn's outcome rules out, ``hit`` or ``death``,
+            each the name of a list under ``guards.contradiction``.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -161,6 +175,7 @@ class GuardSpec(BaseModel):
     allowed_numbers: list[str] = Field(default_factory=list)
     action_labels: list[str] = Field(default_factory=list)
     unresolved: bool = False
+    ruled_out: list[str] = Field(default_factory=list)
 
 
 def _grams(words: Sequence[str], size: int) -> set[tuple[str, ...]]:
@@ -174,7 +189,7 @@ class ReplyGuard:
     Args:
         lang: The game's language package: the safety floor, the matcher
             words, ``guards.overlap_words``, ``guards.direction_overlap_words``,
-            ``guards.language_check`` and ``guards.contradiction.resolved``.
+            ``guards.language_check`` and ``guards.contradiction``.
         spec: What this answer is checked against.
 
     Attributes:
@@ -212,6 +227,12 @@ class ReplyGuard:
         }
         self._resolved = [
             pattern for pattern in map(stem_pattern, guards.contradiction.resolved)
+            if pattern is not None
+        ]
+        self._negations = {word.lower() for word in matcher.negations}
+        self._ruled_out = [
+            pattern for name in spec.ruled_out
+            for pattern in map(whole_words_pattern, getattr(guards.contradiction, name))
             if pattern is not None
         ]
 
@@ -258,6 +279,8 @@ class ReplyGuard:
             return GuardKind.LANGUAGE
         if self.spec.unresolved and self._tells_an_outcome(sentence, words):
             return GuardKind.UNRESOLVED_OUTCOME
+        if self._contradicts(sentence):
+            return GuardKind.CONTRADICTION
         count = len(sentence.split())
         if self.words_said + count > self.spec.max_words:
             self.capped = True
@@ -284,6 +307,16 @@ class ReplyGuard:
             word.startswith(stem) for word in words for stem in self._label_stems
         )
         return names_action and any(pattern.search(sentence) for pattern in self._resolved)
+
+    def _contradicts(self, sentence: str) -> bool:
+        """True when a sentence says what the turn's outcome rules out, and does not negate it."""
+        for pattern in self._ruled_out:
+            for match in pattern.finditer(sentence):
+                beside = {*words_of(sentence[:match.start()])[-1:],
+                          *words_of(sentence[match.end():])[:1]}
+                if not beside & self._negations:
+                    return True
+        return False
 
 
 async def guard_sentences(

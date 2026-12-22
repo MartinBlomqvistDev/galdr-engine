@@ -1314,13 +1314,13 @@ What a step gives. A field left out is not checked.
 
 ### Contradiction
 
-Word stems the outcome guards look for.
+What the outcome guards look for.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `resolved` | list of text | required | Checked when no action was resolved. |
-| `hit` | list of text | required | Checked when the verdict is a miss. |
-| `death` | list of text | required | Checked when no actor has died. |
+| `resolved` | list of text | required | Word stems, checked when no action was resolved. |
+| `hit` | list of text | required | Whole words, checked in a game with an announcer when every roll it read out failed and nobody was hurt. |
+| `death` | list of text | required | Whole words, checked in a game with an announcer in an encounter where nobody is dead. |
 
 ### Guards
 

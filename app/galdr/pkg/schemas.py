@@ -2038,11 +2038,16 @@ class WeatherWords(StrictModel):
 
 
 class Contradiction(StrictModel):
-    """Word stems the outcome guards look for."""
+    """What the outcome guards look for."""
 
-    resolved: list[Text] = Field(description="Checked when no action was resolved.")
-    hit: list[Text] = Field(description="Checked when the verdict is a miss.")
-    death: list[Text] = Field(description="Checked when no actor has died.")
+    resolved: list[Text] = Field(description="Word stems, checked when no action was resolved.")
+    hit: list[Text] = Field(description=(
+        "Whole words, checked in a game with an announcer when every roll it read out failed and "
+        "nobody was hurt."
+    ))
+    death: list[Text] = Field(description=(
+        "Whole words, checked in a game with an announcer in an encounter where nobody is dead."
+    ))
 
 
 class LanguageCheck(StrictModel):

@@ -91,6 +91,11 @@ def has(ruleset: Ruleset, state: GameState, ident: str, name: str) -> bool:
     return any(one.id == name for one in effective(ruleset, state, ident))
 
 
+def beyond_healing(ruleset: Ruleset, state: GameState, ident: str) -> bool:
+    """Whether someone has a condition no healing helps against, as the dead do."""
+    return any(ruleset.conditions[one.id].bars_healing for one in effective(ruleset, state, ident))
+
+
 def armour(ruleset: Ruleset, state: GameState, ident: str) -> int:
     """What the conditions someone has add to its armour class, each once however often given."""
     levels: dict[str, int] = {}

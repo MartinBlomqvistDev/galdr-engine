@@ -89,7 +89,7 @@ from galdr.pkg.schemas import (
 )
 from galdr.rules.announcer import announce
 from galdr.rules.checks import CheckResult
-from galdr.rules.conditions import expire
+from galdr.rules.conditions import beyond_healing, expire
 from galdr.rules.context import Frame, LiveContext, RuleBook
 from galdr.rules.effects import (
     EffectError,
@@ -539,6 +539,7 @@ def _play(ctx: LiveContext, name: str | None) -> None:
             if not isinstance(seat, str) or seat not in ctx.state.party:
                 raise EffectError(f"the encounter {fight.id} waits for {seat}, whom no player plays")
             fight.at, fight.seat = name, seat
+            _count_the_dead(ctx, fight)
             return
         if state.choose is not None:
             _by_table(ctx, state.choose)
@@ -552,6 +553,12 @@ def _play(ctx: LiveContext, name: str | None) -> None:
         if name is not None and fight.round > encounter.max_rounds:
             leave(ctx, TIMEOUT)
             name = None
+
+
+def _count_the_dead(ctx: LiveContext, fight: EncounterState) -> None:
+    """Keep whether anybody in the encounter is dead, for the guard on what the narrator says."""
+    ctx.output.dead = any(beyond_healing(ctx.book.ruleset, ctx.state, ident)
+                          for ident in fight.combatants)
 
 
 def _pass_on(ctx: LiveContext, fight: EncounterState) -> None:
@@ -594,6 +601,7 @@ def leave(ctx: LiveContext, name: str) -> None:
     ctx.output.stood = {actor: (pc.hp, tuple(pc.conditions))
                         for actor, pc in ctx.state.party.items()}
     said = len(ctx.output.lines)
+    _count_the_dead(ctx, fight)
     # Down first: a check here is one in the scene, with none of the fight's conditions.
     ctx.state.mode = None
     ctx.apply(way.do, Frame(STATE))

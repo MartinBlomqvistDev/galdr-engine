@@ -270,6 +270,12 @@ class Telling:
     remember: bool = True
 
 
+# The announcer's verdicts that say no blow landed, and those that say one did or something else
+# did harm: ``guards.contradiction.hit`` is tried when only the first were said.
+_FAILED = frozenset({"attack_missed", "check_failed", "failed"})
+_SUCCEEDED = frozenset({"attack_hit", "attack_crit", "check_made", "made", "hurt"})
+
+
 def _last_said(beats: list[_Beat]) -> list[_Beat]:
     """The beats with the lines that wait for the turn to be told said after them all."""
     last = [line for beat in beats for line in beat.lines if line.last]
@@ -1386,7 +1392,7 @@ class GaldrEngine:
         return _Leg(node, cause, self._apply_entry(state, node, result), delay)
 
     def _after_turn(self, state: GameState, legs: list[_Leg], result: TurnResult,
-                    effects: list[str], begun_by: list[str] | None) -> None:
+                    effects: list[str], begun_by: list[str] | None, dead: list[bool]) -> None:
         """Run the ``after_turn`` hook and the triggers of the scene the turn ended in.
 
         Neither runs while an encounter is played: to the scenes, the whole
@@ -1415,6 +1421,8 @@ class GaldrEngine:
                 triggers' are added.
             begun_by: The triggers that had fired when one of them began the
                 encounter the turn started in; None when none did.
+            dead: Whether anybody is dead in an encounter a trigger began is
+                added.
         """
         assert self.rules is not None and self.package is not None
         if state.mode is not None:
@@ -1423,6 +1431,7 @@ class GaldrEngine:
 
         def take(output: TurnOutput) -> None:
             changes, lines, closing = self._take_output(output, state.current_node_id, result)
+            dead.extend([] if output.dead is None else [output.dead])
             legs[-1].lines += lines
             legs[-1].facts += output.facts
             legs[-1].closing += closing
@@ -1791,6 +1800,8 @@ class GaldrEngine:
         """
         spec = self._guard_spec(node, messages, unresolved)
         spec.action_labels += labels or []
+        if result.resolution is not None:
+            spec.ruled_out = result.resolution.ruled_out
         guard = ReplyGuard(self.lang, spec)
 
         def stopped(kind: GuardKind, sentence: str) -> None:
@@ -2268,6 +2279,7 @@ class GaldrEngine:
         closing: list[WrittenLine] = []
         kept: list[str] = []
         facts: list[str] = []
+        dead: list[bool] = []
 
         if matched_action and self.rules is not None:
             asked, addressee = self._ask_first(state, node, event, matched_action, addressee)
@@ -2294,6 +2306,7 @@ class GaldrEngine:
             changes, action_lines, closing = self._take_output(resolved.output, node.id, result)
             state_changes.extend(changes)
             kept, facts = resolved.output.kept, resolved.output.facts
+            dead += [] if resolved.output.dead is None else [resolved.output.dead]
         elif matched_action:
             consequences = matched_action.consequences
             next_node_id = matched_action.target_node or state.current_node_id
@@ -2353,7 +2366,7 @@ class GaldrEngine:
             legs.append(self._enter(state, new_node, cause, result))
             legs += self._follow_auto(state, new_node, result)
         if self.rules is not None:
-            self._after_turn(state, legs, result, effects, begun_by)
+            self._after_turn(state, legs, result, effects, begun_by, dead)
         if state.mode is not None or result.left:  # asked and offered in the scene, not here
             self._pending.pop(state.session_id, None)
             self._menu_shown.pop(state.session_id, None)
@@ -2378,7 +2391,24 @@ class GaldrEngine:
             if self.rules is not None and addressee is not None else "",
             addressee_id=addressee or "",
             walk_to=walk_to,
+            ruled_out=self._ruled_out(
+                [*action_lines, *closing, *(line for leg in legs
+                                            for line in (*leg.lines, *leg.closing))], dead),
         ), legs
+
+    def _ruled_out(self, lines: list[WrittenLine], dead: list[bool]) -> list[str]:
+        """What the narrator would contradict the announcer with (``guards.contradiction``).
+
+        Args:
+            lines: Everything the turn's rules said.
+            dead: Whether anybody was dead, after each part of the turn that
+                was played in an encounter.
+        """
+        if self.package is None or self.package.compiled.game.announcer is None:
+            return []
+        said = {line.announced for line in lines}
+        missed = bool(said & _FAILED) and not said & _SUCCEEDED
+        return [*(["hit"] if missed else []), *(["death"] if dead and not any(dead) else [])]
 
     def _compose(
         self,

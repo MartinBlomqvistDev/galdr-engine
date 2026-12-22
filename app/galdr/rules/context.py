@@ -170,6 +170,8 @@ class TurnOutput:
         left: The encounter that ended and the exit it left by, or None.
         leaving: The exit an ``exit`` effect names, which the encounter ends
             by once the effects beside it have run; or None.
+        dead: Whether anybody in the encounter is beyond healing when its
+            turn is over; None outside an encounter.
         stood: How each player character was as the encounter ended: the hit
             points, and the conditions that last.
         rounds: The rounds that began, each with its encounter.
@@ -192,6 +194,7 @@ class TurnOutput:
     start: str | None = None
     left: tuple[str, str] | None = None
     leaving: str | None = None
+    dead: bool | None = None
     stood: dict[str, tuple[int, tuple[str, ...]]] = field(default_factory=dict)
     rounds: list[tuple[str, int]] = field(default_factory=list)
     rolls: list[Rolled] = field(default_factory=list)
