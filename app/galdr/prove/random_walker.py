@@ -333,6 +333,8 @@ class _Session:
         from_node = state.current_node_id
         try:
             result = await engine.process_turn(state.session_id, event)
+            if state.mode is not None:  # what the one waited for now can do
+                engine.menu(engine.position(state), state.mode.seat, "")
         except Exception as exc:  # noqa: BLE001  what stops it here stops it at the table
             self._fail("turn_fails", from_node, f"{type(exc).__name__}: {exc}")
             # The record has the walk and the addressee, or a replay goes another way.

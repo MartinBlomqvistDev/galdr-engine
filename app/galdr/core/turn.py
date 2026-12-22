@@ -258,8 +258,10 @@ class TurnResolution(BaseModel):
             the engine's ``intent_min_confidence``, which the turn did not
             take; empty otherwise.
         dice: The skill check, when the action rolled one.
-        facts: What the rules decided in an encounter this turn, in words and
-            without numbers, for the narrator; in order.
+        facts: What the rules decided in an encounter by the action, in words
+            and without numbers, for the narrator; in order.
+        trigger_facts: What they decided as a trigger began an encounter
+            after the action, in the same words.
         from_node: The node the turn started in.
         node_id: The node the action, a walk or a trigger led to (before any
             ``auto_next``).
@@ -267,6 +269,7 @@ class TurnResolution(BaseModel):
         blocked: The node the action would have led to when its entry
             conditions refused the player; empty otherwise.
         lines: The written lines the action's effects said, in order.
+        closing: The written lines of the exit an encounter ended by.
         kept: The flags a game package's ``keep_line`` wrote the player's
             line into.
         addressee: The name of the cast member the player's line talked
@@ -284,11 +287,13 @@ class TurnResolution(BaseModel):
     declined: str = ""
     dice: CheckResult | None = None
     facts: list[str] = Field(default_factory=list)
+    trigger_facts: list[str] = Field(default_factory=list)
     from_node: str
     node_id: str
     effects: list[str] = Field(default_factory=list)
     blocked: str = ""
     lines: list[WrittenLine] = Field(default_factory=list)
+    closing: list[WrittenLine] = Field(default_factory=list)
     kept: list[str] = Field(default_factory=list)
     addressee: str = ""
     addressee_id: str = ""

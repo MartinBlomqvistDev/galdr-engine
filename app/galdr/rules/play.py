@@ -270,15 +270,22 @@ class PackageRules:
         lang, items = self.book.lang, self.book.items
         words = lang.action(choice.name) if not choice.item else next(
             one for one in items[choice.item].actions if one.id == choice.name)
-        slots = {
-            name: items[held].name if choice.frame.kind(name) == "item"
-            else ctx.field("actor", held, "name")
-            for name, held in choice.slots.items()
-        }
+        slots, others = {}, {}
+        party, cast = self.book.compiled.party, self.book.compiled.cast.members
+        for name, held in choice.slots.items():
+            if choice.frame.kind(name) == "item":
+                slots[name], others[name] = items[held].name, items[held].spoken_aliases
+            else:
+                listed = party.pcs.get(held) if party is not None else None
+                slots[name] = ctx.field("actor", held, "name")
+                others[name] = (listed or cast[held]).spoken_aliases \
+                    if listed is not None or held in cast else []
+        ways = [slots, *({**slots, name: alias} for name, said in others.items() for alias in said)]
         return NodeAction(
             id=choice.id, label=lang.fill(words.label, slots),
             description=lang.fill(words.narration, slots),
-            examples=[lang.fill(example, slots) for example in words.examples],
+            examples=list(dict.fromkeys(
+                lang.fill(example, way) for way in ways for example in words.examples)),
         )
 
     def walk(self, state: GameState, node_id: str, line: str,

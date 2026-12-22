@@ -141,7 +141,8 @@ def describe(result: TurnResult, lang: Lang) -> str:
                 ability=lang.ruleset_word(f"prompt.abilities.{dice.ability}"),
                 tier=lang.ruleset_word(f"engine_lines.play_tier_{dice.tier}"),
             ))
-        parts.extend(fact.rstrip(".") for fact in resolution.facts)
+        parts.extend(fact.rstrip(".")
+                     for fact in (*resolution.facts, *resolution.trigger_facts))
     if result.path:
         parts.append(lang.text("engine_lines.play_path", path=" > ".join(result.path)))
     parts.extend(lang.text("engine_lines.play_blocked", scene=node) for node in result.blocked)

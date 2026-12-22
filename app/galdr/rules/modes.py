@@ -21,7 +21,7 @@ and ``timeout`` (``ModeFile.exits``); the package compiler checks that.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -34,10 +34,12 @@ from galdr.pkg.expressions import (
     Param,
     RuleWalker,
     actor_fields,
+    asks_source,
+    brought,
     rule_declarations,
 )
 from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc
-from galdr.pkg.schemas import ConditionModifier, ModeFile, RuleAction, nested
+from galdr.pkg.schemas import Condition, ConditionModifier, ModeFile, RuleAction, nested
 
 if TYPE_CHECKING:
     from galdr.rules.rulesets import RuleFiles, Ruleset
@@ -80,6 +82,10 @@ class _Check:
         if actor.unarmoured is not None:
             self.known(self.files.info, ("actor", "unarmoured", "ability"), "the ability",
                        actor.unarmoured.ability, self.ruleset.abilities)
+        elif any(kind.versus == "ac" for kind in self.ruleset.checks.kinds.values()):
+            self.issue(self.files.info, ("actor",), "err.missing_field", (
+                "a check is made against an armour class, so unarmoured must give that of someone "
+                "whose file has none."))
         self.conditions()
         self.rules()
         self.actions()
@@ -114,8 +120,25 @@ class _Check:
             if circle:
                 self.issue(doc, here, "err.cycle",
                            f"the condition implies itself: {' -> '.join(circle)}.")
+            else:
+                self.comes(doc, here, name, file.conditions)
             for index, modifier in enumerate(condition.modifiers):
                 self.modifier(doc, (*here, "modifiers", index), modifier)
+
+    def comes(self, doc: SourceDoc, here: DataPath, name: str,
+              conditions: Mapping[str, Condition]) -> None:
+        """A condition does not end what it brings, and the last level's has no source to ask for."""
+        brings = brought(conditions, name)
+        for index, other in enumerate(conditions[name].ends_with):
+            if other in brings:
+                self.issue(doc, (*here, "ends_with", index), "err.invalid",
+                           f"{name} brings {other}, which would end it as it comes.")
+        levels = conditions[name].levels
+        if levels is not None and levels.at_max is not None \
+                and asks_source(conditions, levels.at_max):
+            self.issue(doc, (*here, "levels", "at_max"), "err.invalid", (
+                f"{levels.at_max} needs its source, which the last level of another condition "
+                "does not have."))
 
     def modifier(self, doc: SourceDoc, path: DataPath, modifier: ConditionModifier) -> None:
         """What a condition does to rolls names what there is, and what something reads."""
@@ -224,20 +247,24 @@ class _Check:
                        f"no state leads back to '{START}', where the order is made.")
 
     def menu(self, doc: SourceDoc, path: DataPath, name: str, *, awaited: bool) -> None:
-        """A menu someone acts from: a player always has a choice, and nobody else has one."""
+        """A menu someone acts from: a player always has a choice, and nobody else needs one.
+
+        An actor without a player takes the first action it can, so what
+        stands after one that is always there would never be taken.
+        """
         self.known(doc, path, "the menu", name, self.ruleset.menus)
-        listed = [
-            self.ruleset.actions[action] for action in self.ruleset.menus.get(name, [])
-            if action in self.ruleset.actions
-        ]
-        if awaited and listed and not any(_always(action) for action in listed):
+        listed = [action for action in self.ruleset.menus.get(name, [])
+                  if action in self.ruleset.actions]
+        always = [action for action in listed if _always(self.ruleset.actions[action])]
+        if awaited and listed and not always:
             self.issue(doc, path, "err.dead_end", (
                 f"every action in {name} has an available_when, slots, a cost or expands; a "
                 "player whose turn it is needs one that is always there."
             ))
-        if not awaited and len(listed) > 1:
-            self.issue(doc, path, "err.not_playable",
-                       f"{name} holds several actions, and nothing chooses between them yet.")
+        if not awaited and always and always[0] != listed[-1]:
+            self.issue(doc, path, "err.dead_end", (
+                f"{always[0]} is always there, so nobody takes what stands after it in {name}."
+            ))
 
     def ways(self, doc: SourceDoc, mode: ModeFile) -> None:
         """No way round runs for ever, and every state can end the turn or the encounter."""

@@ -67,6 +67,10 @@ LANG_ROOT = Path(__file__).resolve().parents[3] / "packages" / "lang"
 DEFAULT_LOCALE = "en-GB"
 
 _NONE: frozenset[str] = frozenset()
+# The keys whose slots the rules fill with names and, for these slots, whole numbers.
+_PLAIN = ("prompt.encounter.", "effects.creature_", "effects.attack_", "effects.condition_",
+          "effects.death_save_", "effects.charge_spent", "effects.unharmed")
+_NUMBERS = frozenset({"amount", "now"})
 
 
 def _slots(*names: str) -> frozenset[str]:
@@ -157,10 +161,12 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.encounter.attack_crit": _slots("name", "target", "weapon"),
     "prompt.encounter.hurt": _slots("name", "hp_band"),
     "prompt.encounter.healed": _slots("name", "hp_band"),
+    "prompt.encounter.unharmed": _slots("name"),
     "prompt.encounter.condition_gained": _slots("name", "condition"),
     "prompt.encounter.condition_lost": _slots("name", "condition"),
     "prompt.encounter.death_save_made": _slots("name"),
     "prompt.encounter.death_save_failed": _slots("name"),
+    "prompt.encounter.only": _NONE,
     "prompt.geo.arrived": _slots("distance"),
     "prompt.geo.approaching": _slots("distance"),
     # The ambient line, when a game turns on daylight or weather.
@@ -198,6 +204,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "effects.death_save_made": _slots("name", "now"),
     "effects.death_save_failed": _slots("name", "now"),
     "effects.charge_spent": _slots("item", "now"),
+    "effects.unharmed": _slots("name"),
     "effects.line_kept": _slots("key", "speaker"),
     "effects.line_kept_no_speaker": _slots("key"),
     # Errors a client shows.
@@ -341,6 +348,9 @@ def _template_issues(key: str, text: str, file: str, line: int | None) -> list[P
             suggestion=suggest(name, allowed),
         )
         for name in sorted(used - allowed)
+    ] or [
+        PackageIssue(code="err.template", file=file, line=line, message=f"{key}: {fault}.")
+        for fault in (_unsayable(text, allowed) if key.startswith(_PLAIN) else ())
     ]
 
 
@@ -713,15 +723,26 @@ def slot_issues(text: str, slots: Collection[str]) -> list[str]:
         slots: The names of the action's slots, the only ones it may say.
 
     Returns:
-        One message per hole that is no slot, or one for a stray ``{{``.
+        One message per hole that is no slot, or one for a stray ``{{`` or
+        a hole that asks more of a slot than its words.
     """
     try:
         used = template_slots(text)
     except ValueError as exc:
         return [f"'{text}': {exc}"]
     known = ", ".join(sorted(slots)) or "none"
-    return [f"'{text}' has no slot '{name}'; its slots are: {known}"
-            for name in sorted(used - set(slots))]
+    wrong = [f"'{text}' has no slot '{name}'; its slots are: {known}"
+             for name in sorted(used - set(slots))]
+    return wrong or [f"'{text}': {fault}" for fault in _unsayable(text, slots)]
+
+
+def _unsayable(text: str, slots: Collection[str]) -> list[str]:
+    """Why a text cannot be said when its slots are names and, in ``_NUMBERS``, whole numbers."""
+    try:
+        render(text, {slot: 1 if slot in _NUMBERS else "x" for slot in slots})
+    except ExprError as exc:
+        return [exc.render().rstrip(".")]
+    return []
 
 
 def ruleset_word_keys(ruleset: Ruleset) -> list[str]:

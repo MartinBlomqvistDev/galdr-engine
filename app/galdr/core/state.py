@@ -189,6 +189,8 @@ class EncounterState(BaseModel):
     turn: int = Field(default=0, ge=0)
     # By actor id, in listing order: the player characters, then the encounter's.
     combatants: dict[str, CombatantState] = Field(default_factory=dict)
+    # The sides that were taken by surprise as it began.
+    surprised: list[str] = Field(default_factory=list)
     # The triggers of the turn that began it, when a trigger did; None after an
     # action. The encounter is a part of that turn, so they do not fire again.
     fired: list[str] | None = None

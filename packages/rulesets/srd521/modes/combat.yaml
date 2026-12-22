@@ -3,7 +3,7 @@ mode: combat
 turn_order:
   key: current.initiative
   # The SRD leaves equal Initiative to the table. Here the higher Dexterity
-  # goes first, and a draw decides between those still equal.
+  # modifier goes first, and a draw decides between those still equal.
   tiebreak: ["mod(current, 'dexterity')"]
   final_tiebreak: keyed_draw
   group_identical: true

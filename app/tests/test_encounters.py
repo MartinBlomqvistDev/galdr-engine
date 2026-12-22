@@ -324,7 +324,7 @@ def test_who_asks_out_of_turn_what_there_is_to_do_hears_no_empty_menu(tmp_path):
     table.choose("anfall", seat="Ada")
     assert spoken(table.say("vad kan jag göra", seat="Bo"))[-1][1] == "Jag lyssnar."
     assert spoken(table.say("vad kan jag göra", seat="Ada"))[-1][1] == \
-        "Ni kan: Ducka och värja sig, Avstå."
+        "Ni kan: Ducka och parera, Avstå."
 
 
 def test_a_question_asked_before_an_encounter_is_not_waiting_in_it_or_after_it(tmp_path):

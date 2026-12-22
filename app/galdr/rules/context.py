@@ -66,6 +66,7 @@ from galdr.pkg.expressions import (
     MODE,
     PARAM_TYPES,
     RULE,
+    SURPRISED,
     Local,
     declarations,
     local_scope,
@@ -73,7 +74,7 @@ from galdr.pkg.expressions import (
 )
 from galdr.pkg.schemas import Check, CheckArgs, Item, Proficiencies
 from galdr.rules.actors import Creatures, target_actor
-from galdr.rules.checks import CheckResult, Roller, resolve_check
+from galdr.rules.checks import CheckError, CheckResult, Roller, resolve_check
 from galdr.rules.conditions import RollSum, has, roll_sum
 from galdr.rules.rng import DiceMode, Rng, session_rng
 from galdr.rules.rulesets import Ruleset, load_ruleset
@@ -140,6 +141,7 @@ class TurnOutput:
     Attributes:
         events: The state changes as data, in order.
         lines: The written lines to say, in order.
+        closing: Those of the exit an encounter ended by, said after what ended it is told.
         guards: A ``(kind, line)`` for each line whose player text broke a
             guard; its fallback was said instead.
         goto: The scene the last ``goto`` named, or the one an encounter's exit leads to; or None.
@@ -156,6 +158,7 @@ class TurnOutput:
 
     events: list[EffectEvent] = field(default_factory=list)
     lines: list[SpokenLine] = field(default_factory=list)
+    closing: list[SpokenLine] = field(default_factory=list)
     guards: list[tuple[str, str]] = field(default_factory=list)
     goto: str | None = None
     start: str | None = None
@@ -395,8 +398,9 @@ class LiveContext:
             return self.addressee
         if path == "mode.active":
             return self.state.mode is not None
-        if self.state.mode is not None and path in ("current", "combatants", "enemies",
-                                                    "mode.round", "encounter.max_rounds"):
+        if self.state.mode is not None and (
+                path in ("current", "combatants", "enemies", "mode.round")
+                or namespace == "encounter"):
             return self._encounter_value(self.state.mode, path)
         if path.startswith("ruleset."):
             return self.book.ruleset.option(self.book.options, path.removeprefix("ruleset."))
@@ -430,6 +434,8 @@ class LiveContext:
             return fight.round
         if path == "encounter.max_rounds":
             return self.book.encounter(fight.id).max_rounds
+        if path.startswith(SURPRISED):
+            return path.removeprefix(SURPRISED) in fight.surprised
         return tuple(ident for ident, combatant in fight.combatants.items()
                      if path == "combatants" or combatant.side != "party")
 
@@ -579,6 +585,8 @@ class LiveContext:
             if args.weapon is not None else None
         assert isinstance(by, str) and not isinstance(target, int)
         weapon = book.items[str(held)] if held is not None else None
+        if weapon is not None and weapon.kind != "weapon":
+            raise CheckError(f"{weapon.name} is no weapon")
         ability = weapon.ability if weapon is not None else args.ability
         aimed = str(target) if target is not None else None
         roller, total = self.roller(by, args.use, ability, args.skill, aimed, weapon)
@@ -625,7 +633,7 @@ class LiveContext:
         )
         return Roller(
             score=0 if ability is None else book.ruleset.score(self._scores(ident), ability),
-            proficient=proficient, level=party.level if party is not None else 1,
+            proficient=proficient, level=party.level if party is not None and block is None else 1,
             bonus=block.proficiency_bonus if block is not None else None,
             penalty=total.penalty, fails=total.fails,
         ), total

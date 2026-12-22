@@ -68,7 +68,8 @@ def _bench(ruleset: Ruleset, tests: RuleTestsFile, case: RuleCase) -> LiveContex
     book = RuleBook(_package(ruleset, tests, case, pcs, creatures), load_lang(_LOCALE), ruleset)
     party = book.compiled.party
     state = GameState(party=party_actors(party, ruleset, _BENCH) if party is not None else {})
-    state.mode = EncounterState(id=_BENCH, order=list(case.actors), combatants={
+    state.mode = EncounterState(id=_BENCH, order=list(case.actors), surprised=case.surprised,
+                                combatants={
         ident: CombatantState(side="party" if actor.is_pc else "hostile",
                               block=None if actor.is_pc else ident,
                               hp=None if actor.is_pc else actor.hp,
@@ -78,8 +79,10 @@ def _bench(ruleset: Ruleset, tests: RuleTestsFile, case: RuleCase) -> LiveContex
     for ident, actor in pcs.items():
         state.party[ident].hp = actor.hp
     for ident, actor in case.actors.items():
-        for name in actor.conditions:
-            give(ruleset, book.creatures, state, ident, HeldCondition(id=name))
+        for one in actor.conditions:
+            held = HeldCondition(id=one) if isinstance(one, str) else HeldCondition(
+                id=one.id, levels=one.levels, source=one.source or "")
+            give(ruleset, book.creatures, state, ident, held)
     return LiveContext(book=book, state=state, scene_ref=_SCENE, run=run)
 
 
@@ -111,6 +114,7 @@ def _package(ruleset: Ruleset, tests: RuleTestsFile, case: RuleCase, pcs: dict[s
             "name": ident, "side": "hostile", "hp": {"fixed": actor.hp_max},
             "initiative": {"fixed": 10}, "ac": actor.ac, "items": actor.items,
             "abilities": actor.abilities, "proficiencies": actor.proficiencies.model_dump(),
+            "proficiency_bonus": actor.proficiency_bonus,
             "immune": actor.immune, "resist": actor.resist, "vulnerable": actor.vulnerable,
         } for ident, actor in creatures.items()},
         "items": {ident: item.model_dump(by_alias=True) for ident, item in tests.items.items()},

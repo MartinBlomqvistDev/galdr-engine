@@ -171,8 +171,10 @@ class _Beat(BaseModel):
             scenario's listen line), ``reply`` (generated from the player's
             line), ``outcome`` (generated from the player's line before the
             opening of the node a roll led to), ``arrival`` (generated on
-            entering a node without text) or ``lines`` (only the written
-            lines).
+            entering a node without text), ``fight`` (generated from what
+            the rules decided as a trigger began an encounter) or ``lines``
+            (only the written lines).
+        facts: What the rules decided, for a ``fight``.
         delay_seconds: Pause before the beat.
         lines: Written lines a game package's effects said, spoken verbatim
             after the beat's own words.
@@ -183,6 +185,7 @@ class _Beat(BaseModel):
     kind: str
     delay_seconds: float = 0.0
     lines: list[WrittenLine] = []
+    facts: list[str] = []
     arrived: bool = False
 
 
@@ -207,13 +210,18 @@ class _Leg:
             ``after_turn`` hook and its triggers, in order.
         delay: The pause before it.
         passed: A trigger moved the session on from it, so only its written
-            lines are said.
+            lines are said, and what was decided there.
+        facts: What the rules decided there as a trigger began an encounter.
+        closing: The written lines of that encounter's exit, when it ended
+            at once.
     """
     node: NarrativeNode
     cause: _LegCause
     lines: list[WrittenLine] = field(default_factory=list)
     delay: float = 0.0
     passed: bool = False
+    facts: list[str] = field(default_factory=list)
+    closing: list[WrittenLine] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -666,7 +674,7 @@ class GaldrEngine:
 
     def _take_output(
         self, output: TurnOutput, node_id: str, result: TurnResult
-    ) -> tuple[list[str], list[WrittenLine]]:
+    ) -> tuple[list[str], list[WrittenLine], list[WrittenLine]]:
         """What a package's effects left: the changes in words and the lines to say.
 
         A guard event is added to the result for each written line whose
@@ -680,9 +688,11 @@ class GaldrEngine:
             result: The turn result.
 
         Returns:
-            The changes in words, in order, and the written lines.
+            The changes in words, in order, the written lines, and those of
+            the exit an encounter ended by.
         """
         assert self.package is not None
+        voice = self.package.voice
         for kind, sentence in output.guards:
             result.guard_events.append(
                 GuardEvent(kind=kind, node_id=node_id, sentence=sentence, player_text=True)
@@ -693,12 +703,12 @@ class GaldrEngine:
                          for roll in output.rolls]
         if output.left is not None:
             result.left.append(output.left)
-        lines = [
-            WrittenLine(node_id=node_id, voice=self.package.voice(node_id, line.cast),
+        lines, closing = ([
+            WrittenLine(node_id=node_id, voice=voice(node_id, line.cast),
                         text=line.text, history=line.history, player_text=line.player_text)
-            for line in output.lines
-        ]
-        return [self._describe(event) for event in output.events], lines
+            for line in said
+        ] for said in (output.lines, output.closing))
+        return [self._describe(event) for event in output.events], lines, closing
 
     @property
     def listen_line(self) -> str:
@@ -1173,7 +1183,8 @@ class GaldrEngine:
     ) -> list[_Beat]:
         """Plan the narration of a player turn (decision 17).
 
-        - What the action's written lines said comes first.
+        - What the action's written lines said comes first. The lines of the
+          exit an encounter ended by come after what ended it is told.
         - A turn that enters no node gets a generated reply when an action
           matched, also in a node with opening text. Input that matched
           nothing follows the node's ``unmatched_input``: a generated reply,
@@ -1188,6 +1199,8 @@ class GaldrEngine:
           after it an arrival.
         - What a hook or a trigger said in the node the turn started in comes
           before the nodes it entered after that.
+        - When a trigger began an encounter, what the rules decided before a
+          player was waited for is told after the rest of the node it began in.
 
         Args:
             state: The session state after the turn.
@@ -1200,25 +1213,40 @@ class GaldrEngine:
         here, entered = legs[0], legs[1:]
         beats = [_Beat(node=here.node, kind="lines", lines=resolution.lines)] \
             if resolution.lines else []
+        closing = [_Beat(node=here.node, kind="lines", lines=resolution.closing)] \
+            if resolution.closing else []
         said_here = [_Beat(node=here.node, kind="lines", lines=here.lines)] if here.lines else []
+        said_here += self._fight_beats(here)
         if not entered:
             answer = "" if resolution.action is not None else self._unmatched_input(here.node)
             if answer != "silence":
                 kind = "listen" if answer == "listen" else "reply"
                 beats.append(_Beat(node=here.node, kind=kind))
-            return beats + said_here
+            return beats + closing + said_here
         first = next(leg for leg in entered if not leg.passed)
-        if ((resolution.dice is not None or resolution.facts) and self._opens(state, first.node)
+        opens = self._opens(state, first.node)
+        if ((resolution.dice is not None or resolution.facts) and opens
                 and self._narrate_outcome_on_entry(first.node)):
             beats.append(_Beat(node=first.node, kind="outcome"))
+        if opens:
+            beats += closing
         beats += said_here
         for leg in entered:
             beat = self._leg_beat(state, leg)
             if leg is first and resolution.action is not None and beat.kind == "arrival":
                 beat = beat.model_copy(update={
-                    "kind": "reply", "arrived": leg.cause == _LegCause.TRIGGER})
-            beats.append(beat)
+                    "kind": "reply", "arrived": leg.cause == _LegCause.TRIGGER,
+                    "lines": [*resolution.closing, *beat.lines]})
+            beats += [beat, *self._fight_beats(leg)]
         return beats
+
+    @staticmethod
+    def _fight_beats(leg: _Leg) -> list[_Beat]:
+        """What was decided in a node as a trigger began an encounter, and the exit's lines."""
+        if not leg.facts and not leg.closing:
+            return []
+        kind = "fight" if leg.facts else "lines"
+        return [_Beat(node=leg.node, kind=kind, facts=leg.facts, lines=leg.closing)]
 
     def _opens(self, state: GameState, node: NarrativeNode) -> bool:
         """Whether a node just entered reads its written opening."""
@@ -1261,16 +1289,18 @@ class GaldrEngine:
 
         Returns:
             The player's text, or for a ``choose`` without text the chosen
-            action's label (its id when there is no such action).
+            action's label. An id that is no action stands as it is in a
+            scene; in an encounter, where it was written by the engine and
+            may name what is no longer on the menu, it gives no words.
         """
         if event.text or event.kind == InputKind.SAY:
             return event.text
         known = node.actions if state.mode is None \
-            else self.available_actions(state, node, event.seat)
+            else self.available_actions(state, node, state.mode.seat)
         for action in known:
             if action.id == event.action_id:
                 return action.label
-        return event.action_id
+        return event.action_id if state.mode is None else ""
 
     def _apply_entry(
         self, state: GameState, node: NarrativeNode, result: TurnResult
@@ -1297,7 +1327,7 @@ class GaldrEngine:
                 result.effects.append(self._describe(c.apply(state)))
         else:
             output = self.rules.enter(state, node.id, result.event.seat)
-            changes, lines = self._take_output(output, node.id, result)
+            changes, lines, _ = self._take_output(output, node.id, result)
             result.effects.extend(changes)
         state.visit_location(node.id, node.title)
         state.world.locations[node.id].entries += 1
@@ -1311,7 +1341,7 @@ class GaldrEngine:
         return _Leg(node, cause, self._apply_entry(state, node, result), delay)
 
     def _after_turn(self, state: GameState, legs: list[_Leg], result: TurnResult,
-                    effects: list[str], facts: list[str], begun_by: list[str] | None) -> None:
+                    effects: list[str], begun_by: list[str] | None) -> None:
         """Run the ``after_turn`` hook and the triggers of the scene the turn ended in.
 
         Neither runs while an encounter is played: to the scenes, the whole
@@ -1332,13 +1362,12 @@ class GaldrEngine:
         Args:
             state: The session, standing where the turn's action left it.
             legs: Where the turn went so far; the nodes the triggers enter are
-                added, and each line goes to the node it was said in.
+                added, and each line goes to the node it was said in, as does
+                what the rules decided when a trigger began an encounter.
             result: The turn result; effects, entered nodes and blocked
                 targets are added.
             effects: The turn's effect descriptions; the hook's and the
                 triggers' are added.
-            facts: What the turn's encounter decided, for the narrator; that
-                of an encounter a trigger began is added.
             begun_by: The triggers that had fired when one of them began the
                 encounter the turn started in; None when none did.
         """
@@ -1348,9 +1377,10 @@ class GaldrEngine:
         seat = result.event.seat
 
         def take(output: TurnOutput) -> None:
-            changes, lines = self._take_output(output, state.current_node_id, result)
+            changes, lines, closing = self._take_output(output, state.current_node_id, result)
             legs[-1].lines += lines
-            facts.extend(output.facts)
+            legs[-1].facts += output.facts
+            legs[-1].closing += closing
             effects.extend(c for c in changes if c)
             result.effects.extend(c for c in changes if c)
 
@@ -2179,6 +2209,7 @@ class GaldrEngine:
 
         blocked = ""
         action_lines: list[WrittenLine] = []
+        closing: list[WrittenLine] = []
         kept: list[str] = []
         facts: list[str] = []
 
@@ -2202,9 +2233,9 @@ class GaldrEngine:
                     "Transition blocked: action %s in %s cannot enter %s",
                     matched_action.id, node.id, blocked,
                 )
-            changes, action_lines = self._take_output(resolved.output, node.id, result)
+            changes, action_lines, closing = self._take_output(resolved.output, node.id, result)
             state_changes.extend(changes)
-            kept, facts = resolved.output.kept, list(resolved.output.facts)
+            kept, facts = resolved.output.kept, resolved.output.facts
         elif matched_action:
             consequences = matched_action.consequences
             next_node_id = matched_action.target_node or state.current_node_id
@@ -2264,7 +2295,7 @@ class GaldrEngine:
             legs.append(self._enter(state, new_node, cause, result))
             legs += self._follow_auto(state, new_node, result)
         if self.rules is not None:
-            self._after_turn(state, legs, result, effects, facts, begun_by)
+            self._after_turn(state, legs, result, effects, begun_by)
         if state.mode is not None or result.left:  # asked and offered in the scene, not here
             self._pending.pop(state.session_id, None)
             self._menu_shown.pop(state.session_id, None)
@@ -2277,11 +2308,13 @@ class GaldrEngine:
             declined=declined,
             dice=dice_result,
             facts=facts,
+            trigger_facts=[fact for leg in legs for fact in leg.facts],
             from_node=node.id,
             node_id=[leg for leg in legs if leg.cause != _LegCause.ROUTE][-1].node.id,
             effects=effects,
             blocked=blocked,
             lines=action_lines,
+            closing=closing,
             kept=kept,
             addressee=self.rules.addressees(node.id)[addressee][0]
             if self.rules is not None and addressee is not None else "",
@@ -2310,7 +2343,7 @@ class GaldrEngine:
 
         Args:
             state: The session state.
-            beat: A ``reply``, ``outcome`` or ``arrival`` beat.
+            beat: A ``reply``, ``outcome``, ``arrival`` or ``fight`` beat.
             player_line: The player's line.
             player_index: Where the player's line sits in the dialog history.
             context: The geofence and ambient lines.
@@ -2361,7 +2394,7 @@ class GaldrEngine:
 
         Args:
             state: The session state.
-            beat: A ``reply``, ``outcome`` or ``arrival`` beat.
+            beat: A ``reply``, ``outcome``, ``arrival`` or ``fight`` beat.
             player_line: The player's line.
             player_index: Where the player's line sits in the dialog history.
             context: The geofence and ambient lines.
@@ -2396,7 +2429,7 @@ class GaldrEngine:
                 ]
         turn = outcome_turn_slots(
             self.lang, beat.kind, actor, player_line, resolution, context, state_lines, party_lines,
-            arriving=self._arriving(state, seat) if beat.arrived else "",
+            arriving=self._arriving(state, seat) if beat.arrived else "", facts=beat.facts,
         )
         return compose(
             self.lang, self._game_direction(), self._scene_direction(beat.node), turn, history

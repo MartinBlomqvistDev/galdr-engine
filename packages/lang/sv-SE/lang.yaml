@@ -137,10 +137,12 @@ prompt:
     attack_crit: "{{ slot.name }} får in en fullträff på {{ slot.target }} med {{ slot.weapon }}."
     hurt: "{{ slot.name }} är nu {{ slot.hp_band }}."
     healed: "{{ slot.name }} mår bättre och är nu {{ slot.hp_band }}."
+    unharmed: "{{ slot.name }} tar ingen skada."
     condition_gained: "{{ slot.name }} är nu {{ slot.condition }}."
     condition_lost: "{{ slot.name }} är inte längre {{ slot.condition }}."
     death_save_made: "{{ slot.name }} kämpar för sitt liv och håller sig kvar."
     death_save_failed: "{{ slot.name }} kämpar för sitt liv och blir sämre."
+    only: "Berätta bara detta, i en eller två korta meningar."
   tiers:
     spectacular: "Lysande framgång. Beskriv ett enastående resultat, bättre än någon vågat hoppas."
     solid: "Framgång. Beskriv ett kunnigt och säkert resultat."
@@ -201,7 +203,7 @@ actions:
     examples: [jag använder en pryl]
     narration: "Rollpersonen använder något den har med sig."
   dodge:
-    label: "Ducka och värja sig"
+    label: "Ducka och parera"
     examples: [jag duckar, jag värjer mig, jag försvarar mig]
     narration: "Rollpersonen ägnar turen åt att undvika slag."
   pass_turn:
@@ -265,6 +267,7 @@ effects:
   death_save_made: "{{ slot.name }} klarade ett dödsslag (klarade: {{ slot.now }})"
   death_save_failed: "{{ slot.name }} misslyckades med ett dödsslag (misslyckade: {{ slot.now }})"
   charge_spent: "{{ slot.item }}: en användning mindre (kvar: {{ slot.now }})"
+  unharmed: "{{ slot.name }} tog ingen skada"
   counter_raised: "{{ slot.name }} höjdes till {{ slot.now }}"
   counter_lowered: "{{ slot.name }} sänktes till {{ slot.now }}"
   weather_changed: "Vädret ändrades till {{ slot.value }}"

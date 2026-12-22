@@ -463,7 +463,7 @@ def _slot_names(node: Node, bound: frozenset[str], found: set[str]) -> None:
         if node.name not in bound:
             raise ExprError(
                 "expr.name",
-                f"a language package template reads slot.<name>, not '{node.name}'.",
+                f"these words read slot.<name>, not '{node.name}'.",
                 node.offset,
             )
     elif isinstance(node, Call):

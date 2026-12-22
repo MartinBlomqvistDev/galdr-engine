@@ -346,26 +346,30 @@ def outcome_turn_slots(
     state_lines: Sequence[str] = (),
     party_lines: Sequence[str] = (),
     arriving: str = "",
+    facts: Sequence[str] = (),
 ) -> list[PromptSlot]:
     """The turn slots: what happened this turn, without numbers.
 
     Args:
         lang: The game's language package.
         beat: ``reply`` (an answer to the player's line), ``outcome`` (a
-            short outcome before a scene's written opening) or ``arrival``
-            (entering a scene without written text).
+            short outcome before a scene's written opening), ``arrival``
+            (entering a scene without written text) or ``fight`` (what was
+            decided as a trigger began an encounter).
         actor: Who acted.
-        player_line: The player's line; unused on arrival.
+        player_line: The player's line; unused on arrival and for a fight.
         resolution: The turn's resolution, None on a signal.
         context: The geofence and ambient lines, or an empty string.
         state_lines: The visible state in words, as ``state.yaml`` renders it.
         party_lines: Each player character and how hurt they are, in words.
         arriving: Who came to this scene after the outcome, moved on by a
             trigger; empty when no one did.
+        facts: What the rules decided, for a fight.
 
     Returns:
         The visible state and the party first, when given. Then on arrival
-        the arrival line; otherwise the player's line once with the actor's
+        the arrival line, and for a fight what was decided; otherwise the
+        player's line once with the actor's
         name and the outcome block, before an opening the note to keep it
         short, and the arrival line when a trigger moved the group here
         after it. The context lines come last.
@@ -383,6 +387,11 @@ def outcome_turn_slots(
             name="arrival", prompt_class=turn,
             text=lang.text("prompt.outcome.arrival", actor=actor),
         )]
+    elif beat == "fight":
+        slots.append(PromptSlot(name="outcome", prompt_class=turn, text="\n".join([
+            lang.text("prompt.outcome.heading"), lang.text("prompt.encounter.heading"), *facts,
+            lang.text("prompt.encounter.only"),
+        ])))
     else:
         slots += [
             PromptSlot(

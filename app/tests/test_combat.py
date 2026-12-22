@@ -7,11 +7,13 @@ they are played from what a player says to what the narrator is told.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from galdr.core import saves
 from galdr.core.engine import GaldrEngine
+from galdr.core.state import GameState, HeldCondition
 from galdr.core.turn import InputEvent, InputKind, TurnResult
 from galdr.pkg.compiler import load_package
 from galdr.pkg.expressions import MODE
@@ -22,6 +24,7 @@ from galdr.prove.playtest import run_tests
 from galdr.prove.rule_cases import check_rule_case
 from galdr.prove.table import open_table
 from galdr.regi.guards import GuardKind
+from galdr.rules.checks import CheckError
 from galdr.rules.conditions import effective
 from galdr.rules.context import Frame
 from galdr.rules.effects import EffectError
@@ -205,7 +208,7 @@ def test_the_narrator_is_told_what_happened_without_a_number(tmp_path):
     told = _told(table)
     assert "Rollpersonen anfaller vakten med värjan." in told
     assert "Ada träffar vakten med värjan.\nVakten är nu svårt skadad." in told
-    assert "ingen tärning" not in told.lower()
+    assert table.engine.lang.text("prompt.outcome.no_roll") not in told
     assert not any(char.isdigit() for char in told)
 
 
@@ -291,6 +294,114 @@ def test_a_natural_20_wakes_the_character_to_its_own_turn(tmp_path):
     assert table.state.mode.seat == "bo" and _menu(table) == ["dodge", "pass_turn"]
 
 
+# Both stat blocks hit with + 3 and do 1d8 + 1.
+ARMED = """\
+schema: galdr/statblocks@2
+vakt:
+  name: vakten
+  hp: {fixed: 7}
+  ac: 13
+  initiative: {fixed: 5}
+  abilities: {dexterity: 12}
+  proficiencies: {weapons: [martial]}
+  items: [varja]
+"""
+FRIEND = """\
+hund:
+  name: hunden
+  side: party
+  hp: {fixed: 7}
+  initiative: {fixed: 4}
+  abilities: {dexterity: 12}
+  proficiencies: {weapons: [martial]}
+  items: [varja]
+"""
+
+
+def _rolled(result: TurnResult) -> list[tuple[str, list[int]]]:
+    return [(roll.name, list(roll.faces)) for roll in result.rolls]
+
+
+def _pass(table: Table) -> TurnResult:
+    """The player who is waited for passes."""
+    return table.choose("pass_turn", seat=table.state.mode.seat)
+
+
+def test_an_opponent_with_a_weapon_attacks_whom_a_draw_says(tmp_path):
+    table = _fight(tmp_path, [2, 12, 4, 1, 3], blocks=ARMED)
+    assert not _pass(table).rolls
+    first = _pass(table)
+    assert _rolled(first) == [("choice", [2]), ("hit", [12]), ("harm", [4])]
+    assert _field(table, "bo", "hp") == 5 and _field(table, "ada", "hp") == 10
+    assert "Vakten träffar Bo med värjan.\nBo är nu skadad." in _told(table)
+    _pass(table)
+    assert _rolled(_pass(table)) == [("choice", [1]), ("hit", [3])]
+    assert "Vakten anfaller Ada med värjan och missar." in _told(table)
+
+
+def test_an_opponent_leaves_whoever_is_down_alone(tmp_path):
+    # Ada goes down to a critical hit. With only Bo standing there is nothing to draw.
+    table = _fight(tmp_path, [1, 20, 8, 8, 10, 2, 10], blocks=ARMED)
+    _pass(table)
+    assert _rolled(_pass(table)) == [
+        ("choice", [1]), ("hit", [20]), ("harm", [8, 8]), ("save", [10])]
+    assert table.state.mode.seat == "bo"
+    assert _rolled(_pass(table)) == [("hit", [2]), ("save", [10])]
+
+
+def test_the_last_player_character_down_is_a_defeat(tmp_path):
+    table = _fight(tmp_path, [1, 20, 8, 8, 10, 20, 8, 8], blocks=ARMED)
+    _pass(table)
+    _pass(table)
+    result = _pass(table)
+    assert result.left == [("strid", "defeat")] and table.state.mode is None
+    assert table.state.current_node_id == "start"
+    assert [pc.hp for pc in table.state.party.values()] == [0, 0]
+
+
+def test_a_friend_of_the_party_attacks_the_other_side_alone(tmp_path):
+    table = _fight(tmp_path, [1, 2, 12, 6], blocks=ARMED + FRIEND, encounter=STRID.replace(
+        "  - {ref: vakt}\n", "  - {ref: hund}\n  - {ref: vakt}\n"))
+    _pass(table)
+    result = _pass(table)
+    # The guard draws among Ada, Bo and the dog; the dog has only the guard.
+    assert _rolled(result) == [("choice", [1]), ("hit", [2]), ("hit", [12]), ("harm", [6])]
+    assert result.left == [("strid", "victory")]
+
+
+def _surprise(side: str, when: str) -> str:
+    return STRID.replace("max_rounds: 4\n", f"max_rounds: 4\nsurprised: {{{side}: {when}}}\n")
+
+
+def test_a_surprised_player_character_rolls_twice_for_initiative_and_takes_the_lower(tmp_path):
+    table = Table(_path(tmp_path, encounter=_surprise("party", "not flag.slut")))
+    _force(table.engine, [18, 2, 9, 15])
+    result = table.choose("anfall", seat="Ada")
+    assert _rolled(result) == [("ini", [18]), ("second", [2]), ("ini", [9]), ("second", [15])]
+    fight = table.state.mode
+    assert fight.surprised == ["party"] and fight.order == ["bo", "vakt", "ada"]
+    assert {ident: one.initiative for ident, one in fight.combatants.items()} == {
+        "ada": 4, "bo": 9, "vakt": 5}
+
+
+def test_a_surprised_side_has_a_lower_fixed_score_and_the_other_does_not(tmp_path):
+    for side, dog, guard in (("hostile", 4, 0), ("party", -1, 5)):
+        table = Table(_path(tmp_path / side, blocks=ARMED + FRIEND, encounter=_surprise(
+            side, "not flag.slut").replace("  - {ref: vakt}\n", "  - {ref: hund}\n  - {ref: vakt}\n")))
+        _force(table.engine, [18, 10, 18, 10])
+        table.choose("anfall", seat="Ada")
+        fight = table.state.mode
+        assert (fight.combatants["hund"].initiative, fight.combatants["vakt"].initiative) == (
+            dog, guard), side
+
+
+def test_nobody_is_surprised_when_the_condition_does_not_hold(tmp_path):
+    table = Table(_path(tmp_path, encounter=_surprise("party", "flag.slut")))
+    _force(table.engine, list(FACES))
+    assert _rolled(table.choose("anfall", seat="Ada")) == [("ini", [18]), ("ini", [10])]
+    assert table.state.mode.surprised == []
+
+
 def test_hit_points_given_back_wake_someone_and_the_charge_is_gone(tmp_path):
     table = _fight(tmp_path, [10, 3, 2])
     table.choose("flaska/kasta/bo", seat="Ada")
@@ -346,6 +457,63 @@ def test_a_character_who_comes_in_without_hit_points_lies_there(tmp_path):
     assert _has(table, "bo") == {"unconscious", "incapacitated", "prone", "stable"}
     assert not table.choose("pass_turn", seat="Ada").rolls
     assert table.state.mode.seat == "ada"
+
+
+def test_whoever_wakes_is_not_said_to_be_in_danger_again(tmp_path):
+    table = Table(_path(tmp_path))
+    table.choose("slag", seat="Ada")
+    _force(table.engine, [*FACES, 3])
+    table.choose("anfall", seat="Ada")
+    assert "stable" in _has(table, "bo")
+    result = table.choose("flaska/drick/bo", seat="Ada")
+    assert result.effects[1:] == ["Bo är inte längre medvetslös", "Bo fick 4 HP (nu: 4)"]
+    assert "Bo är inte längre medvetslös.\nBo mår bättre och är nu svårt skadad." in _told(table)
+
+
+VERA = CAST + "vera: {name: Vera, voice: narrator, statblock: vakt}\n"
+
+
+def test_a_cast_member_who_gave_up_has_done_so_in_the_next_encounter_too(tmp_path):
+    table = _fight(tmp_path, [15, 8], options="npc_death_at_zero: yields", cast=VERA,
+                   encounter=STRID.replace("{ref: vakt}", "{ref: vera}"))
+    table.choose("attack/varja/vera", seat="Ada")
+    assert table.state.mode is None and table.state.cast_hp == {"vera": 0}
+    _force(table.engine, list(FACES))
+    result = table.choose("igen", seat="Ada")
+    assert result.effects[:1] == ["Vera är nu besegrad och ger upp"]
+    assert "unconscious" not in " ".join(result.effects)
+
+
+def test_a_cast_member_who_dies_in_a_fight_stays_dead(tmp_path):
+    heal = "  - {id: vard, label: Vårda Vera, do: [{heal: {amount: 5, target: vera}}]}\n"
+    table = _fight(tmp_path, [15, 8], cast=VERA, efter=EFTER + heal,
+                   encounter=STRID.replace("{ref: vakt}", "{ref: vera}"))
+    result = table.choose("attack/varja/vera", seat="Ada")
+    assert "Vera är nu död" in result.effects and table.state.mode is None
+    assert table.state.cast_hp == {"vera": 0} and table.state.cast_conditions == {"vera": ["dead"]}
+    assert not table.choose("vard", seat="Ada").effects and table.state.cast_hp == {"vera": 0}
+
+
+def test_whoever_is_stunned_loses_the_turn_with_hit_points_left(tmp_path):
+    table = _fight(tmp_path, [])
+    table.state.mode.combatants["bo"].conditions.append(HeldCondition(id="stunned"))
+    _pass(table)
+    assert (table.state.mode.seat, table.state.mode.round) == ("ada", 2)
+
+
+def test_a_flask_begins_with_the_charges_it_starts_with(tmp_path):
+    table = _fight(tmp_path, [3], items=ITEMS.replace("{max: 2}", "{max: 2, start: 1}"))
+    table.choose("flaska/drick/ada", seat="Ada")
+    assert table.state.party["ada"].charges == {"flaska": 0}
+
+
+def test_a_creatures_proficiency_does_not_grow_with_the_party(tmp_path):
+    # 8 + 1 for Dexterity + 2 for proficiency is 11 against Ada's 12. The party has + 4.
+    table = _fight(tmp_path, [1, 8], blocks=ARMED,
+                   party=PARTY.replace("creation:", "level: 9\ncreation:"))
+    _pass(table)
+    assert _rolled(_pass(table)) == [("choice", [1]), ("hit", [8])]
+    assert _field(table, "ada", "ac") == 12 and _field(table, "ada", "hp") == 10
 
 
 def test_whoever_dodges_does_so_until_its_next_turn_begins(tmp_path):
@@ -440,6 +608,25 @@ def test_an_encounter_with_attacks_is_replayed_from_its_journal(tmp_path):
     ({"start": START.replace("use: ability_check, ability: strength, skill: athletics, dc: 12",
                              "use: attack_roll, ability: strength, dc: 12")},
      "scenes/kvall1/start.yaml", "the ruleset's rules roll attack_roll in an encounter"),
+    ({"encounter": _surprise("party", "flag.slutt")}, "encounters/strid.yaml", "flag.slut"),
+    ({"encounter": _surprise("hostile", "scene.player_turns")}, "encounters/strid.yaml",
+     "true or false"),
+    ({"encounter": _surprise("hostile", "mode.round > 1")}, "encounters/strid.yaml",
+     "mode.round"),
+    ({"encounter": _surprise("vakt", "flag.slut")}, "encounters/strid.yaml", "vakt"),
+    ({"blocks": BLOCKS.replace("ac: 13", "ac: 13, items: [spjut]")}, "content/statblocks.yaml",
+     "the item 'spjut' does not exist"),
+    ({"blocks": BLOCKS.replace("ac: 13", "ac: 13, proficiencies: {weapons: [exotic]}")},
+     "content/statblocks.yaml", "the weapon category 'exotic' does not exist"),
+    ({"items": ITEMS.replace("category: martial, ability: dexterity",
+                             "category: martial, ability: styrka")}, "content/items.yaml",
+     "the ability 'styrka' does not exist"),
+    ({"items": ITEMS.replace("ger {{ slot.vem }} en klunk ur flaskan.\"", "ger {{ slot.nagon }} en klunk.\"")},
+     "content/items.yaml", "nagon"),
+    ({"items": ITEMS.replace("Ge {{ slot.vem }} en", "Ge {{ slot.vem.name }} en")},
+     "content/items.yaml", "text has no fields"),
+    ({"items": ITEMS.replace("cost: {action: 1, charges: 1}", "cost: {action: 1, charges: 3}")},
+     "content/items.yaml", "the action costs 3 of charges, and there is never more than 2."),
     ({"options": "death_saves: 1"}, "game.yaml", "the option death_saves is one of true, false"),
     ({"options": "npc_death_at_zero: flyr"}, "game.yaml",
      "the option npc_death_at_zero is one of dies, unconscious, yields, not flyr."),
@@ -457,6 +644,56 @@ def test_two_in_an_encounter_with_one_name_are_warned_of(tmp_path):
     package = load_package(_path(tmp_path, encounter=encounter)).package
     [warned] = [line for line in lint(package) if "vakt_2" in line]
     assert warned.startswith("encounter strid: vakt and vakt_2 are both called 'vakten'")
+
+
+def test_a_device_whose_label_does_not_say_what_it_is_aimed_at_is_warned_of(tmp_path):
+    package = load_package(_path(tmp_path, items=ITEMS.replace(
+        '"Ge {{ slot.vem }} en klunk"', "Ge en klunk"))).package
+    [warned] = [line for line in lint(package) if "flaska" in line]
+    assert warned.startswith("item flaska, action drick: its label does not say {{ slot.vem }}")
+
+
+def test_the_check_of_an_exit_is_made_in_the_scene_and_not_in_the_fight(tmp_path):
+    # Ada won with a poisoned wound: the check after the fight has one die, not two.
+    encounter = STRID.replace("{set: {flag.slut: true}}", "{check: {use: ability_check, "
+                              "ability: strength, dc: 12, outcomes: {pass: [], fail: []}}}")
+    table = _fight(tmp_path, [15, 3, 8, 12], encounter=encounter)
+    table.state.mode.combatants["ada"].conditions.append(HeldCondition(id="poisoned"))
+    result = table.choose("attack/varja/vakt", seat="Ada")
+    assert result.left == [] and table.state.mode is not None  # 3 is the lower, and misses
+    _pass(table)
+    _force(table.engine, [15, 16, 8, 12])  # a second die for the check would stop the turn
+    assert table.choose("attack/varja/vakt", seat="Ada").left == [("strid", "victory")]
+
+
+@pytest.mark.parametrize(("value", "now"), [("vem.hp + 50", 10), ("vem.hp - 50", 0), ("3", 3)])
+def test_a_device_cannot_set_hit_points_outside_what_there_are(tmp_path, value, now):
+    items = ITEMS.replace("call: {rule: restore_hp, with: {target: vem, amount: klunk.total}}",
+                          f"set: {{vem.hp: {value}, vem.death_s: 0 - 1}}")
+    table = _fight(tmp_path, [3, 5], items=items)  # at 0, Bo fails a death save with the 5
+    table.choose("flaska/drick/bo", seat="Ada")
+    assert table.state.party["bo"].hp == now
+    assert table.state.mode.combatants["bo"].death_s == 0
+
+
+def test_a_device_is_no_weapon(tmp_path):
+    items = ITEMS.replace("call: {rule: restore_hp, with: {target: vem, amount: klunk.total}}",
+                          "call: {rule: attack, with: {attacker: current, target: vem, "
+                          "weapon: \"'flaska'\", nonlethal: false}}")
+    table = _fight(tmp_path, [3, 10], items=items)
+    with pytest.raises(CheckError, match="flaskan is no weapon"):
+        table.choose("flaska/drick/bo", seat="Ada")
+
+
+def test_the_other_names_of_a_weapon_and_a_target_are_understood(tmp_path):
+    table = _fight(tmp_path, [2, 2], cast=VERA.replace("Vera,", "Vera, spoken_aliases: [grindvakten],"),
+                   items=ITEMS.replace("{name: värjan,", "{name: värjan, spoken_aliases: [svärdet],"),
+                   encounter=STRID.replace("{ref: vakt}", "{ref: vera}"))
+    said = table.say("jag anfaller Vera med svärdet", seat="Ada")
+    assert said.resolution.action.id == "attack/varja/vera"
+    _pass(table)
+    said = table.say("jag anfaller grindvakten med bågen", seat="Ada")
+    assert said.resolution.action.id == "attack/bage/vera"
 
 
 def test_a_playthrough_names_a_choice_with_what_it_is_aimed_at(tmp_path):
@@ -496,6 +733,115 @@ gift:
     result = table.choose("attack/varja/vakt", seat="Ada")
     assert result.rolls[0].faces == [15, 2] and "Ada är inte längre förgiftad" in result.effects
     assert _has(table, "ada") == set()
+
+
+CLOSING = STRID.replace("{set: {flag.slut: true}}",
+                        '{line: {cast: narrator, text: "Så var det slut."}}')
+
+
+@pytest.mark.parametrize(("efter", "said"), [
+    # The next scene has its own opening: the blow, the exit's line, the opening.
+    (EFTER + "opening: [{narrator: Regnet har upphört.}]\n",
+     ["Ada hugger till.", "Så var det slut.", "Regnet har upphört."]),
+    (EFTER, ["Ada hugger till.", "Så var det slut."]),
+])
+def test_an_exits_written_line_comes_after_what_ended_the_encounter(tmp_path, efter, said):
+    table = _fight(tmp_path, [15, 8], encounter=CLOSING, efter=efter)
+    table.ai.mock_reply("Ada hugger till.")
+    result = table.choose("attack/varja/vakt", seat="Ada")
+    assert result.left == [("strid", "victory")]
+    assert [segment.text for segment in result.segments] == said
+
+
+AMBUSH = EFTER + """\
+opening: [{narrator: Ladan står öppen och tom.}]
+triggers:
+  - {id: bakhall, once: true, when: 'true', do: [{start: {encounter: strid}}]}
+"""
+
+
+def test_what_opponents_do_as_a_trigger_begins_a_fight_is_told_after_the_opening(tmp_path):
+    start = START + "  - {id: ga, label: Gå dit, do: [{goto: kvall1/efter}]}\n"
+    table = Table(_path(tmp_path, efter=AMBUSH, start=start,
+                        blocks=ARMED.replace("fixed: 5", "fixed: 25")))
+    _force(table.engine, [*FACES, 1, 12, 4])
+    table.ai.mock_reply("Vakten kommer ur mörkret.")
+    result = table.choose("ga", seat="Ada")
+    assert [segment.text for segment in result.segments] == [
+        "Ladan står öppen och tom.", "Vakten kommer ur mörkret."]
+    facts = ["Vakten träffar Ada med värjan.", "Ada är nu skadad."]
+    assert result.resolution.facts == [] and result.resolution.trigger_facts == facts
+    assert table.prompt.endswith("\n".join([
+        "[Utfall]", ("Detta hände i striden, i ordning. Berätta det och lägg inte till någon "
+                     "träff, skada eller följd:"), *facts, "Berätta bara detta, i en eller två korta meningar."]))
+
+
+def test_a_line_that_matched_nothing_does_not_hide_what_the_fight_began_with(tmp_path):
+    start = START + "triggers:\n  - {id: bakhall, once: true, when: scene.player_turns >= 1, " \
+        "do: [{start: {encounter: strid}}]}\n"
+    table = Table(_path(tmp_path, start=start, blocks=ARMED.replace("fixed: 5", "fixed: 25")))
+    _force(table.engine, [*FACES, 1, 2])
+    result = table.say("vad är det som låter", seat="Ada")
+    assert result.resolution.action is None and table.state.mode is not None
+    assert "Vakten anfaller Ada med värjan och missar." in table.prompt
+
+
+def test_a_hit_that_does_no_harm_is_told_as_one(tmp_path):
+    table = _fight(tmp_path, [15, 8], blocks=BLOCKS.replace("ac: 13", "ac: 13, immune: [piercing]"))
+    result = table.choose("attack/varja/vakt", seat="Ada")
+    assert result.effects == ["Ada träffade vakten med värjan", "vakten tog ingen skada"]
+    assert "Ada träffar vakten med värjan.\nVakten tar ingen skada." in _told(table)
+
+
+def test_healing_someone_unhurt_says_nothing_of_harm(tmp_path):
+    result = _fight(tmp_path, [3]).choose("flaska/drick/bo", seat="Ada")
+    assert result.effects == ["flaskan: en användning mindre (kvar: 1)"]
+
+
+def test_a_name_with_a_digit_in_it_can_be_said(tmp_path):
+    table = _fight(tmp_path, [15, 2], encounter=STRID.replace(
+        "{ref: vakt}", "{ref: vakt, name: vakt 2}"))
+    table.ai.mock_reply("Ada träffar vakt 2 med värjan. Hon slog 17.")
+    result = table.choose("attack/varja/vakt", seat="Ada")
+    assert [event.sentence for event in result.guard_events] == ["Hon slog 17."]
+
+
+def test_an_action_that_is_not_on_the_menu_puts_no_words_in_the_players_mouth(tmp_path):
+    table = _fight(tmp_path, [2])
+    table.choose("attack/varja/vakt", seat="Ada")
+    # It is Bo's turn now, and he has no weapon.
+    late = table.choose("attack/varja/vakt", seat="Ada")
+    assert late.resolution.action is None and "varja/" not in table.prompt
+    assert not any("varja/" in entry.text for entry in table.state.dialog_history)
+
+
+def _resumed(tmp_path: Path, blocks: str, change: Callable[[GameState], None]) -> Table:
+    """A session saved in the middle of an encounter, loaded when something has changed."""
+    before = _fight(tmp_path / "a", [])
+    state = GameState.model_validate_json(before.state.model_dump_json())
+    change(state)
+    after = Table(_path(tmp_path / "b", blocks=blocks))
+    after.engine.resume(state)
+    after.state = state
+    return after
+
+
+def test_a_creature_saved_with_more_hit_points_than_it_now_has_can_be_hit(tmp_path):
+    table = _resumed(tmp_path, BLOCKS.replace("fixed: 7", "fixed: 6"), lambda state: None)
+    assert _field(table, "vakt", "hp") == 6
+    _force(table.engine, [15, 1])
+    table.choose("attack/varja/vakt", seat="Ada")
+    assert _field(table, "vakt", "hp") == 3
+
+
+@pytest.mark.parametrize(("change", "why"), [
+    (lambda state: state.mode.combatants["ada"].budget.clear(), "other parts of a turn"),
+    (lambda state: state.mode.combatants["bo"].conditions.append(HeldCondition(id="hasted")),
+     "the condition hasted, which its ruleset no longer has"),
+])
+def test_a_save_the_ruleset_cannot_go_on_from_is_refused(tmp_path, change, why):
+    with pytest.raises(saves.CheckpointError, match=why):
+        _resumed(tmp_path, BLOCKS, change)
 
 
 def test_a_narrator_who_decides_an_attack_nobody_made_is_stopped(tmp_path):

@@ -112,11 +112,12 @@ class Creatures:
         block = self.block(state, ident)
         assert block is not None
         if ident in self.lasting:
-            # A saved value may be over the most the stat block gives after an update.
-            return min(state.cast_hp.get(ident, block.hp.fixed), block.hp.fixed)
-        assert state.mode is not None
-        now = state.mode.combatants[ident].hp
-        return block.hp.fixed if now is None else now
+            now = state.cast_hp.get(ident)
+        else:
+            assert state.mode is not None
+            now = state.mode.combatants[ident].hp
+        # A saved value may be over the most the stat block gives after an update.
+        return block.hp.fixed if now is None else min(now, block.hp.fixed)
 
     def write_hp(self, state: GameState, ident: str, value: int) -> None:
         """Set a creature's hit points through the gate, where they are kept.

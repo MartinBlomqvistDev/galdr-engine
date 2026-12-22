@@ -15,6 +15,7 @@ from galdr.prove.report import Report, render, report
 from galdr.prove.table import Branch, Move, ProofEngine, open_table
 from galdr.prove.walker import Limits, Walk, walk
 
+from tests.test_combat import ITEMS, _path
 from tests.test_encounters import FACES, PARTY, STRID, _force, _game
 from tests.test_walker import messages
 
@@ -347,3 +348,14 @@ def test_random_play_mostly_lets_the_player_whose_turn_it_is_speak(tmp_path):
     engine.process_turn = watched
     play_at_random(checked, engine, runs=10, turns=30)
     assert len(own) > 100 and 0.85 < sum(own) / len(own) < 1
+
+
+def test_random_play_reports_a_menu_that_cannot_be_worked_out(tmp_path):
+    """The one whose turn it becomes has the device, and nobody could go on at the table."""
+    items = ITEMS.replace("      cost: {action: 1}\n",
+                          "      cost: {action: 1}\n      available_when: 1 // (current.hp - 10) == 1\n")
+    checked, game = open_table(_path(tmp_path, items=items))
+    failures = [one.failure for one in
+                play_at_random(checked, ProofEngine(game), runs=3, turns=10).failures]
+    assert failures and {failure.code for failure in failures} == {"turn_fails"}
+    assert "'//' by zero" in failures[0].message

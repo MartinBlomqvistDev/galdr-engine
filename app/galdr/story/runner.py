@@ -10,7 +10,12 @@ player's turn before it.
 
 A state runs its ``do``, then waits (``await``), lets the actor act
 (``choose``) or passes the turn on (``advance``), then goes on by ``route`` or
-``next``.
+``next``. An actor without a player takes the first action on its menu that it
+can. When that action has several choices, such as one opponent or another, a
+draw decides between them; no model ever does.
+
+Who is taken by surprise is read once, as the encounter begins, from the state
+of the game (``encounter.surprised``); the mode's rules say what it does.
 
 A menu is a list of the ruleset's actions, and what can be chosen from it are
 its ``Choice``s: an action once for each combination of what its slots go over,
@@ -48,15 +53,15 @@ from galdr.core.state import CombatantState, EncounterState, GameState
 from galdr.expr.dice_grammar import Dice
 from galdr.expr.evaluator import Value, evaluate
 from galdr.expr.typecheck import INT
-from galdr.pkg.expressions import MODE, PARAM_TYPES, RULE, STATE, Param
+from galdr.pkg.expressions import MODE, PARAM_TYPES, RULE, SIDES, STATE, Param
 from galdr.pkg.schemas import ItemAction, ModeFile, ModeState, RuleAction, TurnOrder
 from galdr.rules.conditions import expire
 from galdr.rules.context import Frame, LiveContext, RuleBook
 from galdr.rules.effects import EffectError, conditions_over, report
 from galdr.rules.modes import START
 
-__all__ = ["CHARGES", "TIMEOUT", "TURN_ORDER", "Choice", "act", "begin", "leave", "lost", "menu",
-           "stand"]
+__all__ = ["CHARGES", "CHOICE", "TIMEOUT", "TURN_ORDER", "Choice", "act", "begin", "leave", "lost",
+           "menu", "stand"]
 
 # What a device's action costs of the device, beside its cost of the turn.
 CHARGES = "charges"
@@ -65,6 +70,8 @@ CHARGES = "charges"
 TIMEOUT = "timeout"
 # The name of the draws between combatants whose place in the order is equal.
 TURN_ORDER = "turn_order"
+# The name of the draws between the choices of an actor without a player.
+CHOICE = "choice"
 
 
 @dataclass(frozen=True)
@@ -118,7 +125,8 @@ def stand(ctx: LiveContext, encounter_id: str) -> None:
     if state.mode is not None:
         raise EffectError(f"the encounter {encounter_id} cannot begin during {state.mode.id}")
     state.mode = EncounterState(
-        id=encounter_id, combatants=_combatants(ctx.book, state, encounter_id))
+        id=encounter_id, combatants=_combatants(ctx.book, state, encounter_id),
+        surprised=_surprised(ctx, encounter_id))
 
 
 def menu(ctx: LiveContext) -> list[Choice]:
@@ -171,13 +179,22 @@ def lost(book: RuleBook, state: GameState) -> str:
             != {ident: (c.side, c.block) for ident, c in fight.combatants.items()} \
             or sorted(fight.order) != sorted(now) or fight.turn >= len(fight.order):
         return f"the encounter {fight.id} with other combatants than it now has"
+    ruleset = book.ruleset
+    if set(fight.combatants[fight.seat].budget) != set(ruleset.info.actor.budget):
+        return f"the encounter {fight.id} with other parts of a turn than its ruleset now has"
+    for one in fight.combatants.values():
+        for held in one.conditions:
+            if held.id not in ruleset.conditions:
+                return (f"the encounter {fight.id} with the condition {held.id}, which its "
+                        "ruleset no longer has")
     return ""
 
 
 def _combatants(book: RuleBook, state: GameState, encounter_id: str) -> dict[str, CombatantState]:
     """Everyone in an encounter as it begins, the player characters first."""
     creatures = book.creatures
-    combatants = {actor: CombatantState(side="party") for actor in state.party}
+    spent = dict.fromkeys(book.ruleset.info.actor.budget, 0)  # until the turn begins
+    combatants = {actor: CombatantState(side="party", budget={**spent}) for actor in state.party}
     for listed in book.encounter(encounter_id).combatants:
         lasting = listed.ref in creatures.lasting
         ref = creatures.lasting[listed.ref] if lasting else listed.ref
@@ -186,8 +203,19 @@ def _combatants(book: RuleBook, state: GameState, encounter_id: str) -> dict[str
             side=listed.side or block.side,
             block=None if lasting else ref,
             hp=None if lasting else block.hp.fixed,
+            budget={**spent},
         )
     return combatants
+
+
+def _surprised(ctx: LiveContext, encounter_id: str) -> list[str]:
+    """The sides an encounter takes by surprise as things stand."""
+    surprised = ctx.book.encounter(encounter_id).surprised
+    if surprised is None:
+        return []
+    when = {side: getattr(surprised, side) for side in SIDES}
+    return [side for side, source in when.items()
+            if source is not None and ctx.holds(source, Frame(STATE))]
 
 
 def _standing(ctx: LiveContext) -> tuple[EncounterState, ModeState]:
@@ -248,6 +276,14 @@ def _choices(ctx: LiveContext, action: RuleAction | ItemAction, name: str,
         yield Choice("/".join([*path, *held.values()]), action, name, item, held, frame)
 
 
+def _chosen(ctx: LiveContext, name: str) -> Choice | None:
+    """What an actor without a player does from a menu, or None when it can do nothing."""
+    choices = list(_open(ctx, name))
+    same = [one for one in choices if one.action is choices[0].action]
+    drawn = ctx.roll(Dice(1, len(same)), CHOICE)[0] if len(same) > 1 else 1
+    return same[drawn - 1] if same else None
+
+
 def _left(ctx: LiveContext, part: str, item: str) -> int:
     """What the one whose turn it is has left of a part of the turn, or of a device's charges."""
     actor = _acting(ctx)
@@ -300,7 +336,7 @@ def _play(ctx: LiveContext, name: str | None) -> None:
             fight.at, fight.seat = name, seat
             return
         if state.choose is not None:
-            choice = next(_open(ctx, state.choose.menu), None)
+            choice = _chosen(ctx, state.choose.menu)
             if choice is not None:
                 _take(ctx, choice)
         if state.advance is not None:
@@ -347,8 +383,11 @@ def leave(ctx: LiveContext, name: str) -> None:
     fight = ctx.state.mode
     assert fight is not None
     way = ctx.book.encounter(fight.id).exits[name]
-    ctx.apply(way.do, Frame(STATE))
+    said = len(ctx.output.lines)
+    # Down first: a check here is one in the scene, with none of the fight's conditions.
     ctx.state.mode = None
+    ctx.apply(way.do, Frame(STATE))
+    ctx.output.lines, ctx.output.closing = ctx.output.lines[:said], ctx.output.lines[said:]
     ctx.output.left = (fight.id, name)
     ctx.output.goto = way.goto
 

@@ -352,6 +352,7 @@ Take a condition from an actor; nothing happens when it does not have it.
 | --- | --- | --- | --- |
 | `target` | text | required | Who loses it, an actor. |
 | `condition` | id | required | A condition from the ruleset's `conditions.yaml`. |
+| `quiet` | true or false | false | Neither the players nor the narrator are told, for a condition whose end is no news. |
 
 ### RestoreArgs
 
@@ -621,6 +622,7 @@ Effects that run when a condition holds after a turn.
 | `id` | id | required | The encounter's id; the file is `<id>.yaml`. |
 | `mode` | id | required | The ruleset's mode it is played in, such as `combat`. |
 | `combatants` | list of [Combatant] | required | Who is in it beside the player characters, in listing order. |
+| `surprised` | [Surprised] | none | Who is taken by surprise, read once as it begins from the state of the game. |
 | `max_rounds` | whole number | required | The encounter leaves by `timeout` when this many rounds have passed. |
 | `exits` | map from id to [EncounterExit] | required | Where each exit of the mode leads. Every mode has `timeout`. |
 
@@ -632,7 +634,7 @@ Someone in an encounter beside the player characters, who are always in it.
 | --- | --- | --- | --- |
 | `ref` | id | required | A cast member with a stat block, who brings its hit points and keeps them afterwards, or a stat block, for a creature that exists only during the encounter. A name that is both is the cast member. |
 | `id` | id | none | The combatant's own id when the same stat block is in the encounter more than once. |
-| `name` | text | none | What it is called in this encounter, as spoken; its stat block's name when left out. A cast member keeps its own name. |
+| `name` | text | none | What it is called in this encounter, as spoken; its stat block's name when left out. A cast member keeps its own name. In Swedish, a word that goes with `död` and `skadad`, as `vakten` does and `spöket` does not. |
 | `side` | `party` or `hostile` | none | Its side in this encounter; its stat block's when left out. |
 
 ### EncounterExit
@@ -643,6 +645,15 @@ One way an encounter ends.
 | --- | --- | --- | --- |
 | `goto` | text | required | The scene it leads to, as `evening/scene`. |
 | `do` | list of [Effect] | empty | Effects run before the scene is entered; they cannot read the combatants. |
+
+### Surprised
+
+Which sides an encounter takes by surprise; the ruleset says what that does to them.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `party` | text | none | The party's side is taken by surprise when this holds. |
+| `hostile` | text | none | The other side is taken by surprise when this holds. |
 
 ## `content/statblocks.yaml`
 
@@ -840,7 +851,7 @@ The dice of one step: the tier a check gives, or every face in order.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `tier` | id | none | The tier the first check of the step gives, whoever makes it. |
+| `tier` | id | none | The tier the first check of the step gives, whoever makes it. An encounter's own rolls are forced by their faces. |
 | `faces` | list of whole number | none | The faces of every die the turn rolls, in order. |
 
 ### PlayStep
@@ -862,7 +873,7 @@ What a step gives. A field left out is not checked.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `action` | text | none | The action the line is read as, or `none`. In an encounter it is the ruleset's or the item's action with what it is aimed at, such as `attack/rapier/guard`. When the engine asks something before it runs the action, the step says so with `confirm_prompt` or `spoken`. |
-| `tier` | id | none | The tier of the first check of the step, whoever makes it. |
+| `tier` | id | none | The tier of the first check of the step, whoever makes it. An encounter's own rolls are not counted. |
 | `confirm_prompt` | true or false | none | The engine reads the action back and waits for a yes. |
 | `scene` | text | none | The scene the group stands in after the step. |
 | `set` | map from key to true or false or whole number or text | empty | Values of flags and counters after the step. |
@@ -1391,13 +1402,24 @@ Someone in a rule's case.
 | `level` | whole number | `1` | A player character's level. |
 | `abilities` | map from id to whole number | empty | The ability scores. |
 | `proficiencies` | [Proficiencies] | see the model | What it is proficient in. |
+| `proficiency_bonus` | whole number | none | A creature's bonus; the ruleset's bonus at level 1 when left out. |
 | `items` | list of id | empty | Items from the file's `items`. |
 | `immune` | list of id | empty | A creature's immunities. |
 | `resist` | list of id | empty | A creature's resistances. |
 | `vulnerable` | list of id | empty | A creature's vulnerabilities. |
-| `conditions` | list of id | empty | The conditions it begins with. |
+| `conditions` | list of id or [BenchCondition] | empty | The conditions it begins with. |
 | `death_s` | whole number | `0` | Death saves made. |
 | `death_f` | whole number | `0` | Death saves failed. |
+
+### BenchCondition
+
+A condition someone in a rule's case has, with its levels or its source.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | id | required | A condition from the ruleset's `conditions.yaml`. |
+| `levels` | whole number | `1` | How many levels, if it has any. |
+| `source` | id | none | Whom it comes from, one of the actors. |
 
 ### RuleCase
 
@@ -1410,6 +1432,7 @@ One rule, run on made-up actors with fixed faces.
 | `options` | map from id to id or true or false | empty | Ruleset options. |
 | `actors` | map from id to [BenchActor] | required | Who is there, by name. |
 | `with` | map from id to any value | required | The rule's parameters; text is an expression, which reads the actors by name. |
+| `surprised` | list of `party` or `hostile` | empty | The sides taken by surprise. |
 | `faces` | list of whole number | empty | The faces drawn, in order; all of them are used. |
 | `expect` | map from key to true or false or whole number or id or list of id | required | What is so afterwards: an actor's field, its `conditions` with those they imply, or a named check's `success`, `crit`, `natural`, `total` or `tier`. |
 
@@ -1441,7 +1464,7 @@ The actor acts without a player.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `menu` | id | required | The menu it acts from; until tactics tables come it holds one action. |
+| `menu` | id | required | The menu it acts from. It takes the first action it can, and draws whom or what to aim it at when there are several. |
 
 ### ModeRoute
 

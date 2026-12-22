@@ -203,6 +203,8 @@ def _set_field(ctx: LiveContext, path: str, source: Any, frame: Frame) -> None:
         _set_hp(ctx, ident, value)
         return
     combatant = _combatant(ctx, ident)
+    if name in ("death_s", "death_f"):
+        value = max(0, value)
     if name in ("death_s", "death_f") and value > getattr(combatant, name):
         kind = "death_save_made" if name == "death_s" else "death_save_failed"
         report(ctx, kind, name=_name(ctx, ident), now=value)
@@ -211,16 +213,24 @@ def _set_field(ctx: LiveContext, path: str, source: Any, frame: Frame) -> None:
 
 
 def _set_hp(ctx: LiveContext, ident: str, value: int) -> None:
-    """Set an actor's hit points where they are kept, and report what changed."""
+    """Set an actor's hit points where they are kept, and report what changed.
+
+    They stay from 0 to the most the actor can have. A rule that sets as
+    many as there were says that the blow did no harm.
+    """
     old, most = ctx.field("actor", ident, "hp"), ctx.field("actor", ident, "hp_max")
     assert isinstance(old, int) and isinstance(most, int)
+    same, value = value == old, max(0, min(value, most))
     if ident in ctx.state.party:
         ctx.book.store.write_hp(ctx.state, value, ident)
     else:
         ctx.book.creatures.write_hp(ctx.state, ident, value)
+    name = _name(ctx, ident)
+    if same:
+        report(ctx, "unharmed", name=name)
+        tell(ctx, "unharmed", name=name)
     if value == old:
         return
-    name = _name(ctx, ident)
     report(ctx, "creature_hp_gained" if value > old else "creature_hp_lost",
            name=name, amount=abs(value - old), now=value)
     if value > 0:  # at 0 the condition that follows says how it went
@@ -373,7 +383,7 @@ def _remove(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     args = effect.remove
     assert args is not None
     target = _actor(ctx, args.target, frame)
-    if take(ctx.book.ruleset, ctx.state, target, args.condition):
+    if take(ctx.book.ruleset, ctx.state, target, args.condition) and not args.quiet:
         _condition(ctx, "condition_lost", target, args.condition)
     return frame
 
@@ -459,8 +469,10 @@ def _roll(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     assert args is not None
     written = args.dice
     if args.weapon is not None:
-        weapon = ctx.evaluate(args.weapon, frame, PARAM_TYPES["item"])
-        written = ctx.book.items[str(weapon)].damage
+        weapon = ctx.book.items[str(ctx.evaluate(args.weapon, frame, PARAM_TYPES["item"]))]
+        if weapon.damage is None:
+            raise EffectError(f"{weapon.name} is no weapon")
+        written = weapon.damage
     assert written is not None
     dice = parse_dice(written)
     if args.crit is not None and ctx.evaluate(args.crit, frame, BOOL):

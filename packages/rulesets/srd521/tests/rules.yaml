@@ -104,7 +104,7 @@ cases:
     with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
     faces: [18, 5]
     expect: {hit.success: false, hit.natural: 5, t.hp: 9}
-  - name: exhaustion takes two from the roll for each level
+  - name: a level of exhaustion takes two from the roll
     rule: attack
     actors:
       a: {is_pc: true, hp: 9, hp_max: 9, items: [mace], conditions: [exhaustion]}
@@ -112,6 +112,14 @@ cases:
     with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
     faces: [13]
     expect: {hit.success: false, hit.total: 11}
+  - name: two levels of exhaustion take four
+    rule: attack
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [mace], conditions: [{id: exhaustion, levels: 2}]}
+      t: {is_pc: false, hp: 9, hp_max: 9, ac: 12}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [13]
+    expect: {hit.success: false, hit.total: 9}
 
   # The damage chain.
   - name: resistance halves and rounds down before vulnerability doubles
@@ -324,3 +332,135 @@ cases:
       p: {is_pc: true, hp: 0, hp_max: 9}
     with: {who: p}
     expect: {p.conditions: [unconscious, incapacitated, prone, stable]}
+  - name: a blow not meant to kill leaves whoever is knocked out as it is
+    rule: attack
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [mace]}
+      t: {is_pc: false, hp: 0, hp_max: 9, conditions: [unconscious]}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: true}
+    faces: [4, 12, 1, 1]
+    expect: {hit.crit: true, t.conditions: [incapacitated, prone, unconscious]}
+  - name: a character knocked out and stable is not put in danger by such a blow
+    rule: apply_damage
+    actors:
+      t: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious, stable]}
+    with: {target: t, amount: 3, type: "'bludgeoning'", crit: false, nonlethal: true}
+    expect: {t.conditions: [incapacitated, prone, stable, unconscious], t.death_f: 0}
+  - name: a character who is dying fails a death save also from such a blow
+    rule: apply_damage
+    actors:
+      t: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious]}
+    with: {target: t, amount: 3, type: "'bludgeoning'", crit: false, nonlethal: true}
+    expect: {t.conditions: [incapacitated, prone, unconscious], t.death_f: 1}
+  - name: first aid clears both counts of death saves
+    rule: stabilise
+    actors:
+      t: {is_pc: true, hp: 0, hp_max: 9, death_f: 2, death_s: 1, conditions: [unconscious]}
+    with: {who: t}
+    expect: {t.conditions: [incapacitated, prone, stable, unconscious], t.death_f: 0, t.death_s: 0}
+  - name: whoever has hit points left needs no first aid
+    rule: stabilise
+    actors:
+      t: {is_pc: true, hp: 1, hp_max: 9}
+    with: {who: t}
+    expect: {t.conditions: []}
+  - name: death ends the other conditions
+    rule: apply_damage
+    actors:
+      t: {is_pc: false, hp: 3, hp_max: 9, conditions: [stunned, poisoned]}
+    with: {target: t, amount: 3, type: "'fire'", crit: false, nonlethal: false}
+    expect: {t.conditions: [dead]}
+  - name: a creature that yields has given up when it comes in with no hit points
+    rule: enter
+    options: {npc_death_at_zero: yields}
+    actors:
+      t: {is_pc: false, hp: 0, hp_max: 9}
+    with: {who: t}
+    expect: {t.conditions: [surrendered]}
+  - name: a critical hit after two failed death saves kills
+    rule: apply_damage
+    actors:
+      t: {is_pc: true, hp: 0, hp_max: 9, death_f: 2, conditions: [unconscious]}
+    with: {target: t, amount: 1, type: "'fire'", crit: true, nonlethal: false}
+    expect: {t.conditions: [dead], t.death_f: 3}
+  - name: without massive damage a great blow at 0 hit points is one failed save
+    rule: apply_damage
+    options: {massive_damage: false}
+    actors:
+      t: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious]}
+    with: {target: t, amount: 9, type: "'fire'", crit: false, nonlethal: false}
+    expect: {t.conditions: [incapacitated, prone, unconscious], t.death_f: 1}
+  - name: without death saves a blow at 0 hit points changes nothing
+    rule: apply_damage
+    options: {death_saves: false}
+    actors:
+      t: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious, stable]}
+    with: {target: t, amount: 3, type: "'fire'", crit: false, nonlethal: false}
+    expect: {t.conditions: [incapacitated, prone, stable, unconscious], t.death_f: 0}
+  - name: a creature knocked out dies of a blow that is meant to kill
+    rule: apply_damage
+    actors:
+      t: {is_pc: false, hp: 0, hp_max: 9, conditions: [unconscious]}
+    with: {target: t, amount: 3, type: "'fire'", crit: false, nonlethal: false}
+    expect: {t.conditions: [dead]}
+  - name: a creature that comes in with no hit points is unconscious
+    rule: enter
+    actors:
+      t: {is_pc: false, hp: 0, hp_max: 9}
+    with: {who: t}
+    expect: {t.conditions: [incapacitated, prone, unconscious]}
+  - name: a creature attacks with the bonus of its stat block
+    rule: attack
+    actors:
+      a: {is_pc: false, hp: 9, hp_max: 9, items: [mace], proficiencies: {weapons: [simple]}, proficiency_bonus: 4}
+      t: {is_pc: true, hp: 9, hp_max: 9, ac: 14}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [10, 2]
+    expect: {hit.success: true, hit.total: 14, t.hp: 7}
+  - name: whoever is frightened attacks worse while the one it fears stands
+    rule: attack
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [mace], conditions: [{id: frightened, source: t}]}
+      t: {is_pc: false, hp: 9, hp_max: 9, ac: 12}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [18, 5]
+    expect: {hit.success: false, hit.natural: 5}
+  - name: whoever is grappled attacks the one who holds it as usual
+    rule: attack
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [mace], conditions: [{id: grappled, source: t}]}
+      t: {is_pc: false, hp: 9, hp_max: 9, ac: 12}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [5]
+    expect: {hit.success: false, hit.natural: 5}
+
+  # Initiative, and what surprise does to it.
+  - name: a player character rolls for Initiative and adds Dexterity
+    rule: roll_initiative
+    actors:
+      p: {is_pc: true, hp: 9, hp_max: 9, abilities: {dexterity: 14}}
+    with: {who: p}
+    faces: [11]
+    expect: {p.initiative: 13}
+  - name: a surprised player character rolls twice and takes the lower
+    rule: roll_initiative
+    surprised: [party]
+    actors:
+      p: {is_pc: true, hp: 9, hp_max: 9, abilities: {dexterity: 14}}
+    with: {who: p}
+    faces: [17, 4]
+    expect: {p.initiative: 6}
+  - name: a creature has its fixed score
+    rule: roll_initiative
+    surprised: [party]
+    actors:
+      t: {is_pc: false, hp: 9, hp_max: 9}
+    with: {who: t}
+    expect: {t.initiative: 10}
+  - name: a surprised creature's fixed score is 5 lower
+    rule: roll_initiative
+    surprised: [hostile]
+    actors:
+      t: {is_pc: false, hp: 9, hp_max: 9}
+    with: {who: t}
+    expect: {t.initiative: 5}

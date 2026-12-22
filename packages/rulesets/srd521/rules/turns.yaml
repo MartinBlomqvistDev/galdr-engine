@@ -1,7 +1,8 @@
 schema: galdr/rules@1
 rules:
   # SRD 5.2.1: a player character rolls a Dexterity check for Initiative; a
-  # monster has a fixed Initiative score in its stat block.
+  # monster has a fixed Initiative score in its stat block. Whoever is taken by
+  # surprise rolls with Disadvantage, and a fixed score is 5 lower.
   roll_initiative:
     params: {who: actor}
     do:
@@ -9,18 +10,30 @@ rules:
         then:
           - roll: {name: ini, dice: 1d20, plus: "mod(who, 'dexterity')"}
           - set: {who.initiative: ini.total}
+          - if: encounter.surprised.party
+            then:
+              - roll: {name: second, dice: 1d20, plus: "mod(who, 'dexterity')"}
+              - set: {who.initiative: "min(ini.total, second.total)"}
         else:
           - set: {who.initiative: who.init_fixed}
-  # Someone who comes into an encounter with 0 hit points lies there, stable.
+          - if: "if who.side == 'party' then encounter.surprised.party else encounter.surprised.hostile"
+            then:
+              - set: {who.initiative: who.init_fixed - 5}
+  # Someone who comes into an encounter with 0 hit points lies there, a player
+  # character stable. A creature that yields at 0 has given up instead.
   enter:
     params: {who: actor}
     do:
       - if: who.hp == 0 and not has(who, 'dead')
         then:
-          - apply: {target: who, condition: unconscious}
-          - if: who.is_pc
+          - if: not who.is_pc and ruleset.npc_death_at_zero == 'yields'
             then:
-              - apply: {target: who, condition: stable}
+              - apply: {target: who, condition: surrendered}
+            else:
+              - apply: {target: who, condition: unconscious}
+              - if: who.is_pc
+                then:
+                  - call: {rule: stabilise, with: {who: who}}
   refresh_turn:
     params: {who: actor}
     do:
@@ -42,8 +55,7 @@ rules:
               - set: {who.death_f: "min(3, who.death_f + (if save.natural == 1 then 2 else 1))"}
           - if: who.death_s == 3
             then:
-              - apply: {target: who, condition: stable}
-              - set: {who.death_s: 0, who.death_f: 0}
+              - call: {rule: stabilise, with: {who: who}}
           - if: who.death_f == 3
             then:
               - apply: {target: who, condition: dead}

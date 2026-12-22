@@ -7,9 +7,9 @@ types each as a ``CastMember``; a top-level key that cannot be a member is
 reported as an unknown field. The file kinds
 are ``game.yaml``, ``state.yaml``, ``party.yaml``, ``cast.yaml``,
 ``voices.yaml``, one file per scene under ``scenes/`` and per encounter under
-``encounters/``, ``content/statblocks.yaml``, ``proofs.yaml``, the files under
-``tests/``, a game's language overrides under ``lang/``, the engine's language
-packages and the files of a ruleset.
+``encounters/``, ``content/statblocks.yaml``, ``content/items.yaml``,
+``proofs.yaml``, the files under ``tests/``, a game's language overrides under
+``lang/``, the engine's language packages and the files of a ruleset.
 
 What the schemas do not check yet, and where it is checked:
 
@@ -19,8 +19,9 @@ What the schemas do not check yet, and where it is checked:
 - Ruleset names, ability, skill and check names and outcome tier names are
   ids here; they are checked against the ruleset package (step 6).
 - Effects are a closed list of names. ``set``, ``add``, ``goto``, ``direct``,
-  ``line``, ``save``, ``start``, ``call``, ``roll`` and ``if`` have typed
-  arguments; the arguments of the other effects are checked when the effect
+  ``line``, ``save``, ``start``, ``call``, ``roll``, ``check``, ``if``,
+  ``apply``, ``remove``, ``spend`` and ``restore`` have typed arguments; the
+  arguments of the other effects are checked when the effect
   interpreter is built (step 5) or the effect's step comes.
 - Which keys a language package must hold, and which template slots each
   text may use, is checked against the engine's key registry in
@@ -175,6 +176,9 @@ class RemoveArgs(StrictModel):
 
     target: Expr = Field(description="Who loses it, an actor.")
     condition: Id = Field(description="A condition from the ruleset's `conditions.yaml`.")
+    quiet: bool = Field(default=False, description=(
+        "Neither the players nor the narrator are told, for a condition whose end is no news."
+    ))
 
 
 class SpendArgs(StrictModel):
@@ -256,7 +260,8 @@ class CheckArgs(StrictModel):
             if any(part is not None for part in named):
                 raise ValueError("a check with outcomes has no name, by, target or weapon")
         elif self.name is None and self.by is None:
-            raise ValueError("a check needs its outcomes")
+            raise ValueError("a check needs its outcomes, or in a rule or an item's action its "
+                             "name and by")
         elif self.name is None or self.by is None:
             raise ValueError("a check in a rule needs both its name and by")
         return self
@@ -1192,7 +1197,8 @@ class Combatant(StrictModel):
     ))
     name: Text | None = Field(default=None, description=(
         "What it is called in this encounter, as spoken; its stat block's name when left out. A "
-        "cast member keeps its own name."
+        "cast member keeps its own name. In Swedish, a word that goes with `död` and `skadad`, "
+        "as `vakten` does and `spöket` does not."
     ))
     side: Side | None = Field(
         default=None, description="Its side in this encounter; its stat block's when left out.",
@@ -1209,6 +1215,17 @@ class EncounterExit(StrictModel):
     )
 
 
+class Surprised(StrictModel):
+    """Which sides an encounter takes by surprise; the ruleset says what that does to them."""
+
+    party: Expr | None = Field(
+        default=None, description="The party's side is taken by surprise when this holds.",
+    )
+    hostile: Expr | None = Field(
+        default=None, description="The other side is taken by surprise when this holds.",
+    )
+
+
 class EncounterFile(StrictModel):
     """`encounters/<id>.yaml`: an encounter, which a `start` effect begins."""
 
@@ -1220,6 +1237,9 @@ class EncounterFile(StrictModel):
     combatants: list[Combatant] = Field(
         min_length=1, description="Who is in it beside the player characters, in listing order.",
     )
+    surprised: Surprised | None = Field(default=None, description=(
+        "Who is taken by surprise, read once as it begins from the state of the game."
+    ))
     max_rounds: int = Field(
         ge=1, description="The encounter leaves by `timeout` when this many rounds have passed.",
     )
@@ -2141,8 +2161,9 @@ class Condition(StrictModel):
 
     @model_validator(mode="after")
     def _kept_by_name(self) -> Condition:
-        if self.lasting and self.levels is not None:
-            raise ValueError("a condition that lasts has no levels")
+        if self.lasting and (self.levels is not None or self.modifiers or self.implies):
+            raise ValueError("a condition that lasts has no levels and no modifiers, and implies "
+                             "nothing: the scenes' checks do not read it")
         return self
 
 
@@ -2171,6 +2192,14 @@ class RulesFile(StrictModel):
     rules: dict[Id, RuleSpec] = Field(min_length=1, description="The rules by name.")
 
 
+class BenchCondition(StrictModel):
+    """A condition someone in a rule's case has, with its levels or its source."""
+
+    id: Id = Field(description="A condition from the ruleset's `conditions.yaml`.")
+    levels: int = Field(default=1, ge=1, description="How many levels, if it has any.")
+    source: Id | None = Field(default=None, description="Whom it comes from, one of the actors.")
+
+
 class BenchActor(StrictModel):
     """Someone in a rule's case."""
 
@@ -2183,11 +2212,16 @@ class BenchActor(StrictModel):
     proficiencies: Proficiencies = Field(
         default_factory=Proficiencies, description="What it is proficient in.",
     )
+    proficiency_bonus: int | None = Field(default=None, ge=0, description=(
+        "A creature's bonus; the ruleset's bonus at level 1 when left out."
+    ))
     items: list[Id] = Field(default_factory=list, description="Items from the file's `items`.")
     immune: list[Id] = Field(default_factory=list, description="A creature's immunities.")
     resist: list[Id] = Field(default_factory=list, description="A creature's resistances.")
     vulnerable: list[Id] = Field(default_factory=list, description="A creature's vulnerabilities.")
-    conditions: list[Id] = Field(default_factory=list, description="The conditions it begins with.")
+    conditions: list[Id | BenchCondition] = Field(
+        default_factory=list, description="The conditions it begins with.",
+    )
     death_s: int = Field(default=0, ge=0, le=3, description="Death saves made.")
     death_f: int = Field(default=0, ge=0, le=3, description="Death saves failed.")
 
@@ -2197,6 +2231,8 @@ class BenchActor(StrictModel):
             raise ValueError("hp is at most hp_max")
         if self.is_pc and (self.immune or self.resist or self.vulnerable):
             raise ValueError("only a stat block has immune, resist and vulnerable")
+        if self.is_pc and self.proficiency_bonus is not None:
+            raise ValueError("a player character's proficiency bonus comes from its level")
         if not self.is_pc and self.level != 1:
             raise ValueError("a creature has no level; its stat block has a proficiency_bonus")
         return self
@@ -2212,6 +2248,9 @@ class RuleCase(StrictModel):
     with_: dict[Id, JsonValue] = Field(alias="with", description=(
         "The rule's parameters; text is an expression, which reads the actors by name."
     ))
+    surprised: list[Side] = Field(
+        default_factory=list, description="The sides taken by surprise.",
+    )
     faces: list[int] = Field(
         default_factory=list, description="The faces drawn, in order; all of them are used.",
     )
@@ -2327,7 +2366,8 @@ class ModeChoose(StrictModel):
     """The actor acts without a player."""
 
     menu: Id = Field(description=(
-        "The menu it acts from; until tactics tables come it holds one action."
+        "The menu it acts from. It takes the first action it can, and draws whom or what "
+        "to aim it at when there are several."
     ))
 
 
@@ -2507,7 +2547,8 @@ class ForcedDice(StrictModel):
     """The dice of one step: the tier a check gives, or every face in order."""
 
     tier: Id | None = Field(default=None, description=(
-        "The tier the first check of the step gives, whoever makes it."
+        "The tier the first check of the step gives, whoever makes it. An encounter's own rolls "
+        "are forced by their faces."
     ))
     faces: list[int] | None = Field(
         default=None, min_length=1, description="The faces of every die the turn rolls, in order.",
@@ -2540,7 +2581,10 @@ class StepExpect(StrictModel):
         ),
     )
     tier: Id | None = Field(
-        default=None, description="The tier of the first check of the step, whoever makes it.",
+        default=None, description=(
+            "The tier of the first check of the step, whoever makes it. An encounter's own rolls "
+            "are not counted."
+        ),
     )
     confirm_prompt: bool | None = Field(
         default=None, description="The engine reads the action back and waits for a yes.",

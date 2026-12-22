@@ -18,11 +18,15 @@ rules:
   take_damage:
     params: {target: actor, amount: int, crit: bool, nonlethal: bool}
     do:
+      - if: amount <= 0 and target.hp > 0
+        then:
+          # As many hit points as before: it is told that no harm was done.
+          - set: {target.hp: target.hp}
       - if: amount > 0 and not has(target, 'dead')
         then:
           - if: target.hp == 0
             then:
-              - call: {rule: hurt_at_zero, with: {target: target, amount: amount, crit: crit}}
+              - call: {rule: hurt_at_zero, with: {target: target, amount: amount, crit: crit, nonlethal: nonlethal}}
             else:
               - if: amount < target.hp
                 then:
@@ -38,7 +42,7 @@ rules:
           - apply: {target: target, condition: unconscious}
           - if: target.is_pc
             then:
-              - apply: {target: target, condition: stable}
+              - call: {rule: stabilise, with: {who: target}}
         else:
           - if: target.is_pc
             then:
@@ -50,7 +54,7 @@ rules:
                   - apply: {target: target, condition: unconscious}
                   - if: not ruleset.death_saves
                     then:
-                      - apply: {target: target, condition: stable}
+                      - call: {rule: stabilise, with: {who: target}}
             else:
               - call: {rule: creature_at_zero, with: {who: target}}
   # What becomes of a creature at 0 hit points is the game's choice.
@@ -68,24 +72,35 @@ rules:
           - apply: {target: who, condition: surrendered}
   # Damage to someone already at 0 hit points: a failed death save, two on a
   # critical hit, and death at once when it is the hit point maximum or more.
+  # Whoever was knocked out stays so when the next blow is not meant to kill.
   hurt_at_zero:
-    params: {target: actor, amount: int, crit: bool}
+    params: {target: actor, amount: int, crit: bool, nonlethal: bool}
     do:
-      - if: target.is_pc
+      - if: "not (nonlethal and ruleset.nonlethal_melee and has(target, if target.is_pc then 'stable' else 'unconscious'))"
         then:
-          - if: ruleset.massive_damage and amount >= target.hp_max
+          - if: target.is_pc
             then:
-              - apply: {target: target, condition: dead}
-            else:
-              - if: ruleset.death_saves
+              - if: ruleset.massive_damage and amount >= target.hp_max
                 then:
-                  - remove: {target: target, condition: stable}
-                  - set: {target.death_f: "min(3, target.death_f + (if crit then 2 else 1))"}
-                  - if: target.death_f == 3
+                  - apply: {target: target, condition: dead}
+                else:
+                  - if: ruleset.death_saves
                     then:
-                      - apply: {target: target, condition: dead}
-        else:
-          - call: {rule: creature_at_zero, with: {who: target}}
+                      - remove: {target: target, condition: stable}
+                      - set: {target.death_f: "min(3, target.death_f + (if crit then 2 else 1))"}
+                      - if: target.death_f == 3
+                        then:
+                          - apply: {target: target, condition: dead}
+            else:
+              - call: {rule: creature_at_zero, with: {who: target}}
+  # At 0 hit points and out of danger, with both counts of death saves at 0.
+  stabilise:
+    params: {who: actor}
+    do:
+      - if: who.hp == 0
+        then:
+          - apply: {target: who, condition: stable}
+          - set: {who.death_s: 0, who.death_f: 0}
   # Hit points given back wake whoever is at 0; the dead stay dead.
   restore_hp:
     params: {target: actor, amount: int}
@@ -95,6 +110,8 @@ rules:
           - if: target.hp == 0
             then:
               - remove: {target: target, condition: unconscious}
-              - remove: {target: target, condition: stable}
+              - remove: {target: target, condition: stable, quiet: true}
               - set: {target.death_s: 0, target.death_f: 0}
-          - set: {target.hp: "min(target.hp_max, target.hp + amount)"}
+          - if: target.hp < target.hp_max
+            then:
+              - set: {target.hp: "min(target.hp_max, target.hp + amount)"}

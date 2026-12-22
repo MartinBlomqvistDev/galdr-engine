@@ -5,8 +5,9 @@ schema: galdr/actions@1
 # the one whose turn it is can pay for it.
 menus:
   combat_actions: [attack, subdue, use_item, dodge, pass_turn]
-  # Creatures pass until the tactics tables choose for them.
-  npc_actions: [pass_turn]
+  # A creature attacks when it has a weapon and someone to use it on, and
+  # passes when it does not. The tactics tables will choose for it.
+  npc_actions: [attack, pass_turn]
 actions:
   attack:
     slots:

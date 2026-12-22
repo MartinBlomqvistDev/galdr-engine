@@ -42,14 +42,17 @@ and ``disadvantage_when``, ``do``       ``actor``, ``addressee``
 an action's ``outcomes``                as ``do``, and ``check.``   branch
 ======================================  ==========================  =========
 
-A ruleset's rules and modes (``RuleWalker``) and nothing else read
-what an encounter holds (``mode_declarations``): ``mode.round``,
-``encounter.max_rounds``, the collections ``enemies`` (the side against the
-party) and ``combatants``, and an actor's ``side``, ``is_pc``, ``hp``,
-``hp_max``, ``initiative``, ``init_fixed`` and the ruleset's derived values.
+A ruleset's rules, actions and modes and the actions of a game's devices
+(``RuleWalker``) and nothing else read what an encounter holds
+(``mode_declarations``): ``mode.round``, ``encounter.max_rounds``,
+``encounter.surprised.<side>``, the collections ``enemies`` (the side against
+the party) and ``combatants``, and an actor's ``side``, ``is_pc``, ``hp``,
+``hp_max``, ``ac``, ``items``, ``initiative``, ``init_fixed``, ``death_s``,
+``death_f``, ``immune``, ``resist``, ``vulnerable``, ``budget`` and the
+ruleset's derived values.
 A mode's states also read ``current``, the combatant whose turn it is; the
 ``start`` state runs before there is an order, so its effects do not, and a
-rule reads the parameters it is given. A game's own expressions read none of
+rule reads the parameters it is given. A game's other expressions read none of
 it, which lets the prover leave hit points out of what tells two states apart.
 
 Inside effects, ``if`` is a condition, a ``roll``'s ``plus`` and an ``add``
@@ -114,6 +117,7 @@ from galdr.pkg.schemas import (
     CallArgs,
     CastFile,
     CheckArgs,
+    Condition,
     Counter,
     Effect,
     EncounterFile,
@@ -121,6 +125,7 @@ from galdr.pkg.schemas import (
     ForEachArgs,
     GameFile,
     Item,
+    ItemCharges,
     KeepLineArgs,
     PartyFile,
     RemoveArgs,
@@ -179,6 +184,8 @@ PLAYED_IN_MODE = PLAYED | {"mod", "has"}
 
 # The sides of an encounter; the player characters are always on ``party``.
 SIDES: tuple[str, ...] = get_args(Side)
+# Whether a side was taken by surprise as the encounter began, by the side.
+SURPRISED = "encounter.surprised."
 ITEM_KINDS = ("weapon", "device")
 # The whole numbers of an actor that a rule may set.
 SET_IN_RULES = frozenset({"hp", "initiative", "death_s", "death_f"})
@@ -365,6 +372,7 @@ def mode_declarations(decls: Declarations, ruleset: Ruleset,
             **options,
             "mode.round": Decl(type=INT, low=1),
             "encounter.max_rounds": Decl(type=INT, low=1),
+            **{f"{SURPRISED}{side}": Decl(type=BOOL) for side in SIDES},
             "enemies": actors,
             "combatants": actors,
         },
@@ -386,6 +394,24 @@ def mode_declarations(decls: Declarations, ruleset: Ruleset,
         },
         "derived": {**decls.derived, "actor": derived},
     })
+
+
+def brought(conditions: Mapping[str, Condition], name: str) -> set[str]:
+    """A condition with every one it implies, directly or by way of another."""
+    found: set[str] = set()
+    left = [name]
+    while left:
+        one = left.pop()
+        if one in conditions and one not in found:
+            found.add(one)
+            left += conditions[one].implies
+    return found
+
+
+def asks_source(conditions: Mapping[str, Condition], name: str) -> bool:
+    """Whether what a condition does depends on whom it comes from."""
+    return any(modifier.source is not None for one in brought(conditions, name)
+               for modifier in conditions[one].modifiers)
 
 
 def rule_declarations(ruleset: Ruleset) -> Declarations:
@@ -802,7 +828,7 @@ class RuleWalker(_Walker):
             name = effect_name(effect)
             if name not in RULE_EFFECTS:
                 self.issue(doc, (*path, index), "err.not_playable",
-                           f"the effect {name} cannot stand in a ruleset yet.")
+                           f"the effect {name} cannot stand in a rule or an item's action yet.")
             here = (*path, index, name)
             for args in (effect.spend, effect.restore):
                 if args is not None:
@@ -840,8 +866,11 @@ class RuleWalker(_Walker):
             return
         if args.levels != 1 and condition.levels is None:
             self.issue(doc, (*path, "levels"), "err.invalid", f"{args.condition} has no levels.")
-        asks = any(modifier.source is not None for modifier in condition.modifiers)
-        if asks and args.source is None:
+        if args.until is not None and (condition.levels is not None or condition.lasting):
+            what = "has levels" if condition.levels is not None else "lasts"
+            self.issue(doc, (*path, "until"), "err.invalid",
+                       f"{args.condition} {what}, and does not end with a turn.")
+        if args.source is None and asks_source(self.rules.conditions, args.condition):
             self.issue(doc, path, "err.missing_field",
                        f"{args.condition} needs its source: the actor it comes from.")
 
@@ -890,17 +919,22 @@ class RuleWalker(_Walker):
             for index, action in enumerate(item.actions):
                 here = (item_id, "actions", index)
                 self.condition(doc, (*here, "available_when"), action.available_when, MODE)
-                self.cost(doc, (*here, "cost"), action.cost, ("charges",))
+                self.cost(doc, (*here, "cost"), action.cost, item.charges)
                 slots = self.slots(doc, (*here, "slots"), action.slots)
                 self.effects(doc, action.do, (*here, "do"), MODE, slots)
 
-    def cost(self, doc: SourceDoc, path: DataPath, cost: Collection[str],
-             more: tuple[str, ...] = ()) -> None:
-        """What an action costs: parts of the turn, and ``more`` for an item."""
-        for name in cost:
-            if name not in more:
-                self.known(doc, (*path, name), "the part of a turn", name,
-                           (*self.rules.info.actor.budget, *more))
+    def cost(self, doc: SourceDoc, path: DataPath, cost: Mapping[str, int],
+             charges: ItemCharges | None = None) -> None:
+        """What an action costs: parts of the turn and an item's charges, no more than there are."""
+        there = dict(self.rules.info.actor.budget)
+        if charges is not None:
+            there["charges"] = charges.max
+        for name, amount in cost.items():
+            self.known(doc, (*path, name), "the part of a turn", name, there)
+            if amount > there.get(name, amount):
+                self.issue(doc, (*path, name), "err.invalid", (
+                    f"the action costs {amount} of {name}, and there is never more than "
+                    f"{there[name]}."))
 
     def in_a_rule(self, doc: SourceDoc, path: DataPath, args: RollArgs | CheckArgs,
                   names: tuple[str, ...], place: str, rolls: tuple[Local, ...]) -> None:
@@ -932,7 +966,8 @@ class RuleWalker(_Walker):
                   rolls: tuple[Local, ...]) -> None:
         """A ``set`` on a field of an actor the rule knows by name."""
         owner, _, name = target.partition(".")
-        wrong = f"a rule sets {', '.join(sorted(SET_IN_RULES))} of an actor, not '{target}'."
+        wrong = (f"a rule or an item's action sets {', '.join(sorted(SET_IN_RULES))} of an actor, "
+                 f"not '{target}'.")
         if owner in _GLOBAL:
             self.issue(doc, path, "err.unknown_ref", wrong)
             return
@@ -1043,6 +1078,10 @@ def check_expressions(
     for _, (rel, scene) in sorted(scenes.items()):
         walker.scene(docs[rel], scene)
     for rel, encounter in (encounters or {}).values():
+        if encounter.surprised is not None:
+            for side in SIDES:
+                walker.condition(docs[rel], ("surprised", side),
+                                 getattr(encounter.surprised, side), STATE)
         for name, way in encounter.exits.items():
             walker.effects(docs[rel], way.do, ("exits", name, "do"), STATE)
     sites, issues = walker.found()
