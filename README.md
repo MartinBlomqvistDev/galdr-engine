@@ -5,10 +5,11 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 **What runs today**
 
 - Plays a game written as one JSON scenario (format 1) or as a game package (format 2, a folder of YAML files that `galdr validate` checks and compiles).
-- The repository ships the prologue of CALLOUSED, a voice-only RPG in English with 19 nodes, in both formats: `app/scenarios/calloused_prologue.json` and `packages/games/calloused`. `galdr migrate` wrote the package from the scenario file. The engine sends the narrator the same prompts, byte for byte, from the package as from the scenario file. The repository also ships `packages/games/fixture_ship`, a small Swedish package with two scenes.
+- The repository ships the prologue of CALLOUSED, a voice-only RPG in English with 19 nodes, in both formats: `app/scenarios/calloused_prologue.json` and `packages/games/calloused`. `galdr migrate` wrote the package from the scenario file. The engine sends the narrator the same prompts, byte for byte, from the package as from the scenario file. The repository also ships `packages/games/fixture_ship`, a small Swedish package with five scenes and two ends.
 - Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional, or the console with no keys), the text runner `galdr play`, which needs no API keys, and a local FastAPI server with REST, WebSocket and a browser client. `galdr play` takes a package or a scenario file. The voice loop and the server load scenario files only.
 - A package's own rules decide each turn. A state store with one write gate keeps every declared flag and counter to its type and bounds, and an effect interpreter runs the effects. Conditions, computed values and template holes are written in GEL, the engine's expression language. Anything in a package that the engine cannot play yet stops the load. Each refusal names the file it is in; a refusal inside an action also names the action.
 - Turns can be written to a JSONL journal, one line per turn. A journal replays to the same state from the session's dice seed. `galdr mask` copies a journal without the players' words, and `galdr replay` checks a journal against the game, masked or not.
+- `galdr prove` checks a package before anyone plays it. It plays every action, walk and unmatched line in every state the group can reach, with every tier a check can give, and judges what the package's `proofs.yaml` says must hold. Four personas then play whole evenings with seeded dice, and a run that fails is written as a journal that replays to the same failure. `galdr test` plays the package's own playthroughs and scores the lines players may say. Neither calls a model unless a profile is named.
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. CALLOUSED's frozen legacy prompt keeps its English text in code. A format 1 node without a voice name also gets the English default `Narrator` as its cast name.
 - Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening. `galdr eval` measures candidate models on labelled intent lines and played turns and writes their answers for a blind test.
@@ -115,11 +116,20 @@ app/
 │   │   ├── profiles.py            # Runtime profiles: the schema and load_profile
 │   │   ├── providers.py           # build_services: every model and speech client from a profile
 │   │   └── text_runner.py         # galdr play: a game as text at the keyboard
+│   ├── prove/
+│   │   ├── table.py               # The engine as the prover plays it: real rules, chosen dice
+│   │   ├── reads.py               # What the rules read, which is what tells two states apart
+│   │   ├── walker.py              # Every way a game can go, breadth first
+│   │   ├── random_walker.py       # Personas that play whole evenings on seeded dice
+│   │   ├── proofs.py              # proofs.yaml judged, and what is wrong or worth a look
+│   │   ├── report.py              # The report of galdr prove
+│   │   └── playtest.py            # galdr test: playthroughs, players' lines, ruleset cases
 │   ├── pkg/
 │   │   ├── loader.py              # Package YAML with line marks; only true and false are booleans
 │   │   ├── schemas.py             # Strict schemas for every package file
 │   │   ├── compiler.py            # References resolved, build/compiled.json with a content hash
-│   │   ├── lint.py                # Warnings that stop nothing; so far one, for an action without examples
+│   │   ├── proofs.py              # proofs.yaml and tests/ checked against the package
+│   │   ├── lint.py                # Warnings that stop nothing: missing examples, scenes nobody can stay in
 │   │   ├── lang.py                # Engine language packages and their key registry
 │   │   ├── expressions.py         # Every expression and template hole of a package type-checked
 │   │   ├── game.py                # A compiled package as the engine plays it: scenes as nodes, rules as data
@@ -152,7 +162,7 @@ app/
 │   │   ├── sentence_splitter.py   # Async token stream -> sentence iterator
 │   │   ├── audio.py               # Reverb post-processing (scipy fftconvolve)
 │   │   └── vad.py                 # Microphone recording until silence
-│   ├── cli.py                     # The galdr command: validate, schema, migrate, play
+│   ├── cli.py                     # The galdr command: validate, prove, test, schema, migrate, play
 │   ├── config.py                  # Keys and server settings from app/.env; writes .env.example
 │   └── main.py                    # FastAPI app entry point
 ├── scenarios/
@@ -213,6 +223,12 @@ python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --prof
 galdr validate packages/games/fixture_ship
 galdr validate packages/lang/sv-SE
 galdr schema scene
+
+# galdr prove walks every way a package can be played, judges its proofs.yaml and lets
+# four personas play it at random. galdr test plays its own playthroughs and matches the
+# lines in its tests/ folder. No keys are needed.
+galdr prove packages/games/fixture_ship
+galdr test packages/games/fixture_ship
 
 # galdr migrate writes a format 1 scenario as a package folder, compiles it and checks
 # that the engine can play it. packages/games/calloused was written this way; the

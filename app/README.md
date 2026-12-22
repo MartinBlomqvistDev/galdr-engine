@@ -23,6 +23,12 @@ python voice_play.py --scenario scenarios/calloused_prologue.json --profile mock
 python -m galdr.cli validate ../packages/games/fixture_ship
 python -m galdr.cli validate ../packages/lang/sv-SE
 python -m galdr.cli schema scene
+
+# Every way a package can be played, and its own tests.
+python -m galdr.cli prove ../packages/games/fixture_ship
+python -m galdr.cli test ../packages/games/fixture_ship
+
+# A format 1 scenario to a package.
 python -m galdr.cli migrate scenarios/calloused_prologue.json ../build/calloused --evening prologue --keep-hints-as-comments
 
 # Server: REST under /api/v1, WebSocket at /ws/{session_id}, browser client at /.

@@ -1,0 +1,47 @@
+schema: galdr/playthrough@2
+# The hatch sticks, the crates are counted, a line goes into the log and the ship leaves.
+seed: 7
+steps:
+  - say: Jag bänder upp luckan
+    force: {tier: failure}
+    mock_reply: Luckan rör sig inte. Den väger 300 kilo.
+    expect:
+      action: oppna_luckan
+      tier: failure
+      scene: kvall1/kajen
+      set: {flag.luckan_fast: true}
+      guard_events: [numbers]
+      generated_segments_contain_no_digits: true
+  - say: Jag räknar lårarna
+    expect: {action: rakna_lararna, set: {counter.larar: 1}, guard_events: []}
+  - say: Vad blåser det för vind i kväll?
+    expect: {action: none, scene: kvall1/kajen, set: {counter.larar: 1}}
+  - say: Vi räknar lårarna
+    expect:
+      set: {counter.larar: 2}
+      lines: [{cast: styrman, text: "Hör ni? Tidvattnet har vänt."}]
+  - say: Vi räknar lårarna
+    expect: {set: {counter.larar: 3}, scene: kvall1/kajen}
+  - say: Vi går till däcket
+    # Märta calls them down, and the gangway leads back to the quay.
+    expect:
+      action: none
+      scene: kvall1/kajen
+      lines:
+        - {cast: styrman, text: "Kom ner hit! Tre lårar är borta."}
+        - {cast: narrator, text: "Landgången knarrar och sviktar under er."}
+  - say: Vi går till däcket
+    expect: {scene: kvall1/dacket}
+  - say: Jag skriver i skeppsloggen att vi ligger still
+    expect:
+      action: skriv_i_loggen
+      set: {flag.loggskrivare: hanna}
+      lines: [{cast: narrator, text: "I loggen står det nu: Jag skriver i skeppsloggen att vi ligger still"}]
+  - say: Vi kastar loss skutan
+    expect: {action: kasta_loss, confirm_prompt: true, scene: kvall1/dacket}
+  - say: Nej, vänta
+    expect: {confirm_prompt: false, scene: kvall1/dacket}
+  - say: Vi kastar loss
+    expect: {confirm_prompt: true}
+  - say: Ja
+    expect: {action: kasta_loss, scene: kvall1/pa_drift, ended: true}

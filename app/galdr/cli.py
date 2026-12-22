@@ -10,6 +10,7 @@ project is installed:
     galdr schema --reference             # the Markdown field reference
     galdr migrate old.json path/to/game  # a format 1 scenario to a package folder
     galdr prove path/to/game             # every way it can be played, and what holds
+    galdr test path/to/game              # its playthroughs, its lines, its ruleset's cases
     galdr play path/to/game --seed 7     # play a package or a scenario as text
     galdr cost evening.jsonl             # what a journal cost, with the forecast
     galdr replay path/to/game evening.jsonl          # play a journal again and check it
@@ -24,6 +25,9 @@ model, judges its ``proofs.yaml``, lets a few personas play it at random and
 reports what can go wrong (``galdr.prove``); it exits with 1 unless every
 proof is proven, nothing is an error and no run failed. A failed run is
 written to ``build/failed/`` in the package, and ``--replay`` plays it again.
+``test`` runs the package's own tests (``galdr.prove.playtest``) and exits with
+1 when something did not give what it must; it calls no model unless
+``--profile`` names one.
 ``migrate`` writes a format 1 scenario as a package, then compiles it and
 checks that the engine can play it; it lists every part it does not take.
 ``play`` is the text runner (``galdr.runtime.text_runner``). ``cost``
@@ -59,6 +63,8 @@ from galdr.pkg.lint import lint
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.migrate_v1 import migrate, write_package
 from galdr.pkg.schemas import FILE_SCHEMAS, field_reference
+from galdr.prove.playtest import render as render_tests
+from galdr.prove.playtest import run_tests
 from galdr.prove.random_walker import play_at_random
 from galdr.prove.random_walker import replay as replay_run
 from galdr.prove.report import render, report
@@ -173,6 +179,30 @@ def _replay_run(checked: CheckedPackage, engine: ProofEngine, path: Path) -> int
     _write(sys.stdout, f"FAILED {failure.code} in {failure.scene}: {failure.message}, at turn "
                        f"{len(records) - 1}\n")
     return 1
+
+
+def _test(args: argparse.Namespace) -> int:
+    try:
+        checked, game = open_table(args.path)
+    except PackageError as exc:
+        return _issues(exc.issues, "nothing was tested.")
+    # Every profile is loaded and its services built before the first line, so
+    # a missing key or package stops the command before any profile is paid for.
+    profiles = {}
+    for name in args.profile or []:
+        try:
+            profiles[name] = build_services(load_profile(name))
+        except PackageError as exc:
+            return _issues(exc.issues, "nothing was tested.")
+        except (MissingKeyError, MissingPackageError, SettingsError) as exc:
+            _write(sys.stderr, f"{name}: {exc}\n")
+            return 2
+        if profiles[name].intent is None:
+            _write(sys.stderr, f"{name} has no intent model; offline is that matcher\n")
+            return 2
+    found = run_tests(checked, game, profiles)
+    _write(sys.stdout, render_tests(found))
+    return 0 if found.ok else 1
 
 
 def _schema(args: argparse.Namespace) -> int:
@@ -504,6 +534,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="play a failed run's journal again instead, and say what it comes to",
     )
     prove_.set_defaults(run=_prove)
+
+    test = commands.add_parser(
+        "test", help="run a game package's own tests: tests/ and its ruleset's cases"
+    )
+    test.add_argument("path", type=Path, help="the package folder")
+    test.add_argument(
+        "--profile", action="append", default=None,
+        help="a runtime profile whose intent model reads the lines too, which costs money; "
+             "may be given more than once",
+    )
+    test.set_defaults(run=_test)
 
     schema = commands.add_parser("schema", help="export the JSON Schema of a package file kind")
     schema.add_argument("kind", nargs="?", choices=sorted(SCHEMA_KINDS), help="the file kind")

@@ -134,7 +134,7 @@ def quiet() -> Iterator[None]:
 class Chooser(Protocol):
     """Decides what the dice of a turn give."""
 
-    def pick(self, what: str, options: Sequence[str]) -> int:
+    def pick(self, what: str, options: Sequence[str]) -> int | None:
         """Which of the options a check or a roll gives.
 
         Args:
@@ -143,7 +143,7 @@ class Chooser(Protocol):
                 roll's totals.
 
         Returns:
-            The option's index.
+            The option's index, or None to leave it to the session's dice.
         """
         ...
 
@@ -235,8 +235,8 @@ class ChosenContext(LiveContext):
     """A session's rules context where a chooser decides the dice, when there is one.
 
     Attributes:
-        chooser: Decides each check's tier and each roll's total; None
-            leaves the dice to the rule book's port, as in play.
+        chooser: Decides each check's tier and each roll's total. None, and
+            what it leaves, goes to the rule book's port, as in play.
         made: Receives each check made, in order.
         action: The action whose check or effects run; empty outside one.
         odds_read: Some condition reads a check's odds, so the same tier at
@@ -266,17 +266,18 @@ class ChosenContext(LiveContext):
         odds = {score: tier_odds(ruleset, args.use, args.ability,
                                  roller.model_copy(update={"score": score}), **terms)
                 for score in scores}
-        if self.chooser is None:
+        ways: dict[str, tuple[int, TierOdds]] = {}
+        for score, tiers in odds.items():
+            for tier in tiers:
+                at = f"{tier.tier} at {score}" if self.odds_read and len(odds) > 1 else tier.tier
+                ways.setdefault(at, (score, tier))
+        names = list(ways)
+        picked = self.chooser.pick(f"{args.ability} {args.dc}", names) \
+            if self.chooser is not None else None
+        if picked is None:
             result = super().check(args, frame)
         else:
-            ways: dict[str, tuple[int, TierOdds]] = {}
-            for score, tiers in odds.items():
-                for tier in tiers:
-                    at = f"{tier.tier} at {score}" if self.odds_read and len(odds) > 1 \
-                        else tier.tier
-                    ways.setdefault(at, (score, tier))
-            names = list(ways)
-            score, tier = ways[names[self.chooser.pick(f"{args.ability} {args.dc}", names)]]
+            score, tier = ways[names[picked]]
             result = resolve_check(ruleset, args.use, args.ability,
                                    [roller.model_copy(update={"score": score})],
                                    ForcedRng(tier.example), **terms)
@@ -294,6 +295,8 @@ class ChosenContext(LiveContext):
             if isinstance(self.chooser, Branch):
                 self.chooser.spans.append(f"{key} {dice}")
         picked = self.chooser.pick(f"{key} {dice}", [str(total) for total in totals])
+        if picked is None:
+            return super().roll(dice, key)
         faces = _faces(dice, totals[picked])
         return dice.total(faces), faces
 

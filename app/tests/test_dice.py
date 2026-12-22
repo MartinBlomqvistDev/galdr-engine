@@ -13,15 +13,10 @@ import random
 import pytest
 from galdr.core import saves
 from galdr.core.state import GameState
+from galdr.prove.playtest import check_ruleset
 from galdr.rules.checks import CheckError, Roller, check_odds, resolve_check
 from galdr.rules.rng import ForcedRng, KeyedRng, RngError, StreamRng, keyed_face, session_rng
-from galdr.rules.rulesets import (
-    CLASSIC,
-    RULESET_ROOT,
-    fill_ruleset_text,
-    load_ruleset,
-    ruleset_cases,
-)
+from galdr.rules.rulesets import CLASSIC, RULESET_ROOT, fill_ruleset_text, load_ruleset
 
 SRD = "srd521@1.0.0"
 ABILITIES = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
@@ -122,18 +117,9 @@ class _Faces(random.Random):
 
 @pytest.mark.parametrize("ref", sorted(f"{p.name}@1.0.0" for p in RULESET_ROOT.iterdir()))
 def test_each_rulesets_fixed_face_cases(ref):
-    ruleset = load_ruleset(ref)
-    for case in ruleset_cases(ruleset).cases:
-        scores = case.scores or [case.score if case.score is not None else 10]
-        rollers = [Roller(score=s, proficient=case.proficient, level=case.level) for s in scores]
-        rng = ForcedRng(case.faces)
-        result = resolve_check(ruleset, case.kind, case.ability, rollers, rng, skill=case.skill,
-                               dc=case.dc, opponent=case.opponent, advantage=case.advantage,
-                               disadvantage=case.disadvantage, options=case.options)
-        assert result.tier == case.expect.tier, case
-        if case.expect.total is not None:
-            assert result.total == case.expect.total, case
-        assert not rng.faces, f"faces left over: {case}"
+    result = check_ruleset(load_ruleset(ref))
+    assert result.cases > 0
+    assert not result.problems
 
 
 def test_advantage_keeps_the_higher_face_and_disadvantage_the_lower():
