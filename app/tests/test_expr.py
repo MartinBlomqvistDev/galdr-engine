@@ -458,7 +458,7 @@ def test_evaluation_errors_are_expr_errors():
     assert run("clamp(1, 5, 0)", WORLD).code == "expr.value"
     assert run("prof(speaker) > 0", WORLD).code == "expr.value"
     assert run("flag.guide.name", MappingWorld(values={"flag.guide": None})).code == (
-        "expr.value"
+        "expr.unset"
     )
 
 

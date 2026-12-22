@@ -16,9 +16,10 @@ as format 1 counts them), ``party``, ``speaker`` and ``actor`` (the player
 character who spoke, or ``none``), ``addressee`` (the cast member the line
 talks to, or ``none``; decision 32), and ``check.odds_permille`` and ``check.band`` inside a check's
 outcomes: the chance the check had before its draw and the ruleset's band
-for it (decision 33). A flag that nothing has set raises an ``ExprError``
-with the code ``expr.unset``; ``holds`` treats it as a condition that does
-not hold, as format 1 does. ``memory.`` comes with the save files (step
+for it (decision 33). A flag that nothing has set and a field of nobody, such
+as ``speaker.name`` before anyone has spoken, raise an ``ExprError`` with the
+code ``expr.unset``; ``holds`` treats it as a condition that does not hold, as
+format 1 does. ``memory.`` comes with the save files (step
 7.2) and raises until then, and so do the world functions other than
 ``visited``.
 

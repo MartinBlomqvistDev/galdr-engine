@@ -147,7 +147,7 @@ class _Evaluator:
         if isinstance(tree, TDerived):
             owner = self.run(tree.obj, names)
             if owner is None:
-                raise ExprError("expr.value", f"none has no {tree.name}.")
+                raise ExprError("expr.unset", f"none has no {tree.name}.")
             return _checked(self.run(tree.body, {"self": owner}), tree.type, tree.name)
         if isinstance(tree, TUnary):
             operand = self.run(tree.operand, names)
@@ -172,7 +172,7 @@ class _Evaluator:
                 raise ExprError("expr.value", f"no value for {what}.")
             return _checked(owner[tree.name], tree.type, what)
         if owner is None:
-            raise ExprError("expr.value", f"none has no field {tree.name}.")
+            raise ExprError("expr.unset", f"none has no field {tree.name}.")
         assert isinstance(owner, str)
         value = self.world.field(tree.obj.type.name, owner, tree.name)
         return _checked(value, tree.type, what)

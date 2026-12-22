@@ -90,6 +90,17 @@ def test_a_condition_on_a_weight_reads_the_speakers_and_does_not_hold_without_on
     assert [a["id"] for a in table.say("jaha", seat="Bo").available_actions] == ["tank"]
 
 
+def test_a_menu_condition_on_the_speakers_name_does_not_hold_until_somebody_speaks(tmp_path):
+    table = _play(tmp_path, {"start": (
+        "title: Kajen\nactions:\n"
+        "  - {id: ro, label: Ro, available_when: \"speaker.name == 'Bo'\", do: []}\n"
+        "  - {id: styr, label: Styr, available_when: \"not (speaker.name == 'Bo')\", do: []}\n"
+        "  - {id: vanta, label: Vänta, do: []}\n")})
+    assert [a["id"] for a in table.opening.available_actions] == ["vanta"]
+    assert [a["id"] for a in table.say("jaha", seat="Bo").available_actions] == ["ro", "vanta"]
+    assert [a["id"] for a in table.say("jaha", seat="Ada").available_actions] == ["styr", "vanta"]
+
+
 @pytest.mark.parametrize("scenes, state, message", [
     ({"start": "title: K\non_enter: [{damage: {amount: 1}}]\n"}, STATE, "damage needs a target"),
     ({"start": "title: K\nroute: {goto: hall}\n",
