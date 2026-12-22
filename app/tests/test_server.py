@@ -146,6 +146,17 @@ def test_rest_follows_auto_next_and_enters_the_first_scene_once_over_http():
     assert engine.get_session(sid).player_turns == 1
 
 
+def test_a_check_in_a_scene_has_the_same_fields_over_rest_as_before_there_were_attacks():
+    from galdr.core.nodes import NarrativeNode, NodeAction, Scenario
+
+    client, _ = _client(Scenario(id="s", title="S", description="", start_node="a", nodes={
+        "a": NarrativeNode(id="a", title="A", description="", actions=[
+            NodeAction(id="lift", label="Lift", skill_check="strength", dc=10)])}))
+    sid = client.post("/api/v1/sessions", json={"character_name": "T"}).json()["session_id"]
+    dice = client.post(f"/api/v1/sessions/{sid}/input", json={"text": "lift"}).json()["dice_result"]
+    assert dice["dc"] == 10 and "tier" in dice and "crit" not in dice
+
+
 def test_websocket_responses_carry_checkpoint_and_end(monkeypatch):
     from fastapi.testclient import TestClient
 

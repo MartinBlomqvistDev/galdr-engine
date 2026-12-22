@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from galdr.core.engine import SESSION_NOT_FOUND, EngineResponse, GaldrEngine
+from galdr.rules.checks import CheckResult
 
 router = APIRouter(prefix="/api/v1", tags=["galdr"])
 
@@ -116,6 +117,11 @@ class SessionStateResponse(BaseModel):
     flags: dict
 
 
+def _dice(result: CheckResult | None) -> dict | None:
+    """A scene's check as a client gets it; only an encounter's attack roll can be critical."""
+    return result.model_dump(exclude={"crit"}) if result is not None else None
+
+
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
@@ -148,7 +154,7 @@ async def enter_current_node(session_id: str):
         text=response.text,
         node_id=response.node_id,
         available_actions=response.available_actions,
-        dice_result=response.dice_result.model_dump() if response.dice_result else None,
+        dice_result=_dice(response.dice_result),
         state_changes=response.state_changes,
         checkpoint=response.checkpoint,
         ended=response.ended,
@@ -168,7 +174,7 @@ async def process_input(session_id: str, req: PlayerInputRequest):
         text=response.text,
         node_id=response.node_id,
         available_actions=response.available_actions,
-        dice_result=response.dice_result.model_dump() if response.dice_result else None,
+        dice_result=_dice(response.dice_result),
         state_changes=response.state_changes,
         checkpoint=response.checkpoint,
         ended=response.ended,
