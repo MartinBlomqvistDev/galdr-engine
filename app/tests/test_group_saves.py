@@ -224,14 +224,39 @@ def test_a_loaded_session_waits_for_no_answer_and_remembers_no_words(tmp_path, s
 def test_a_save_from_before_the_party_file_gives_its_character_the_partys_name(tmp_path):
     engine = Table(package(tmp_path, {"start": HALL}, players=("Ada",))).engine
     old = GameState.model_validate(
-        {"character": {"name": "Ada", "hp": 7}, "current_node_id": engine.scenario.start_node})
+        {"character": {"name": "Ada", "hp": 7}, "current_node_id": engine.scenario.start_node,
+         "game_version": engine.scenario.version})
     state = engine.resume(old)
     event = InputEvent(kind=InputKind.CHOOSE, action_id="slag")
     asyncio.run(engine.process_turn(state.session_id, event))
     assert {actor: pc.hp for actor, pc in state.party.items()} == {"ada": 5}
 
 
+@pytest.mark.parametrize(("was", "message"), [
+    ("", "the save is from an older version of skeleton, and this is version 2.1.0"),
+    ("1.9.4", "the save is from version 1.9.4 of skeleton, and this is version 2.1.0"),
+    ("2.0.3", ""),
+])
+def test_a_save_from_another_story_is_refused(tmp_path, saves_dir, was, message):
+    """The scene it stands in is still there, so only the version tells that the story is another."""
+    path = package(tmp_path, {"start": HALL}, players=("Ada",))
+    game = path / "game.yaml"
+    game.write_text(game.read_text(encoding="utf-8").replace("version: 0.1.0", "version: 2.1.0"),
+                    encoding="utf-8")
+    table = Table(path)
+    assert table.state.game_version == "2.1.0"
+    table.state.game_version = was
+    saves.save_checkpoint(table.state, "skeleton")
+    loaded = saves.load_checkpoint("skeleton", table.engine.scenario.nodes)
+    if not message:
+        assert table.engine.resume(loaded) is loaded
+        return
+    with pytest.raises(saves.CheckpointError, match=message):
+        table.engine.resume(loaded)
+
+
 def test_a_save_without_one_of_the_games_characters_is_refused(tmp_path):
     engine = Table(package(tmp_path, {"start": HALL}, players=("Ada", "Bo"))).engine
     with pytest.raises(saves.CheckpointError, match="bo"):
-        engine.resume(GameState(party={"ada": Character(name="Ada")}))
+        engine.resume(GameState(party={"ada": Character(name="Ada")},
+                                game_version=engine.scenario.version))

@@ -222,6 +222,9 @@ class GameState(BaseModel):
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     created_at: datetime = Field(default_factory=datetime.now)
     updated_at: datetime = Field(default_factory=datetime.now)
+    # The version of the game package the session was started in; empty in format 1
+    # and in a save from before a package's version was kept.
+    game_version: str = ""
 
     # The player characters by actor id: a package's from ``party.yaml``,
     # else one, ``PARTY_OF_ONE``; ``galdr.rules.actors`` builds them.

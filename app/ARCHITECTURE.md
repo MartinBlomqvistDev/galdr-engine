@@ -34,7 +34,7 @@ Three patterns keep the pipeline before narration lean and testable. In the May 
 ### 3. Strict State Machines
 `GameState` is a Pydantic v2 model with `extra="forbid"` and `validate_assignment=True`. 
 - Every mutation is validated at write time.
-- The state is the single source of truth for a session. It serialises to JSON, a checkpoint restores it, and its dice go on from where the save left them.
+- The state is the single source of truth for a session. It serialises to JSON, a checkpoint restores it, and its dice go on from where the save left them. A save says which version of the game package it is from (`GameState.game_version`), and the engine refuses one from another major version, since the scenes and flags it speaks of may be gone or mean something else.
 
 ---
 

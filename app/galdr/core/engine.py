@@ -497,6 +497,8 @@ class GaldrEngine:
         state.pc().name = character_name
         state.pc().stats = self.ruleset.default_scores()
         state.current_node_id = self.scenario.start_node
+        if self.package is not None:
+            state.game_version = self.scenario.version
         if self.rules is not None:
             self.rules.start(state, group)
         self.sessions[state.session_id] = state
@@ -521,9 +523,16 @@ class GaldrEngine:
             The session.
 
         Raises:
-            CheckpointError: The save lacks a player character of the game,
-                or stands in an encounter the game has changed.
+            CheckpointError: The save is from another major version of the
+                game, lacks a player character of the game, or stands in an
+                encounter the game has changed.
         """
+        was, now = state.game_version, self.scenario.version
+        if self.package is not None and was.partition(".")[0] != now.partition(".")[0]:
+            raise CheckpointError(
+                f"the save is from {f'version {was}' if was else 'an older version'} of "
+                f"{self.scenario.id}, and this is version {now}; the story has changed too much "
+                "to go on from it")
         actors = self.rules.book.store.actors if self.rules is not None else ()
         if len(actors) == 1 and list(state.party) == [PARTY_OF_ONE]:
             state.party = {actors[0]: state.pc()}
