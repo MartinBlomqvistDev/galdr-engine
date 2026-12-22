@@ -3263,7 +3263,8 @@ class StepExpect(StrictModel):
         default=None, description="The guards that stopped a sentence, in order.",
     )
     announce: list[Id] | None = Field(default=None, description=(
-        "The announcer's lines in the step, in order, each by its key."
+        "The announcer's lines in the step, in order, each by its key. What it answers a player "
+        "while a roll waits stands among `spoken`."
     ))
     spoken: list[Text] | None = Field(
         default=None,

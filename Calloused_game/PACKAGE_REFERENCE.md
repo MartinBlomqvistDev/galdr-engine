@@ -1292,7 +1292,7 @@ What a step gives. A field left out is not checked.
 | `fields` | map from id to map from id to true or false | empty | What a player character has after the step of the ruleset's `actor.fields`, by who it is. |
 | `numbers` | map from id to map from id to whole number | empty | What someone has of the game's own `numbers` after the step, by who it is: `{hanna: {mana: 4}}`. |
 | `guard_events` | list of id | none | The guards that stopped a sentence, in order. |
-| `announce` | list of id | none | The announcer's lines in the step, in order, each by its key. |
+| `announce` | list of id | none | The announcer's lines in the step, in order, each by its key. What it answers a player while a roll waits stands among `spoken`. |
 | `spoken` | list of text | none | Everything said in the step, in order, each as `[cast] words`; the announcer's lines as `[announcer] words`. |
 | `cues` | list of id | none | The sounds of the step, in order, each by its name in `voices.yaml: system.cues`. |
 | `spoken_voice` | id | none | The cast member who says all of it. |

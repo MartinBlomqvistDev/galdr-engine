@@ -37,6 +37,7 @@ def _say(text: str) -> InputEvent:
 RUN = [
     InputEvent.start(),
     InputEvent.choose("oppna_luckan", "Märta, hjälp mig med luckan"),
+    InputEvent.let_go(),                # the roll waited
     *[InputEvent.choose("rakna_lararna")] * 3,
     _say("vad händer här egentligen?"),
     _say("vi går upp på däcket"),       # a trigger sends the group down the gangway to the quay
@@ -65,12 +66,12 @@ def test_a_turn_that_is_not_told_leaves_the_session_as_a_told_one():
     # The run went the way it was written for.
     said = [segment.text for result in results for segment in result.segments]
     assert "Hör ni? Tidvattnet har vänt." in said
-    assert results[6].path == ["dacket", "landgangen", "kajen"]
-    assert results[8].path == ["dacket"]
-    assert results[8].segments[0].text.startswith("Däcket gungar")
+    assert results[7].path == ["dacket", "landgangen", "kajen"]
+    assert results[9].path == ["dacket"]
+    assert results[9].segments[0].text.startswith("Däcket gungar")
     assert a.variables["flag.loggrad"] == "jag skriver i loggen"
-    assert results[10].resolution.asked and results[11].resolution.stopped == "kasta_loss"
-    assert a.current_node_id == "pa_drift" and results[13].ended
+    assert results[11].resolution.asked and results[12].resolution.stopped == "kasta_loss"
+    assert a.current_node_id == "pa_drift" and results[14].ended
 
 
 def test_who_an_opening_lets_talk_to_the_table_is_known_before_it_is_read(tmp_path):

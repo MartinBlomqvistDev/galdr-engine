@@ -1,0 +1,45 @@
+schema: galdr/playthrough@2
+# Whoever writes in the log has inspiration, and spends it on the hatch when it matters.
+seed: 7
+steps:
+  - say: Vi går till däcket
+    expect: {scene: kvall1/dacket, announce: [], cues: []}
+  - say: Jag skriver i skeppsloggen att dimman lättar
+    expect:
+      action: skriv_i_loggen
+      fields: {hanna: {heroic_inspiration: true}}
+      announce: [inspiration_given]
+  - say: Vi går till kajen
+    expect: {scene: kvall1/kajen}
+  - say: Jag bänder upp luckan
+    # She changes her mind while the roll waits, and no die is rolled.
+    window: [{say: "Nej, vänta, vänta!"}]
+    expect:
+      action: none
+      scene: kvall1/kajen
+      set: {flag.luckan_fast: false}
+      announce: [readback, odds]
+      cues: []
+  - say: Jag bänder upp luckan
+    # She hears it once more, and keeps her inspiration for later.
+    window: [{say: En gång till}, {say: Jag sparar min inspiration}, {say: Nej}]
+    force: {faces: [4]}
+    expect:
+      action: oppna_luckan
+      tier: fail
+      fields: {hanna: {heroic_inspiration: true}}
+      announce: [readback, odds, readback, odds, failed]
+      cues: [dice]
+  - say: Jag bänder upp luckan
+    # A 4 would not have done; with Advantage the 15 counts. The odds are in the
+    # same band as before, so they are not said again.
+    window: [{say: Med inspiration!}]
+    force: {faces: [4, 15]}
+    expect:
+      action: oppna_luckan
+      tier: pass
+      scene: kvall1/lastrummet
+      fields: {hanna: {heroic_inspiration: false}}
+      announce: [readback, odds, inspiration_spent, made]
+      cues: [dice]
+      ended: true

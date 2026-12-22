@@ -16,6 +16,8 @@ actions:
     available_when: flag.loggskrivare == none
     do:
       - keep_line: {text: flag.loggrad, speaker: flag.loggskrivare}
+      # Whoever thinks of the log has something to spend on a later roll.
+      - call: {rule: grant_inspiration, with: {who: speaker}}
       - line:
           cast: narrator
           text: "I loggen står det nu: {{ flag.loggrad }}"

@@ -165,7 +165,9 @@ def test_fixture_ship_is_played_in_text_without_an_english_line_from_the_engine(
             words = set(re.findall(r"[^\W\d_]+", line.lower()))
             assert not words & english, (seed, line)
         assert text.startswith(
-            f"Skutan Kråkan (frö {seed})\nBerättaren: Dimman ligger så tät att lanternorna "
+            f"Skutan Kråkan (frö {seed})\n"
+            "[Läser jag upp något ni inte sa, säg vänta innan tärningen slås.]\n"
+            "Berättaren: Dimman ligger så tät att lanternorna "
             "bara syns som gula fläckar. Märta räknar lårar vid relingen.\n"
             "Märta Lind: Ni kommer sent. Hjälp mig med luckan innan tidvattnet vänder.\n"
         )

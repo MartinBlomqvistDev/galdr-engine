@@ -348,6 +348,7 @@ def test_fixture_ship_composes_all_three_classes_with_state_party_names_and_tags
     asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
     event = InputEvent(kind=InputKind.CHOOSE, action_id="oppna_luckan", text="Styrman, hjälp mig")
     asyncio.run(engine.process_turn(state.session_id, event))
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.let_go()))
     system, *history, user = ai.last_messages
     assert "Taggarna i scenen: [narrator], [styrman]." in system["content"]
     assert "## Rollpersonerna\nHanna: oskadd" in user["content"]

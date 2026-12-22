@@ -1,21 +1,38 @@
 schema: galdr/playthrough@2
 # One customs man gives up, the other is knocked out, and the crew keeps the deck.
+# The announcer says all that is decided in the fight, in this order.
 seed: 7
 steps:
   - say: Vi går till däcket
     expect: {scene: kvall1/dacket}
   - say: Vi ställer oss vid relingen mot tullarna
     force: {faces: [15]}
-    expect: {action: mota_tullen, scene: kvall1/dacket}
+    expect: {action: mota_tullen, scene: kvall1/dacket, announce: [fight, turn], cues: [turn]}
   - say: Jag slår tullaren Holm med båtshaken
     # The attack roll and the damage: he has 5 hit points and gives up. Then
     # Märta strikes at Ek and he at Hanna, and both miss.
     force: {faces: [14, 6, 1, 2]}
-    expect: {action: attack/batshake/tullare_1, scene: kvall1/dacket}
+    expect:
+      action: attack/batshake/tullare_1
+      scene: kvall1/dacket
+      announce:
+        - readback
+        - odds
+        - attack_hit
+        - condition_gained  # Holm gives up
+        - attack  # Märta strikes at Ek
+        - attack_missed
+        - attack  # and Ek at Hanna
+        - attack_missed
+        - turn
+      cues: [dice, dice, dice, turn]
   - say: Jag slår ner tullaren Ek men inte för att döda
     # A natural 1 misses, and so do Märta and Ek.
     force: {faces: [1, 2, 5]}
-    expect: {action: subdue/batshake/tullare_2, scene: kvall1/dacket}
+    expect:
+      action: subdue/batshake/tullare_2
+      scene: kvall1/dacket
+      announce: [readback, odds, attack_missed, attack, attack_missed, attack, attack_missed, turn]
   - say: Jag slår ner tullaren Ek men inte för att döda
     # A natural 20 rolls the damage twice.
     force: {faces: [20, 1, 4]}
@@ -23,6 +40,7 @@ steps:
       action: subdue/batshake/tullare_2
       scene: kvall1/dacket
       set: {flag.tullen_har_gatt: true}
+      announce: [readback, odds, attack_crit, condition_gained, victory]
       lines: [{cast: styrman, text: "Låt dem gå. De kommer inte tillbaka i kväll."}]
   - say: Vi går till kajen
     # The encounter is over, and the exits are open again.

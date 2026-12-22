@@ -1,4 +1,13 @@
 schema: galdr/voices@2
+# The announcer has a voice of its own, and the ruleset's two sounds are heard.
+system:
+  announcer:
+    tempo: 1.1
+    bind:
+      mock: {voice: announcer}
+  cues:
+    dice: En tärning som rullar över ett träbord.
+    turn: Ett slag på skeppsklockan.
 voices:
   narrator:
     tempo: 0.95
