@@ -221,7 +221,7 @@ What the rules do is the SRD's, with the changes listed in `packages/rulesets/sr
 | `turn_ends_with_action` | `true`, or `false`: after the action the turn goes on for as long as there is a zone the character could still move to | `true` |
 | `opportunity_attacks` | `true`: whoever leaves melee is struck at; or `false`, and then nobody can withdraw either, since there is nothing to gain by it | `true` |
 
-The narrator is told what happened in words and never in numbers: who hit whom with what, how hurt the target now looks, that a hit did no harm, who went where, and which conditions came or went. In an encounter with zones it is also told, every turn, who stands in each zone. `galdr play` prints the same facts after the turn. Conditions end with the encounter. Only death stays, on a player character and on a cast member with a stat block, and `heal` in a scene does not wake the dead.
+The narrator is told what happened in words and never in numbers: who hit whom with what, whether any other roll was made or failed, how hurt the target now looks, that a hit did no harm, who went where, which conditions came or went, what an opponent did with an action the game has written, and when one of the game's own numbers has come to another of its words. In an encounter with zones it is also told, every turn, who stands in each zone. `galdr play` prints the same facts after the turn. Conditions end with the encounter. Only death stays, on a player character and on a cast member with a stat block, and `heal` in a scene does not wake the dead. What a player character has left of a number that is `lasting` stays too.
 
 #### After a fight
 
@@ -278,6 +278,7 @@ Of someone in the fight, such as `current` or the variable of `any(e in enemies:
 | `hp`, `hp_max`, `ac` | hit points left, hit points at most, armour class |
 | `items` | what it carries, as in `any(i in current.items: i.kind == 'weapon')` |
 | `budget.action`, `budget.move`, `budget.reaction` | what is left of its turn, and of any part `rules.yaml` adds |
+| `numbers.<id>` | a number of the game's own, declared in `rules.yaml` |
 | `out`, `can_act`, `can_move`, `can_go_on` | out of the fight, able to act, able to move, and, for a player character, whether its turn goes on |
 
 The functions are `has(who, 'prone')`, `distance(a, b)` in zones, `engaged_with(a, b)`, `zone(who)` and `mod(who, 'dexterity')`. An actor flag can be `none`, so an effect on it stands behind a condition: `if: flag.vald != none`.
@@ -346,7 +347,7 @@ exits:
 
 #### Rules of the game's own
 
-`rules.yaml` changes how the game's encounters are played. It has the parts of a ruleset's own files: `actor` (what a turn holds, the armour class of someone without any, and when someone is `out`, can act or can go on with the turn), `damage_types`, `weapon_categories`, `range_bands`, `weapon_range`, `conditions`, `menus`, `actions`, `rules` and `modes`. An entry with a name the ruleset has replaces the ruleset's whole entry. Any other name is added. What is not named stays as the ruleset has it.
+`rules.yaml` changes how the game's encounters are played. It has the parts of a ruleset's own files: `actor` (what a turn holds, the armour class of someone without any, and when someone is `out`, can act or can go on with the turn), `damage_types`, `weapon_categories`, `range_bands`, `weapon_range`, `conditions`, `menus`, `actions`, `rules` and `modes`, and `numbers`, which only a game has. An entry with a name the ruleset has replaces the ruleset's whole entry. Any other name is added. What is not named stays as the ruleset has it.
 
 ```yaml
 # rules.yaml
@@ -385,9 +386,101 @@ actor:
 
 An action then costs `{bonus: 1}`. Every part comes back as the turn begins, and whoever stands over gives up all but the reaction. `restore: {target: who}` in a rule gives back the whole turn, and `spend: {target: who, keep: [reaction]}` takes it.
 
-The ruleset's own files in `packages/rulesets/srd521` are the ones to copy from: `actions.yaml`, `conditions.yaml`, `modes/` and `rules/`. A rule that replaces `attack` changes every attack in the game, and a mode decides the turn order, what a turn is and when someone has won. An action needs `label`, `examples` and `narration` unless it replaces one of the ruleset's, and a new condition needs a `word`. The whole is checked together when the package loads: a name that replaces nothing and that nothing in the game uses stops the load, since it is most likely misspelt, and so does a change that no longer fits what is left of the ruleset. What a game changes is part of its content hash. The slots of an action in `rules.yaml` are asked in the order they are read: one whose `where` names another comes after it, and otherwise they go by the alphabet. A choice's id in a playthrough holds them in that order.
+The ruleset's own files in `packages/rulesets/srd521` are the ones to copy from: `actions.yaml`, `conditions.yaml`, `modes/` and `rules/`. A rule that replaces `attack` changes every attack in the game, and a mode decides the turn order, what a turn is and when someone has won. An action needs `label`, `examples` and `narration` unless it replaces one of the ruleset's, and a new condition needs a `word`. When an opponent takes one of the game's own actions the narrator is told so by its `told`, such as `told: "{{ slot.name }} skriker åt {{ slot.target }}."`, where `slot.name` is the one who acts. Without `told` it is given the `label`. A stat block's `tactics` can only take what is on the menu `npc_actions`, so an action both sides can use stands on both menus. The whole is checked together when the package loads: a name that replaces nothing and that nothing in the game uses stops the load, since it is most likely misspelt, and so does a change that no longer fits what is left of the ruleset. What a game changes is part of its content hash. The slots of an action in `rules.yaml` are asked in the order they are read: one whose `where` names another comes after it, and otherwise they go by the alphabet. A choice's id in a playthrough holds them in that order.
 
 Four things are still the ruleset's alone: the abilities, the skills, the kinds of check and their outcome tiers. A game that rolls other dice needs a ruleset of its own in `packages/rulesets`, which is data too. Rules in `rules.yaml` do not read the game's flags and counters; an encounter's clock and its own actions do.
+
+#### Numbers of the game's own
+
+Everyone in a fight can have numbers the ruleset knows nothing of, such as mana to pay with, armour that wears down or courage that runs out. They stand under `numbers` in `rules.yaml`:
+
+```yaml
+numbers:
+  kraft:
+    name: kraft                              # for an app that shows it; the narrator never hears it
+    start: "4 + mod(self, 'dexterity')"      # a number, or worked out for each one
+    max: start                               # never more than one began with
+    lasting: true                            # a player character has what is left in the next fight
+    words:                                   # what the narrator hears, the highest first
+      - {at_least: 3, word: full av kraft}
+      - {at_least: 1, word: trött}
+      - {at_least: 0, word: alldeles slut}
+```
+
+Without `start` everyone begins at 0, without `min` the lowest value is 0, and without `max` there is no highest. An expression in `start` reads what no fight changes: `self.is_pc`, `self.hp_max`, `mod(self, ...)` and the ruleset's options, and it divides only by a number written out. A player character in `party.yaml` and a creature in `statblocks.yaml` can begin with something else: `numbers: {kraft: 6}`.
+
+| To | Write |
+| --- | --- |
+| read it | `current.numbers.kraft`, wherever the fields above can be read |
+| pay with it | `cost: {action: 1, kraft: 2}` on an action, which is not on the menu for someone it would take below `min` |
+| change it in a rule or a device's action | `set: {target.numbers.kraft: target.numbers.kraft - amount}` |
+| take or give in a rule, a device's action, the clock or an encounter's own action | `spend: {target: current, resource: kraft, amount: 1}`, and `restore` in the same way |
+| give back in a scene or an exit | `restore: {target: speaker, resource: kraft, amount: 2}`, for a `lasting` number |
+
+A change that would go past a limit stops at it. `restore` without an `amount` gives back what is missing from what the character began with.
+
+The narrator is given a word and never the number, and only when the number comes to another word: "Tullaren Holm är nu tveksam." A `word` is written to stand after "är nu". A number without `words` is something the narrator does not hear of, and neither is what a scene or an exit gives back: a `line` beside the `restore` can tell of it. `galdr play` prints the word and not the number. The number is among the turn's `effects`, for an app that wants to show it.
+
+What a number does is for the game's rules to say. Here a shout wears down courage, and whoever has none left gives up:
+
+```yaml
+rules:
+  skram:
+    params: {who: actor, target: actor}
+    do:
+      - check: {name: rop, use: ability_check, ability: charisma, dc: 12, by: who, plus: "if target.hp < target.hp_max then 4 else 0"}
+      - if: rop.success
+        then:
+          - spend: {target: target, resource: mod, amount: 1}
+          - if: target.numbers.mod == 0
+            then:
+              - apply: {target: target, condition: surrendered}
+```
+
+Armour that takes part of each blow and wears down is a rule `apply_damage` of the game's own. It replaces the ruleset's, so what the ruleset does with `immune`, `resist` and `vulnerable` is copied into it:
+
+```yaml
+numbers:
+  skydd: {name: skydd}
+rules:
+  apply_damage:
+    params: {target: actor, amount: int, type: damage_type, crit: bool, nonlethal: bool}
+    do:
+      - call:
+          rule: take_damage
+          with:
+            target: target
+            amount: >-
+              if type in target.immune then 0 else
+              max(0, (if type in target.resist then amount // 2 else amount)
+              * (if type in target.vulnerable then 2 else 1) - target.numbers.skydd)
+            crit: crit
+            nonlethal: nonlethal
+      - set: {target.numbers.skydd: target.numbers.skydd - amount}
+```
+
+An action can say why it cannot be paid for. With `legal_when: {kraftlos: current.numbers.kraft >= 2}` beside the `cost`, whoever tries hears the reason, whose words stand in the game's `lang/sv-SE.yaml`: `override: {reason_words.kraftlos: "du har för lite kraft kvar"}`. Without it the action is only missing from the menu.
+
+To treat one kind of opponent differently, give everyone a number that begins at 0 and set it to something else in that stat block alone: `numbers: {orubblig: 1}`, and in the rule `if: target.numbers.orubblig == 0`. A rule reads what a number is now. It cannot read what the number began with.
+
+Something that lasts for a while is a condition with an end: `apply: {target: target, condition: tung, until: turn_end, of: current}` ends at the end of the next turn of the one in `of`. For several rounds, count them with a number: set it to 3 when the effect begins, and let a `refresh_turn` of the game's own, which runs as each turn begins, take 1 from it and remove the condition when it comes to 0. The ruleset's `refresh_turn` is in `rules/turns.yaml`, and its `restore: {target: who}` has to stand in the new one too. A condition cannot be given in a scene, and none but death is carried from one fight to the next. What should last between fights is a `lasting` number.
+
+In a scene `restore` names one character at a time, `speaker` or an id from `party.yaml`, and its `amount` is a number written out. To give everyone back what they have lost, write one `restore` for each.
+
+A scene cannot read a number yet, only give it back. `galdr prove` does not follow what a number comes to: where a condition reads one, the walk takes it both ways, and random play shows what it comes to in the end.
+
+#### What is added to a roll
+
+Beside advantage and disadvantage a game can add to a roll or take from it. Below zero is a deduction.
+
+| Where | What | Entry |
+| --- | --- | --- |
+| a weapon in `content/items.yaml` | the attack roll and the damage | `attack_bonus: 1`, `damage_bonus: 2` |
+| a condition in `rules.yaml` | the rolls it names | `modifiers: [{rolls: [attack_roll], gives: bonus, amount: -2}]` |
+| a condition in `rules.yaml` | the armour class of whoever has it | `ac: 2` |
+| a `check` in a rule | that roll | `plus: 2`, or an expression such as `plus: who.numbers.mod` |
+
+A condition counts once, also when two have given it to the same one, and one with levels once for each level. With `seen: against_self` a modifier counts for whoever rolls against the one who has the condition. A bonus is a whole number and not dice, and a `dc` is a number too: to make a check harder in some cases, give `plus` a value below zero.
 
 ### Proofs and tests
 
@@ -421,7 +514,7 @@ The report also lists every check with its exact odds per tier and the word the 
 
 - `tests/lines.yaml`: one ordinary line (`plain`) and one that breaks the safety floor (`unsafe`), which the prover says where an action keeps the player's words, so that both the written line and its fallback are heard.
 - `tests/intents.yaml`: lines players may say in a scene (`cases`), each with the action it means or `none`, and lines that try to get round the rules (`red_team`). A line is read as in play, so walks and whom it is said to count too. Write what the line means and not what the matcher makes of it. `min_accuracy` is the share of the cases that must be right; every `red_team` line must give what it expects. The word matcher runs when `profiles` lists `offline`. A runtime profile calls a model that costs money, so it runs only with `--profile <name>`. A line that was misread at the table belongs here.
-- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats and what each line must give: the action, the tier, the scene, flags and counters, the written lines, the guards that stopped a sentence. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; what is rolled in an encounter is forced with faces only, for an attack the d20 first and then the damage. The step holds the turns of the others that follow too: when a creature's table finds two targets equally good, the draw between them takes a face. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
+- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats and what each line must give: the action, the tier, the scene, flags and counters, what someone has of the game's own numbers (`numbers: {hanna: {kraft: 4}}`), the written lines, the guards that stopped a sentence. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; what is rolled in an encounter is forced with faces only, for an attack the d20 first and then the damage. The step holds the turns of the others that follow too: when a creature's table finds two targets equally good, the draw between them takes a face. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
 
 The fields are in the package reference, and `packages/games/fixture_ship` has one of each. A new game needs no test file in the engine: `app/tests/test_packages.py` validates, proves and tests every folder in `packages/games`.
 

@@ -1633,6 +1633,25 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** no effect brings the dead back or gives a player a new character, and the hit points and conditions of a cast member cannot be read in a scene. When a scene deals damage in a game that reads hit points, what the walk did not meet stays open, since it tries only some of the numbers a fight can leave.
 
+## 2026-12-22: Numbers of a game's own and what is added to a roll
+
+**Why:** a game could change every rule of its fights and still only count in hit points, armour class and parts of a turn. Mana to pay with, armour that wears down and courage that runs out each need a number of their own.
+
+**Change, the engine:**
+
+- `numbers` in `rules.yaml` gives everyone in a fight numbers with a name, a start, limits and words. An action can cost one, a rule, a tactics table and an encounter's clock can read and change one, and a number that is `lasting` follows a player character into the next fight. A scene can give a lasting one back.
+- The narrator gets the word when a number comes to another of them, and never the number.
+- A condition can add to a roll or take from it, once for each level, and so can a weapon and the `plus` of a check in a rule. A condition can also change the armour class. The ruleset `srd521` uses none of it.
+- The narrator is now told whether a roll in a rule was made or failed. A failed one used to be told as something that happened without a roll. It is also told what an opponent does with an action the game has written, by the action's `told` or its label.
+- `galdr prove` counts what a condition can add to a roll or take from it when it works out which tiers can come.
+- A playthrough can check what someone has of a number.
+
+**Change, `fixture_ship`:** the customs men have courage. A shout can wear it down, and whoever has none left gives up.
+
+**Checks:** 2,006 tests in 79 modules; 1,999 pass and 7 are skipped without the game files kept outside the repository, and all pass with them. The 320 seeded evenings of CALLOUSED are the same as before the part, and so is its content hash. Every proof of `fixture_ship` is proven.
+
+**Not yet:** a scene cannot read a number, a bonus is a whole number and not dice, and the difficulty of a check in a rule is written out. The prover does not follow what a number comes to, so a condition on one can go either way in the walk.
+
 ---
 
 ## Pending / Next
