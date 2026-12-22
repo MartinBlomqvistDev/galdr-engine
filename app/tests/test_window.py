@@ -16,10 +16,10 @@ from galdr.runtime.text_runner import play
 
 from tests.small_game import Table
 from tests.test_announcer import _aloud, _fight, _hall, _said
-from tests.test_combat import _path
+from tests.test_combat import STRID, _path
 from tests.test_encounters import _force
 from tests.test_playtest import _run
-from tests.test_tactics import SWORD, _tabled
+from tests.test_tactics import GUARD, SWORD, _tabled
 
 WAITS = "announcer: {}\n"
 # What saying a line changes in a session, whatever it means.
@@ -284,3 +284,169 @@ def test_the_game_loads_with_every_way_to_confirm(tmp_path):
     for mode in ("implicit", "explicit", "none"):
         path = _aloud(_path(tmp_path / mode), f"announcer: {{confirm: {{mode: {mode}}}}}\n")
         assert load_game(path).package.compiled.game.announcer.confirm.mode == mode
+
+
+# A roll that waits where a fight's own effects are played
+
+ROCK = """\
+schema: galdr/game_rules@1
+rules:
+  fallande_sten:
+    params: {who: actor}
+    do:
+      - check: {name: emot, use: saving_throw, by: who, ability: constitution, dc: 10}
+      - if: not emot.success
+        then:
+          - call: {rule: apply_damage, with: {target: who, amount: 2, type: "'fire'", crit: false, nonlethal: false}}
+"""
+FALLS = """\
+clock:
+  on_round_start:
+    - if: mode.round == 2
+      then:
+        - line: {cast: narrator, text: "Taket rasar."}
+        - for_each: {in: party, as: one, do: [{call: {rule: fallande_sten, with: {who: one}}}]}
+"""
+
+
+def _told(table: Table, result: TurnResult) -> list[str]:
+    """Everything said until no roll waits, each roll let go at once."""
+    said = _said(result)
+    while result.window is not None:
+        result = table.play(InputEvent.let_go())
+        said += _said(result)
+    return said
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_a_roll_the_rounds_clock_forces_waits_and_every_line_is_heard_once(tmp_path, held):
+    """The clock's own line closes the turn, but comes before a roll that waits for its player."""
+    path = _tabled(tmp_path, SWORD, encounter=STRID + FALLS,
+                   blocks=GUARD.replace("initiative: {fixed: 5}", "initiative: {fixed: 30}"))
+    (path / "rules.yaml").write_text(ROCK, encoding="utf-8")
+    # The guard is drawn to Ada as the fight begins, and misses. Then Ada saves, Bo does not,
+    # and the guard strikes Bo.
+    table, _ = _fight(_aloud(path, WAITS), [1, 2, 15, 5, 19, 3], ada=9, bo=8)
+    table.choose("pass_turn", seat="Ada")
+    if held:
+        table.state.party["ada"].marks["heroic_inspiration"] = True
+    said = _told(table, table.choose("pass_turn", seat="Bo"))
+    odds = [line for line in said if line.endswith("odds.")]
+    falls = ["Taket rasar."]
+    assert [line for line in said if line not in odds] == [
+        *(falls if held else []),
+        "Ada måste stå emot.", "Ada står emot.", "Bo måste stå emot.", "Bo står inte emot.",
+        "Bo är skadad.", "Vakten anfaller Bo med värjan.", "Träff.", "Bo är svårt skadad.",
+        "*", *([] if held else falls), "Ada, din tur. Efter dig kommer Bo."]
+    assert len(odds) == 2 and _dice(table).faces == []
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_a_roll_an_exit_asks_for_waits_and_the_group_comes_out(tmp_path, held):
+    way = "victory: {goto: kvall1/efter, do: [{set: {flag.slut: true}}]}"
+    assert way in STRID
+    encounter = STRID.replace(way, """victory:
+    goto: kvall1/efter
+    do:
+      - set: {flag.slut: true}
+      - line: {cast: narrator, text: "Porten faller."}
+      - check:
+          use: ability_check
+          ability: strength
+          dc: 12
+          outcomes: {pass: [{line: {cast: narrator, text: "Den stannar."}}]}""")
+    table, _ = _fight(_aloud(_path(tmp_path, encounter=encounter), WAITS), [20, 8, 8, 15])
+    if held:
+        table.state.party["ada"].marks["heroic_inspiration"] = True
+    said = _told(table, table.choose("attack/varja/vakt", seat="Ada"))
+    assert (table.state.current_node_id, table.state.mode, _dice(table).faces) == ("efter", None, [])
+    for line in ("Vakten är död.", "Striden är över.", "Porten faller.", "Ada gör ett försök.",
+                 "Det lyckas.", "Den stannar."):
+        assert said.count(line) == 1, (line, said)
+    assert said.index("Porten faller.") < said.index("Den stannar.")
+
+
+def test_a_streams_dice_are_the_same_when_a_later_roll_waits(tmp_path):
+    def rolled(name: str, held: bool, seed: int) -> list:
+        table = Table(_aloud(_path(tmp_path / name), f"{WAITS}dice: stream\n"), seed=seed)
+        table.choose("anfall", seat="Ada")
+        while table.state.mode.seat != "ada":
+            table.choose("pass_turn", seat=table.state.mode.seat)
+        table.state.party["bo"].hp = 0
+        table.state.party["bo"].marks["heroic_inspiration"] = held
+        result = table.choose("attack/varja/vakt", seat="Ada")
+        waits = 0
+        while result.window is not None:
+            result, waits = table.play(InputEvent.let_go()), waits + 1
+        assert waits == 1 + held
+        return [(one.name, one.faces) for one in result.rolls]
+    for seed in range(1, 6):
+        assert rolled(f"med{seed}", True, seed) == rolled(f"utan{seed}", False, seed)
+
+
+def test_the_numbers_asked_for_are_those_of_the_roll_just_heard(tmp_path):
+    table = _waiting(tmp_path, [3, 7, 12, 4], bo=8)
+    _struck(table)
+    table.play(InputEvent.let_go())
+    table.choose("pass_turn", seat="Bo")
+    table.state.party["bo"].hp = 0
+    table.state.party["bo"].marks["heroic_inspiration"] = True
+    _struck(table)
+    assert table.play(InputEvent.let_go()).window.by == "bo"
+    assert _said(table.say("vad slog jag", seat="Bo")) == ["Tärningen visade 7. Totalt blev det 11."]
+
+
+def test_one_more_time_after_a_stopped_roll_says_the_turn_again(tmp_path):
+    table = _waiting(tmp_path, [14, 3])
+    _struck(table)
+    stopped = _said(table.say("vänta", seat="Ada"))
+    assert _said(table.say("en gång till", seat="Ada")) == stopped
+
+
+@pytest.mark.parametrize(("line", "meant"), [
+    ("vänta lite", Meant.NOTHING),
+    ("nej, vänta", Meant.NOTHING),
+    ("vänta på mig, jag ropar på hjälp", Meant.LATER),
+])
+def test_only_a_bare_wait_from_another_player_is_let_pass(tmp_path, line, meant):
+    table = _waiting(tmp_path, [14, 3])
+    _struck(table)
+    assert table.say(line, seat="Bo").heard.meant == meant
+    done = table.play(InputEvent.let_go())
+    assert [event.text for event in done.next] == ([line] if meant == Meant.LATER else [])
+
+
+@pytest.mark.parametrize(("line", "goes_on"), [
+    ("ja, kör på bara nu", True), ("ja, kör på nu", False), ("ja tack", False),
+    ("ja, sen springer jag", True),
+    ("Ja, och sen skriker jag åt vakten att ge upp", True),
+])
+def test_a_yes_that_goes_on_is_played_after_the_roll(tmp_path, line, goes_on):
+    table = _waiting(tmp_path, [14, 3])
+    _struck(table)
+    done = table.say(line, seat="Ada")
+    assert done.announced == ["attack_hit", "hurt", "turn"]
+    assert [(event.text, event.seat) for event in done.next] == ([(line, "Ada")] if goes_on else [])
+
+
+def test_a_line_without_a_name_is_given_back_with_the_rollers(tmp_path):
+    table = Table(_hall(tmp_path, line=WAITS))
+    _force(table.engine, [18])
+    table.choose("lyft", "jag lyfter stenen", seat="Ada")
+    [line] = table.say("ropa").next
+    assert line.seat == "ada" and table.engine.who_speaks(table.state, line) == []
+    assert table.play(line).resolution.action.id == "ropa"
+
+
+def test_a_journal_replays_a_session_taken_up_again_while_a_roll_waited(tmp_path):
+    path, file = _aloud(_path(tmp_path), WAITS), tmp_path / "j.jsonl"
+    table = Table(path, journal=TurnJournal(file))
+    table.choose("anfall", seat="Ada")
+    while table.state.mode.seat != "ada":
+        table.choose("pass_turn", seat=table.state.mode.seat)
+    assert table.choose("attack/varja/vakt", seat="Ada").window is not None
+    table.state = table.engine.resume(type(table.state).model_validate_json(
+        table.state.model_dump_json()))
+    table.choose("pass_turn", seat="Ada")
+    again = asyncio.run(replay_journal(Table(path).engine, read_journal(file)))
+    assert (again.mode, again.draw_index) == (table.state.mode, table.state.draw_index)

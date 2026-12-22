@@ -275,10 +275,11 @@ class Telling:
     remember: bool = True
 
 
-# The announcer's verdicts that say no blow landed, and those that say one did or something else
-# did harm: ``guards.contradiction.hit`` is tried when only the first were said.
+# The announcer's verdicts that say nothing landed, and those that say something did or that
+# somebody was harmed: ``guards.contradiction.hit`` is tried when only the first were said.
 _FAILED = frozenset({"attack_missed", "check_failed", "failed"})
-_SUCCEEDED = frozenset({"attack_hit", "attack_crit", "check_made", "made", "hurt"})
+_SUCCEEDED = frozenset({"attack_hit", "attack_crit", "check_made", "made", "hurt",
+                        "condition_gained", "save_failed"})
 
 
 def _last_said(beats: list[_Beat]) -> list[_Beat]:
@@ -538,6 +539,10 @@ class GaldrEngine:
             memory.pop(state.session_id, None)
         self.sessions[state.session_id] = state
         return state
+
+    def waits_for_roll(self, session_id: str) -> bool:
+        """Whether a roll waits for its player in a session."""
+        return session_id in self._windows
 
     def get_session(self, session_id: str) -> GameState | None:
         return self.sessions.get(session_id)
@@ -1050,12 +1055,14 @@ class GaldrEngine:
         read, new, heard = waiting.read, asked.lines[asked.since:], waiting.desk.heard
         assert read.action is not None
         before = [] if asked.roll.stoppable else [
-            line for place, line in enumerate(asked.lines[:asked.since]) if place not in heard]
+            line for line in asked.lines[:asked.since] if line.number not in heard]
         heard |= set(range(asked.since if asked.roll.stoppable else 0, len(asked.lines)))
         waiting.roll = asked.roll.model_copy(
             update={"action": read.action.id if asked.roll.stoppable else ""})
         waiting.lines = self._written(new, node.id)
         self._windows[state.session_id] = waiting
+        if asked.shown is not None and not asked.roll.stoppable:
+            self._shown[state.session_id] = asked.shown
         result.resolution = TurnResolution(
             action=read.action, method=read.method, confidence=read.confidence,
             from_node=node.id, node_id=node.id, addressee_id=read.addressee or "",
@@ -1098,13 +1105,16 @@ class GaldrEngine:
                 return Telling(said=self._meta_answer(state, node, meta, event.seat)
                                if meta is not None else [], remember=False)
             case Meant.NEXT:
-                waiting.later.append(event)
+                # Nobody is asked again who said it.
+                waiting.later.append(event if event.seat.strip() or len(state.party) < 2
+                                     else event.model_copy(update={"seat": by}))
         del self._windows[state.session_id]
         waiting.asked = False
         result.event = waiting.event
         if meant == Meant.STOP:
             assert waiting.read.action is not None
             waiting.read = Read(method="wait", stopped=waiting.read.action.id)
+            waiting.desk.spendable = False  # nothing was rolled
         else:
             waiting.desk.let_go += 1
             if meant == Meant.SPEND:
@@ -2472,9 +2482,10 @@ class GaldrEngine:
                 state, node.id, matched_action.id, line=event.text, seat=event.seat,
                 addressee=addressee, desk=waiting.desk,
             )
-            said = resolved.output.lines
-            told = [said[place].announced for place in sorted(heard)]
-            resolved.output.lines = [line for place, line in enumerate(said) if place not in heard]
+            output = resolved.output
+            told = [line.announced for line in output.said if line.number in heard]
+            output.lines = [line for line in output.lines if line.number not in heard]
+            output.closing = [line for line in output.closing if line.number not in heard]
             dice_result = resolved.dice
             next_node_id = resolved.node_id
             blocked = resolved.blocked

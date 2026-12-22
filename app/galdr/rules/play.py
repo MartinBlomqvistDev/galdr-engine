@@ -71,6 +71,7 @@ def _whole(state: GameState) -> Iterator[None]:
     except Exception:
         for name in type(state).model_fields:
             setattr(state, name, getattr(before, name))
+        state._rng = before._rng  # a stream's dice are the generator's, which is no field
         raise
 
 

@@ -28,9 +28,11 @@ The narrator's answer is checked sentence by sentence, in this order:
    nobody decided (plan section 4.6);
 8. ``contradiction``, in a game with an announcer: a sentence with one of
    the whole words the turn's outcome rules out, from
-   ``guards.contradiction``: ``hit`` when every roll that was read out
-   failed and nobody was hurt, and ``death`` in an encounter where nobody is
-   dead. A word that a negation stands right before or after is let through;
+   ``guards.contradiction``: ``hit`` when a roll that was read out failed
+   and nothing else that was read out was a success or did anybody harm, and
+   ``death`` in an encounter where nobody is dead. A word is let through when
+   a negation of the matcher's, or one of ``guards.contradiction.otherwise``,
+   stands right before or after it with no punctuation in between;
 9. ``word_cap``: the sentence that would take the answer over the scene's
    word cap. The answer ends at the sentence boundary before it.
 
@@ -90,6 +92,8 @@ if TYPE_CHECKING:
 # A number as written: digits, with points, commas, slashes or colons between
 # groups of digits, such as 12, 50,000, 418/1 or 21:30.
 _NUMBER = re.compile(r"\d+(?:[.,/:]\d+)*")
+# Where a sentence pauses, so that a word on the other side stands beside nothing.
+_PAUSE = re.compile(r"[,;:.!?()\u2013\u2014]")
 
 
 # Signs before a number that make it a mechanic value, such as "lo_trust = 0".
@@ -229,7 +233,8 @@ class ReplyGuard:
             pattern for pattern in map(stem_pattern, guards.contradiction.resolved)
             if pattern is not None
         ]
-        self._negations = {word.lower() for word in matcher.negations}
+        self._otherwise = [words_of(said) for said in (
+            *matcher.negations, *guards.contradiction.otherwise)]
         self._ruled_out = [
             pattern for name in spec.ruled_out
             for pattern in map(whole_words_pattern, getattr(guards.contradiction, name))
@@ -309,12 +314,17 @@ class ReplyGuard:
         return names_action and any(pattern.search(sentence) for pattern in self._resolved)
 
     def _contradicts(self, sentence: str) -> bool:
-        """True when a sentence says what the turn's outcome rules out, and does not negate it."""
+        """True when a sentence says what the turn's outcome rules out.
+
+        It does not when what stands beside it, with no punctuation in between, negates it
+        or makes it something else ("nobody dies", "hits only air").
+        """
         for pattern in self._ruled_out:
             for match in pattern.finditer(sentence):
-                beside = {*words_of(sentence[:match.start()])[-1:],
-                          *words_of(sentence[match.end():])[:1]}
-                if not beside & self._negations:
+                before = words_of(_PAUSE.split(sentence[:match.start()])[-1])
+                after = words_of(_PAUSE.split(sentence[match.end():])[0])
+                if not any(before[-len(said):] == said or after[:len(said)] == said
+                           for said in self._otherwise):
                     return True
         return False
 

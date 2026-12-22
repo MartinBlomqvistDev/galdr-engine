@@ -353,6 +353,22 @@ def normalize_phrase(text: str) -> str:
     return " ".join(cleaned.split())
 
 
+def as_sentence(text: str) -> str:
+    """A line whose slots have been filled, as one sentence.
+
+    A name may be written as it stands inside a sentence, such as "the
+    guard", so the first letter is made a capital. What fills the last slot may
+    bring an end mark of its own, as in "Who is there?", and the line's own
+    full stop is then left out.
+    """
+    text = text[:1].upper() + text[1:]
+    ended = text.removesuffix(".")
+    if ended != text and (ended.endswith(("!", "?", "…", "..."))
+                          or ended.endswith(".") and not ended.endswith("..")):
+        return ended
+    return text
+
+
 def template_slots(text: str) -> set[str]:
     """Return the slot names a template uses.
 

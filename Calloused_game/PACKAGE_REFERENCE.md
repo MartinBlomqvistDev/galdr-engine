@@ -1364,8 +1364,9 @@ What the outcome guards look for.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `resolved` | list of text | required | Word stems, checked when no action was resolved. |
-| `hit` | list of text | required | Whole words, checked in a game with an announcer when every roll it read out failed and nobody was hurt. |
+| `hit` | list of text | required | Whole words, checked in a game with an announcer when a roll it read out failed and nothing else it read out was a success or did anybody harm. |
 | `death` | list of text | required | Whole words, checked in a game with an announcer in an encounter where nobody is dead. |
+| `otherwise` | list of text | empty | Words that make a word of ``hit`` or ``death`` right beside them say something else, as in ``only air`` after ``hits``. The matcher's negations count too. |
 
 ### Guards
 

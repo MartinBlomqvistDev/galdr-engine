@@ -330,6 +330,8 @@ guards:
     resolved: [succeeds, fails, swings open, gives way, breaks, opens]
     hit: [hits, struck, cuts into]
     death: [dies, died, dead, lifeless, stops breathing]
+    # Right before or after one of those, these make it say something else.
+    otherwise: [no one, nobody, none, neither, nearly, almost, only air, empty air, thin air, away, down, stops]
   # A sentence of at least min_words words is in another language when fewer than
   # min_share_permille thousandths of its words are marker words.
   language_check:

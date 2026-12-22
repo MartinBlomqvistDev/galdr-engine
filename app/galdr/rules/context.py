@@ -43,7 +43,7 @@ encounter, in words the narrator is given.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
 from galdr.core.nodes import EffectEvent
@@ -130,6 +130,8 @@ class SpokenLine:
         last: Said when the turn has been told.
         cue: A sound in the line's place, which then has no words; empty
             for a line.
+        number: Which of the turn's lines it is, the first being 0. A line
+            keeps it wherever in the turn it is said.
     """
 
     cast: str
@@ -140,6 +142,7 @@ class SpokenLine:
     announced: str = ""
     last: bool = False
     cue: str = ""
+    number: int = 0
 
 
 @dataclass(frozen=True)
@@ -210,13 +213,22 @@ class TurnOutput:
     checks: list[CheckResult] = field(default_factory=list)
     saved: bool = False
 
+    def say(self, line: SpokenLine) -> None:
+        """Add a line to the lines, with its number."""
+        self.lines.append(replace(line, number=len(self.lines) + len(self.closing)))
+
     def announce(self, key: str, text: str, *, last: bool = False) -> None:
         """Add a line the announcer says to the lines."""
-        self.lines.append(SpokenLine(cast="", text=text, history="", announced=key, last=last))
+        self.say(SpokenLine(cast="", text=text, history="", announced=key, last=last))
 
     def sound(self, cue: str, *, last: bool = False) -> None:
         """Add a sound to the lines, in the place it is heard."""
-        self.lines.append(SpokenLine(cast="", text="", history="", cue=cue, last=last))
+        self.say(SpokenLine(cast="", text="", history="", cue=cue, last=last))
+
+    @property
+    def said(self) -> list[SpokenLine]:
+        """Every line so far, in the order it was said."""
+        return sorted([*self.lines, *self.closing], key=lambda line: line.number)
 
 
 @dataclass(frozen=True)

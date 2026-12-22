@@ -432,6 +432,8 @@ async def replay_journal(
     state = engine.create_session(rng_seed=records[0].seed)
     for number, record in enumerate(records):
         from_node = state.current_node_id
+        if record.meant is None and engine.waits_for_roll(state.session_id):
+            engine.resume(state)  # as it was when somebody took up a saved session here
         result = await engine.process_turn(state.session_id, replay_event(record))
         compare_turns(number, record, record_turn(result, state, from_node))
         if record.masked and notes is not None:

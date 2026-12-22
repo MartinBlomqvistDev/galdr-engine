@@ -327,8 +327,10 @@ guards:
   safety_floor_stems: [självmord, suicid, ta livet av sig, skada sig själv, våldtäkt, sexuellt övergrepp, sexuella övergrepp, sexuell övergrepp, barnpornografi, pedofil]
   contradiction:
     resolved: [lyckas, misslyckas, glider upp, går upp, öppnas, öppnar sig, ger vika, ger efter, går sönder]
-    hit: [träffar, träffas, träffade, skär in, slår in]
+    hit: [träffar, träffas, träffade, skär in]
     death: [dör, dog, död, livlös, slutar andas]
+    # Right before or after one of those, these make it say something else.
+    otherwise: [ingen, inga, inget, ingenting, varken, nästan, bara luft, tomma luften, luften, bort]
   # A sentence of at least min_words words is in another language when fewer than
   # min_share_permille thousandths of its words are marker words.
   language_check:

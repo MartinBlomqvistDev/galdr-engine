@@ -20,11 +20,11 @@ commands and the matcher:
   then spends it.
 - "One more time" has the action read back again. A question the engine
   answers itself is answered, and the roll goes on waiting.
-- Nothing said, or a yes, lets the roll go. So does any other line, which is
-  then played as the next one.
+- Nothing said, or a yes, lets the roll go. So does any other line, also a yes
+  that goes on to say something, which is then played as the next one.
 - From anybody else nothing stops or closes the window. What they say is
   played after the roll, and if it was "with inspiration" they are then told
-  that only the one who rolls can use it.
+  that only the one who rolls can use it. Only a bare "wait" is not played.
 
 A roll that was forced also waits when its player has something to spend on
 it. That player cannot stop it, since what led to it has happened.
@@ -117,11 +117,13 @@ def hear(lang: Lang, roll: RollWindow, event: InputEvent, *, own: bool, command:
         return Meant.NOTHING if roll.mode == "explicit" and roll.stoppable else Meant.GO
     words = f" {normalize_phrase(said)} "
     waits = any(f" {normalize_phrase(phrase)} " in words for phrase in lang.phrases("meta.retract"))
+    yes = lang.is_yes(said)
     refuses = any(words.startswith(f" {normalize_phrase(word)} ") for word in lang.pack.no_words)
     spends = bool(roll.inspiration) and lang.is_phrase(said, "meta.spend_inspiration")
     if not own:
-        return Meant.WRONG_SEAT if spends else Meant.NOTHING if waits else Meant.LATER
-    if spends or (asked and lang.is_yes(said)):
+        bare = waits and _besides(lang, said, "meta.retract") < 2
+        return Meant.WRONG_SEAT if spends else Meant.NOTHING if bare else Meant.LATER
+    if spends or (asked and yes):
         return Meant.SPEND
     if waits:
         return Meant.STOP if roll.stoppable else Meant.GO
@@ -134,8 +136,25 @@ def hear(lang: Lang, roll: RollWindow, event: InputEvent, *, own: bool, command:
         return Meant.AGAIN
     if command:
         return Meant.COMMAND
-    if said and lang.is_yes(said):
-        return Meant.GO
+    if yes:
+        return Meant.NEXT if _goes_on(lang, said) else Meant.GO
     if roll.mode == "explicit" and roll.stoppable:
         return Meant.AGAIN
     return Meant.GO if refuses else Meant.NEXT
+
+
+def _besides(lang: Lang, said: str, key: str) -> int:
+    """How many words a line has besides those of a phrase list and the no words."""
+    known = {word for phrase in (*lang.phrases(key), *lang.pack.no_words)
+             for word in normalize_phrase(phrase).split()}
+    return sum(word not in known for word in normalize_phrase(said).split())
+
+
+def _goes_on(lang: Lang, said: str) -> bool:
+    """Whether a line that begins with a yes goes on to say something else.
+
+    "Yes, please do it" is a yes. "Yes, and then I shout" says what comes next.
+    """
+    words = normalize_phrase(said).split()[1:]
+    return len(words) > 3 or (len(words) == 3 and any(
+        word in lang.pack.matcher.group_words for word in words))

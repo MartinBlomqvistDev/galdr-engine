@@ -13,13 +13,14 @@ from galdr.pkg.loader import PackageError
 from galdr.pkg.schemas import ModeRoute
 from galdr.prove.playtest import run_tests
 from galdr.prove.table import open_table
+from galdr.regi.guards import GuardSpec, ReplyGuard
 from galdr.rules.checks import Roller, check_odds
 from galdr.rules.rulesets import CLASSIC, load_ruleset
 
 from tests.small_game import Table, package
-from tests.test_combat import FACES, _path
+from tests.test_combat import FACES, STRID, _path
 from tests.test_encounters import _force
-from tests.test_tactics import SWORD, _tabled
+from tests.test_tactics import GUARD, SWORD, _tabled
 
 # These rolls are let go at once; tests/test_window.py has those that wait.
 ANNOUNCER = "announcer: {confirm: {mode: none}}\n"
@@ -127,7 +128,7 @@ def test_the_odds_can_be_kept_from_the_table(tmp_path):
 @pytest.mark.parametrize(("faces", "reply", "stopped"), [
     ([3], "Klingan träffar vakten i sidan.", True),
     ([3], "Klingan träffar inte.", False),
-    ([3], "Klingan träffar inte marken utan mannen. Du tvekar inte och slår in porten.", True),
+    ([3], "Klingan träffar inte marken utan mannen. Du tvekar inte och skär in i porten.", True),
     ([3], "Porten är tung och dörren står på glänt.", False),
     ([14, 3], "Klingan träffar vakten i sidan.", False),
     ([14, 3], "Vakten dör på fläcken.", True),
@@ -335,3 +336,116 @@ def test_a_playthrough_expects_the_announcers_lines(tmp_path):
     checked, game = open_table(path)
     [problem] = run_tests(checked, game).plays[0].problems
     assert "the announcer said" in problem
+
+
+# What a clock, an exit and a scene do to somebody
+
+
+CLOCK = """\
+clock:
+  on_round_start:
+    - if: mode.round == 2
+      then:
+        - line: {cast: narrator, text: "Klockan slår två."}
+        - call: {rule: take_damage, with: {target: "'WHO'", amount: AMOUNT, crit: false, nonlethal: false}}
+"""
+
+
+@pytest.mark.parametrize(("who", "amount", "faces", "said"), [
+    # The guard acts after the clock has hurt Ada, and that is heard in this order.
+    ("ada", "3", [19, 3], ["Ada är skadad.", "Vakten anfaller Ada med värjan.", "Träff.",
+                           "Ada är svårt skadad.", "*", "Klockan slår två.",
+                           "Ada, din tur. Efter dig kommer Bo."]),
+    # The clock fells the last opponent, which is said before the fight is over.
+    ("vakt", "50", [], ["Vakten är död.", "Striden är över.", "*", "Klockan slår två."]),
+])
+def test_what_a_clock_does_is_said_when_it_happens(tmp_path, who, amount, faces, said):
+    encounter = STRID + CLOCK.replace("WHO", who).replace("AMOUNT", amount)
+    path = _tabled(tmp_path, SWORD, encounter=encounter,
+                   blocks=GUARD.replace("initiative: {fixed: 5}", "initiative: {fixed: 30}"))
+    table, _ = _fight(_aloud(path), [1, 2, *faces], ada=9, bo=9)
+    table.choose("pass_turn", seat="Ada")
+    assert _said(table.choose("pass_turn", seat="Bo")) == said
+
+
+@pytest.mark.parametrize(("effect", "hp", "said"), [
+    ("{damage: {target: speaker, amount: 3}}", 10, ["Ada är skadad.", "*"]),
+    ("{damage: {target: speaker, amount: 50}}", 10, ["Ada är medvetslös.", "*"]),
+    ("{heal: {target: speaker, amount: 2}}", 3, ["Ada mår bättre och är skadad.", "*"]),
+    ("{heal: {target: speaker, amount: 2}}", 10, ["*"]),
+])
+def test_harm_in_a_scene_is_said_too(tmp_path, effect, hp, said):
+    for name, line in (("med", ANNOUNCER), ("utan", "")):
+        path = _hall(tmp_path / name, line=line)
+        scene = path / "scenes" / "kvall1" / "start.yaml"
+        scene.write_text(scene.read_text(encoding="utf-8").replace(
+            "{announce: {key: rop, slots: {vem: speaker}}}", effect), encoding="utf-8")
+        table = Table(path)
+        table.state.party["ada"].hp = hp
+        told = table.choose("ropa", seat="Ada")
+        assert _said(told) == (said if line else ["*"])
+        # The narrator is asked for the same with an announcer as without one.
+        assert told.resolution.facts == []
+
+
+@pytest.mark.parametrize(("label", "said"), [
+    ("Lyft stenen!", "Lyft stenen!"), ("Vem där?", "Vem där?"), ("Lyft stenen...", "Lyft stenen..."),
+    ("Lyft stenen.", "Lyft stenen."), ("Lyft stenen", "Lyft stenen."),
+])
+def test_an_action_is_read_back_with_one_end_mark(tmp_path, label, said):
+    path = _hall(tmp_path)
+    scene = path / "scenes" / "kvall1" / "start.yaml"
+    scene.write_text(scene.read_text(encoding="utf-8").replace(
+        "label: Lyft stenen.", f'label: "{label}"'), encoding="utf-8")
+    assert _said(Table(path).choose("lyft", seat="Ada"))[0] == said
+
+
+def test_someone_a_natural_20_gets_on_their_feet_hears_that_it_is_their_turn(tmp_path):
+    table, _ = _fight(_aloud(_path(tmp_path)), [20], bo=0)
+    risen = table.choose("pass_turn", seat="Ada")
+    assert _said(risen)[-1] == "Bo, din tur. Efter dig kommer vakten."
+    assert "turn_again" not in risen.announced and table.state.mode.seat == "bo"
+
+
+# What the narrator may say after a roll, beside what the dice ruled out
+
+
+BOTH = "  - {ref: vakt}\n  - {ref: vakt, id: ek, name: Ek}\n"
+
+
+@pytest.mark.parametrize(("sentence", "stopped"), [
+    ("Vakten väjer inte, träffas i sidan och vacklar.", True),
+    ("Klingan träffar, inte i armen utan i bröstet.", True),
+    ("Klingan träffar bara luft.", False),
+    ("Klingan träffar bara armen.", True),
+    ("Ingen träffas.", False),
+    ("Ingen dör här i kväll.", False),
+    ("Ekot dör bort.", False),
+    ("Vakten faller inte, död på stället.", True),
+    ("Vågorna slår in mot kajen.", False),
+])
+def test_a_word_beside_it_makes_a_hit_or_a_death_something_else(tmp_path, sentence, stopped):
+    table, _ = _fight(_aloud(_path(tmp_path)), [3])
+    table.ai.mock_reply(sentence)
+    told = table.choose("attack/varja/vakt", seat="Ada")
+    assert [event.kind for event in told.guard_events] == (["contradiction"] if stopped else [])
+
+
+@pytest.mark.parametrize(("sentence", "stopped"), [
+    ("Nobody died.", False), ("No one dies here.", False), ("He stops dead in his tracks.", False),
+    ("The guard is dead.", True), ("The blow hits, not once but twice.", True),
+    ("The blade hits only air.", False),
+])
+def test_the_same_in_english(sentence, stopped):
+    guard = ReplyGuard(load_lang("en-GB"), GuardSpec(max_words=60, ruled_out=["hit", "death"]))
+    assert (guard.check(sentence) is not None) == stopped
+
+
+def test_a_miss_rules_out_no_hit_when_somebody_was_felled_in_the_same_turn(tmp_path):
+    """Ada fells one guard, and the other then misses Ada."""
+    path = _tabled(tmp_path, SWORD, encounter=STRID.replace("  - {ref: vakt}\n", BOTH))
+    table, _ = _fight(_aloud(path), [19, 8, 8, 2, 2], ada=9, bo=0)
+    table.state.party["bo"].conditions.append("dead")
+    table.ai.mock_reply("Klingan träffar vakten, och han faller.")
+    felled = table.choose("attack/varja/vakt", seat="Ada")
+    assert "attack_missed" in felled.announced and felled.guard_events == []

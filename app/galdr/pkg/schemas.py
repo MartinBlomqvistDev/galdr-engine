@@ -2086,11 +2086,15 @@ class Contradiction(StrictModel):
 
     resolved: list[Text] = Field(description="Word stems, checked when no action was resolved.")
     hit: list[Text] = Field(description=(
-        "Whole words, checked in a game with an announcer when every roll it read out failed and "
-        "nobody was hurt."
+        "Whole words, checked in a game with an announcer when a roll it read out failed and "
+        "nothing else it read out was a success or did anybody harm."
     ))
     death: list[Text] = Field(description=(
         "Whole words, checked in a game with an announcer in an encounter where nobody is dead."
+    ))
+    otherwise: list[Text] = Field(default_factory=list, description=(
+        "Words that make a word of ``hit`` or ``death`` right beside them say something else, as "
+        "in ``only air`` after ``hits``. The matcher's negations count too."
     ))
 
 

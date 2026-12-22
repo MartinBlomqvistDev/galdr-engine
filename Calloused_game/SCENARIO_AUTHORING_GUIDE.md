@@ -495,9 +495,9 @@ announcer:
   confirm: {mode: implicit, window_ms: 1200}   # or explicit, none
 ```
 
-In a fight the announcer says the turn order, whose turn it is, who strikes at whom and how it went: a hit or a miss, how hurt somebody is, a condition that comes or goes, how the fight ended. In a scene it says whether a check was made. The words stand under `announcer` in the language package, and a game changes them in its `lang/<locale>.yaml`. `system.announcer` in `voices.yaml` is its voice. Without one it speaks in the voice the scene is told in.
+In a fight the announcer says the turn order, whose turn it is, who strikes at whom and how it went: a hit or a miss, how hurt somebody is, a condition that comes or goes, how the fight ended. In a scene it says whether a check was made, and how hurt somebody is after a `damage` or a `heal`. The words stand under `announcer` in the language package, and a game changes them in its `lang/<locale>.yaml`. `system.announcer` in `voices.yaml` is its voice. Without one it speaks in the voice the scene is told in.
 
-The narrator is told the same things in words and never gets a number. A player who asks what the die showed hears the last roll someone at the table made in numbers, unless `numbers_aloud` is `never`. The guard `contradiction` stops a sentence where a blow lands although every roll missed, and one where somebody dies in a fight nobody has died in. It looks for the words under `guards.contradiction` in the language package, so a paraphrase passes.
+The narrator is told the same things in words and never gets a number. A player who asks what the die showed hears the last roll someone at the table made in numbers, unless `numbers_aloud` is `never`. The guard `contradiction` stops a sentence where a blow lands although every roll missed, and one where somebody dies in a fight nobody has died in. It looks for the words `hit` and `death` list under `guards.contradiction` in the language package, so a paraphrase passes. A sentence is let through when a word such as "nobody" or "only air" stands right beside, from `otherwise` in the same place.
 
 #### A roll that waits
 
@@ -507,7 +507,7 @@ When what a player has chosen to do needs a roll, the announcer first says the a
 - `explicit`: the die is rolled when the player says yes.
 - `none`: the die is rolled at once.
 
-"En gång till" has it said again. With `implicit` any other line lets the roll go and is played after it. Only the player who acts can stop the roll, and what the others say is played after it too. Once the die has been rolled nothing can be taken back. A roll the player did not choose, such as a saving throw, is read out but does not wait, unless its player has something to spend on it. In `galdr play` an empty line lets the roll go.
+"En gång till" has it said again. With `implicit` any other line lets the roll go and is played after it, also a yes that goes on to say what comes next. Only the player who acts can stop the roll, and what the others say is played after it too, apart from a "vänta" with nothing more in it. Once the die has been rolled nothing can be taken back. A roll the player did not choose, such as a saving throw, is read out but does not wait, unless its player has something to spend on it. In `galdr play` an empty line lets the roll go.
 
 #### Inspiration
 

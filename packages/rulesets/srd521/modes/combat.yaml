@@ -44,7 +44,10 @@ states:
   downed_turn:
     do:
       - call: {rule: death_save, with: {who: current}}
-    next: end_check
+    # Someone a natural 20 gets on their feet has their turn, which nobody has said yet.
+    route:
+      - {when: current.can_go_on, goto: pc_turn}
+      - {else: end_check}
   await_pc:
     await: {seat: current, menu: combat_actions}
     next: end_check

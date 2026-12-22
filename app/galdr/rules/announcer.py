@@ -36,7 +36,7 @@ from galdr.expr.lexer import ExprError
 from galdr.expr.templates import Word
 from galdr.expr.typecheck import GelType
 from galdr.pkg.expressions import Param
-from galdr.pkg.lang import ROLL_LINE
+from galdr.pkg.lang import ROLL_LINE, as_sentence
 from galdr.pkg.schemas import AnnounceArgs, FirstOf
 from galdr.rules.checks import CheckResult, Roller, check_odds
 
@@ -58,14 +58,17 @@ class Waits(Exception):
     Attributes:
         roll: The roll.
         lines: Everything the turn has said so far.
-        since: Where its read-back begins among them.
+        since: The number of the first line of its read-back.
+        shown: The last roll somebody at the table made in the turn so far.
     """
 
-    def __init__(self, roll: RollWindow, lines: list[SpokenLine], since: int) -> None:
+    def __init__(self, roll: RollWindow, lines: list[SpokenLine], since: int,
+                 shown: CheckResult | None) -> None:
         super().__init__(f"{roll.by} is asked before the roll")
         self.roll = roll
         self.lines = lines
         self.since = since
+        self.shown = shown
 
 
 @dataclass
@@ -83,7 +86,7 @@ class Desk:
             for a turn that never waits.
         let_go: How many of its rolls have been let go.
         spends: Which of those were given advantage, the first being 1.
-        heard: The places among the turn's lines of those the table has heard.
+        heard: The numbers of the turn's lines that the table has heard.
         read: The action has been read back in this attempt, or is over.
         drawn: The dice drawn in this attempt.
         waited: The rolls that have waited in this attempt.
@@ -140,11 +143,10 @@ def say(ctx: LiveContext, key: str, *, last: bool = False, **slots: Any) -> None
 def say_so(ctx: LiveContext, key: str, text: str, *, last: bool = False) -> None:
     """Say a line as it is worded, if the game has an announcer.
 
-    A name may be written as it stands inside a sentence, such as "the guard", so the
-    line's first letter is made a capital here.
+    ``as_sentence`` gives it its capital and its end.
     """
     if ctx.book.announcer is not None and text:
-        ctx.output.announce(key, text[:1].upper() + text[1:], last=last)
+        ctx.output.announce(key, as_sentence(text), last=last)
 
 
 def announce(ctx: LiveContext, args: AnnounceArgs, frame: Frame) -> None:
@@ -232,7 +234,7 @@ def read_back(ctx: LiveContext, use: str, ability: str | None, by: str, roller: 
     book = ctx.book
     if book.announcer is None:
         return False
-    seated, desk, since = by in ctx.state.party, ctx.desk, len(ctx.output.lines)
+    seated, desk, since = by in ctx.state.party, ctx.desk, len(ctx.output.said)
     own = seated and desk is not None and bool(desk.declared) and by == ctx.speaker \
         and not desk.read and not desk.drawn
     spent = book.ruleset.info.actor.spent_for_advantage
@@ -247,7 +249,7 @@ def read_back(ctx: LiveContext, use: str, ability: str | None, by: str, roller: 
     if own:
         assert desk is not None
         desk.read = True
-        say(ctx, "readback", action=desk.declared.rstrip(" ."))
+        say(ctx, "readback", action=desk.declared)
     elif target is not None and weapon is not None:
         say(ctx, "attack", name=_name(ctx, by), target=_name(ctx, target),
             weapon=book.items[weapon].name)
@@ -270,7 +272,7 @@ def read_back(ctx: LiveContext, use: str, ability: str | None, by: str, roller: 
             stoppable=own, mode=desk.confirm, window_ms=book.announcer.confirm.window_ms,
             inspiration="" if spent is None else "none" if not holds
             else "no_change" if terms.get("advantage") else "held",
-        ), ctx.output.lines, since)
+        ), ctx.output.said, since, ctx.output.shown)
     if desk.waited not in desk.spends:
         return False
     spend(ctx, by)

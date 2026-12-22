@@ -82,6 +82,7 @@ from galdr.pkg.expressions import (
     is_literal_value,
     needs_encounter,
 )
+from galdr.pkg.lang import as_sentence
 from galdr.pkg.schemas import CheckArgs, Effect, RestoreArgs, SpendArgs, effect_name, nested
 from galdr.rules.actors import SPEAKER, hp_band
 from galdr.rules.announcer import announce, say, say_so, sound
@@ -164,12 +165,8 @@ def tell_so(ctx: LiveContext, fact: str) -> None:
 
 
 def _fact(ctx: LiveContext, fact: str) -> None:
-    """Keep a fact for the narrator.
-
-    A name may be written as it stands inside a sentence, such as "the guard", so the
-    fact's first letter is made a capital here.
-    """
-    ctx.output.facts.append(fact[:1].upper() + fact[1:])
+    """Keep a fact for the narrator."""
+    ctx.output.facts.append(as_sentence(fact))
 
 
 def _value(ctx: LiveContext, target: str, value: Any, frame: Frame) -> Any:
@@ -345,19 +342,35 @@ def _hp(sign: int) -> Handler:
         if target in creatures.lasting:
             block = creatures.block(ctx.state, target)
             assert block is not None
-            now = max(0, min(block.hp.fixed, creatures.hp(ctx.state, target) + amount))
+            old, most = creatures.hp(ctx.state, target), block.hp.fixed
+            now = max(0, min(most, old + amount))
             creatures.write_hp(ctx.state, target, now)
             report(ctx, "creature_hp_gained" if amount > 0 else "creature_hp_lost",
                     name=creatures.name(ctx.state, target), amount=abs(amount), now=now)
+            _hurt_aloud(ctx, target, old, now, most)
             return frame
         actor = ctx.acting(target)
         character = ctx.state.party[actor]
-        now = max(0, min(character.max_hp, character.hp + amount))
+        old, now = character.hp, max(0, min(character.max_hp, character.hp + amount))
         ctx.book.store.write_hp(ctx.state, now, actor)
         report(ctx, "hp_gained" if amount > 0 else "hp_lost", amount=abs(amount), now=now)
+        _hurt_aloud(ctx, actor, old, now, character.max_hp)
         return frame
 
     return handle
+
+
+def _hurt_aloud(ctx: LiveContext, ident: str, old: int, now: int, most: int) -> None:
+    """Say how hurt someone is after a ``damage`` or a ``heal`` that changed it.
+
+    In a scene only the announcer says it: the narrator is given facts in an
+    encounter, and elsewhere what the action says of itself.
+    """
+    if now == old:
+        return
+    band = ctx.book.lang.pack.enum_words.get("hp_band", {}).get(hp_band(now, most), "")
+    saying = tell if ctx.state.mode is not None else say
+    saying(ctx, "healed" if now > old else "hurt", name=_name(ctx, ident), hp_band=band)
 
 
 def _bars_healing(ctx: LiveContext, target: Any) -> bool:
@@ -560,7 +573,7 @@ def _line(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     if rendered.breach is not None:
         ctx.output.guards.append((rendered.breach, rendered.breached))
     if rendered.text:
-        ctx.output.lines.append(SpokenLine(
+        ctx.output.say(SpokenLine(
             cast=args.cast, text=rendered.text, history=rendered.history,
             player_text=template.player_text and rendered.breach is None, template=args.text,
         ))

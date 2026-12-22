@@ -507,9 +507,19 @@ def _new_round(ctx: LiveContext, fight: EncounterState) -> bool:
 
 
 def _say_last(ctx: LiveContext, said: int) -> None:
-    """Move the lines said after the first ``said`` to those that close the turn."""
-    ctx.output.closing += ctx.output.lines[said:]
+    """Move the written lines said after the first ``said`` to those that close the turn.
+
+    What the announcer said of it stays where it was said, before the narrator
+    tells the same. A sound goes with the line after it, or with the one before
+    when it is the last.
+    """
+    lines = ctx.output.lines[said:]
     del ctx.output.lines[said:]
+    written = [line for line in lines if not line.cue]
+    for place, line in enumerate(lines):
+        beside = line if not line.cue else next(
+            (other for other in lines[place + 1:] if not other.cue), written[-1] if written else line)
+        (ctx.output.lines if beside.announced else ctx.output.closing).append(line)
 
 
 def _play(ctx: LiveContext, name: str | None) -> None:
