@@ -19,8 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from galdr.expr.evaluator import PURE
-from galdr.expr.typecheck import Declarations, TCall, nodes_of
+from galdr.expr.typecheck import Declarations
 from galdr.pkg.expressions import Site, check_conditions
 from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc, suggest
 from galdr.pkg.schemas import (
@@ -155,8 +154,6 @@ class _Checker:
                     self.issue(doc, (*path, ref), "err.type_mismatch", f"{exc}, not {value!r}.")
 
     def proofs(self, doc: SourceDoc, proofs: ProofsFile, decls: Declarations) -> list[Site]:
-        from galdr.rules.context import PLAYED  # the rules read the compiled package
-
         for index, ref in enumerate(proofs.reachable):
             self.scene(doc, ("reachable", index), ref)
         for ref in proofs.at:
@@ -169,12 +166,6 @@ class _Checker:
         }
         sites, issues = check_conditions(doc, conditions, decls)
         self.issues.extend(issues)
-        for site in sites:
-            called = {node.func for node in nodes_of(site.checked.tree) if isinstance(node, TCall)}
-            for func in sorted(called - PURE - PLAYED):
-                self.issue(doc, site.path, "err.not_playable",
-                           f"the function {func} cannot be played yet, so nothing can be proved "
-                           "about it.")
         return sites
 
     def case(self, doc: SourceDoc, path: DataPath, case: IntentCase) -> None:

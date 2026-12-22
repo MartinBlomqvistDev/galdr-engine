@@ -57,6 +57,10 @@ the language package's ``enum_words``. Player text is said only in a
 rendered line breaks the safety floor or a forbidden topic (decision 34);
 an opening or a save line has no fallback and cannot insert it. A
 ``roll``'s ``dice`` is a dice string (``galdr.expr.dice_grammar``).
+
+An expression that calls a function this engine version cannot play yet,
+one outside ``PURE`` and ``PLAYED``, is an ``err.not_playable`` issue
+wherever it stands, so ``galdr validate`` finds it before a turn does.
 """
 
 from __future__ import annotations
@@ -66,6 +70,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from galdr.expr.dice_grammar import parse_dice
+from galdr.expr.evaluator import PURE
 from galdr.expr.lexer import ExprError
 from galdr.expr.templates import CheckedHole, CheckedTemplate, TemplateWords, check_template
 from galdr.expr.typecheck import (
@@ -78,11 +83,13 @@ from galdr.expr.typecheck import (
     GelType,
     Scope,
     Sink,
+    TCall,
     check_assignment,
     check_expression,
     enum_of,
     id_of,
     list_of,
+    nodes_of,
     record_of,
 )
 from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc
@@ -105,6 +112,7 @@ from galdr.rules.rulesets import Ruleset
 __all__ = [
     "ACTION",
     "OUTCOME",
+    "PLAYED",
     "STATE",
     "Site",
     "check_conditions",
@@ -120,6 +128,9 @@ STATE = "state"
 ACTION = "action"
 OUTCOME = "outcome"
 _GLOBAL = frozenset({"flag", "counter", "scene", "memory"})
+
+# The functions that read the session which this engine version can play.
+PLAYED = frozenset({"visited"})
 
 ROLL = Decl(type=record_of("roll"))
 
@@ -365,6 +376,17 @@ class _Walker:
         self.issues.append(PackageIssue(code=code, file=doc.file, line=doc.line_of(path),
                                         message=message))
 
+    def found(self) -> tuple[list[Site], list[PackageIssue]]:
+        """Every checked expression, and the issues with the calls that cannot be played."""
+        for site in self.sites:
+            called = {node.func for node in nodes_of(site.checked.tree) if isinstance(node, TCall)}
+            self.issues.extend(
+                PackageIssue(code="err.not_playable", file=site.file, line=site.line,
+                             message=f"the function {func} cannot be played yet.")
+                for func in sorted(called - PURE - PLAYED)
+            )
+        return self.sites, self.issues
+
     def unguarded(self, doc: SourceDoc, path: DataPath, text: str | None, place: str,
                   rolls: tuple[str, ...] = ()) -> None:
         """A written line without a fallback: an opening or a save line."""
@@ -580,8 +602,9 @@ def check_expressions(
             does not load, which the compiler reports.
 
     Returns:
-        Every checked expression with its place, and one issue per
-        expression that does not check.
+        Every checked expression with its place, one issue per expression
+        that does not check, and one per function in it that cannot be
+        played yet.
     """
     decls = declarations(state, party, cast, list(scenes), reads, ruleset)
     walker = _Walker(decls, words)
@@ -591,7 +614,7 @@ def check_expressions(
     walker.cast(docs["cast.yaml"], cast)
     for _, (rel, scene) in sorted(scenes.items()):
         walker.scene(docs[rel], scene)
-    return walker.sites, walker.issues
+    return walker.found()
 
 
 def check_conditions(doc: SourceDoc, conditions: dict[DataPath, str],
@@ -604,11 +627,12 @@ def check_conditions(doc: SourceDoc, conditions: dict[DataPath, str],
         decls: What an expression in the package can read.
 
     Returns:
-        Every checked condition with its place, and one issue per condition
-        that does not check. A condition may read a secret: its value picks
+        Every checked condition with its place, one issue per condition that
+        does not check, and one per function in it that cannot be played
+        yet. A condition may read a secret: its value picks
         a branch and goes to nobody.
     """
     walker = _Walker(decls)
     for path, source in conditions.items():
         walker.condition(doc, path, source, STATE)
-    return walker.sites, walker.issues
+    return walker.found()

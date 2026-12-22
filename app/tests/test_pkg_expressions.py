@@ -437,3 +437,35 @@ def test_effects_and_conditions_are_type_checked(tmp_path, scene, code):
     issues = _issues(_with_state(tmp_path, state, scene))
     assert [i.code for i in issues] == [code]
     assert issues[0].file == "scenes/kvall1/start.yaml" and issues[0].line == 4
+
+
+@pytest.mark.parametrize(
+    ("file", "old", "new", "func"),
+    [
+        ("state.yaml", '"counter.tillit < 3"', '"count(x in party: prof(x) > 2) > 0"', "prof"),
+        ("state.yaml", '{if: "counter.skuld > 5"', "{if: \"mod('bo', 'wisdom') > 0\"", "mod"),
+        ("scenes/kvall1/start.yaml", '"scene.player_turns >= 0"',
+         "\"mod('ada', 'strength') > 0\"", "mod"),
+        ("scenes/kvall1/start.yaml", '"Märta ser på {{ flag.guide }}."',
+         "\"Märta, {{ mod('ada', 'strength') }}.\"", "mod"),
+        ("scenes/kvall1/start.yaml", "available_when: \"flag.dorr == 'stangd' and speaker in party\"",
+         "available_when: \"visited('kvall1/start') and proficient(speaker, 'athletics')\"",
+         "proficient"),
+    ],
+    ids=["band", "hook", "enter_when", "direction", "available_when"],
+)
+def test_a_function_the_engine_cannot_play_yet_stops_the_validation(
+    tmp_path, file, old, new, func,
+):
+    package = _srd(_package(tmp_path, "alla", {
+        "state.yaml": STATE, "party.yaml": PARTY, "scenes/kvall1/start.yaml": SCENE,
+    }))
+    path = package / file
+    text = path.read_text(encoding="utf-8")
+    assert text.count(old) == 1
+    path.write_text(text.replace(old, new), encoding="utf-8")
+    line = next(n for n, row in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+                if f"{func}(" in row)
+    issues = _issues(package)
+    assert [(i.code, i.file, i.line) for i in issues] == [("err.not_playable", file, line)]
+    assert issues[0].message == f"the function {func} cannot be played yet."

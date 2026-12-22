@@ -68,7 +68,6 @@ if TYPE_CHECKING:
     from galdr.pkg.schemas import Effect, SceneFile
 
 __all__ = [
-    "PLAYED",
     "Frame",
     "LiveContext",
     "RuleBook",
@@ -76,9 +75,6 @@ __all__ = [
     "SpokenLine",
     "TurnOutput",
 ]
-
-# The functions that read the session which this engine version can play.
-PLAYED = frozenset({"visited"})
 
 
 @dataclass(frozen=True)
@@ -339,7 +335,7 @@ class LiveContext:
         raise ExprError("expr.value", f"the {kind} {ident} has no {name} in play yet.")
 
     def call(self, func: str, args: tuple[Value, ...]) -> Value:
-        """A function that reads the session; ``PLAYED`` names those played so far."""
+        """A function that reads the session; ``PLAYED`` (expressions.py) names those played."""
         if func == "visited" and len(args) == 1 and isinstance(args[0], str):
             place = self.state.world.locations.get(args[0].rpartition("/")[2])
             return place is not None and place.visited
