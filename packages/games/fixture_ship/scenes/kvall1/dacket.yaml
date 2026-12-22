@@ -7,3 +7,29 @@ direction: |
   Skutans däck är halt av dimma. Tågvirket ligger i prydliga ringar, och från kajen hörs Märta räkna.
 opening:
   - narrator: "Däcket gungar under fötterna. Tågvirket ligger i ringar, och dimman droppar från riggen."
+actions:
+  - id: skriv_i_loggen
+    label: Skriv i skeppsloggen
+    examples: [jag skriver i loggen, vi skriver i skeppsloggen]
+    narration: "Någon skriver en rad i skeppsloggen."
+    available_when: flag.loggskrivare == none
+    do:
+      - keep_line: {text: flag.loggrad, speaker: flag.loggskrivare}
+      - line:
+          cast: narrator
+          text: "I loggen står det nu: {{ flag.loggrad }}"
+          fallback: "Bläcket flyter ut i fukten, och raden går inte att läsa."
+  - id: kasta_loss
+    label: Kasta loss
+    examples: [jag kastar loss, vi kastar loss skutan]
+    narration: "Någon lossar trossarna."
+    confirm: true
+    do:
+      - {goto: pa_drift}
+triggers:
+  - id: marta_ropar
+    when: counter.larar >= 3
+    once: true
+    do:
+      - line: {cast: styrman, text: "Kom ner hit! Tre lårar är borta."}
+      - {goto: landgangen}

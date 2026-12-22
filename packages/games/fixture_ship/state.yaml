@@ -4,3 +4,14 @@ flags:
     type: bool
     default: false
     narrator: {"true": "Lastluckan har kärvat och sitter fast."}
+  loggrad: {type: text, default: "", player_text: true, max_words: 12}
+  loggskrivare: {type: actor, default: none}
+counters:
+  larar:
+    start: 0
+    min: 0
+    max: 3
+    narrator:
+      bands:
+        - {when: "counter.larar >= 3", text: "Lårarna är räknade, och tre saknas."}
+        - {when: "counter.larar >= 1", text: "Räkningen av lårarna är påbörjad."}

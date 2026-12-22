@@ -1,0 +1,8 @@
+schema: galdr/scene@2
+id: landgangen
+title: Landgången
+direction: |
+  En smal landgång mellan skutan och kajen, hal av dimma.
+opening:
+  - narrator: "Landgången knarrar och sviktar under er."
+route: {goto: kajen, pause: 1.0}

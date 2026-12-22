@@ -10,7 +10,6 @@ from galdr.core.state import PARTY_OF_ONE, Character, GameState
 from galdr.core.turn import InputEvent, InputKind
 from galdr.pkg.game import load_game
 from galdr.pkg.loader import PackageError
-from galdr.rules import context
 from galdr.rules.actors import DEFAULT_HP, ActorError, target_actor
 from galdr.rules.rng import ForcedRng
 from galdr.services.mock_service import MockAIService
@@ -81,10 +80,10 @@ def test_the_party_starts_from_party_yaml_with_the_rulesets_defaults(tmp_path):
     assert (bo.stats["wisdom"], bo.hp, bo.max_hp) == (3, DEFAULT_HP, DEFAULT_HP)
 
 
-def test_the_speakers_abilities_roll(tmp_path, monkeypatch):
+def test_the_speakers_abilities_roll(tmp_path):
     # A 10 on the die: Ada's wisdom 18 gives 14, Bo's wisdom 3 gives 6, against DC 12.
-    monkeypatch.setattr(context, "session_rng", lambda state, mode: ForcedRng([10]))
     engine, state = _session(tmp_path)
+    engine.rules.book.dice = lambda state, mode: ForcedRng([10])
     ada = _take(engine, state, "lyssna", seat="ada").resolution.dice
     bo = _take(engine, state, "lyssna", seat="bo").resolution.dice
     assert (ada.success, bo.success) == (True, False)

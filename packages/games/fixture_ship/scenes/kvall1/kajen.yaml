@@ -23,3 +23,16 @@ actions:
         - {goto: lastrummet}
       failure:
         - {set: {flag.luckan_fast: true}}
+  - id: rakna_lararna
+    label: Räkna lårarna
+    examples: [jag räknar lårarna, vi räknar lårarna]
+    narration: "Någon räknar en rad av lårarna på kajen."
+    available_when: counter.larar < 3
+    do:
+      - {add: {counter.larar: 1}}
+triggers:
+  - id: tidvattnet
+    when: scene.player_turns >= 4
+    once: true
+    do:
+      - line: {cast: styrman, text: "Hör ni? Tidvattnet har vänt."}

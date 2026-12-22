@@ -1,0 +1,8 @@
+schema: galdr/scene@2
+id: pa_drift
+title: På drift
+end: true
+direction: |
+  Skutan glider ut från kajen, och lanternorna försvinner i dimman.
+opening:
+  - narrator: "Trossarna plaskar i vattnet. Kajen glider bort, och Märtas rop blir svagare."

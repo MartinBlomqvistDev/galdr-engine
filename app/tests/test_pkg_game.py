@@ -14,7 +14,7 @@ from galdr.pkg.compiler import compile_package, write_compiled
 from galdr.pkg.game import Game, load_game
 from galdr.pkg.lang import load_lang, ruleset_word_issues
 from galdr.pkg.loader import PackageError
-from galdr.rules import context, rulesets
+from galdr.rules import rulesets
 from galdr.rules.play import PackageRules
 from galdr.rules.rng import ForcedRng
 from galdr.rules.rulesets import CLASSIC, RULESET_ROOT, load_ruleset
@@ -427,7 +427,7 @@ def test_an_outcome_is_a_tier_of_the_kind_or_a_group(tmp_path):
 FIVE = ["spectacular", "solid", "narrow", "failure", "disaster"]
 
 
-def test_an_action_with_five_tiers_goes_to_five_targets(tmp_path, monkeypatch):
+def test_an_action_with_five_tiers_goes_to_five_targets(tmp_path):
     outcomes = ", ".join(f"{tier}: [{{goto: {tier}}}]" for tier in FIVE)
     files = {
         "state.yaml": STATE,
@@ -444,7 +444,7 @@ def test_an_action_with_five_tiers_goes_to_five_targets(tmp_path, monkeypatch):
     rules = PackageRules(game.package.compiled, load_lang("sv-SE"), game.package.scene_refs)
     reached = {}
     for face in (20, 18, 15, 5, 1):  # a score of 10 against dc 12: margins 6, 3 and -7, and the naturals
-        monkeypatch.setattr(context, "session_rng", lambda state, mode, f=face: ForcedRng([f]))
+        rules.book.dice = lambda state, mode, f=face: ForcedRng([f])
         state = GameState(rng_seed=0)
         result = rules.resolve(state, "start", "a", line="", seat="")
         assert result.dice is not None

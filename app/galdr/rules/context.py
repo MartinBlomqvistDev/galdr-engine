@@ -57,7 +57,7 @@ from galdr.pkg.expressions import Local, declarations, local_scope
 from galdr.pkg.schemas import Check, CheckArgs
 from galdr.rules.actors import target_actor
 from galdr.rules.checks import CheckResult, Roller, resolve_check
-from galdr.rules.rng import session_rng
+from galdr.rules.rng import DiceMode, Rng, session_rng
 from galdr.rules.rulesets import load_ruleset
 from galdr.rules.store import UNSET, WEIGHT_PREFIX, StateStore
 
@@ -174,6 +174,11 @@ class RuleBook:
     Args:
         compiled: The compiled package.
         lang: The language package the game is played in.
+
+    Attributes:
+        dice: Gives the port a session's dice come from: ``session_rng``, the
+            session's own seed. Only the prover and the tests put another
+            here, to force the faces; nothing a game is played with can.
     """
 
     def __init__(self, compiled: CompiledPackage, lang: Lang) -> None:
@@ -186,6 +191,7 @@ class RuleBook:
             compiled.state, compiled.party, compiled.cast, list(compiled.scenes), {}, self.ruleset,
         )
         self.words: TemplateWords = lang.words
+        self.dice: Callable[[GameState, DiceMode], Rng] = session_rng
         self._expressions: dict[tuple[object, ...], Checked] = {}
         self._assignments: dict[tuple[object, ...], Checked] = {}
         self._templates: dict[tuple[object, ...], CheckedTemplate] = {}
@@ -358,7 +364,7 @@ class LiveContext:
     def roll(self, dice: Dice, key: str) -> tuple[int, list[int]]:
         """Roll dice through the game's random number port; ``key`` names the purpose."""
         del key  # the port keys a draw by its index in the session
-        rng = session_rng(self.state, self.book.compiled.game.dice)
+        rng = self.book.dice(self.state, self.book.compiled.game.dice)
         faces = [rng.draw(dice.sides) for _ in range(dice.count)]
         return dice.total(faces), faces
 
@@ -385,7 +391,7 @@ class LiveContext:
                                                  args.ability))
         result = resolve_check(
             book.ruleset, args.use, args.ability, [roller],
-            session_rng(self.state, book.compiled.game.dice),
+            book.dice(self.state, book.compiled.game.dice),
             skill=args.skill, dc=args.dc, advantage=advantage, disadvantage=disadvantage,
             options=book.options,
         )

@@ -245,6 +245,28 @@ class _Pending:
     candidates: dict[str, list[str]] = field(default_factory=dict)
 
 
+@dataclass
+class Telling:
+    """What a resolved turn has left to say (``GaldrEngine.resolve_input``).
+
+    Attributes:
+        beats: The narration in order; None when the turn is not narrated: a
+            read, an engine line or an error.
+        said: The engine's own lines, said in place of beats: a question
+            before an action, the answer to a no, or to a meta command.
+        player_line: The player's line, for the replies; empty on a signal.
+        player_index: Where the player's line sits in the dialog history, or
+            None on a signal.
+        remember: Keep what was said for ``meta.repeat``; False for the
+            answer to a meta command.
+    """
+    beats: list[_Beat] | None = None
+    said: list[Segment] = field(default_factory=list)
+    player_line: str = ""
+    player_index: int | None = None
+    remember: bool = True
+
+
 def _as_data(text: str) -> str:
     """A line as a JSON string, for a prompt that marks it as data.
 
@@ -524,13 +546,19 @@ class GaldrEngine:
             seats.talked_to(seat, addressee)
         return addressee
 
-    def _table_spoken(self, state: GameState, node: NarrativeNode, speaker: str) -> None:
-        """Remember a cast member who talked to the table, by the name it spoke in."""
+    def _hear_openings(self, state: GameState, beats: list[_Beat]) -> None:
+        """Remember the cast members who talk to the table in the openings about to be read."""
         if self.rules is None:
             return
-        for member, names in self.rules.addressees(node.id).items():
-            if names[0] == speaker:
-                self._seats.setdefault(state.session_id, Seats()).spoke_to_the_table(member)
+        for beat in beats:
+            if beat.kind != "opening":
+                continue
+            present = self.rules.addressees(beat.node.id)
+            for voice, _ in self._opening_lines(beat.node):
+                for member, names in present.items():
+                    if names[0] == voice.character_name:
+                        self._seats.setdefault(
+                            state.session_id, Seats()).spoke_to_the_table(member)
 
     def _walk(self, state: GameState, node: NarrativeNode, event: InputEvent) -> str | None:
         """Where a line walks the group, if it is a walk (decision 38).
@@ -808,6 +836,32 @@ class GaldrEngine:
         """The body of ``process_turn`` for a session that exists."""
         start_time = time.perf_counter()
         result = TurnResult(session_id=state.session_id, event=event)
+        telling = await self.resolve_input(state, event, result)
+        if result.error:
+            return result
+        await self._tell(state, telling, result, sink)
+        return self._finish(state, result, start_time, telling.remember)
+
+    async def resolve_input(
+        self, state: GameState, event: InputEvent, result: TurnResult
+    ) -> Telling:
+        """Steps 1 to 4: read the input, resolve it and write it to the session.
+
+        Everything that decides where the game stands is written here, whom
+        each seat talks to included: what is told after it adds only to the
+        dialog history and to what ``meta.repeat`` says again, and no rule
+        reads those two. ``process_turn`` calls this and then tells the turn;
+        the prover (``galdr.prove``) calls it without the telling, so both
+        play the same game.
+
+        Args:
+            state: The session state; it is changed in place.
+            event: The input.
+            result: The turn result, filled in with what the turn decided.
+
+        Returns:
+            What the turn has left to say.
+        """
         step_times = result.step_latencies
 
         if event.lat is not None:
@@ -819,71 +873,79 @@ class GaldrEngine:
             logger.error("Session %s stands on node %r, which the scenario does not have",
                          state.session_id, state.current_node_id)
             result.error = NODE_NOT_FOUND
-            return result
+            return Telling()
 
-        player_line = ""
-        player_index: int | None = None
-        ambient: str | None = None
         if event.kind != InputKind.SIGNAL and node.id in self.scenario.end_nodes:
             logger.info("Input after the end in %s ignored (session %s)", node.id, state.session_id)
-            return self._finish(state, result, start_time)
+            return Telling()
         if event.kind == InputKind.SIGNAL:
             if event.signal != Signal.START or state.started:
-                return self._finish(state, result, start_time)
+                return Telling()
             state.started = True
             t0 = time.perf_counter()
             legs = [_Leg(node, _LegCause.START, self._apply_entry(state, node, result))]
             legs += self._follow_auto(state, node, result)
             beats = [self._leg_beat(state, leg) for leg in legs]
+            self._hear_openings(state, beats)
             step_times["mechanics"] = (time.perf_counter() - t0) * 1000
             mark("steps")
-        else:
-            pending = self._pending.get(state.session_id)
-            if pending is not None and self._seat_key(state, event.seat) == pending.seat:
-                if (taken := self._answered(pending, event)) is not None:
-                    del self._pending[state.session_id]
-                    event = result.event = taken
-                elif event.kind == InputKind.SAY and (
-                        event.refused or self._says_no(event.text)):
-                    del self._pending[state.session_id]
-                    state.record_dialog("player", event.text, node_id=node.id, seat=event.seat)
-                    result.resolution = TurnResolution(
-                        method="no", from_node=node.id, node_id=node.id, stopped=pending.action_id)
-                    await self._say_engine_line(node, self.lang.text("engine_lines.confirm_no"),
-                                                result, sink)
-                    return self._finish(state, result, start_time)
-                elif self._meta_command(event) not in ANSWERED_META:
-                    del self._pending[state.session_id]
-            meta = self._meta_command(event)
-            if meta in ANSWERED_META:
-                await self._answer_meta(state, node, meta, result, sink)
-                return self._finish(state, result, start_time, remember=False)
-            if meta in UNMATCHED_META:
-                event = event.model_copy(update={"match_input": False})
-                result.event = event
-            player_line = event.answer or self._player_line(event, node)
-            player_index = len(state.dialog_history)
-            state.record_dialog("player", player_line, node_id=node.id, seat=event.seat)
-            resolution, legs = await self._resolve_turn(state, node, event, result)
-            mark("steps")
-            result.resolution = resolution
-            if resolution.asked:
-                await self._say_engine_line(node, resolution.asked, result, sink)
-                return self._finish(state, result, start_time)
-            beats = self._turn_beats(state, legs, resolution)
+            return Telling(beats)
+        pending = self._pending.get(state.session_id)
+        if pending is not None and self._seat_key(state, event.seat) == pending.seat:
+            if (taken := self._answered(pending, event)) is not None:
+                del self._pending[state.session_id]
+                event = result.event = taken
+            elif event.kind == InputKind.SAY and (
+                    event.refused or self._says_no(event.text)):
+                del self._pending[state.session_id]
+                state.record_dialog("player", event.text, node_id=node.id, seat=event.seat)
+                result.resolution = TurnResolution(
+                    method="no", from_node=node.id, node_id=node.id, stopped=pending.action_id)
+                return Telling(said=[
+                    self._engine_segment(node, self.lang.text("engine_lines.confirm_no"))])
+            elif self._meta_command(event) not in ANSWERED_META:
+                del self._pending[state.session_id]
+        meta = self._meta_command(event)
+        if meta in ANSWERED_META:
+            return Telling(said=self._meta_answer(state, node, meta, event.seat), remember=False)
+        if meta in UNMATCHED_META:
+            event = event.model_copy(update={"match_input": False})
+            result.event = event
+        player_line = event.answer or self._player_line(event, node)
+        player_index = len(state.dialog_history)
+        state.record_dialog("player", player_line, node_id=node.id, seat=event.seat)
+        resolution, legs = await self._resolve_turn(state, node, event, result)
+        mark("steps")
+        result.resolution = resolution
+        if resolution.asked:
+            return Telling(said=[self._engine_segment(node, resolution.asked)])
+        beats = self._turn_beats(state, legs, resolution)
+        self._hear_openings(state, beats)
+        return Telling(beats, player_line=player_line, player_index=player_index)
+
+    async def _tell(self, state: GameState, telling: Telling, result: TurnResult,
+                    sink: SegmentSink | None) -> None:
+        """Say what a resolved turn has left to say: the engine's own lines, or its beats."""
+        for segment in telling.said:
+            await self._emit(segment, None, sink)
+            result.segments.append(segment)
+        if telling.beats is None:
+            return
+        step_times = result.step_latencies
+        ambient: str | None = None
+        if telling.player_index is not None:
             t0 = time.perf_counter()
             ambient = self.ambient.line(state.player_lat, state.player_lon)
             step_times["gps_ambient"] = (time.perf_counter() - t0) * 1000
-
         t0 = time.perf_counter()
         step_times.setdefault("content_filter", 0.0)
-        for beat in beats:
+        for beat in telling.beats:
             context = ""
             if ambient is not None:
                 context = await self._beat_context(state, beat.node, ambient, step_times)
-            await self._narrate_beat(state, beat, player_line, player_index, context, result, sink)
+            await self._narrate_beat(state, beat, telling.player_line, telling.player_index,
+                                     context, result, sink)
         step_times["llm_gen"] = (time.perf_counter() - t0) * 1000
-        return self._finish(state, result, start_time)
 
     def _answered(self, pending: _Pending, event: InputEvent) -> InputEvent | None:
         """The waiting action as an input, when a line is the answer that runs it.
@@ -947,11 +1009,10 @@ class GaldrEngine:
         return next((key for key in (*ANSWERED_META, *UNMATCHED_META)
                      if self.lang.is_phrase(event.text, key)), None)
 
-    async def _answer_meta(
-        self, state: GameState, node: NarrativeNode, meta: str, result: TurnResult,
-        sink: SegmentSink | None,
-    ) -> None:
-        """Answer a meta command without a turn.
+    def _meta_answer(
+        self, state: GameState, node: NarrativeNode, meta: str, seat: str
+    ) -> list[Segment]:
+        """What answers a meta command, which is no turn.
 
         ``meta.repeat`` and ``meta.again`` say the last turn's spoken segments
         again and never read the history; ``meta.menu`` names the speaker's
@@ -962,12 +1023,8 @@ class GaldrEngine:
             segments = self._last_spoken.get(state.session_id, [])
             if not segments:
                 segments = [self._engine_segment(node, self.lang.text("engine_lines.repeat"))]
-            for segment in segments:
-                again = segment.model_copy(update={"delay_seconds": 0.0})
-                await self._emit(again, None, sink)
-                result.segments.append(again)
-            return
-        labels = [a.label for a in self.available_actions(state, node, result.event.seat)]
+            return [segment.model_copy(update={"delay_seconds": 0.0}) for segment in segments]
+        labels = [a.label for a in self.available_actions(state, node, seat)]
         menu_of, shown = self._menu_shown.get(state.session_id, (node.id, 0))
         if meta != "meta.menu_more" or menu_of != node.id or shown >= len(labels):
             shown = 0
@@ -976,16 +1033,7 @@ class GaldrEngine:
         text = self.lang.text("engine_lines.menu", actions=", ".join(chunk))
         if shown + len(chunk) < len(labels):
             text = f"{text} {self.lang.text('engine_lines.menu_more')}"
-        segment = self._engine_segment(node, text)
-        await self._emit(segment, None, sink)
-        result.segments.append(segment)
-
-    async def _say_engine_line(self, node: NarrativeNode, text: str, result: TurnResult,
-                               sink: SegmentSink | None) -> None:
-        """Say one engine line in the node's voice."""
-        segment = self._engine_segment(node, text)
-        await self._emit(segment, None, sink)
-        result.segments.append(segment)
+        return [self._engine_segment(node, text)]
 
     def _ask_first(self, state: GameState, node: NarrativeNode, event: InputEvent,
                    action: NodeAction, addressee: str | None) -> tuple[str, str | None]:
@@ -1392,7 +1440,6 @@ class GaldrEngine:
                 state.record_dialog(
                     line_voice.character_name, text, node_id=node.id, emotion=line_voice.emotion
                 )
-                self._table_spoken(state, node, line_voice.character_name)
                 await self._emit(segment, None, sink)
                 result.segments.append(segment)
             return

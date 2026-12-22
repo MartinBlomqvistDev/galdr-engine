@@ -95,7 +95,8 @@ def test_a_once_trigger_does_not_fire_again_on_the_revisit(tmp_path):
     target = tmp_path / "fixture_ship"
     shutil.copytree(FIXTURE_SHIP, target, ignore=shutil.ignore_patterns("build"))
     deck = target / "scenes" / "kvall1" / "dacket.yaml"
-    deck.write_text(deck.read_text(encoding="utf-8") + (
+    deck.write_text(deck.read_text(encoding="utf-8").replace(
+        "triggers:\n",
         "triggers:\n"
         "  - {id: masar, when: 'true', once: true, "
         "do: [{line: {cast: narrator, text: Måsarna skriker.}}]}\n"
@@ -115,8 +116,10 @@ def test_the_lint_warns_for_a_scene_where_every_action_leads_on(tmp_path):
     shutil.copytree(FIXTURE_SHIP, target, ignore=shutil.ignore_patterns("build"))
     quay = target / "scenes" / "kvall1" / "kajen.yaml"
     text = quay.read_text(encoding="utf-8")
-    quay.write_text(text.replace("- {set: {flag.luckan_fast: true}}", "- {goto: dacket}"),
-                    encoding="utf-8")
+    for stays in ("- {set: {flag.luckan_fast: true}}", "- {add: {counter.larar: 1}}"):
+        assert stays in text
+        text = text.replace(stays, "- {goto: dacket}")
+    quay.write_text(text, encoding="utf-8")
     warnings = lint(compile_package(target))
     assert any(w.startswith("scene kvall1/kajen: every action leads on") for w in warnings)
     assert not any("every action leads on" in w for w in lint(compile_package(FIXTURE_SHIP)))
