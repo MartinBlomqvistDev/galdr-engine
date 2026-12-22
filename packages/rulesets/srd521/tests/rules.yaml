@@ -4,6 +4,8 @@ items:
   rapier: {name: rapier, kind: weapon, category: martial, ability: dexterity, damage: 1d8, damage_type: piercing}
   mace: {name: mace, kind: weapon, category: simple, ability: strength, damage: 1d6, damage_type: bludgeoning}
   shortbow: {name: shortbow, kind: weapon, category: simple, ability: dexterity, ranged: true, damage: 1d6, damage_type: piercing}
+  # A melee weapon that reaches into the next zone.
+  pike: {name: pike, kind: weapon, category: martial, ability: strength, range: far, damage: 1d10, damage_type: piercing}
 cases:
   # Attack rolls against the armour class.
   - name: an attack that equals the armour class hits and deals the dice and the ability
@@ -511,6 +513,14 @@ cases:
       v: {is_pc: false, hp: 9, hp_max: 9, items: [shortbow], zone: kaj, budget: {reaction: 1}}
     with: {mover: p, to: "'bro'", withdrawing: false}
     expect: {p.zone: bro, t.reaction: 1, u.reaction: 1, v.reaction: 1}
+  - name: a weapon that reaches the next zone is not left by going there
+    rule: move
+    zones: {kaj: [bro], bro: [kaj]}
+    actors:
+      p: {is_pc: true, hp: 9, hp_max: 9, zone: kaj, engaged: [t]}
+      t: {is_pc: false, hp: 9, hp_max: 9, items: [pike], zone: kaj, budget: {reaction: 1}}
+    with: {mover: p, to: "'bro'", withdrawing: false}
+    expect: {p.zone: bro, p.engaged: [], t.reaction: 1}
   - name: whoever is struck down on the way stays, and nobody else strikes
     rule: move
     zones: {kaj: [bro], bro: [kaj]}
@@ -579,6 +589,15 @@ cases:
     with: {attacker: a, target: t, weapon: "'shortbow'", nonlethal: false}
     faces: [4, 15, 2]
     expect: {hit.success: true, hit.natural: 15, t.hp: 7}
+  - name: a blow into the next zone at someone on the ground is made from a distance
+    rule: attack
+    zones: {kaj: [bro], bro: [kaj]}
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [pike], zone: kaj}
+      t: {is_pc: false, hp: 9, hp_max: 9, ac: 12, zone: bro, conditions: [prone]}
+    with: {attacker: a, target: t, weapon: "'pike'", nonlethal: false}
+    faces: [15, 4]
+    expect: {hit.success: false, hit.natural: 4, a.engaged: []}
 
   # What a turn gives back.
   - name: a turn that begins gives back the action, the movement and the reaction

@@ -669,12 +669,15 @@ class LiveContext:
         }[book.ruleset.kind(use).proficiency]
         party = book.compiled.party
         fight = state.mode.combatants if state.mode is not None else {}
-        # A shot at someone in melee with the shooter is made from as near as a blow.
-        near = target is not None and state.mode is not None \
-            and engaged_with(state.mode, ident, target)
+        # A shot at someone in melee with the shooter is made from as near as a blow,
+        # and a blow that reaches into the next zone from as far as a shot.
+        away = False
+        if weapon is not None and target is not None and state.mode is not None:
+            away = not engaged_with(state.mode, ident, target) and (
+                weapon.ranged or distance(book.zones(state.mode.id), state.mode, ident, target) > 0)
         total = roll_sum(
             book.ruleset, state, ident, use, ability=ability, target=target,
-            ranged=weapon is not None and weapon.ranged and not near,
+            ranged=away,
             standing={one for one in fight if self._actor_field(one, "hp")},
         )
         return Roller(

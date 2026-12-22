@@ -226,6 +226,16 @@ def test_the_narrator_is_told_who_stands_where(tmp_path):
     assert "Plats: landgången. Där är Ada, vakten." in told and "däcket" not in told
 
 
+def test_the_creature_strikes_with_the_weapon_its_block_names(tmp_path):
+    blocks = ARMED.replace("[varja]", "[varja, paken], reaction_weapon: paken")
+    items = ITEMS + ("paken: {name: påken, kind: weapon, category: simple, ability: strength, "
+                     "damage: 1d4, damage_type: bludgeoning}\n")
+    table = _fight(tmp_path, [15, 2], ZONED.replace("zone: bro}", "zone: kaj}"),
+                   blocks=blocks, items=items)
+    spatial.engage(_mode(table), "ada", "vakt")
+    assert "vakten träffade Ada med påken" in table.choose("move/bro", seat="Ada").effects
+
+
 def test_leaving_melee_draws_a_blow_and_spends_the_reaction(tmp_path):
     # Ada goes up and misses; Bo passes; the guard misses her. Then she turns back.
     table = _fight(tmp_path, [2, 2, 19, 5], blocks=ARMED)
@@ -302,6 +312,37 @@ def test_a_creature_that_reaches_someone_stays_where_it_is(tmp_path):
     table.choose("pass_turn", seat="Ada")
     assert "vakten missade Ada med bågen" in table.choose("pass_turn", seat="Bo").effects
     assert _stands(table)["vakt"] == "bro"
+
+
+def test_a_creature_that_is_held_goes_nowhere(tmp_path):
+    table = _fight(tmp_path, [], blocks=ARMED)
+    _mode(table).combatants["vakt"].conditions.append(HeldCondition(id="grappled", source="ada"))
+    table.choose("pass_turn", seat="Ada")
+    table.choose("pass_turn", seat="Bo")
+    assert _stands(table)["vakt"] == "bro"
+
+
+@pytest.mark.parametrize(("hp", "zone"), [(10, "mast"), (0, "bro")])
+def test_a_creature_goes_to_the_nearest_who_is_still_standing(tmp_path, hp, zone):
+    # The guard on the deck has Ada two zones away and Bo one, up in the mast.
+    longer = ZONED.replace("zone: bro}", "zone: dack}").replace(
+        "dack: {name: däcket, adjacent: [bro]}",
+        "dack: {name: däcket, adjacent: [bro, mast]}\n  mast: {name: masten, adjacent: [dack]}")
+    table = _fight(tmp_path, [15, 1, 12], longer, blocks=ARMED)
+    spatial.place(_mode(table), "bo", "mast")
+    table.state.party["bo"].hp = hp
+    table.choose("pass_turn", seat="Ada")
+    if hp:
+        table.choose("pass_turn", seat="Bo")
+    assert _stands(table)["vakt"] == zone
+
+
+def test_a_melee_weapon_with_a_longer_range_reaches_into_the_next_zone(tmp_path):
+    pike = ITEMS.replace("varja: {name: värjan,", "varja: {name: värjan, range: far,")
+    table = _fight(tmp_path, [15, 3], items=pike)
+    result = table.say("jag slår vakten med värjan", seat="Ada")
+    assert "Ada träffade vakten med värjan" in result.effects
+    assert _mode(table).engaged == []  # not in one zone, so not in melee
 
 
 def test_a_creature_without_a_weapon_goes_nowhere(tmp_path):

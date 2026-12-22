@@ -5,6 +5,7 @@ This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1
 ## Changes from the SRD 5.2.1
 
 - Equal Initiative is decided by the higher Dexterity modifier and then by a draw; the SRD lets the Game Master decide.
+- A player character who comes into an encounter with 0 hit points rolls Initiative as the others do; under the SRD whoever is Incapacitated then has Disadvantage.
 - Surprise takes a whole side at once; the SRD looks at each combatant.
 - A check names its outcome tiers, pass and fail, a contest's win, tie and lose, and a group check's group_pass and group_fail, so that a game can give each tier its own effects.
 - The option `naturals_on_checks` set to `crit_tiers` makes a natural 20 pass and a natural 1 fail on every check; the SRD applies this to attack rolls only.
@@ -15,7 +16,8 @@ This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1
 - A condition ends with the encounter it was given in, death excepted.
 - The options `death_saves`, `massive_damage`, `nonlethal_melee` and `npc_death_at_zero` let a game change what happens at 0 hit points; their defaults follow the SRD but for the points above.
 - Movement and distance are counted in zones, where the SRD counts feet. A turn's movement takes someone to the next zone, a melee weapon reaches whoever stands in the same zone, a ranged weapon the next zone too, and two are within 5 feet of each other from the moment one attacks the other with a melee weapon until one of them moves.
+- A player character's turn ends when its action is taken, so whoever wants to move does it first; the SRD lets the movement come before the action, after it or on both sides of it.
 - Whoever withdraws gives up its action and its movement for one move that draws no Opportunity Attack; under the SRD the Disengage action covers all movement for the rest of the turn.
 - Only creatures make Opportunity Attacks, and only with a melee weapon they carry; the SRD gives them to player characters too, and lets them be Unarmed Strikes.
-- Whoever cannot act does not move, and whoever is grappled or restrained stays where it is but can still dodge; whoever is frightened can move closer to what it fears; whoever is prone moves as far as others and does not stand up; exhaustion does not lower Speed.
+- Whoever cannot act does not move, and whoever is grappled or restrained stays where it is but can still dodge; a grapple lasts until an effect ends it or the encounter does, while the SRD also ends it when the grappler is incapacitated or out of range, and lets the one held try to escape; whoever is frightened can move closer to what it fears; whoever is prone moves as far as others and does not stand up; exhaustion does not lower Speed.
 - The Dash action, bonus actions and other reactions are not part of this version, nor are the conditions charmed, deafened, invisible, paralyzed and petrified.

@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from galdr.rules.actors import Creatures
     from galdr.rules.rulesets import Ruleset
 
-__all__ = ["RollSum", "effective", "expire", "give", "has", "roll_sum", "take"]
+__all__ = ["RollSum", "effective", "expire", "give", "has", "held_by", "roll_sum", "take"]
 
 
 @dataclass
@@ -54,7 +54,7 @@ class RollSum:
     penalty: int = 0
 
 
-def _held(state: GameState, ident: str) -> list[HeldCondition]:
+def held_by(state: GameState, ident: str) -> list[HeldCondition]:
     """What someone has been given: in the encounter, then what lasts."""
     fight = state.mode
     combatant = fight.combatants.get(ident) if fight is not None else None
@@ -80,7 +80,7 @@ def _with_implied(ruleset: Ruleset, held: Iterable[HeldCondition]) -> list[HeldC
 
 def effective(ruleset: Ruleset, state: GameState, ident: str) -> list[HeldCondition]:
     """The conditions someone has, with those they imply."""
-    return _with_implied(ruleset, _held(state, ident))
+    return _with_implied(ruleset, held_by(state, ident))
 
 
 def has(ruleset: Ruleset, state: GameState, ident: str, name: str) -> bool:
@@ -205,8 +205,9 @@ def roll_sum(ruleset: Ruleset, state: GameState, by: str, use: str, *, standing:
         standing: Who has hit points left, for a condition that asks for it.
         ability: The ability the check adds, if any.
         target: Whom an attack roll is made against, if anyone.
-        ranged: The attack is made from a distance: with a ranged weapon, and
-            not at someone in melee with the attacker.
+        ranged: The attack is made from a distance: with a ranged weapon at
+            someone who is not in melee with the attacker, or into another
+            zone.
 
     Returns:
         The sum.

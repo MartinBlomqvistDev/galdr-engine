@@ -3,7 +3,8 @@ rules:
   # To the next zone. SRD 5.2.1 (pp. 15 and 185): whoever leaves the reach of a
   # creature that sees it, and has not disengaged, draws an Opportunity Attack,
   # one melee attack that costs the creature its reaction and is made before the
-  # mover is gone. One that is struck down stays where it is.
+  # mover is gone. A weapon that reaches into the next zone is not left by going
+  # there. One that is struck down stays where it is.
   move:
     params: {mover: actor, to: zone, withdrawing: bool}
     do:
@@ -13,7 +14,7 @@ rules:
               in: combatants
               as: foe
               do:
-                - if: "foe.side != mover.side and not foe.is_pc and foe.can_act and foe.budget.reaction > 0 and engaged_with(foe, mover) and not has(foe, 'blinded') and foe.reaction_weapon != none and not mover.out"
+                - if: "foe.side != mover.side and not foe.is_pc and foe.can_act and foe.budget.reaction > 0 and engaged_with(foe, mover) and not has(foe, 'blinded') and foe.reaction_weapon != none and distance(foe, to) > foe.reaction_weapon.reach and not mover.out"
                   then:
                     - spend: {target: foe, resource: reaction}
                     - call: {rule: attack, with: {attacker: foe, target: mover, weapon: foe.reaction_weapon, nonlethal: false}}
