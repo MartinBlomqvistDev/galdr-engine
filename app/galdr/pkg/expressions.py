@@ -715,14 +715,17 @@ class RuleWalker(_Walker):
                   rolls: tuple[Local, ...]) -> None:
         """A ``set`` on a field of an actor the rule knows by name."""
         owner, _, name = target.partition(".")
+        wrong = f"a rule sets {' or '.join(sorted(SET_IN_RULES))} of an actor, not '{target}'."
+        if owner in _GLOBAL:
+            self.issue(doc, path, "err.unknown_ref", wrong)
+            return
         try:
             known = check_expression(owner, self.scope(place, rolls), None, Sink.BRANCH).type
         except ExprError as exc:
             self.report(doc, path, target, exc, "set")
             return
         if known != id_of("actor") or name not in SET_IN_RULES:
-            self.issue(doc, path, "err.unknown_ref", (
-                f"a rule sets {' or '.join(sorted(SET_IN_RULES))} of an actor, not '{target}'."))
+            self.issue(doc, path, "err.unknown_ref", wrong)
             return
         self.argument(doc, path, value, ACTOR_FIELDS[name].type, place, rolls)
 

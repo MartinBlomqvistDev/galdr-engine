@@ -1928,6 +1928,23 @@ class ModeFile(StrictModel):
         named = [way.exit for state in self.states.values() for way in state.route if way.exit]
         return list(dict.fromkeys([*named, "timeout"]))
 
+    @property
+    def most_steps(self) -> int:
+        """The most states it passes before it waits, passes the turn on or ends.
+
+        The ruleset's check has seen that no way round goes on without that.
+        """
+        longest: dict[str, int] = {}
+
+        def steps(name: str) -> int:
+            if name not in longest:
+                state = self.states[name]
+                stops = state.await_ is not None or state.advance is not None
+                longest[name] = 1 + (0 if stops else max(map(steps, state.ways), default=0))
+            return longest[name]
+
+        return max(map(steps, self.states))
+
 
 # ---------------------------------------------------------------------------
 # proofs.yaml and tests/

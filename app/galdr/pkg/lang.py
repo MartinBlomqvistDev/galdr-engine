@@ -722,4 +722,10 @@ def ruleset_word_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
         f"ruleset {ruleset.ref} needs"
         for action in ruleset.actions if action not in lang.pack.actions
     ]
+    # The menu, the matcher and the prompt take these words as they stand.
+    issues += [
+        f"{lang.locale}: actions.{action} cannot hold {{{{ }}}}: '{text}'"
+        for action in ruleset.actions if (words := lang.pack.actions.get(action)) is not None
+        for text in (words.label, words.narration, *words.examples) if "{{" in text
+    ]
     return issues

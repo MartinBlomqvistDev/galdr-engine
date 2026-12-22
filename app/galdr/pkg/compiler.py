@@ -860,6 +860,15 @@ class _Resolver:
             ident: self.encounter(rel, encounter, blocks)
             for ident, (rel, encounter) in sorted(loaded.encounters.items())
         }
+        modes = self.ruleset.modes if self.ruleset is not None else {}
+        most = loaded.game.limits.steps_per_turn
+        for name in sorted({one.mode for _, one in loaded.encounters.values()} & set(modes)):
+            if modes[name].most_steps > most:
+                self.issues.append(_issue(
+                    docs["game.yaml"], ("limits", "steps_per_turn"), "err.invalid",
+                    f"the mode {name} passes up to {modes[name].most_steps} states in one turn, "
+                    f"and steps_per_turn is {most}.",
+                ))
 
         state = _dump(self.state)
         state_doc = docs.get("state.yaml", SourceDoc(file="state.yaml", data=None))
@@ -868,9 +877,16 @@ class _Resolver:
 
         cast = _dump(loaded.cast)
         cast_doc = docs["cast.yaml"]
+        taken = {"speaker": "the name of who speaks", **dict.fromkeys(
+            loaded.party.pcs if loaded.party is not None else (), "a player character's")}
         for member_id, member in loaded.cast.members.items():
             if member.voice not in voice_ids:
                 self._unknown(cast_doc, (member_id, "voice"), "the voice", member.voice, voice_ids)
+            # Effects name creatures and player characters in the same way.
+            if member.statblock is not None and member_id in taken:
+                self.issues.append(_issue(cast_doc, (member_id,), "err.duplicate_id", (
+                    f"the cast member '{member_id}' has a statblock, so its id cannot also be "
+                    f"{taken[member_id]}.")))
             if member.statblock is not None and member.statblock not in blocks:
                 self._unknown(cast_doc, (member_id, "statblock"), "the stat block",
                               member.statblock, set(blocks))

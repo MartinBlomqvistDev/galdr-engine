@@ -44,6 +44,17 @@ def lint(package: CompiledPackage) -> list[str]:
                 f"scene {ref}: every action leads on; give the group something to do here "
                 "that keeps it in the scene"
             )
+    blocks, cast = package.statblocks or {}, package.cast.members
+    for ident, encounter in (package.encounters or {}).items():
+        sides = {
+            one.side or blocks[cast[one.ref].statblock if one.ref in cast else one.ref].side
+            for one in encounter.combatants
+        }
+        if "hostile" not in sides:
+            warnings.append(
+                f"encounter {ident}: nobody is on the hostile side, so in a fight the party "
+                "has won at once"
+            )
     return warnings
 
 

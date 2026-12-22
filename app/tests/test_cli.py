@@ -91,6 +91,28 @@ def test_the_module_runs_from_app(tmp_path):
 FIXTURE_SHIP = APP.parent / "packages" / "games" / "fixture_ship"
 
 
+def test_validate_stops_what_this_engine_version_cannot_play(tmp_path, capsys):
+    package_dir = tmp_path / "fixture_ship"
+    shutil.copytree(FIXTURE_SHIP, package_dir, ignore=shutil.ignore_patterns("build"))
+    scene = package_dir / "scenes" / "kvall1" / "kajen.yaml"
+    text = scene.read_text(encoding="utf-8")
+    scene.write_text(text + "on_enter: [{start: {encounter: dodlage}}]\n", encoding="utf-8")
+    assert main(["validate", str(package_dir)]) == 1
+    captured = capsys.readouterr()
+    assert "on_enter cannot begin an encounter" in captured.err + captured.out
+    assert not (package_dir / "build").exists()
+
+
+def test_validate_warns_of_an_encounter_nobody_fights(tmp_path, capsys):
+    package_dir = tmp_path / "fixture_ship"
+    shutil.copytree(FIXTURE_SHIP, package_dir, ignore=shutil.ignore_patterns("build"))
+    [path] = (package_dir / "encounters").iterdir()
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("{ref: tullare,", "{side: party, ref: tullare,"), encoding="utf-8")
+    assert main(["validate", str(package_dir)]) == 0
+    assert "warning: encounter dodlage: nobody is on the hostile side" in capsys.readouterr().err
+
+
 def test_validate_warns_of_an_action_without_examples_and_still_compiles(tmp_path, capsys):
     package_dir = tmp_path / "fixture_ship"
     shutil.copytree(FIXTURE_SHIP, package_dir, ignore=shutil.ignore_patterns("build"))

@@ -41,7 +41,10 @@ def test_srd521_has_a_combat_mode_that_leaves_by_three_exits():
     # A way round that waits for a player each time, and never passes the turn on.
     (COMBAT, "    await: {seat: current, menu: combat_actions}\n    next: end_check",
      "    await: {seat: current, menu: combat_actions}\n    next: await_pc",
-     "the state 'await_pc' reaches neither advance nor an exit"),
+     "the state 'await_pc' goes round without reaching advance"),
+    # An exit on the way is no help: its condition may never hold.
+    (COMBAT, "- {else: advance}", "- {else: await_pc}",
+     "the state 'end_check' goes round without reaching advance"),
     (COMBAT, "exit: defeat}\n      - {else: advance}", "exit: defeat}\n      - {else: start}",
      "no state leads back to 'start', where the order is made."),
     (COMBAT, "  start:\n", "  begin:\n", "a mode begins in the state 'start'."),
@@ -53,6 +56,8 @@ def test_srd521_has_a_combat_mode_that_leaves_by_three_exits():
     (COMBAT, "with: {who: combatant}", "with: {who: 3}", "3 is not an actor id."),
     (TURNS, "set: {who.initiative: ini.total}", "set: {who.hp: ini.total}",
      "a rule sets initiative of an actor, not 'who.hp'."),
+    (TURNS, "set: {who.initiative: ini.total}", "set: {flag.slut: ini.total}",
+     "a rule sets initiative of an actor, not 'flag.slut'."),
     (TURNS, "set: {who.initiative: ini.total}", "set: {who.initiative: who.is_pc}",
      "a whole number"),
     (TURNS, "set: {who.initiative: who.init_fixed}",
@@ -68,6 +73,8 @@ def test_srd521_has_a_combat_mode_that_leaves_by_three_exits():
     (ACTIONS, "  pass_turn: {}", "  pass_turn: {match: any}",
      "match: any cannot stand on an action in a mode (decision 36)"),
     ("ruleset.yaml", "expr: self.hp == 0", "expr: self.out", "read each other: actor.out"),
+    ("ruleset.yaml", "    out: {", "    is_pc: {type: bool, expr: 'true'}\n    out: {",
+     "every actor already has is_pc"),
 ], ids=lambda value: value if isinstance(value, str) and len(value) < 14 else "")
 def test_a_mode_that_could_not_be_played_stops_the_ruleset(house, file, old, new, message):
     with pytest.raises(PackageError) as stopped:
@@ -83,3 +90,11 @@ def test_a_language_needs_words_for_every_action_of_the_ruleset(house):
     pack = Lang(validate_lang_pack(RULESET_ROOT.parent / "lang" / "sv-SE"))
     [missing] = ruleset_word_issues(pack, ruleset)
     assert missing.startswith("the language package sv-SE has no words for actions.flee")
+
+
+def test_the_words_of_an_action_are_no_templates():
+    pack = validate_lang_pack(RULESET_ROOT.parent / "lang" / "sv-SE")
+    words = pack.actions["pass_turn"].model_copy(update={"narration": "{{ actor.name }} väntar"})
+    lang = Lang(pack.model_copy(update={"actions": {**pack.actions, "pass_turn": words}}))
+    [issue] = ruleset_word_issues(lang, load_ruleset("srd521@1.0.0"))
+    assert issue == "sv-SE: actions.pass_turn cannot hold {{ }}: '{{ actor.name }} väntar'"

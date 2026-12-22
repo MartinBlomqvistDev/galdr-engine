@@ -58,7 +58,7 @@ from galdr.pkg.compiler import (
     validate_lang_pack,
     write_compiled,
 )
-from galdr.pkg.game import load_game
+from galdr.pkg.game import load_game, scene_view
 from galdr.pkg.lint import lint
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.migrate_v1 import migrate, write_package
@@ -129,6 +129,7 @@ def _validate(args: argparse.Namespace) -> int:
             _write(sys.stdout, f"OK: language package {pack.locale}\n")
             return 0
         compiled = compile_package(target)
+        scene_view(compiled)  # what this engine version cannot play is an issue here too
         path = write_compiled(compiled, target)
     except PackageError as exc:
         return _issues(exc.issues, "nothing was compiled.")

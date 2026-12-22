@@ -25,7 +25,15 @@ from typing import TYPE_CHECKING
 
 from galdr.expr.lexer import ExprError
 from galdr.expr.typecheck import INT, Decl, Sink, check_derived, id_of
-from galdr.pkg.expressions import MODE, PARAM_TYPES, RULE, Param, RuleWalker, rule_declarations
+from galdr.pkg.expressions import (
+    ACTOR_FIELDS,
+    MODE,
+    PARAM_TYPES,
+    RULE,
+    Param,
+    RuleWalker,
+    rule_declarations,
+)
 from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc, suggest
 from galdr.pkg.schemas import ModeFile, nested
 
@@ -63,6 +71,9 @@ class _Check:
             check_derived(self.walker.decls)
         except ExprError as exc:
             self.issue(self.files.info, ("actor", "derived"), "err.expression", exc.message)
+        for name in sorted(set(self.walker.decls.derived.get("actor", ())) & set(ACTOR_FIELDS)):
+            self.issue(self.files.info, ("actor", "derived", name), "err.duplicate_id",
+                       f"every actor already has {name}; give the derived value a name of its own.")
         self.rules()
         self.actions()
         for doc, mode in self.files.modes:
@@ -206,12 +217,13 @@ class _Check:
                     f"{' -> '.join(circle)} goes round without await or advance, and would "
                     "never end."
                 ))
-        ends = {n for n, s in states.items()
-                if s.advance is not None or any(way.exit for way in s.route)}
-        for name in [name for name in states if not ends & _reached(name, onward)]:
-            self.issue(doc, ("states", name), "err.dead_end",
-                       f"the state '{name}' reaches neither advance nor an exit, so the "
-                       "encounter would never time out.")
+        # An exit's condition may never hold, so only advance makes the rounds pass.
+        passes = {n for n, s in states.items() if s.advance is not None}
+        for name in states:
+            if _circle(name, onward) and not passes & _reached(name, onward):
+                self.issue(doc, ("states", name), "err.dead_end",
+                           f"the state '{name}' goes round without reaching advance, so no "
+                           "round passes and the encounter would never time out.")
 
 
 def _reached(start: str, onward: Callable[[str], Iterable[str]]) -> set[str]:
