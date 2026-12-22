@@ -229,20 +229,22 @@ class Ruleset:
         """The odds bands' ids, highest first."""
         return [band.id for band in self.checks.odds_bands]
 
-    def fields_in(self, effects: Iterable[Effect]) -> set[str]:
+    def fields_in(self, effects: Iterable[Effect], *, given: bool = False) -> set[str]:
         """The player characters' yes or no fields that some effects can set.
 
         Args:
             effects: The effects. Those nested in them count, and so do those
                 of the rules they call.
+            given: Only those they can set to true.
         """
         found: set[str] = set()
         left, called = list(effects), set[str]()
         while left:
             for effect in nested([left.pop()]):
-                for target in effect.set or {}:
+                for target, value in (effect.set or {}).items():
                     root, _, name = target.partition(".")
-                    if name in self.info.actor.fields and root not in ("flag", "counter"):
+                    if name in self.info.actor.fields and root not in ("flag", "counter") \
+                            and not (given and value in (False, "false")):
                         found.add(name)
                 if effect.call is not None and effect.call.rule not in called:
                     called.add(effect.call.rule)
@@ -363,6 +365,9 @@ class Ruleset:
             for way in state.route:
                 if way.announce is not None:
                     yield way.announce.key, way.announce.slots
+        for mode in self.modes.values():
+            if mode.over is not None:
+                yield mode.over.key, mode.over.slots
 
 
 def _rule_files(info: SourceDoc, folder: Path, label: str) -> tuple[RuleFiles, list[PackageIssue]]:
@@ -472,8 +477,11 @@ def game_ruleset(package: CompiledPackage) -> Ruleset:
         "actions": {name: as_compiled(action) for name, action in own.actions.items()}}))
 
 
-def fields_set(package: CompiledPackage, ruleset: Ruleset) -> set[str]:
-    """The player characters' yes or no fields that something in a game sets, in or out of a fight."""
+def fields_set(package: CompiledPackage, ruleset: Ruleset, *, given: bool = False) -> set[str]:
+    """The player characters' yes or no fields that something in a game sets, in or out of a fight.
+
+    With ``given``, only those that something can set to true.
+    """
     from galdr.pkg.compiler import all_effects
 
     return ruleset.fields_in([
@@ -483,7 +491,7 @@ def fields_set(package: CompiledPackage, ruleset: Ruleset) -> set[str]:
         *(effect for action in ruleset.actions.values() for effect in action.do),
         *(effect for ident in {one.mode for one in (package.encounters or {}).values()}
           for state in ruleset.modes[ident].states.values() for effect in state.do),
-    ])
+    ], given=given)
 
 
 def spent_in(package: CompiledPackage, ruleset: Ruleset) -> str:
@@ -494,7 +502,7 @@ def spent_in(package: CompiledPackage, ruleset: Ruleset) -> str:
     actor = ruleset.info.actor
     spent = actor.spent_for_advantage
     if spent is None or not (
-            actor.fields[spent].default or spent in fields_set(package, ruleset)):
+            actor.fields[spent].default or spent in fields_set(package, ruleset, given=True)):
         return ""
     return spent
 

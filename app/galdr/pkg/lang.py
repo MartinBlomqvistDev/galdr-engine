@@ -222,6 +222,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "announcer.failed": _NONE,
     # A roll in numbers, when a player asks or a game always says them.
     "announcer.numbers": _slots("face", "total"),
+    "announcer.numbers_of": _slots("name", "face", "total"),
     "announcer.numbers_none": _NONE,
     "announcer.numbers_never": _NONE,
     # The name the announcer's lines go under in the text runner.

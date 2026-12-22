@@ -1103,6 +1103,7 @@ How encounters are played: whose turn it is, and what a turn goes through.
 | --- | --- | --- | --- |
 | `turn_order` | [TurnOrder] | required | In what order the combatants act. |
 | `states` | map from id to [ModeState] | required | The states by name; the mode begins in `start`. |
+| `over` | [AnnounceArgs] | none | What the announcer says when an `exit` effect of the game's own ends the encounter. |
 
 ### ModeState
 
@@ -1823,4 +1824,5 @@ One rule, run on made-up actors with fixed faces.
 | `schema` | `galdr/mode@1` | required | Always `galdr/mode@1`. |
 | `turn_order` | [TurnOrder] | required | In what order the combatants act. |
 | `states` | map from id to [ModeState] | required | The states by name; the mode begins in `start`. |
+| `over` | [AnnounceArgs] | none | What the announcer says when an `exit` effect of the game's own ends the encounter. |
 | `mode` | id | required | The mode's id; the file is `<mode>.yaml`. |

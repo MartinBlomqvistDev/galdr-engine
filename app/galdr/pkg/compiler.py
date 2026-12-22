@@ -121,6 +121,7 @@ from galdr.pkg.lang import (
 )
 from galdr.pkg.loader import (
     DataPath,
+    JsonData,
     PackageError,
     PackageIssue,
     SourceDoc,
@@ -238,6 +239,19 @@ class CompiledPackage(StrictModel):
         "the ruleset has them."
     ))
     lang: dict[Locale, LangOverrideFile] = Field(default_factory=dict)
+
+
+def _cues_in(data: JsonData, path: DataPath = ()) -> Iterator[tuple[DataPath, str]]:
+    """Every sound the effects in a file ask for, with where each stands."""
+    if isinstance(data, list):
+        for index, one in enumerate(data):
+            yield from _cues_in(one, (*path, index))
+    elif isinstance(data, dict):
+        for key, one in data.items():
+            if key == "cue" and isinstance(one, dict) and isinstance(one.get("id"), str):
+                yield (*path, "cue", "id"), one["id"]
+            else:
+                yield from _cues_in(one, (*path, key))
 
 
 def all_effects(package: CompiledPackage) -> Iterator[tuple[str, Effect]]:
@@ -625,7 +639,11 @@ class _Resolver:
                              loaded.reads, self.ruleset)
         self.issues += rule_issues(self.ruleset, with_combatants(
             mode_declarations(decls, self.ruleset, items),
-            [encounter for _, encounter in loaded.encounters.values()], in_all=True))
+            [encounter for _, encounter in loaded.encounters.values()], in_all=True), self.words())
+        # A sound the ruleset asks for by itself is one a game may do without.
+        for path, cue in _cues_in(doc.data):
+            if cue not in base.cues():
+                self.cue(doc, path, cue)
 
     def unused(self, content: Mapping[str, Any]) -> None:
         """Stop a name that ``rules.yaml`` adds and nothing in the package uses."""

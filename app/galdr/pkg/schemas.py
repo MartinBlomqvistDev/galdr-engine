@@ -2928,6 +2928,9 @@ class ModeSpec(StrictModel):
     states: dict[Id, ModeState] = Field(
         min_length=1, description="The states by name; the mode begins in `start`.",
     )
+    over: AnnounceArgs | None = Field(default=None, description=(
+        "What the announcer says when an `exit` effect of the game's own ends the encounter."
+    ))
 
     @property
     def exits(self) -> list[str]:

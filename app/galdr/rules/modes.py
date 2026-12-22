@@ -51,6 +51,7 @@ from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc
 from galdr.pkg.schemas import Condition, ConditionModifier, ModeSpec, RuleAction, nested
 
 if TYPE_CHECKING:
+    from galdr.expr.templates import TemplateWords
     from galdr.rules.rulesets import Ruleset
 
 __all__ = ["START", "rule_issues"]
@@ -58,19 +59,22 @@ __all__ = ["START", "rule_issues"]
 START = "start"
 
 
-def rule_issues(ruleset: Ruleset, decls: Declarations | None = None) -> list[PackageIssue]:
+def rule_issues(ruleset: Ruleset, decls: Declarations | None = None,
+                words: TemplateWords | None = None) -> list[PackageIssue]:
     """Every fault in how a ruleset's modes are played.
 
     Args:
         ruleset: The ruleset, by itself or as a game changes it.
         decls: What a rule of the game reads; what the ruleset's own read when
             None.
+        words: The words of the game's language, which what a rule announces
+            needs; without them that is not checked.
 
     Returns:
         One issue per fault; none for a ruleset without modes. One in the
         ruleset's own files says that the game's ``rules.yaml`` brought it.
     """
-    issues = _Check(ruleset, decls or rule_declarations(ruleset)).run()
+    issues = _Check(ruleset, decls or rule_declarations(ruleset), words).run()
     own = ruleset.files.own
     return issues if own is None else [
         issue if issue.file == own.file else issue.model_copy(update={
@@ -81,10 +85,11 @@ def rule_issues(ruleset: Ruleset, decls: Declarations | None = None) -> list[Pac
 class _Check:
     """Collects the faults of one ruleset."""
 
-    def __init__(self, ruleset: Ruleset, decls: Declarations) -> None:
+    def __init__(self, ruleset: Ruleset, decls: Declarations,
+                 words: TemplateWords | None) -> None:
         self.ruleset = ruleset
         self.files = ruleset.files
-        self.walker = RuleWalker(decls, ruleset=ruleset)
+        self.walker = RuleWalker(decls, words, ruleset=ruleset)
 
     def run(self) -> list[PackageIssue]:
         try:
@@ -264,6 +269,8 @@ class _Check:
             self.issue(doc, (*path, "states"), "err.unknown_ref",
                        f"a mode begins in the state '{START}'.")
             return
+        if mode.over is not None:
+            self.walker.announce(doc, (*path, "over", "slots"), mode.over, MODE, ())
         for state in mode.states:
             self.state(doc, path, mode, state)
         self.ways(doc, path, mode)

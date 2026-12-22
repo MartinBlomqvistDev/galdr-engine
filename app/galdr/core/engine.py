@@ -431,7 +431,7 @@ class GaldrEngine:
         # for meta.again, and how far
         # meta.menu has named the actions of which node.
         self._last_spoken: dict[str, list[Segment]] = {}
-        self._shown: dict[str, CheckResult] = {}
+        self._shown: dict[str, tuple[str, CheckResult]] = {}
         self._spendable: dict[str, bool] = {}
         self._menu_shown: dict[str, tuple[str, int]] = {}
         # The action each session waits for an answer about.
@@ -1226,11 +1226,12 @@ class GaldrEngine:
         return (self.package is not None and self.package.compiled.game.announcer is not None
                 and self.ruleset.info.actor.spent_for_advantage is not None)
 
-    def _numbers(self, state: GameState, node: NarrativeNode) -> Segment:
+    def _numbers(self, state: GameState, node: NarrativeNode, seat: str) -> Segment:
         """What the last roll somebody at the table made showed, for a player who asks.
 
-        The number the roll had to reach is never said, and none of it enters
-        the dialog history.
+        Whoever made it is named, unless it was the one who asks. The number
+        the roll had to reach is never said, and none of it enters the dialog
+        history.
         """
         assert self.package is not None and self.package.compiled.game.announcer is not None
         shown = self._shown.get(state.session_id)
@@ -1238,7 +1239,11 @@ class GaldrEngine:
             return self._announced(node, "numbers_never")
         if shown is None:
             return self._announced(node, "numbers_none")
-        return self._announced(node, "numbers", face=shown.face, total=shown.total)
+        by, rolled = shown
+        if by == (self.rules.speaker(seat) if self.rules is not None else ""):
+            return self._announced(node, "numbers", face=rolled.face, total=rolled.total)
+        return self._announced(node, "numbers_of", name=state.party[by].name, face=rolled.face,
+                               total=rolled.total)
 
     def _meta_answer(
         self, state: GameState, node: NarrativeNode, meta: str, seat: str
@@ -1255,7 +1260,7 @@ class GaldrEngine:
         same node. Nothing is counted, run or written into the history.
         """
         if meta == "meta.numbers":
-            return [self._numbers(state, node)]
+            return [self._numbers(state, node, seat)]
         if meta == "meta.spend_inspiration" or (
                 meta == "meta.again" and self._spendable.get(state.session_id)):
             return [self._announced(node, "inspiration_too_late")]

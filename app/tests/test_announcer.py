@@ -170,7 +170,7 @@ def test_the_dice_are_said_in_numbers_when_somebody_asks_and_never_to_the_narrat
     table.choose("attack/varja/vakt", seat="Ada")
     turns = table.state.player_turns
     asked = table.say("vad visade tärningen", seat="Bo")
-    assert _said(asked) == ["Tärningen visade 17. Totalt blev det 21."]
+    assert _said(asked) == ["Ada slog senast. Tärningen visade 17. Totalt blev det 21."]
     assert table.state.player_turns == turns and table.state.mode.seat == "bo"
     table.choose("pass_turn", seat="Bo")
     heard = _heard_by_the_narrator(table)
@@ -371,7 +371,7 @@ def test_what_a_clock_does_is_said_when_it_happens(tmp_path, who, amount, faces,
 @pytest.mark.parametrize(("effect", "hp", "said"), [
     ("{damage: {target: speaker, amount: 3}}", 10, ["Ada är skadad.", "*"]),
     ("{damage: {target: speaker, amount: 50}}", 10, ["Ada är medvetslös.", "*"]),
-    ("{heal: {target: speaker, amount: 2}}", 3, ["Ada mår bättre och är skadad.", "*"]),
+    ("{heal: {target: speaker, amount: 2}}", 3, ["Ada läks och är nu skadad.", "*"]),
     ("{heal: {target: speaker, amount: 2}}", 10, ["*"]),
 ])
 def test_harm_in_a_scene_is_said_too(tmp_path, effect, hp, said):

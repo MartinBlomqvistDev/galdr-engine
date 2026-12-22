@@ -483,6 +483,11 @@ def left_by_exit(ctx: LiveContext) -> bool:
     if name is None:
         return False
     ctx.output.leaving = None
+    fight = ctx.state.mode
+    assert fight is not None
+    over = ctx.book.ruleset.modes[ctx.book.encounter(fight.id).mode].over
+    if over is not None:
+        announce(ctx, over, Frame(MODE))
     leave(ctx, name)
     return True
 

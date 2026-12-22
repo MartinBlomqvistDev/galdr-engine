@@ -951,8 +951,8 @@ class _Checker:
 
 def _unreadable(namespace: str) -> str:
     if namespace == "check":
-        return ("check. can be read only in the outcomes of an action with a check, "
-                "after the roll (decision 33).")
+        return ("check. can be read only in the outcomes of a scene's action with a check, "
+                "after the roll (decision 33). An encounter's own actions cannot read it.")
     return f"{namespace}. cannot be read here."
 
 

@@ -310,7 +310,7 @@ class _Walker:
         ruleset = self.rules.book.ruleset
         spent = spent_in(self.package, ruleset)
         self.givers = {name for name, rule in ruleset.rules.items()
-                       if spent and spent in ruleset.fields_in(rule.do)}
+                       if spent and spent in ruleset.fields_in(rule.do, given=True)}
         self.standing = self.rules.standing = standing(checked, self.rules.book.ruleset)
         seats = seat_actors(self.package.party)
         # What hurts or heals whoever speaks makes who that is matter.

@@ -1673,6 +1673,33 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** the voice loop and the server still play scenario files only, so the wait is a line in the text runner and not a silence that is timed. No client plays the sounds. The guard looks for words and lets a paraphrase through. A group check cannot be made in a scene, so nobody has spent inspiration on one.
 
+## 2026-12-22: The map of a game, and faults found by playing the announcer
+
+**Why:** a game's scenes and the ways between them stand in many files, and nothing showed them together. The announcer had been tested part by part, and four reviews then played it in games written to break it.
+
+**Change, the map:** `galdr edit` draws a game's scenes and encounters in the browser with the ways between them. It follows the files as they are saved, and shows what the narrator is given on each way.
+
+**Fixes, at the table:**
+
+- A roll that waited while a fight's clock or its exit was being played could stop the turn with an error, or lose lines. Each line now carries the number it was said in, so what the table has heard is known wherever the line ends up.
+- What a clock does to somebody is said when it happens and not after what followed it. A `damage` or a `heal` in a scene is said too.
+- A fight that the game itself ends is said to be over. Someone a natural 20 gets on their feet hears that it is their turn.
+- A player who asks what the die showed hears whose roll it was when it was not their own.
+- "Yes" with more after it lets the roll go, and the rest is played. Another player's "wait" inside a longer line is played after the roll.
+- The guard no longer stops "nobody dies here" or "hits only air", nor a hit in a turn where something else did harm.
+- A journal of a session that was saved while a roll waited can be replayed.
+
+**Fixes, for the author:**
+
+- What a game's own rules announce or sound is checked where it stands, with the game's own words.
+- `galdr validate` warns of a line for the announcer that nothing says, and of anything said in `on_session_start`, which runs before anybody listens.
+- `galdr prove` finds inspiration given inside a `for_each` in a fight, and does not count a rule that only takes it away. A random evening that stops at a roll replays to the same place.
+- A playthrough that gives a tier rolls with the advantage its player spends.
+
+**Checks:** 2,244 tests in 86 modules; 2,237 pass and 7 are skipped without the game files kept outside the repository, and all pass with them. The 320 seeded evenings of CALLOUSED are the same as before, and so is its content hash.
+
+**Not yet:** the words for conditions and wounds have one form, so in Swedish they fit "vakten" and not "trollet" or "vargarna". An encounter's own action cannot read how its check went by odds.
+
 ---
 
 ## Pending / Next

@@ -357,8 +357,11 @@ class ChosenContext(LiveContext):
             result = super().check(args, frame)
         else:
             rolling, tier, spent = ways[names[picked]]
-            self.read_back(args, rolling, terms)
-            if spent:
+            if self.read_back(args, rolling, terms):  # its player has spent something on it
+                spent = terms["advantage"] = True
+                tier = next(one for one in tier_odds(ruleset, args.use, args.ability, rolling, **terms)
+                            if one.tier == tier.tier)
+            elif spent:
                 announcer.spend(self, actor)
                 terms["advantage"] = True
             result = resolve_check(ruleset, args.use, args.ability, [rolling],

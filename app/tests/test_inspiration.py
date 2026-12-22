@@ -86,7 +86,7 @@ def test_a_scene_gives_inspiration_and_a_second_goes_to_the_next_in_the_party(tm
         == "Cia har redan inspiration. Den nya inspirationen går till Ada."
     assert _holders(table) == ["ada", "bo", "cia"]
     lost = table.choose("be", seat="Ada")
-    assert _said(lost) == ["Ingen saknar inspiration, så den nya går förlorad.", "*"]
+    assert _said(lost) == ["Alla har redan inspiration. Den nya går förlorad.", "*"]
     assert lost.effects == []
 
 

@@ -393,7 +393,8 @@ def test_the_numbers_asked_for_are_those_of_the_roll_just_heard(tmp_path):
     table.state.party["bo"].marks["heroic_inspiration"] = True
     _struck(table)
     assert table.play(InputEvent.let_go()).window.by == "bo"
-    assert _said(table.say("vad slog jag", seat="Bo")) == ["Tärningen visade 7. Totalt blev det 11."]
+    assert _said(table.say("vad slog jag", seat="Bo")) == [
+        "Ada slog senast. Tärningen visade 7. Totalt blev det 11."]
 
 
 def test_one_more_time_after_a_stopped_roll_says_the_turn_again(tmp_path):

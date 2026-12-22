@@ -59,11 +59,11 @@ class Waits(Exception):
         roll: The roll.
         lines: Everything the turn has said so far.
         since: The number of the first line of its read-back.
-        shown: The last roll somebody at the table made in the turn so far.
+        shown: The last roll somebody at the table made in the turn so far, and who made it.
     """
 
     def __init__(self, roll: RollWindow, lines: list[SpokenLine], since: int,
-                 shown: CheckResult | None) -> None:
+                 shown: tuple[str, CheckResult] | None) -> None:
         super().__init__(f"{roll.by} is asked before the roll")
         self.roll = roll
         self.lines = lines
@@ -162,7 +162,7 @@ def announce(ctx: LiveContext, args: AnnounceArgs, frame: Frame) -> None:
             if exc.code != "expr.unset":
                 raise
             return
-        if said in (None, ()):
+        if said in (None, (), ""):
             return
         slots[name] = said
     say(ctx, args.key, last=args.last, **slots)
@@ -310,7 +310,7 @@ def show_dice(ctx: LiveContext, by: str, result: CheckResult) -> None:
         sound(ctx, heard)
     if ctx.book.announcer is None or by not in ctx.state.party or not result.faces:
         return
-    ctx.output.shown = result
+    ctx.output.shown = by, result
     if ctx.book.announcer.numbers_aloud == "always":
         say(ctx, "numbers", face=result.face, total=result.total)
 

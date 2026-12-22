@@ -187,8 +187,8 @@ class TurnOutput:
         facts: What the rules decided in an encounter, in the language
             package's words and without numbers, for the narrator; in order.
         kept: The player text variables ``keep_line`` wrote, in order.
-        shown: The last roll somebody at the table made, for a player who
-            asks the announcer for its numbers.
+        shown: Who made the last roll somebody at the table made, and the
+            roll, for a player who asks the announcer for its numbers.
         checks: The checks made inside the effects.
         saved: A ``save`` ran: the turn reached a checkpoint.
     """
@@ -209,7 +209,7 @@ class TurnOutput:
     directions: list[str] = field(default_factory=list)
     facts: list[str] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
-    shown: CheckResult | None = None
+    shown: tuple[str, CheckResult] | None = None
     checks: list[CheckResult] = field(default_factory=list)
     saved: bool = False
 

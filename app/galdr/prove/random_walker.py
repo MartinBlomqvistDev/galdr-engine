@@ -397,12 +397,14 @@ class _Session:
                 engine.menu(engine.position(state), state.mode.seat, "")
         except Exception as exc:  # noqa: BLE001  what stops it here stops it at the table
             self._fail("turn_fails", from_node, f"{type(exc).__name__}: {exc}")
-            # The record has the walk and the addressee, or a replay goes another way.
+            # The record has the walk, the addressee and that a roll was let go, or a replay
+            # goes another way.
             self.records.append(record_turn(TurnResult(
                 session_id=state.session_id, event=event, node_id=from_node,
                 resolution=TurnResolution(
                     from_node=from_node, node_id=from_node, walk_to=event.walk_to,
-                    addressee_id=event.addressee)), state, from_node))
+                    addressee_id=event.addressee)), state, from_node).model_copy(
+                        update={"meant": event.meant}))
             return None
         self.records.append(record_turn(result, state, from_node))
         if engine.unasked:

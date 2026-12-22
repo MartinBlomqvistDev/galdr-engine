@@ -2,7 +2,7 @@
 
 A lint names something the dramatist probably wants to fix but that the
 engine can play as it stands. ``galdr validate`` and ``galdr migrate`` print
-every warning and still compile. There are ten:
+every warning and still compile. There are twelve:
 
 - An action without ``examples``, which is what ``galdr migrate`` writes for
   a format 1 action that has none.
@@ -22,6 +22,10 @@ every warning and still compile. There are ten:
 - A game that gives its players something to spend for advantage where no roll
   waits after it has been read back, or where every roll waits for a yes.
 - A sound the game has and nothing plays.
+- A line of the announcer's that the game gives words and nothing says, which
+  is most often a misspelt key.
+- Something said or sounded in ``on_session_start``, which runs before anybody
+  listens.
 - In a game with something to spend, a check whose ``advantage_when`` reads a flag or a counter
   that is hidden from the narrator: a player who spends in vain hears that it
   changes nothing, and learns from it what the table has not been told.
@@ -34,6 +38,7 @@ from collections.abc import Iterator
 from galdr.expr.parser import parse, read_paths
 from galdr.pkg.compiler import CompiledPackage, all_effects
 from galdr.pkg.lang import SAID_ALONE, load_lang, normalize_phrase, template_slots
+from galdr.pkg.loader import suggest
 from galdr.pkg.schemas import Action, Check, CheckArgs, Effect, nested
 from galdr.rules.effects import outcome_effects
 from galdr.rules.rulesets import Ruleset, game_ruleset, spent_in
@@ -113,9 +118,36 @@ def lint(package: CompiledPackage) -> list[str]:
     unheard = set((system.cues if system is not None else None) or ()) - ruleset.cues() - {
         effect.cue.id for effect in _effects(package) if effect.cue is not None}
     warnings += [f"voices.yaml has the sound {cue}, and nothing plays it" for cue in sorted(unheard)]
+    warnings += _unsaid(package, ruleset)
     if spent := spent_in(package, ruleset):
         warnings += _spending(package, spent)
     return warnings
+
+
+def _unsaid(package: CompiledPackage, ruleset: Ruleset) -> Iterator[str]:
+    """The lines of a game that nobody will hear."""
+    announced = {key for key, _ in ruleset.announced()} | {
+        effect.announce.key for effect in _effects(package) if effect.announce is not None}
+    lines = load_lang(package.game.language).pack.announcer
+    for locale, own in package.lang.items():
+        for key in own.override:
+            line = key.removeprefix("announcer.")
+            if line != key and line not in announced and line not in lines:
+                close = suggest(line, [*announced, *lines])
+                yield (f"lang/{locale}.yaml has the line {key}, and nothing says it"
+                       + (f"; did you mean announcer.{close}?" if close else ""))
+    called, left = set[str](), list(package.state.hooks.on_session_start)
+    while left:
+        for effect in nested([left.pop()]):
+            if effect.call is not None and effect.call.rule not in called:
+                called.add(effect.call.rule)
+                left += ruleset.rules[effect.call.rule].do
+            said = next((name for name in ("line", "announce", "cue")
+                         if getattr(effect, name) is not None), None)
+            if said is not None:
+                yield (f"on_session_start has a {said}, and nothing in it is heard, since nobody "
+                       "listens yet; put it in on_scene_enter or in the first scene's on_enter")
+                return
 
 
 def _taken(package: CompiledPackage) -> list[str]:

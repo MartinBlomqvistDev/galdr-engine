@@ -155,7 +155,7 @@ def given_there(ctx: ChosenContext, name: str) -> bool:
         return False
     ruleset = ctx.book.ruleset
     states = ruleset.modes[ctx.book.encounter(fight.id).mode].states
-    return name in ruleset.fields_in(_happens(ctx.book, fight.id, states))
+    return name in ruleset.fields_in(_happens(ctx.book, fight.id, states), given=True)
 
 
 def _come_out(ctx: ChosenContext) -> None:
@@ -418,8 +418,7 @@ def _follow(ctx: ChosenContext, effects: Iterable[Effect], frame: Frame,
                 for tree in [tree for tree in facts if any(map(_of_the_game, nodes_of(tree)))]:
                     del facts[tree]
         else:
-            if effect.call is not None:
-                ctx.output.called.append(effect.call.rule)
+            ctx.output.called += [one.call.rule for one in nested([effect]) if one.call is not None]
             if effect.roll is not None:
                 frame = frame.bind(effect.roll.name, None)
             facts.clear()
