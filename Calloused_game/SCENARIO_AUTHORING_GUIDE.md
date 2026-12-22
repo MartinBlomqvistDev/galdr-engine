@@ -80,13 +80,13 @@ Every write goes through the state store, which knows only what `state.yaml` dec
 
 A flag reaches the narrator only through the `narrator` text for its value, `true` and `false` included, and a counter only through the first of its bands whose `when` holds. The outcome composer says these texts from step 7.4 and never says a key. The legacy composer, kept for CALLOUSED until step 7.5, still prints the keys of the flags that are set.
 
-The effects that play are `set` (a literal or an expression), `add`, `grant` with an item's `name` and `description`, `damage` and `heal` with an `amount`, `crystallize`, which ranks the ability weights, `goto`, `save`, `line`, `if` with `then` and `else`, `for_each` over a list (`{for_each: {in: party, as: pc, do: [...]}}`, with the item a bare name inside `do`), `roll`, whose named result the effects after it read, `check`, a check inside effects with the same outcomes as an action's, `keep_line` (Player text below) and `start`, which begins an encounter (Encounters below). A `goto` in an outcome is tried before that outcome's effects: when the target's `enter_when` does not hold, the move is reported, the turn stays where it was and none of the outcome's effects run. A `goto` inside `if`, `for_each` or a nested `check` is tried after the effects. A `goto` in `on_enter` stops the load, since a scene moves on by `route`. `grant`, `damage`, `heal` and `crystallize` act on their `target`, a player character's id, and without one on the player character who took the turn, also in a trigger, in `after_turn` and in the next scene's `on_enter`. The `target` of `damage` and `heal` may also be a cast member with a `statblock`, whose id must therefore not be a player character's. When the game starts nobody has taken a turn: in a game with several player characters, one of these effects without a `target`, a check or an ability weight in `on_session_start`, in `on_scene_enter`, or in the `on_enter` of the first scene and the scenes its `route` leads to stops the load. Each change is reported in the turn's result and journal in the language package's words, and a secret or player text is never named in a report. `reads` (step 7.2), and `direct` and the templates the narration, the opening or the matcher would meet (step 7) wait for the engine parts that read them.
+The effects that play are `set` (a literal or an expression), `add`, `grant` with an item's `name` and `description`, `damage` and `heal` with an `amount`, `crystallize`, which ranks the ability weights, `goto`, `save`, `line`, `if` with `then` and `else`, `for_each` over a list (`{for_each: {in: party, as: pc, do: [...]}}`, with the item a bare name inside `do`), `roll`, whose named result the effects after it read, `check`, a check inside effects with the same outcomes as an action's, `keep_line` (Player text below), `start`, which begins an encounter, and `exit`, which ends one from its clock or from an action of its own (both under Encounters below). A `goto` in an outcome is tried before that outcome's effects: when the target's `enter_when` does not hold, the move is reported, the turn stays where it was and none of the outcome's effects run. A `goto` inside `if`, `for_each` or a nested `check` is tried after the effects. A `goto` in `on_enter` stops the load, since a scene moves on by `route`. `grant`, `damage`, `heal` and `crystallize` act on their `target`, a player character's id, and without one on the player character who took the turn, also in a trigger, in `after_turn` and in the next scene's `on_enter`. The `target` of `damage` and `heal` may also be a cast member with a `statblock`, whose id must therefore not be a player character's. When the game starts nobody has taken a turn: in a game with several player characters, one of these effects without a `target`, a check or an ability weight in `on_session_start`, in `on_scene_enter`, or in the `on_enter` of the first scene and the scenes its `route` leads to stops the load. Each change is reported in the turn's result and journal in the language package's words, and a secret or player text is never named in a report. `reads` (step 7.2), and `direct` and the templates the narration, the opening or the matcher would meet (step 7) wait for the engine parts that read them.
 
 Ruleset names, abilities, skills and outcome tiers are checked against the ruleset once rulesets are packages.
 
 ### Expressions
 
-Conditions, a `set` or `add` value that is not a literal, a roll's `plus` and every `{{ }}` hole are written in GEL, the engine's expression language. The compiler type-checks each one and reports an error with its file, line and column. GEL has whole numbers, `true` and `false`, text in single or double quotes and `none`, the actor that is no one. The operators are `+`, `-`, `*`, `//` and `%` on whole numbers (there are no fractions), the comparisons `==`, `!=`, `<`, `<=`, `>` and `>=`, which do not chain, `in` and `not in`, `and`, `or` and `not`, and `if c then a else b`. `all(x in party: ...)`, `any(...)` and `count(...)` run over a list. The functions are `min`, `max`, `clamp`, `abs` and `len`, and those that ask the world: `mod(actor, ability)` (the ability modifier), `prof`, `proficient`, `has`, `has_item`, `visited`, `distance`, `engaged_with`, `zone` and `cover`. Of the last group this engine version plays `visited` everywhere, and `mod`, `has(actor, condition)`, `distance`, `engaged_with` and `zone` in a device's actions, which are read in an encounter; any other call stops validation with `err.not_playable`, in `proofs.yaml` too. An expression is at most 2000 characters, 256 parts and 32 levels deep.
+Conditions, a `set` or `add` value that is not a literal, a roll's `plus` and every `{{ }}` hole are written in GEL, the engine's expression language. The compiler type-checks each one and reports an error with its file, line and column. GEL has whole numbers, `true` and `false`, text in single or double quotes and `none`, the actor that is no one. The operators are `+`, `-`, `*`, `//` and `%` on whole numbers (there are no fractions), the comparisons `==`, `!=`, `<`, `<=`, `>` and `>=`, which do not chain, `in` and `not in`, `and`, `or` and `not`, and `if c then a else b`. `all(x in party: ...)`, `any(...)` and `count(...)` run over a list. The functions are `min`, `max`, `clamp`, `abs` and `len`, and those that ask the world: `mod(actor, ability)` (the ability modifier), `prof`, `proficient`, `has`, `has_item`, `visited`, `distance`, `engaged_with`, `zone` and `cover`. Of the last group this engine version plays `visited` everywhere, and `mod`, `has(actor, condition)`, `distance`, `engaged_with` and `zone` where something is read in an encounter: in a device's actions, a tactics table, an encounter's clock and own actions, and `rules.yaml`; any other call stops validation with `err.not_playable`, in `proofs.yaml` too. An expression is at most 2000 characters, 256 parts and 32 levels deep.
 
 A name is a path in a namespace or a bare name. `flag.<id>` and `counter.<id>` are the package's state, `scene.id` and `scene.player_turns` the scene being played, and `memory.<package>.<name>` what an earlier package exported. In an action `speaker`, `actor` and `addressee` are bound. Each is `none` while nobody has spoken or nobody is spoken to, and a condition that then reads its `name` does not hold. An action's outcomes can also read `check.odds_permille`, the chance the check had in thousandths (0 to 1000), and `check.band`. A quantifier's variable and a named roll result are bare names inside their rule; there is no `local.`, and a bare name may not take the name of a namespace, `party` or a name already bound. Text compared with an enum flag or an id is checked against its values, so a misspelt value is an error with the closest one.
 
@@ -225,6 +225,30 @@ The narrator is told what happened in words and never in numbers: who hit whom w
 
 The words for what a player can do in an encounter, such as "jag avstår", are the language package's `actions`, and those of a device, of an encounter's own action and of an action in `rules.yaml` are the game's. The `spoken_aliases` of a weapon, a player character and a cast member count too: with `spoken_aliases: [haken]` on the boathook, "Jag slår tullaren Holm med haken" is the same attack. A game that wants other words for one of the ruleset's actions writes the action again in its `rules.yaml`, with words. Without a model the word matcher needs a line close to the menu's words: "Jag slår tullaren Holm med båtshaken" is an attack, and "Jag slår Ek" is nothing.
 
+#### What a condition can read in a fight
+
+These names can be read in a tactics table, in an encounter's clock and own actions, in a device's actions and in `rules.yaml`:
+
+| Name | What it is |
+| --- | --- |
+| `current` | the one whose turn it is; the clock has none, since it runs between turns |
+| `party`, `enemies`, `combatants` | the player characters, the opponents and everyone in the fight; in a tactics table, and in what its owner does, `enemies` are those on the other side from the one acting |
+| `zones` | the encounter's zones; empty in one without zones |
+| `mode.round`, `encounter.max_rounds` | the number of the round, and of the last one |
+| `flag.<id>`, `counter.<id>` | the game's own; not in a device's actions or in `rules.yaml` |
+
+Of someone in the fight, such as `current` or the variable of `any(e in enemies: ...)`, these fields can be read:
+
+| Field | What it is |
+| --- | --- |
+| `name`, `is_pc`, `side` | the name, whether a player plays it, and `party` or `hostile` |
+| `hp`, `hp_max`, `ac` | hit points left, hit points at most, armour class |
+| `items` | what it carries, as in `any(i in current.items: i.kind == 'weapon')` |
+| `budget.action`, `budget.move`, `budget.reaction` | what is left of its turn, and of any part `rules.yaml` adds |
+| `out`, `can_act`, `can_move`, `can_go_on` | out of the fight, able to act, able to move, and, for a player character, whether its turn goes on |
+
+The functions are `has(who, 'prone')`, `distance(a, b)` in zones, `engaged_with(a, b)`, `zone(who)` and `mod(who, 'dexterity')`. An actor flag can be `none`, so an effect on it stands behind a condition: `if: flag.vald != none`.
+
 #### Tactics tables
 
 `tactics` on a stat block names a table in `content/tactics.yaml`. It steers whoever has that stat block, on either side: `enemies` are those on the other side from the one who acts, so a cast member at the party's side aims at the opponents.
@@ -246,13 +270,15 @@ snokare:
         - {action: attack, item: kniv}
 ```
 
-The rows are tried from the top. A row is passed over when its `when` does not hold, or when none of its steps can be done, so nobody does what the rules would not let it. The target is picked among those that at least one of the steps can be done to right now. When two are equally good a draw decides, and the journal keeps it. `toward` names the zone someone is on its way to, and the move goes one zone along a shortest way there. When no row can be done, the turn passes without anything happening. A `when` reads the flags and counters of the game too, so an opponent can change its ways with the story.
+The rows are tried from the top. A row is passed over when its `when` does not hold, or when none of its steps can be done, so nobody does what the rules would not let it. The target is picked among those that at least one of the steps can be done to right now. When two are equally good a draw decides, and the journal keeps it. `toward` names the zone someone is on its way to, and the move goes one zone along a shortest way there. When no row can be done, the turn passes without anything happening. A `when` reads the flags and counters of the game too, so an opponent can change its ways with the story. A condition in a table that has no value does not hold, for example the distance to someone who is not in the fight.
 
-Whoever has no `tactics` goes by the ruleset's table `default`: under `srd521` it attacks someone it reaches, by a draw, and otherwise goes one zone towards the nearest and attacks from there. A table called `default` in the game's own file takes its place. `multiattack: [svard, svard]` on a stat block lists the weapons of a Multiattack, and the action `multiattack` makes all of them at one target.
+A step names an action on the menu `npc_actions`, which holds what those no player plays can do. To let a table use an action the game has written in `rules.yaml`, put it on that menu there. A target is always someone on the other side, so a table cannot yet aim at a friend, for example to heal one.
+
+Whoever has no `tactics` goes by the ruleset's table `default`: under `srd521` it attacks someone it reaches, by a draw, and otherwise goes one zone towards the nearest and attacks from there. A table called `default` in the game's own file takes its place. `multiattack: [svard, svard]` on a stat block lists the weapons of a Multiattack, and the action `multiattack` makes all of them at one target. The ruleset's `default` tries it before a single attack. A table of the game's own makes a Multiattack only where a step says so: `{action: multiattack}`.
 
 #### The clock, actions of the encounter's own and exits
 
-`clock.on_round_start` holds effects that run as each round begins, the first one too. `mode.round` is the number of the round. The clock can say a written line, change the flags and counters of the game, use the ruleset's rules, and end the encounter:
+`clock.on_round_start` holds effects that run as each round begins, the first one too. `mode.round` is the number of the round. The clock can say a written line, change the flags and counters of the game, use the ruleset's rules, and end the encounter. Its lines are said after the narrator has told what was done before the round began:
 
 ```yaml
 # encounters/dodlage.yaml
@@ -264,7 +290,7 @@ clock:
           then: [{line: {cast: styrman, text: "Bogserbåten är här om tre minuter. Släpp inte ombord dem."}}]
 ```
 
-`extra_actions` are things the players can do in this encounter alone. They are written as a scene's actions, and stand last on the menu:
+`extra_actions` are things the players can do in this encounter alone. They are written much as a scene's actions, and stand last on the menu. `examples` and `narration` are required, the one who acts is `current` and not `speaker`, and `match`, `confirm`, `direct` and `addressees` are not part of them:
 
 ```yaml
 # encounters/snokaren.yaml
@@ -272,7 +298,7 @@ extra_actions:
   - id: ropa
     label: Ropa på Märta
     examples: [jag ropar på Märta]
-    narration: Rollpersonen ropar på Märta så att det hörs över hela kajen.
+    narration: Rollpersonen ropar på Märta.
     cost: {action: 1}                          # without a cost the turn goes on
     check: {use: ability_check, ability: charisma, dc: 10}
     outcomes:
@@ -283,11 +309,11 @@ exits:
     goto: kvall1/kajen
 ```
 
-`available_when` and `legal_when` can read where someone stands, as in `zone(current) == 'dack'`. The action can have `slots`, like a device's. The effects are those of a device's `do`, with `set` and `add` on the game's flags and counters, `line` and `exit`. `{exit: <name>}` ends the encounter when the effects beside it have run, by one of the mode's exits or by one with a name of its own. An exit that neither the mode nor an effect leads to stops the load. No player character can take these actions at 0 hit points, and nobody without a player takes them. Written lines and values cannot name a slot or a roll there yet.
+`available_when` and `legal_when` can read where someone stands, as in `zone(current) == 'dack'`. The action can have `slots`, like a device's. In the clock and in these actions the effects are those of a device's `do`, with `add`, `line` and `exit` besides, and with two exceptions: `check` is not among them, since the action has its own `check`, and `set` and `add` change the game's flags and counters and nothing of a combatant, whose hit points the ruleset's rules change. `set`, `add`, `line` and `exit` cannot stand inside a `for_each`, so that `galdr prove` can follow them. `{exit: <name>}` ends the encounter when the effects beside it have run, by one of the mode's exits or by one with a name of its own. An exit that neither the mode nor an effect leads to stops the load. No player character can take these actions at 0 hit points, and nobody without a player takes them. Written lines and values cannot name a slot or a roll there yet.
 
 #### Rules of the game's own
 
-`rules.yaml` changes how the game's encounters are played. It has the parts of a ruleset's own files: `actor` (what a turn holds, the armour class of someone without any, and when someone is `out`), `damage_types`, `weapon_categories`, `range_bands`, `weapon_range`, `conditions`, `menus`, `actions`, `rules` and `modes`. An entry with a name the ruleset has replaces the ruleset's whole entry. Any other name is added. What is not named stays as the ruleset has it.
+`rules.yaml` changes how the game's encounters are played. It has the parts of a ruleset's own files: `actor` (what a turn holds, the armour class of someone without any, and when someone is `out`, can act or can go on with the turn), `damage_types`, `weapon_categories`, `range_bands`, `weapon_range`, `conditions`, `menus`, `actions`, `rules` and `modes`. An entry with a name the ruleset has replaces the ruleset's whole entry. Any other name is added. What is not named stays as the ruleset has it.
 
 ```yaml
 # rules.yaml
@@ -315,9 +341,20 @@ rules:
           - apply: {target: target, condition: prone}
 ```
 
-The ruleset's own files in `packages/rulesets/srd521` are the ones to copy from: `actions.yaml`, `conditions.yaml`, `modes/` and `rules/`. A rule that replaces `attack` changes every attack in the game, and a mode decides the turn order, what a turn is and when someone has won. An action needs `label`, `examples` and `narration` unless it replaces one of the ruleset's, and a new condition needs a `word`. The whole is checked together when the package loads: a name that replaces nothing and that nothing in the game uses stops the load, since it is most likely misspelt, and so does a change that no longer fits what is left of the ruleset. What a game changes is part of its content hash.
+A turn can hold more parts than the ruleset gives it. With a part of its own a game has something smaller to do beside the action:
 
-Three things are still the ruleset's alone: the abilities, the kinds of check and their outcome tiers. A game that rolls other dice needs a ruleset of its own in `packages/rulesets`, which is data too. Rules in `rules.yaml` do not read the game's flags and counters; an encounter's clock and its own actions do.
+```yaml
+actor:
+  budget: {bonus: 1}                           # beside action, move and reaction
+  derived:                                     # the turn goes on while either is left
+    can_go_on: {type: bool, expr: "self.can_act and (self.budget.action > 0 or self.budget.bonus > 0)"}
+```
+
+An action then costs `{bonus: 1}`. Every part comes back as the turn begins, and whoever stands over gives up all but the reaction. `restore: {target: who}` in a rule gives back the whole turn, and `spend: {target: who, keep: [reaction]}` takes it.
+
+The ruleset's own files in `packages/rulesets/srd521` are the ones to copy from: `actions.yaml`, `conditions.yaml`, `modes/` and `rules/`. A rule that replaces `attack` changes every attack in the game, and a mode decides the turn order, what a turn is and when someone has won. An action needs `label`, `examples` and `narration` unless it replaces one of the ruleset's, and a new condition needs a `word`. The whole is checked together when the package loads: a name that replaces nothing and that nothing in the game uses stops the load, since it is most likely misspelt, and so does a change that no longer fits what is left of the ruleset. What a game changes is part of its content hash. The slots of an action in `rules.yaml` are asked in the order they are read: one whose `where` names another comes after it, and otherwise they go by the alphabet. A choice's id in a playthrough holds them in that order.
+
+Four things are still the ruleset's alone: the abilities, the skills, the kinds of check and their outcome tiers. A game that rolls other dice needs a ruleset of its own in `packages/rulesets`, which is data too. Rules in `rules.yaml` do not read the game's flags and counters; an encounter's clock and its own actions do.
 
 ### Proofs and tests
 
@@ -343,7 +380,7 @@ The conditions read what a trigger's `when` reads and are checked when a scene h
 
 A proof is proven, broken or open. It is open when the walk may not have met everything, and the report gives the reason: the walk was cut (`--states`, `--turns`), a turn stopped with an error, a roll was played at its lowest and highest only, or a rule reads a player's own words in some other way than comparing them with a written text. A roll is played that way when it has more than 100 totals, or when it would give one turn more than 1000 ways to go.
 
-The walk does not play an encounter. It takes it to end by each of its exits and goes on from there. When the encounter has a clock or actions of its own, the walk goes through it round by round: it runs the clock and takes each of those actions, with every outcome, wherever nothing outside the fight forbids it. What such a condition reads in the fight itself, such as where someone stands, may then be either way. Which exits it can really end by depends on how it began, for example on how hurt a cast member was, and only the random evenings below play it for real. What the walk met only on a way through an encounter therefore proves or breaks nothing until a random evening has met it too. The proof is open until then, and its note names the exits, the rounds and the encounter's own actions: "if dodlage can end by victory, which no random run met". If the game is right, more runs (`--runs`) may settle it. When an end can be reached only by an exit no random evening met, that is an error. The report lists for each encounter where it begins, the exits that were met and those that were only assumed.
+The walk does not play an encounter. It takes it to end by each of its exits and goes on from there. When the encounter has a clock or actions of its own, the walk goes through it round by round: it runs the clock and takes each of those actions, with every outcome, wherever nothing outside the fight forbids it. What such a condition reads in the fight itself, such as where someone stands, may then be either way, and a check can go as it would with any condition someone can get there. Which exits it can really end by depends on how it began, for example on how hurt a cast member was, and only the random evenings below play it for real. What the walk met only on a way through an encounter therefore proves or breaks nothing until a random evening has met it too. The proof is open until then, and its note names the exits, the rounds and the encounter's own actions: "if dodlage can end by victory, which no random run met". If the game is right, more runs (`--runs`) may settle it. When an end can be reached only by an exit no random evening met, that is an error. The report lists for each encounter where it begins, the exits that were met and those that were only assumed.
 
 The report also lists every check with its exact odds per tier and the word the odds are read as, the lowest and highest value of each counter in each scene, and how much is said on the way to each end. Before the walk four personas play whole evenings at random: the wanderer takes anything on offer, the explorer what it has tried least, the talker says something that means nothing at least every other turn and the lingerer does the same thing again at least three times out of four while it can. The report gives how often each of them reached each end, how long the middle and the longest evening were, how many times each action was taken and how each encounter ended. These figures hold for that persona and are no proof. A run that fails is written to `build/failed/`, and `galdr prove <package> --replay <journal>` plays it again up to the turn that fails. The folder holds the failures of the last call only. `--runs` sets how many evenings each persona plays and `--seed` which ones.
 

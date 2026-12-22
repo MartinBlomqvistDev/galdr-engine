@@ -1449,7 +1449,8 @@ class EncounterAction(StrictModel):
     ))
     do: list[Effect] = Field(default_factory=list, description=(
         "Effects of an action without a check. An encounter's effects are `set` and `add` on the "
-        "game's flags and counters, `line`, `exit`, and those of a ruleset's rule."
+        "game's flags and counters, `line`, `exit`, and those of a ruleset's rule but for "
+        "`check`. Inside `for_each` only the rule's effects can stand."
     ))
 
     @model_validator(mode="after")

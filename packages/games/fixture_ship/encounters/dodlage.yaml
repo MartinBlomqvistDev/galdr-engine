@@ -23,7 +23,7 @@ clock:
         - if: mode.round == 3
           then: [{line: {cast: styrman, text: "En minut. Håll emot nu."}}]
         - if: mode.round == 4
-          then: [{line: {cast: styrman, text: "Jag ser lanternan. Den är strax här."}}]
+          then: [{line: {cast: styrman, text: "Jag ser lanternan. Båten är strax här."}}]
 exits:
   victory:
     goto: kvall1/dacket

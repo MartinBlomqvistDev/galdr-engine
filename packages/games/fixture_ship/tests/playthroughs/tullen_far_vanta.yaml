@@ -33,7 +33,7 @@ steps:
     expect:
       action: pass_turn
       scene: kvall1/dacket
-      lines: [{cast: styrman, text: "Jag ser lanternan. Den är strax här."}]
+      lines: [{cast: styrman, text: "Jag ser lanternan. Båten är strax här."}]
   - say: Jag avstår
     expect:
       action: pass_turn

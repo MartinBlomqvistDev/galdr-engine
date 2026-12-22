@@ -17,7 +17,7 @@ extra_actions:
   - id: ropa
     label: Ropa på Märta
     examples: [jag ropar på Märta, "Märta, kom hit"]
-    narration: Rollpersonen ropar på Märta så att det hörs över hela kajen.
+    narration: Rollpersonen ropar på Märta.
     cost: {action: 1}
     check: {use: ability_check, ability: charisma, dc: 10}
     outcomes:

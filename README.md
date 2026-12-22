@@ -15,13 +15,12 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. CALLOUSED's frozen legacy prompt keeps its English text in code. A format 1 node without a voice name also gets the English default `Narrator` as its cast name.
 - Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening. `galdr eval` measures candidate models on labelled intent lines and played turns and writes their answers for a blind test.
-- 1770 tests in 74 modules. Without the game files kept outside the repository, 1763 pass and 7 are skipped.
+- 1931 tests in 77 modules. Without the game files kept outside the repository, 1924 pass and 7 are skipped.
 
 **What is being built next**
 
-- Model choice per role from a YAML profile.
 - A new latency measurement of the voice chain as it is now.
-- Later: rules as packages, several players at one table, and GPS triggering of scenes.
+- Later: GPS triggering of scenes.
 
 **Measured latency.** Input to first audio was 2.9s at p50 over 44 generated turns in May 2026 (Azure gpt-4o and Azure AI Speech), too slow for conversational turn-taking. That profile was measured on code from before commit `74bff2f`, which made the voice loop merge streamed sentences into chunks before synthesis. The voice loop has changed again since: it now speaks the first sentence alone and plays it as soon as it is synthesised. Today's chain has not been measured. See [Latency profile](#latency-profile-n44-generated-turns-benchmarks-03-09-azure-gpt-4o--azure-ai-speech).
 
@@ -304,7 +303,7 @@ RUNTIME_PROFILE=mock
 python -m pytest app/tests
 ```
 
-1770 tests in 74 modules: 1763 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 1770 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte, once with the game played from the scenario file and once from `packages/games/calloused`. Over 1000 seeded walks the package and the scenario file crystallize the same ability scores. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
+1931 tests in 77 modules: 1924 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 1931 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte, once with the game played from the scenario file and once from `packages/games/calloused`. Over 1000 seeded walks the package and the scenario file crystallize the same ability scores. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
 
 ---
 
@@ -314,7 +313,7 @@ The included scenario is CALLOUSED, a voice-only RPG first built as a degree pro
 
 Stats emerge from play. Every action carries `stat_weights`, which add up across the prologue. At `prologue_close` the six abilities are ranked and given the standard array 15, 14, 13, 12, 10, 8 in rank order. The rank is the accumulated weight, highest first. On equal weight, the ability whose name starts earlier in the alphabet ranks higher. Constitution and charisma share a first letter, so between them the order in `state.py` decides (strength, dexterity, constitution, intelligence, wisdom, charisma). Constitution ranks before charisma. An empty accumulator gives constitution 15, charisma 14, dexterity 13, intelligence 12, strength 10, wisdom 8.
 
-GPS-triggered scenes, several players at one table and outdoor performance are planned and not exercised in this prologue.
+GPS-triggered scenes and outdoor performance are planned. The engine seats several players at one table, which this prologue does not use.
 
 ---
 

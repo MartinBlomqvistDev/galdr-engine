@@ -679,7 +679,7 @@ Something the players can do in one encounter, beside what the ruleset lets them
 | `cost` | map from id to whole number | empty | What it costs of the turn, such as `action: 1`; nothing when left out, and then the turn goes on. |
 | `check` | [Check] | none | A check the one who acts makes; needs `outcomes`. |
 | `outcomes` | map from id to list of [Effect] | empty | Effects per tier or per group `success` and `failure`; the most specific wins. |
-| `do` | list of [Effect] | empty | Effects of an action without a check. An encounter's effects are `set` and `add` on the game's flags and counters, `line`, `exit`, and those of a ruleset's rule. |
+| `do` | list of [Effect] | empty | Effects of an action without a check. An encounter's effects are `set` and `add` on the game's flags and counters, `line`, `exit`, and those of a ruleset's rule but for `check`. Inside `for_each` only the rule's effects can stand. |
 
 ### EncounterClock
 
