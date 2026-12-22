@@ -52,7 +52,7 @@ from galdr.pkg.expressions import STATE
 from galdr.pkg.game import PackageGame, scene_view
 from galdr.pkg.schemas import Action, Check, CheckArgs, nested
 from galdr.prove import fights
-from galdr.rules.checks import CheckResult, TierOdds, resolve_check, tier_odds
+from galdr.rules.checks import CheckResult, Roller, TierOdds, resolve_check, tier_odds
 from galdr.rules.context import Frame, LiveContext, Rolled
 from galdr.rules.effects import run
 from galdr.rules.play import PackageRules, Resolution, TriggerPass
@@ -299,20 +299,29 @@ class ChosenContext(LiveContext):
         odds = {score: tier_odds(ruleset, args.use, args.ability,
                                  roller.model_copy(update={"score": score}), **terms)
                 for score in scores}
-        ways: dict[str, tuple[int, TierOdds]] = {}
+        ways: dict[str, tuple[Roller, TierOdds]] = {}
+
+        def way(tier: TierOdds, roller: Roller, said: str = "") -> None:
+            at = f" at {roller.score}" if self.odds_read and len(odds) > 1 else ""
+            ways.setdefault(f"{said}{tier.tier}{at}", (roller, tier))
+
         for score, tiers in odds.items():
             for tier in tiers:
-                at = f"{tier.tier} at {score}" if self.odds_read and len(odds) > 1 else tier.tier
-                ways.setdefault(at, (score, tier))
+                way(tier, roller.model_copy(update={"score": score}))
+        for score in scores if isinstance(self.chooser, Branch) else ():
+            for other in fights.burdened(self, args.use, args.ability,
+                                         roller.model_copy(update={"score": score})):
+                for tier in tier_odds(ruleset, args.use, args.ability, other, **terms):
+                    if all(one.tier != tier.tier for one in odds[score]):
+                        way(tier, other, f"{fights.SUPPOSED}the conditions make it ")
         names = list(ways)
         picked = self.chooser.pick(f"{args.ability} {args.dc}", names) \
             if self.chooser is not None else None
         if picked is None:
             result = super().check(args, frame)
         else:
-            score, tier = ways[names[picked]]
-            result = resolve_check(ruleset, args.use, args.ability,
-                                   [roller.model_copy(update={"score": score})],
+            rolling, tier = ways[names[picked]]
+            result = resolve_check(ruleset, args.use, args.ability, [rolling],
                                    ForcedRng(tier.example), **terms)
             self.output.checks.append(result)
         self.made.append(Made(self.action, actor, result, odds))
@@ -345,6 +354,7 @@ class ProofRules(PackageRules):
         action: The action being resolved, handed to each context.
         odds_read: Some condition reads a check's odds, handed to each context.
         apart: Some rule tells the player characters apart, handed to each context.
+        begun: The encounters begun since it was last emptied, each with its scene.
         fired: The keys of the triggers that ran since it was last emptied.
         refused: The triggers a scene's ``enter_when`` stopped since then,
             each with the node it led to.
@@ -360,6 +370,7 @@ class ProofRules(PackageRules):
         self.action = ""
         self.odds_read = False
         self.apart = True
+        self.begun: list[tuple[str, str]] = []
         self.fired: list[str] = []
         self.refused: list[tuple[str, str]] = []
 
@@ -375,6 +386,7 @@ class ProofRules(PackageRules):
 
     def _begin(self, ctx: LiveContext, encounter_id: str) -> None:
         """Begin an encounter, or only put it up when its exits are assumed."""
+        self.begun.append((encounter_id, ctx.scene_ref))
         if self.assumes:
             assert isinstance(ctx, ChosenContext)
             fights.begin(ctx, encounter_id)
@@ -487,6 +499,7 @@ class Turn:
         result: What the engine decided.
         telling: What it left to say.
         contexts: The rules contexts the turn used, in order.
+        begun: The encounters that began, each with its scene.
         fired: The keys of the triggers that ran, in order.
         refused: The triggers a scene's ``enter_when`` stopped, each with the
             node it led to.
@@ -497,6 +510,7 @@ class Turn:
     result: TurnResult
     telling: Telling
     contexts: list[ChosenContext]
+    begun: list[tuple[str, str]]
     fired: list[str]
     refused: list[tuple[str, str]]
     from_node: str
@@ -587,7 +601,8 @@ class ProofEngine(GaldrEngine):
         """
         self.rules.chooser = chooser
         self.rules.assumes = assumes
-        self.rules.contexts, self.rules.fired, self.rules.refused = [], [], []
+        self.rules.contexts, self.rules.begun = [], []
+        self.rules.fired, self.rules.refused = [], []
         self.unasked = ""
 
     def forget(self, session_id: str) -> None:
@@ -633,8 +648,8 @@ class ProofEngine(GaldrEngine):
         # A turn ends with the menu of the seat that spoke (``_finish``).
         self.available_actions(state, self.scenario.nodes[state.current_node_id], event.seat)
         state.dialog_history = []  # no rule reads it, and it would grow with the way there
-        return Turn(position, result, telling, self.rules.contexts, self.rules.fired,
-                    self.rules.refused, from_node)
+        return Turn(position, result, telling, self.rules.contexts, self.rules.begun,
+                    self.rules.fired, self.rules.refused, from_node)
 
     def told(self, telling: Telling) -> Told:
         """How much a turn has left to say."""

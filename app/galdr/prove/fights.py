@@ -15,14 +15,17 @@ of the fight, into flags and counters, and that it follows:
 A condition can read the fight too, such as where someone stands. What the
 walk cannot know may then be either way (``settled``), so an action is on
 offer unless something the walk knows forbids it, and an ``if`` goes both
-ways, each noted as ``supposing`` what it takes for so. One that only says
-something, either way, is no fork. An encounter with neither a clock nor
-actions of its own has no rounds here, only its exits.
+ways, each noted as ``supposing`` what it takes for so. What one ``if`` took
+for so stays so for the next, until something is done in the fight. An ``if``
+that only says something, either way, is no fork. A check of an encounter's
+own action can also go as the conditions someone can get there make it, noted
+the same way. An encounter with neither a clock nor actions of its own has no
+rounds here, only its exits.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from galdr.core.state import GameState
@@ -35,6 +38,7 @@ from galdr.expr.typecheck import (
     TDerived,
     TExpr,
     TField,
+    TLocal,
     TUnary,
     TVar,
     nodes_of,
@@ -48,8 +52,8 @@ from galdr.pkg.expressions import (
     TURN,
     Param,
 )
-from galdr.pkg.schemas import Effect, EncounterAction, effect_name, nested
-from galdr.rules.checks import CheckResult
+from galdr.pkg.schemas import Effect, EncounterAction, ModeSpec, effect_name, nested
+from galdr.rules.checks import CheckResult, Roller
 from galdr.rules.context import Frame, RuleBook
 from galdr.rules.effects import outcome_effects
 from galdr.story import runner
@@ -57,16 +61,20 @@ from galdr.story import runner
 if TYPE_CHECKING:
     from galdr.prove.table import ChosenContext
 
-__all__ = ["FOUGHT", "SUPPOSED", "begin", "follows", "own_action", "settled", "take", "told_apart", "ways"]
+__all__ = ["FOUGHT", "SUPPOSED", "begin", "burdened", "follows", "own_action", "settled", "take",
+           "told_apart", "ways"]
 
 # What the ids of a round and of an encounter's own action begin with; no
 # exit's id holds a slash.
 FOUGHT = "encounters/"
 # What the walk notes on a turn where it went both ways on something in the fight.
 SUPPOSED = "supposing "
-# What a condition can read that the walk knows during an encounter.
+# What a condition can read that the walk knows during an encounter; ``current``
+# too, while someone is taken to act.
 _KNOWN = ("flag", "counter", "scene", "memory", "ruleset", "encounter")
-_KNOWN_NAMES = ("mode.round", "mode.active", "current")
+_KNOWN_NAMES = ("mode.round", "mode.active")
+# What was taken for so of the fight, by the expression that says it.
+_Facts = dict[TExpr, bool]
 
 
 def follows(book: RuleBook, ident: str) -> bool:
@@ -103,6 +111,7 @@ def ways(ctx: ChosenContext) -> list[str]:
     last = fight.round == encounter.max_rounds
     own = [f"{place}/{action.id}" for action in ctx.book.extra_actions[fight.id]
            if _possible(ctx, action)]
+    ctx.current = None  # the way to an exit can go by anyone's turn
     leads = {name for name in encounter.exits if _leads(ctx, encounter.mode, name)}
     if last:
         leads.add(runner.TIMEOUT)
@@ -167,9 +176,9 @@ def _possible(ctx: ChosenContext, action: EncounterAction) -> bool:
     """Whether nothing the walk knows forbids an encounter's own action."""
     ctx.current = ctx.speaker
     frame = _aimed(ctx, action)
-    return settled(ctx, action.available_when, Frame(TURN)) is not False \
-        and all(settled(ctx, source, frame) is not False
-                for source in action.legal_when.values()) \
+    asked = [action.available_when, *(slot.where for slot in action.slots.values()),
+             *action.legal_when.values()]
+    return all(settled(ctx, source, frame) is not False for source in asked) \
         and bool(_payers(ctx, action))
 
 
@@ -216,50 +225,133 @@ def _pay(ctx: ChosenContext, action: EncounterAction) -> None:
 def _given_back(book: RuleBook, ident: str) -> set[str]:
     """The parts of a turn that something done in an encounter can give back.
 
-    The walk plays none of what is done, so it does not count these.
+    The walk plays none of what is done, so it does not count these. What the
+    mode gives as a turn begins is counted: that is the one turn a round.
     """
+    mode = book.ruleset.modes[book.encounter(ident).mode]
+    given: set[str] = set()
+    for effect in _happens(book, ident, _within_turns(mode)):
+        if effect.restore is not None:
+            given |= {effect.restore.resource} if effect.restore.resource is not None \
+                else set(book.ruleset.info.actor.budget)
+    return given
+
+
+def _happens(book: RuleBook, ident: str, states: Iterable[str]) -> Iterator[Effect]:
+    """Every effect of what can be done in an encounter, and of some of its mode's states."""
     encounter, rules = book.encounter(ident), book.ruleset.rules
+    mode = book.ruleset.modes[encounter.mode]
     left: list[Effect] = [
         *(one for action in book.ruleset.actions.values() for one in action.do),
         *(one for item in book.items.values() for action in item.actions for one in action.do),
         *(one for action in encounter.extra_actions or () for one in action.effects),
         *(encounter.clock.on_round_start if encounter.clock is not None else ()),
+        *(one for state in states for one in mode.states[state].do),
     ]
-    given: set[str] = set()
     called: set[str] = set()
     while left:
         for effect in nested([left.pop()]):
-            if effect.restore is not None:
-                given |= {effect.restore.resource} if effect.restore.resource is not None \
-                    else set(book.ruleset.info.actor.budget)
+            yield effect
             if effect.call is not None and effect.call.rule not in called:
                 called.add(effect.call.rule)
                 left += rules[effect.call.rule].do
-    return given
 
 
-def _follow(ctx: ChosenContext, effects: Iterable[Effect], frame: Frame) -> None:
-    """Run what some effects do to the game, and leave out what they do in the fight."""
+def _within_turns(mode: ModeSpec) -> set[str]:
+    """The states a mode can pass between two things done in the same turn."""
+
+    def after(name: str) -> set[str]:
+        found: set[str] = set()
+        left = list(mode.states[name].ways)
+        while left:
+            state = left.pop()
+            if state not in found and mode.states[state].advance is None:
+                found.add(state)
+                left += mode.states[state].ways
+        return found
+
+    waits = {name for name, state in mode.states.items() if state.await_ is not None}
+    acts = waits | {name for name, state in mode.states.items() if state.choose is not None}
+    return {state for name in acts for state in after(name)
+            if state in waits or waits & after(state)}
+
+
+def burdened(ctx: ChosenContext, use: str, ability: str, roller: Roller) -> list[Roller]:
+    """The roller as conditions can have made them by the time an own action is taken.
+
+    The walk gives nobody a condition in an encounter, so what those that
+    something there can give do to a check is tried here: what they take from
+    it, or that it fails.
+
+    Returns:
+        The rollers who can get another tier than the one the walk knows; none
+        outside an encounter.
+    """
+    fight, book = ctx.state.mode, ctx.book
+    if fight is None:
+        return []
+    conditions = book.ruleset.conditions
+    mode = book.ruleset.modes[book.encounter(fight.id).mode]
+    left = [effect.apply.condition for effect in _happens(book, fight.id, mode.states)
+            if effect.apply is not None]
+    given: set[str] = set()
+    while left:
+        name = left.pop()
+        if name not in given:
+            given.add(name)
+            levels = conditions[name].levels
+            left += [*conditions[name].implies,
+                     *([levels.at_max] if levels is not None and levels.at_max else [])]
+    most = sum(levels.d20_penalty * levels.max for name in given
+               if (levels := conditions[name].levels) is not None)
+    fails = any(one.gives == "failure" and one.seen == "by_self" and use in one.rolls
+                and (not one.abilities or ability in one.abilities)
+                for name in given for one in conditions[name].modifiers)
+    # A die's width apart, they leave no tier between them out.
+    less = range(most, 0, -book.ruleset.checks.die)
+    return [*(roller.model_copy(update={"penalty": one}) for one in less),
+            *([roller.model_copy(update={"fails": True})] if fails else [])]
+
+
+def _follow(ctx: ChosenContext, effects: Iterable[Effect], frame: Frame,
+            facts: _Facts | None = None) -> None:
+    """Run what some effects do to the game, and leave out what they do in the fight.
+
+    Args:
+        ctx: The session's rules context.
+        effects: The effects.
+        frame: Where they stand.
+        facts: What has been taken for so of the fight since something was
+            last done in it.
+    """
+    facts = {} if facts is None else facts
     for effect in effects:
         name = effect_name(effect)
         if effect.if_ is not None:
-            holds = settled(ctx, effect.if_, frame)
+            holds = settled(ctx, effect.if_, frame, facts)
             branches = [effect.then or [], effect.else_ or []]
             if holds is None and not any(
                     one.set is not None or one.add is not None or one.exit is not None
                     for one in nested([*branches[0], *branches[1]])):
                 for said in branches:
-                    _follow(ctx, said, frame)
+                    _follow(ctx, said, frame, facts)
                 continue
             if holds is None:
                 assert ctx.chooser is not None
                 holds = ctx.chooser.pick(effect.if_, [
                     f"{SUPPOSED}{effect.if_}", f"{SUPPOSED}not ({effect.if_})"]) == 0
-            _follow(ctx, branches[0 if holds else 1], frame)
-        elif effect.roll is not None:
-            frame = frame.bind(effect.roll.name, None)
+                _learn(ctx, ctx.book.expression(effect.if_, frame, BOOL).tree, holds, frame.names,
+                       facts)
+            _follow(ctx, branches[0 if holds else 1], frame, facts)
         elif name in GAME_EFFECTS:
             ctx.apply([effect], frame)
+            if effect.set is not None or effect.add is not None:
+                for tree in [tree for tree in facts if any(map(_of_the_game, nodes_of(tree)))]:
+                    del facts[tree]
+        else:
+            if effect.roll is not None:
+                frame = frame.bind(effect.roll.name, None)
+            facts.clear()
 
 
 def _leads(ctx: ChosenContext, mode: str, name: str) -> bool:
@@ -269,28 +361,59 @@ def _leads(ctx: ChosenContext, mode: str, name: str) -> bool:
                for state in ctx.book.ruleset.modes[mode].states.values() for way in state.route)
 
 
-def settled(ctx: ChosenContext, source: str | None, frame: Frame) -> bool | None:
-    """Whether a condition holds; None when that is for the fight to say."""
+def settled(ctx: ChosenContext, source: str | None, frame: Frame,
+            facts: _Facts | None = None) -> bool | None:
+    """Whether a condition holds; None when that is for the fight to say.
+
+    Args:
+        ctx: The session's rules context.
+        source: The condition; None holds.
+        frame: Where it stands.
+        facts: What has been taken for so of the fight.
+    """
     if source is None:
         return True
     tree = ctx.book.expression(source, frame, BOOL).tree
-    if _known(tree):
+    if _known(ctx, tree):
         return ctx.holds(source, frame)
+    return _worked_out(ctx, tree, frame.names, facts or {})
+
+
+def _worked_out(ctx: ChosenContext, tree: TExpr, names: Mapping[str, Any],
+                facts: _Facts) -> bool | None:
+    """The value of a condition, as far as what the walk knows gives one."""
     try:
-        return _worked_out(ctx, tree, frame.names)
+        return _value(ctx, tree, names, facts)
     except ExprError:
         return None  # an unset flag: what is read before it may still decide
 
 
-def _worked_out(ctx: ChosenContext, tree: TExpr, names: Mapping[str, Any]) -> bool | None:
-    """The value of a condition, as far as what the walk knows gives one."""
-    if _known(tree):
+def _learn(ctx: ChosenContext, tree: TExpr, value: bool, names: Mapping[str, Any],
+           facts: _Facts) -> None:
+    """Note a condition as taken for so or not, and what that says of its parts."""
+    if _known(ctx, tree):
+        return
+    if isinstance(tree, TBinary) and tree.op in ("and", "or"):
+        alone, sides = tree.op == "or", (tree.left, tree.right)
+        for side, other in (sides, sides[::-1]):
+            if value is not alone or _worked_out(ctx, other, names, facts) is (not alone):
+                _learn(ctx, side, value, names, facts)
+    elif isinstance(tree, TUnary) and tree.op == "not":
+        _learn(ctx, tree.operand, not value, names, facts)
+    facts[tree] = value
+
+
+def _value(ctx: ChosenContext, tree: TExpr, names: Mapping[str, Any],
+           facts: _Facts) -> bool | None:
+    if _known(ctx, tree):
         return evaluate(tree, ctx, names) is True
+    if tree in facts:
+        return facts[tree]
     if isinstance(tree, TUnary) and tree.op == "not":
-        value = _worked_out(ctx, tree.operand, names)
+        value = _value(ctx, tree.operand, names, facts)
         return None if value is None else not value
     if isinstance(tree, TBinary) and tree.op in ("and", "or"):
-        sides = [_worked_out(ctx, side, names) for side in (tree.left, tree.right)]
+        sides = [_value(ctx, side, names, facts) for side in (tree.left, tree.right)]
         alone = tree.op == "or"  # what either side alone makes of the whole
         if alone in sides:
             return alone
@@ -298,13 +421,20 @@ def _worked_out(ctx: ChosenContext, tree: TExpr, names: Mapping[str, Any]) -> bo
     return None
 
 
-def _known(tree: TExpr) -> bool:
+def _of_the_game(node: TExpr) -> bool:
+    """Whether a part of an expression reads what the walk follows, such as a flag."""
+    return isinstance(node, TVar) and node.path.partition(".")[0] in _KNOWN
+
+
+def _known(ctx: ChosenContext, tree: TExpr) -> bool:
     """Whether an expression reads nothing of the fight but the round and who acts."""
     for node in nodes_of(tree):
-        if isinstance(node, TVar) and node.path.partition(".")[0] not in _KNOWN \
-                and node.path not in _KNOWN_NAMES:
+        if isinstance(node, TVar) and not _of_the_game(node) and node.path not in _KNOWN_NAMES \
+                and not (node.path == "current" and ctx.current is not None):
             return False
-        if isinstance(node, TDerived) or (isinstance(node, TField) and node.name != "name"):
+        # A slot, a roll and whoever is asked about in turn are the fight's.
+        if isinstance(node, TDerived | TLocal) \
+                or (isinstance(node, TField) and node.name != "name"):
             return False
         if isinstance(node, TCall) and node.func in PLAYED_IN_MODE - PLAYED:
             return False

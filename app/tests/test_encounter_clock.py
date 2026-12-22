@@ -22,7 +22,7 @@ from galdr.story import runner
 from tests.small_game import Table, spoken
 from tests.test_combat import BLOCKS, CAST, FACES, STRID, _path
 from tests.test_encounters import _force, _menu
-from tests.test_zones import ZONED
+from tests.test_zones import ALONE, YARD, ZONED
 
 VERA = CAST + "vera: {name: Vera, voice: narrator}\n"
 STATE = """\
@@ -475,6 +475,90 @@ extra_actions:
     seen, found = _proved(_game(tmp_path, aimed, encounter=STRID))
     assert not seen.failed and seen.given["encounters/strid", "snava"] == {"pass", "fail"}
     assert found.ok
+
+
+# An own action without a check.
+LEVER = """\
+extra_actions:
+  - id: dra
+    label: Dra i spaken
+    examples: [jag drar i spaken]
+    narration: Rollpersonen drar i spaken.
+    cost: {action: 1}
+"""
+AIMED = """\
+extra_actions:
+  - id: dra
+    label: "Dra {{ slot.vem }}"
+    examples: ["jag drar {{ slot.vem }}"]
+    narration: "Rollpersonen drar {{ slot.vem }}."
+    cost: {action: 1}
+"""
+
+
+def _status(found: Report) -> list[str]:
+    return [proof.status for proof in found.proofs if proof.kind == "never"]
+
+
+@pytest.mark.parametrize("condition", [
+    "available_when: current == 'ada'", "available_when: current.name == 'Ada' and flag.strom",
+    "legal_when: {held: \"current == 'ada'\"}",
+])
+def test_the_walk_reads_who_acts_with_several_at_the_table(tmp_path, condition):
+    path = _game(tmp_path, LEVER, f"    {condition}\n    do: [{{exit: stoppad}}]\n", efter=AFTER)
+    seen, found = _proved(path)
+    assert not seen.failed and found.ok
+    assert ("encounters/strid", "dra") in seen.taken and ("strid", "stoppad") in seen.left
+
+
+def test_a_condition_from_the_fight_can_make_an_own_check_fail(tmp_path):
+    check = ("    check: {use: ability_check, ability: dexterity, dc: 3}\n    outcomes:\n"
+             "      success: [{add: {counter.varme: 1}}]\n      failure: [{set: {flag.strom: false}}]\n")
+    tired = ("clock: {on_round_start: [{for_each: {in: party, as: en, do: "
+             "[{apply: {target: en, condition: exhaustion, levels: 2}}]}}]}\n")
+    proofs = "never: [not flag.strom]\n"
+    # Alone, with a dexterity that never fails it.
+    game = {"encounter": ONCE, "party": ALONE, "start": YARD, "efter": AFTER}
+    sure = _game(tmp_path / "sure", LEVER, check, **game)
+    assert _status(_proved(sure, proofs)[1]) == ["proven"]
+    path = _game(tmp_path / "tired", tired, LEVER, check, **game)
+    seen, found = _proved(path, proofs)
+    assert _status(found) == ["open"]
+    assert seen.given[("encounters/strid", "dra")] == {"pass", "fail"}
+    note = next(proof.note for proof in found.proofs)
+    assert "the conditions make it fail there" in note
+
+
+def test_an_encounter_that_ends_as_it_begins_has_begun(tmp_path):
+    path = _game(tmp_path, "clock: {on_round_start: [{exit: stoppad}]}\n", efter=AFTER)
+    seen, found = _proved(path)
+    assert set(seen.begun) == {("strid", "kvall1/start")}
+    assert not [one for one in found.findings if one.code == "unreached"], found
+
+
+@pytest.mark.parametrize(("between", "status"), [
+    ("", "proven"),
+    # What was so of the fight need not be so when something has been done in it.
+    ("    - apply: {target: vakt, condition: prone}\n", "open"),
+])
+def test_what_the_walk_took_for_so_of_the_fight_stays_so(tmp_path, between, status):
+    clock = "clock:\n  on_round_start:\n"
+    first = "    - {if: \"mode.round == 1 and %s\", then: [{add: {counter.varme: 1}}]}\n"
+    hurt = "any(e in enemies: e.hp < 5)"
+    path = _game(tmp_path, clock, first % hurt, between, first % f"not {hurt}", encounter=ONCE,
+                 efter=AFTER)
+    seen, found = _proved(path, "never: [counter.varme >= 2]\n")
+    assert not seen.failed and _status(found) == [status]
+
+
+def test_an_own_action_nobody_can_aim_is_never_taken(tmp_path):
+    rest = "    slots: {vem: {from: enemies, where: %s}}\n    do: [{set: {flag.slut: true}}]\n"
+    for number, (where, taken) in enumerate([("not flag.strom", False), ("vem.hp > 3", True),
+                                             ("vem != current and flag.strom", True)]):
+        path = _game(tmp_path / str(number), AIMED, rest % where, encounter=ONCE, efter=AFTER)
+        seen, found = _proved(path)
+        assert (("encounters/strid", "dra") in seen.taken) is taken
+        assert any(one.code == "dead_action" for one in found.findings) is not taken
 
 
 def test_random_play_counts_the_own_actions(tmp_path):

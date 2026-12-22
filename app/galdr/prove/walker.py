@@ -496,10 +496,9 @@ class _Walker:
                 walk.given.setdefault(taken, set()).add(resolution.dice.tier)
             if resolution.blocked:
                 walk.refused.setdefault((ref, move.action, refs[resolution.blocked]), met)
-        fight, left = turn.position.state.mode, turn.result.left
-        if fight is not None:
-            walk.begun.setdefault(
-                (fight.id, refs[turn.position.state.current_node_id]), met)
+        left = turn.result.left
+        for begun in turn.begun:
+            walk.begun.setdefault(begun, met)
         for way in left:
             walk.left.setdefault(way, met)
         if left and resolution is not None and resolution.blocked:

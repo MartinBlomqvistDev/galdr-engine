@@ -15,9 +15,21 @@ from galdr.rules.rulesets import Ruleset, game_ruleset, load_ruleset
 
 from tests.small_game import Table, spoken
 from tests.test_combat import BLOCKS, FACES, STRID, _menu, _path, _told
-from tests.test_encounter_clock import _proved
+from tests.test_encounter_clock import (
+    AFTER,
+    CLOCK,
+    LEVER,
+    ONCE,
+    STATE,
+    VERA,
+    _ends,
+    _proved,
+    _status,
+    _value,
+    _with,
+)
 from tests.test_encounters import _force
-from tests.test_zones import ARMED, ZONED
+from tests.test_zones import ALONE, ARMED, YARD, ZONED
 
 HEAD = "schema: galdr/game_rules@1\n"
 # An action, a condition and a rule that the ruleset does not have.
@@ -373,6 +385,36 @@ def test_what_a_game_changes_is_part_of_its_hash_and_nothing_is_added_without(tm
 def test_the_prover_walks_a_game_with_rules_of_its_own(tmp_path):
     seen, found = _proved(_game(tmp_path, RUSH), "reachable: [kvall1/efter]\n", runs=5)
     assert found.ok and not seen.failed, found
+
+
+def test_a_way_in_the_mode_that_reads_whose_turn_it_is_can_be_anyones(tmp_path):
+    rules = TURNS.replace("- {when: not current.can_act, goto: advance}", (
+        "- {when: \"current.name == 'vakten' and mode.round >= 2\", exit: gripna}\n"
+        "          - {when: not current.can_act, goto: advance}"))
+    caught = ONCE.replace("mode: combat", "mode: duell") \
+        + "  gripna: {goto: kvall1/efter, do: [{set: {flag.strom: false}}]}\n"
+    path = _game(tmp_path, rules, encounter=_with(CLOCK, encounter=caught), state=STATE,
+                 cast=VERA, efter=AFTER)
+    seen, found = _proved(path, "never: [not flag.strom]\n")
+    assert not seen.failed and _status(found) == ["open"]
+    # Only from the second round, which is what the walk knows of it.
+    assert _ends(seen)["gripna"] == {2, 3, 4}
+
+
+def test_the_walk_counts_what_the_mode_gives_back_within_a_turn(tmp_path):
+    rules = TURNS.replace("        next: check\n      other:", (
+        "        next: again\n      again:\n"
+        "        do: [{restore: {target: current, resource: action}}]\n"
+        "        next: second\n      second:\n"
+        "        await: {seat: current, menu: combat_actions}\n        next: check\n      other:"))
+    short = ONCE.replace("mode: combat", "mode: duell").replace("max_rounds: 4", "max_rounds: 1")
+    path = _game(tmp_path, rules, party=ALONE, state=STATE, start=YARD, efter=AFTER, encounter=_with(
+        LEVER, "    do: [{add: {counter.varme: 1}}]\n", encounter=short))
+    table = Table(path)
+    for action in ("anfall", "dra", "dra"):
+        table.choose(action)
+    assert _value(table, "counter.varme") == 2
+    assert _status(_proved(path, "never: [counter.varme >= 2]\n")[1]) == ["open"]
 
 
 def test_the_rulesets_cases_are_tried_on_the_ruleset_and_not_on_what_a_game_makes_of_it(tmp_path):
