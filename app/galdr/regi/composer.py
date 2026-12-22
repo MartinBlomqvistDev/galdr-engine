@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from galdr.pkg.lang import REGISTRY, Lang, load_lang
+from galdr.pkg.lang import REGISTRY, Lang, load_lang, with_rule_words
 from galdr.rules.rulesets import CLASSIC, load_ruleset
 
 if TYPE_CHECKING:
@@ -503,14 +503,16 @@ def package_lang(package: CompiledPackage) -> Lang:
 
     Returns:
         The language of ``game.yaml: language`` with the overrides of the
-        game's ``lang/<language>.yaml`` and the stems it adds to the safety
-        floor.
+        game's ``lang/<language>.yaml``, the stems it adds to the safety
+        floor and the words of its ``rules.yaml``.
     """
     language = package.game.language
     override = package.lang.get(language)
     if override is None:
-        return load_lang(language)
-    return load_lang(language, override.override, floor_stems=override.safety_floor_stems)
+        return with_rule_words(load_lang(language), package.rules)
+    return with_rule_words(
+        load_lang(language, override.override, floor_stems=override.safety_floor_stems),
+        package.rules)
 
 
 def package_direction(package: CompiledPackage) -> GameDirection:

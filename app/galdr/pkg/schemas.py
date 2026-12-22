@@ -1209,7 +1209,8 @@ class ItemCharges(StrictModel):
 LegalWhen = Annotated[dict[Id, Expr], Field(description=(
     "What must hold for a choice to be possible, by the reason said when it does not: a key of "
     "the language package's `reason_words`, such as `out_of_range`. A choice that is not possible "
-    "is left out of the menu, and a player who asks for it is told why."
+    "is left out of the menu, and a player who asks for it is told why. Where more than one fails, "
+    "a game's own actions give the one first in the alphabet."
 ))]
 
 
@@ -2702,11 +2703,9 @@ class ModeState(StrictModel):
         return [state for state in listed if state is not None]
 
 
-class ModeFile(StrictModel):
-    """`modes/<mode>.yaml`: a mode a game's encounters are played in, such as combat."""
+class ModeSpec(StrictModel):
+    """How encounters are played: whose turn it is, and what a turn goes through."""
 
-    schema_: Literal["galdr/mode@1"] = Field(alias="schema", description="Always `galdr/mode@1`.")
-    mode: Id = Field(description="The mode's id; the file is `<mode>.yaml`.")
     turn_order: TurnOrder = Field(description="In what order the combatants act.")
     states: dict[Id, ModeState] = Field(
         min_length=1, description="The states by name; the mode begins in `start`.",
@@ -2734,6 +2733,89 @@ class ModeFile(StrictModel):
             return longest[name]
 
         return max(map(steps, self.states))
+
+
+class ModeFile(ModeSpec):
+    """`modes/<mode>.yaml`: a mode a game's encounters are played in, such as combat."""
+
+    schema_: Literal["galdr/mode@1"] = Field(alias="schema", description="Always `galdr/mode@1`.")
+    mode: Id = Field(description="The mode's id; the file is `<mode>.yaml`.")
+
+
+class GameCondition(Condition):
+    """A condition of the game's own, or one it puts in place of the ruleset's."""
+
+    word: Text | None = Field(default=None, description=(
+        "What someone who has it is said to be. Needed for a condition the ruleset does not have."
+    ))
+
+
+class GameRuleAction(RuleAction):
+    """An action of the game's own, or one it puts in place of the ruleset's.
+
+    The words are needed for an action the ruleset does not have; one that
+    replaces the ruleset's keeps the language package's words without them.
+    """
+
+    label: Text | None = Field(default=None, description=(
+        "The menu's words. May name a slot, as in `Attack {{ slot.target }}`."
+    ))
+    examples: list[Text] = Field(default_factory=list, description=(
+        "Lines that mean the action; they may name a slot."
+    ))
+    narration: Text | None = Field(default=None, description=(
+        "What the action means, told to the narrator; it may name a slot."
+    ))
+
+    @model_validator(mode="after")
+    def _worded(self) -> GameRuleAction:
+        given = [self.label is not None, bool(self.examples), self.narration is not None]
+        if any(given) and not all(given):
+            raise ValueError("an action's words are its label, its examples and its narration: "
+                             "give all three or none")
+        return self
+
+
+class GameRulesFile(StrictModel):
+    """`rules.yaml` in a game: what the game changes in how its encounters are played.
+
+    Each part holds named entries, written as in the ruleset's own files. An
+    entry with a name the ruleset has replaces the ruleset's whole entry, and
+    any other is added. What the game does not name stays as the ruleset has it.
+    """
+
+    schema_: Literal["galdr/game_rules@1"] = Field(
+        alias="schema", description="Always `galdr/game_rules@1`.",
+    )
+    actor: ActorSpec = Field(default_factory=ActorSpec, description=(
+        "What a turn holds (`budget`), the armour class of someone without any (`unarmoured`) and "
+        "derived values, such as when someone is `out`."
+    ))
+    damage_types: list[Id] = Field(
+        default_factory=list, description="Kinds of damage beside the ruleset's.",
+    )
+    weapon_categories: list[Id] = Field(
+        default_factory=list, description="Kinds of weapon beside the ruleset's.",
+    )
+    range_bands: dict[Id, Annotated[int, Field(ge=0)]] = Field(default_factory=dict, description=(
+        "How far a weapon can reach, by name, in steps between zones: 0 is the same zone."
+    ))
+    weapon_range: WeaponRange | None = Field(default=None, description=(
+        "The band of a weapon whose item names none, in place of the ruleset's."
+    ))
+    conditions: dict[Id, GameCondition] = Field(
+        default_factory=dict, description="States someone can be in, by id.",
+    )
+    menus: dict[Id, Annotated[list[Id], Field(min_length=1)]] = Field(
+        default_factory=dict, description="The actions each menu offers, in order.",
+    )
+    actions: dict[Id, GameRuleAction] = Field(
+        default_factory=dict, description="What an actor can do on its turn, by id.",
+    )
+    rules: dict[Id, RuleSpec] = Field(default_factory=dict, description="Named rules.")
+    modes: dict[Id, ModeSpec] = Field(default_factory=dict, description=(
+        "The modes encounters are played in, by id, such as `combat`."
+    ))
 
 
 # ---------------------------------------------------------------------------
@@ -2971,6 +3053,7 @@ FILE_SCHEMAS: dict[str, type[StrictModel]] = {
     "statblocks": StatBlocksFile,
     "items": ItemsFile,
     "tactics": TacticsFile,
+    "game-rules": GameRulesFile,
     "proofs": ProofsFile,
     "lines": LinesFile,
     "intents": IntentsFile,
@@ -2999,6 +3082,7 @@ FILE_TITLES: dict[str, str] = {
     "statblocks": "`content/statblocks.yaml`",
     "items": "`content/items.yaml`",
     "tactics": "`content/tactics.yaml`, and `tactics.yaml` in a ruleset",
+    "game-rules": "`rules.yaml` in a game",
     "proofs": "`proofs.yaml`",
     "lines": "`tests/lines.yaml`",
     "intents": "`tests/intents.yaml`",
@@ -3106,7 +3190,7 @@ def _model_section(name: str, node: dict[str, Any]) -> list[str]:
     if properties:
         required = set(node.get("required", []))
         lines += ["| Field | Type | Default | Description |", "| --- | --- | --- | --- |"]
-        for field_name, field_node in properties.items():
+        for field_name, field_node in sorted(properties.items(), key=lambda one: one[0] != "schema"):
             lines.append(
                 f"| `{field_name}` | {_type_of(field_node)} | "
                 f"{_default_of(model, field_name, field_name in required)} | "

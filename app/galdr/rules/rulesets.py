@@ -25,12 +25,20 @@ line), and a test keeps the documents current.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from galdr.pkg.loader import PackageError, PackageIssue, SourceDoc, load_yaml_file, validate_doc
+from galdr.pkg.loader import (
+    DataPath,
+    PackageError,
+    PackageIssue,
+    SourceDoc,
+    load_yaml_file,
+    validate_doc,
+)
 from galdr.pkg.schemas import (
     AbilitiesFile,
     ActionsFile,
@@ -38,7 +46,9 @@ from galdr.pkg.schemas import (
     ChecksFile,
     Condition,
     ConditionsFile,
+    GameRulesFile,
     ModeFile,
+    ModeSpec,
     RuleAction,
     RulesetFile,
     RulesetTestsFile,
@@ -51,44 +61,74 @@ from galdr.pkg.schemas import (
     Tier,
 )
 
-__all__ = ["CLASSIC", "RULESET_ROOT", "RuleFiles", "Ruleset", "fill_ruleset_text",
-           "load_ruleset", "ruleset_markdown"]
+if TYPE_CHECKING:
+    from galdr.pkg.compiler import CompiledPackage
+
+__all__ = ["CLASSIC", "GAME_RULES", "RULESET_ROOT", "Entry", "RuleFiles", "Ruleset",
+           "fill_ruleset_text", "game_ruleset", "load_ruleset", "ruleset_markdown"]
 
 RULESET_ROOT = Path(__file__).resolve().parents[3] / "packages" / "rulesets"
 
 # The ruleset every format 1 scenario plays under.
 CLASSIC = "galdr-classic@1.0.0"
 
+# The file in which a game changes how its encounters are played.
+GAME_RULES = "rules.yaml"
+
+
+@dataclass(frozen=True)
+class Entry[T]:
+    """A named part of a ruleset, with where it is written."""
+
+    doc: SourceDoc
+    path: DataPath
+    value: T
+
 
 @dataclass(frozen=True)
 class RuleFiles:
-    """The files that say how a ruleset's modes are played, with their sources.
+    """What says how a ruleset's modes are played, by name, with its sources.
 
     Attributes:
-        info: ``ruleset.yaml``, which holds the derived values.
-        conditions: ``conditions.yaml`` and its source, or None.
-        actions: ``actions.yaml`` and its source, or None.
-        rules: Each file under ``rules/`` and its source.
-        modes: Each file under ``modes/`` and its source.
-        tactics: ``tactics.yaml`` and its source, or None.
+        info: ``ruleset.yaml``, which holds what the ruleset adds to an actor.
+        conditions: The conditions.
+        menus: The actions each menu offers.
+        actions: The actions.
+        rules: The named rules.
+        modes: The modes.
+        tactics: The tactics tables, without those the game has its own of.
+        own: The game's ``rules.yaml``; None for the ruleset by itself.
+        tables: The names of the game's own tactics tables.
     """
 
     info: SourceDoc
-    conditions: tuple[SourceDoc, ConditionsFile] | None
-    actions: tuple[SourceDoc, ActionsFile] | None
-    rules: list[tuple[SourceDoc, RulesFile]]
-    modes: list[tuple[SourceDoc, ModeFile]]
-    tactics: tuple[SourceDoc, TacticsFile] | None
+    conditions: Mapping[str, Entry[Condition]]
+    menus: Mapping[str, Entry[list[str]]]
+    actions: Mapping[str, Entry[RuleAction]]
+    rules: Mapping[str, Entry[RuleSpec]]
+    modes: Mapping[str, Entry[ModeSpec]]
+    tactics: Mapping[str, Entry[TacticTable]]
+    own: SourceDoc | None = None
+    tables: frozenset[str] = frozenset()
+
+
+def _values[T](entries: Mapping[str, Entry[T]]) -> dict[str, T]:
+    return {name: entry.value for name, entry in entries.items()}
+
+
+def _entries[T](doc: SourceDoc, part: str, values: Mapping[str, T]) -> dict[str, Entry[T]]:
+    return {name: Entry(doc, (part, name), value) for name, value in values.items()}
 
 
 class Ruleset:
-    """A loaded ruleset package.
+    """A loaded ruleset package, with what a game changes in it.
 
     Attributes:
         info: ``ruleset.yaml``.
         abilities_file: ``abilities.yaml``.
         checks: ``checks.yaml``.
         folder: The package folder.
+        files: How its modes are played, with where each part is written.
         conditions: The conditions its rules give and take away, by id.
         actions: What an actor can do in a mode, by id.
         menus: The actions each menu offers.
@@ -103,17 +143,52 @@ class Ruleset:
         self.abilities_file = abilities
         self.checks = checks
         self.folder = folder
-        self.conditions: Mapping[str, Condition] = (
-            files.conditions[1].conditions if files.conditions is not None else {})
-        listed = files.actions[1] if files.actions is not None else None
-        self.actions: Mapping[str, RuleAction] = listed.actions if listed is not None else {}
-        self.menus: Mapping[str, list[str]] = listed.menus if listed is not None else {}
-        self.rules: Mapping[str, RuleSpec] = {
-            name: rule for _, file in files.rules for name, rule in file.rules.items()
-        }
-        self.modes: Mapping[str, ModeFile] = {file.mode: file for _, file in files.modes}
-        self.tactics: Mapping[str, TacticTable] = (
-            files.tactics[1].tables if files.tactics is not None else {})
+        self.files = files
+        self.conditions: Mapping[str, Condition] = _values(files.conditions)
+        self.actions: Mapping[str, RuleAction] = _values(files.actions)
+        self.menus: Mapping[str, list[str]] = _values(files.menus)
+        self.rules: Mapping[str, RuleSpec] = _values(files.rules)
+        self.modes: Mapping[str, ModeSpec] = _values(files.modes)
+        self.tactics: Mapping[str, TacticTable] = _values(files.tactics)
+
+    def changed_by(self, rules: GameRulesFile, doc: SourceDoc | None = None,
+                   tables: Collection[str] = ()) -> Ruleset:
+        """The ruleset as a game plays it: each entry the game names in place of the ruleset's.
+
+        Args:
+            rules: The game's ``rules.yaml``.
+            doc: The file as loaded, for the line of each fault.
+            tables: The names of the game's own tactics tables.
+
+        Returns:
+            The ruleset. ``galdr.rules.modes.rule_issues`` says whether it can
+            be played.
+        """
+        doc = doc if doc is not None else SourceDoc(file=GAME_RULES, data=None)
+        base, actor, files = self.info, self.info.actor, self.files
+        info = base.model_copy(update={
+            "damage_types": list(dict.fromkeys([*base.damage_types, *rules.damage_types])),
+            "weapon_categories": list(dict.fromkeys(
+                [*base.weapon_categories, *rules.weapon_categories])),
+            "range_bands": {**base.range_bands, **rules.range_bands},
+            "weapon_range": rules.weapon_range or base.weapon_range,
+            "actor": actor.model_copy(update={
+                "budget": {**actor.budget, **rules.actor.budget},
+                "unarmoured": rules.actor.unarmoured or actor.unarmoured,
+                "derived": {**actor.derived, **rules.actor.derived},
+            }),
+        })
+        return Ruleset(info, self.abilities_file, self.checks, self.folder, replace(
+            files,
+            conditions={**files.conditions, **_entries(doc, "conditions", rules.conditions)},
+            menus={**files.menus, **_entries(doc, "menus", rules.menus)},
+            actions={**files.actions, **_entries(doc, "actions", rules.actions)},
+            rules={**files.rules, **_entries(doc, "rules", rules.rules)},
+            modes={**files.modes, **_entries(doc, "modes", rules.modes)},
+            tactics={name: entry for name, entry in files.tactics.items() if name not in tables},
+            own=doc,
+            tables=frozenset(tables),
+        ))
 
     @property
     def ref(self) -> str:
@@ -236,23 +311,46 @@ class Ruleset:
         raise AssertionError("the last band starts at 0")
 
 
-def _rule_files(info: SourceDoc, folder: Path, label: str) -> RuleFiles:
+def _rule_files(info: SourceDoc, folder: Path, label: str) -> tuple[RuleFiles, list[PackageIssue]]:
     """Load the files that say how the ruleset's modes are played; each may be missing."""
+    issues: list[PackageIssue] = []
 
     def load[T: StrictModel](path: Path, model: type[T]) -> tuple[SourceDoc, T]:
         doc = load_yaml_file(path, f"{label}/{path.relative_to(folder).as_posix()}")
         return doc, validate_doc(doc, model)
 
-    actions, conditions = folder / "actions.yaml", folder / "conditions.yaml"
-    tactics = folder / "tactics.yaml"
-    return RuleFiles(
-        info=info,
-        conditions=load(conditions, ConditionsFile) if conditions.is_file() else None,
-        actions=load(actions, ActionsFile) if actions.is_file() else None,
-        rules=[load(path, RulesFile) for path in sorted((folder / "rules").glob("*.yaml"))],
-        modes=[load(path, ModeFile) for path in sorted((folder / "modes").glob("*.yaml"))],
-        tactics=load(tactics, TacticsFile) if tactics.is_file() else None,
-    )
+    conditions: dict[str, Entry[Condition]] = {}
+    if (path := folder / "conditions.yaml").is_file():
+        doc, states = load(path, ConditionsFile)
+        conditions = _entries(doc, "conditions", states.conditions)
+    menus: dict[str, Entry[list[str]]] = {}
+    actions: dict[str, Entry[RuleAction]] = {}
+    if (path := folder / "actions.yaml").is_file():
+        doc, listed = load(path, ActionsFile)
+        menus = _entries(doc, "menus", listed.menus)
+        actions = _entries(doc, "actions", listed.actions)
+    rules: dict[str, Entry[RuleSpec]] = {}
+    for path in sorted((folder / "rules").glob("*.yaml")):
+        doc, file = load(path, RulesFile)
+        for name, entry in _entries(doc, "rules", file.rules).items():
+            if name in rules:
+                issues.append(PackageIssue(
+                    code="err.duplicate_id", file=doc.file, line=doc.line_of(entry.path),
+                    message=f"the rule '{name}' is also in {rules[name].doc.file}."))
+            rules.setdefault(name, entry)
+    modes: dict[str, Entry[ModeSpec]] = {}
+    for path in sorted((folder / "modes").glob("*.yaml")):
+        doc, mode = load(path, ModeFile)
+        if mode.mode != path.stem:
+            issues.append(PackageIssue(
+                code="err.invalid_ref", file=doc.file, line=doc.line_of(("mode",)),
+                message=f"the mode '{mode.mode}' must be the file name '{path.stem}'."))
+        modes[mode.mode] = Entry(doc, (), mode)
+    tactics: dict[str, Entry[TacticTable]] = {}
+    if (path := folder / "tactics.yaml").is_file():
+        doc, tables = load(path, TacticsFile)
+        tactics = {name: Entry(doc, (name,), table) for name, table in tables.tables.items()}
+    return RuleFiles(info, conditions, menus, actions, rules, modes, tactics), issues
 
 
 def _issue(file: str, message: str) -> PackageIssue:
@@ -303,12 +401,21 @@ def load_ruleset(ref: str) -> Ruleset:
             raise PackageError([_issue(f"{label}/checks.yaml",
                                        f"naturals: the option {naturals.option} has no value "
                                        f"{naturals.when}")])
-    files = _rule_files(info_doc, folder, label)
+    files, issues = _rule_files(info_doc, folder, label)
     ruleset = Ruleset(info, abilities, checks, folder, files)
-    issues = rule_issues(ruleset, files)
+    issues += rule_issues(ruleset)
     if issues:
         raise PackageError(issues)
     return ruleset
+
+
+def game_ruleset(package: CompiledPackage) -> Ruleset:
+    """The ruleset a compiled game is played by, with what its ``rules.yaml`` changes."""
+    from galdr.pkg.expressions import as_compiled
+
+    ruleset, own = load_ruleset(package.game.ruleset.use), package.rules
+    return ruleset if own is None else ruleset.changed_by(own.model_copy(update={
+        "actions": {name: as_compiled(action) for name, action in own.actions.items()}}))
 
 
 def ruleset_cases(ruleset: Ruleset) -> RulesetTestsFile:

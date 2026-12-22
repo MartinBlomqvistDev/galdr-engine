@@ -67,10 +67,14 @@ A stat block's ``tactics`` is a table of ``content/tactics.yaml`` or of the
 ruleset, and what a table's rows do is on the ruleset's menu for those no
 player plays, with weapons that someone who acts by it carries.
 
-The other files under ``content/`` and ``rules.yaml`` come with later steps
-and stop the load until then. ``expression_sites`` lists every checked
-expression of a package with where it stands; the compiled package does not
-hold the typed trees yet.
+``rules.yaml`` changes how the game's encounters are played. The ruleset with
+those changes is checked as a ruleset is when it loads, and everything else in
+the package against it. A name the file adds that nothing in the package uses
+stops the load: it is most often a misspelt name of what was to be replaced.
+
+The other files under ``content/`` come with later steps and stop the load
+until then. ``expression_sites`` lists every checked expression of a package
+with where it stands; the compiled package does not hold the typed trees yet.
 
 ``write_compiled`` writes ``build/compiled.json`` atomically. Its
 ``content_hash`` is the SHA-256 of the compiled content in canonical JSON
@@ -85,7 +89,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -100,6 +104,8 @@ from galdr.pkg.expressions import (
     declarations,
     flag_decl,
     is_literal_value,
+    mode_declarations,
+    with_combatants,
 )
 from galdr.pkg.lang import (
     load_lang,
@@ -110,6 +116,7 @@ from galdr.pkg.lang import (
     slot_issues,
     template_words,
     validate_lang_pack,
+    with_rule_words,
 )
 from galdr.pkg.loader import (
     DataPath,
@@ -130,6 +137,8 @@ from galdr.pkg.schemas import (
     EncounterAction,
     EncounterFile,
     GameFile,
+    GameRuleAction,
+    GameRulesFile,
     IntentsFile,
     Item,
     ItemAction,
@@ -153,7 +162,7 @@ from galdr.pkg.schemas import (
     VoicesFile,
     nested,
 )
-from galdr.rules.rulesets import Ruleset, load_ruleset
+from galdr.rules.rulesets import GAME_RULES, Ruleset, load_ruleset
 from galdr.rules.spatial import reached
 
 __all__ = [
@@ -182,6 +191,7 @@ _ROOT_FILES: dict[str, type[StrictModel]] = {
     "content/statblocks.yaml": StatBlocksFile,
     "content/items.yaml": ItemsFile,
     "content/tactics.yaml": TacticsFile,
+    GAME_RULES: GameRulesFile,
 }
 # The package's own checks, by path, each with where ``CheckFiles`` holds it.
 _CHECK_FILES: dict[str, tuple[str, type[StrictModel]]] = {
@@ -193,7 +203,7 @@ _PLAYTHROUGHS = "tests/playthroughs/"
 _REQUIRED = ("game.yaml", "cast.yaml", "voices.yaml")
 # Package parts that later steps read. Until then they stop the load, so that
 # nobody believes a file is in play when the engine does not read it.
-_LATER = ("content/", "rules.yaml")
+_LATER = ("content/",)
 
 
 class CompiledPackage(StrictModel):
@@ -222,6 +232,10 @@ class CompiledPackage(StrictModel):
     tactics: dict[str, TacticTable] | None = Field(
         default=None, description="The tactics tables by id; None for a game without any.",
     )
+    rules: GameRulesFile | None = Field(default=None, description=(
+        "What the game changes in how its encounters are played; None for one that plays them as "
+        "the ruleset has them."
+    ))
     lang: dict[Locale, LangOverrideFile] = Field(default_factory=dict)
 
 
@@ -254,6 +268,19 @@ def content_hash(content: dict[str, Any]) -> str:
 
 def _dump(model: StrictModel) -> dict[str, Any]:
     return model.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+def _words(value: Any) -> Iterator[str]:
+    """Every name in some JSON data: the words of its keys and its texts."""
+    if isinstance(value, dict):
+        for key, held in value.items():
+            yield from _words(key)
+            yield from _words(held)
+    elif isinstance(value, list):
+        for held in value:
+            yield from _words(held)
+    elif isinstance(value, str):
+        yield from re.findall(r"\w+", value)
 
 
 def _yaml(value: Any) -> str:
@@ -334,6 +361,7 @@ class _Loaded:
         self.statblocks: StatBlocksFile | None = None
         self.items: ItemsFile | None = None
         self.tactics: TacticsFile | None = None
+        self.rules: GameRulesFile | None = None
         self.scenes: dict[str, tuple[str, SceneFile]] = {}
         self.encounters: dict[str, tuple[str, EncounterFile]] = {}
         self.lang: dict[str, tuple[str, LangOverrideFile]] = {}
@@ -475,6 +503,11 @@ class _Resolver:
                 else:
                     self.issues.append(issue)
             return
+        own = self.loaded.rules
+        if own is not None:
+            self.ruleset = self.ruleset.changed_by(
+                own, self.loaded.docs[GAME_RULES],
+                self.loaded.tactics.tables if self.loaded.tactics is not None else ())
         declared = self.ruleset.info.options
         for name, value in use.options.items():
             option = declared.get(name)
@@ -494,11 +527,18 @@ class _Resolver:
         if self.ruleset is None:
             return
         try:
-            lang = load_lang(self.game.language, override.override if override else None)
+            lang = with_rule_words(
+                load_lang(self.game.language, override.override if override else None),
+                self.loaded.rules)
         except PackageError:
             return  # the issues on the language and its override say why
-        for message in ruleset_word_issues(lang, self.ruleset):
+        plain = load_ruleset(self.game.ruleset.use)
+        for message in ruleset_word_issues(lang, plain):
             self.issues.append(_issue(doc, ("language",), "err.missing_lang_key", f"{message}."))
+        if self.loaded.rules is not None and not self.issues:
+            self.issues += [_issue(self.loaded.docs[GAME_RULES], (), "err.missing_lang_key",
+                                   f"{message}.")
+                            for message in ruleset_word_issues(lang, self.ruleset)]
         own: list[tuple[str, DataPath, ItemAction | EncounterAction]] = [
             ("content/items.yaml", (item_id, "actions", index), action)
             for item_id, item in (self.loaded.items.items if self.loaded.items else {}).items()
@@ -511,6 +551,63 @@ class _Resolver:
                 self.issues += [_issue(self.loaded.docs[rel], (*here, "legal_when", reason),
                                        "err.missing_lang_key", f"{message}.")
                                 for message in reason_issues(lang, [reason])]
+
+    def own_rules(self, items: Mapping[str, Item]) -> None:
+        """Check what ``rules.yaml`` changes, with all that it leaves as the ruleset has it."""
+        from galdr.rules.modes import rule_issues
+
+        own, loaded = self.loaded.rules, self.loaded
+        if own is None or self.ruleset is None or loaded.cast is None:
+            return
+        doc, base = loaded.docs[GAME_RULES], load_ruleset(self.game.ruleset.use)
+        for name, action in own.actions.items():
+            if name not in base.actions and action.label is None:
+                self.issues.append(_issue(doc, ("actions", name), "err.missing_field", (
+                    f"the ruleset has no action {name}, so it needs a label, examples and a "
+                    "narration of its own.")))
+            self.slot_words(doc, ("actions", name), action)
+        for name, condition in own.conditions.items():
+            if name not in base.conditions and condition.word is None:
+                self.issues.append(_issue(doc, ("conditions", name), "err.missing_field", (
+                    f"the ruleset has no condition {name}, so it needs a word of its own.")))
+        decls = declarations(self.state, loaded.party, loaded.cast, list(loaded.scenes),
+                             loaded.reads, self.ruleset)
+        self.issues += rule_issues(self.ruleset, with_combatants(
+            mode_declarations(decls, self.ruleset, items),
+            [encounter for _, encounter in loaded.encounters.values()]))
+
+    def unused(self, content: Mapping[str, Any]) -> None:
+        """Stop a name that ``rules.yaml`` adds and nothing in the package uses."""
+        own = self.loaded.rules
+        if own is None:
+            return
+        base = load_ruleset(self.game.ruleset.use)
+        parts: dict[DataPath, tuple[str, Collection[str], Collection[str]]] = {
+            ("actor", "budget"): ("part of a turn", own.actor.budget, base.info.actor.budget),
+            ("actor", "derived"): ("derived value", own.actor.derived, base.info.actor.derived),
+            ("range_bands",): ("range band", own.range_bands, base.info.range_bands),
+            ("conditions",): ("condition", own.conditions, base.conditions),
+            ("menus",): ("menu", own.menus, base.menus),
+            ("actions",): ("action", own.actions, base.actions),
+            ("rules",): ("rule", own.rules, base.rules),
+            ("modes",): ("mode", own.modes, base.modes),
+        }
+        changes = content["rules"]
+        used = {*_words({key: part for key, part in content.items() if key != "rules"}),
+                *_words(changes.get("weapon_range"))}
+        for path in parts:
+            entries = changes
+            for key in path:
+                entries = entries[key]
+            # What an entry holds, without its own name.
+            used.update(_words(list(entries.values())))
+        for path, (what, added, there) in parts.items():
+            for name in added:
+                if name not in there and name not in used:
+                    self.issues.append(_issue(
+                        self.loaded.docs[GAME_RULES], (*path, name), "err.unknown_ref",
+                        f"the ruleset has no {what} '{name}' to replace, and nothing in the game "
+                        "uses one.", suggestion=suggest(name, set(there))))
 
     def spoken_names(self, doc: SourceDoc, present: list[str], cast: CastFile) -> None:
         """Stop two present cast members whose spoken names begin with the same word (decision 32)."""
@@ -834,13 +931,13 @@ class _Resolver:
                     self._unknown(doc, path, "the exit", effect.exit, set(encounter.exits))
 
     def slot_words(self, doc: SourceDoc, here: DataPath,
-                   action: ItemAction | EncounterAction) -> None:
+                   action: ItemAction | EncounterAction | GameRuleAction) -> None:
         """The slots an action's own words name are slots it has."""
         for key, texts in (("label", [action.label]), ("examples", action.examples),
                            ("narration", [action.narration])):
             for text in texts:
                 self.issues += [_issue(doc, (*here, key), "err.template", f"{message}.")
-                                for message in slot_issues(text, action.slots)]
+                                for message in slot_issues(text or "", action.slots)]
 
     def tables(self) -> dict[str, TacticTable]:
         """The tactics tables someone in the game can act by: the ruleset's, then its own."""
@@ -1127,6 +1224,7 @@ class _Resolver:
                     ))
 
         items, blocks = self.items(), self.stat_blocks()
+        self.own_rules(items)
         encounters = {
             ident: self.encounter(rel, encounter, blocks)
             for ident, (rel, encounter) in sorted(loaded.encounters.items())
@@ -1232,6 +1330,9 @@ class _Resolver:
             content["items"] = {ident: _dump(item) for ident, item in items.items()}
         if tactics:
             content["tactics"] = {ident: _dump(table) for ident, (table, _) in tactics.items()}
+        if loaded.rules is not None:
+            content["rules"] = _dump(loaded.rules)
+            self.unused(content)
         return content
 
 

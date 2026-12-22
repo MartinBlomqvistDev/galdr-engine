@@ -24,7 +24,7 @@ from galdr.pkg.compiler import CompiledPackage
 from galdr.pkg.lang import normalize_phrase, template_slots
 from galdr.pkg.schemas import Action, Effect
 from galdr.rules.effects import outcome_effects
-from galdr.rules.rulesets import Ruleset, load_ruleset
+from galdr.rules.rulesets import Ruleset, game_ruleset
 
 
 def lint(package: CompiledPackage) -> list[str]:
@@ -38,7 +38,7 @@ def lint(package: CompiledPackage) -> list[str]:
         nothing is hit.
     """
     warnings: list[str] = []
-    ruleset = load_ruleset(package.game.ruleset.use)
+    ruleset = game_ruleset(package)
     for ref, scene in package.scenes.items():
         for action in scene.actions:
             # An action with match: any takes any line and is never matched.

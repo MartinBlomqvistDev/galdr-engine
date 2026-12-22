@@ -60,7 +60,7 @@ actions:
       - call: {rule: move, with: {mover: current, to: to, withdrawing: false}}
   # The Disengage action and the turn's movement in one, out of melee.
   withdraw:
-    available_when: "any(e in combatants: e.side != current.side and not e.out and engaged_with(current, e))"
+    available_when: "ruleset.opportunity_attacks and any(e in combatants: e.side != current.side and not e.out and engaged_with(current, e))"
     slots:
       to: {from: zones}
     legal_when:
@@ -78,3 +78,4 @@ actions:
   pass_turn:
     do:
       - spend: {target: current, resource: action, amount: current.budget.action}
+      - spend: {target: current, resource: move, amount: current.budget.move}

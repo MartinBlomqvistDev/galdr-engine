@@ -18,17 +18,20 @@ A mode is a small state machine that an encounter is played in
   (``galdr.pkg.expressions.RuleWalker``).
 
 A game's encounter must have an exit of every name its mode's routes leave by,
-and ``timeout`` (``ModeFile.exits``); the package compiler checks that.
+and ``timeout`` (``ModeSpec.exits``); the package compiler checks that.
+
+A game that changes its ruleset in a ``rules.yaml`` is checked in the same way,
+the whole ruleset as it plays it: what it puts in place of an entry must fit
+the entries it leaves as they are.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from galdr.expr.lexer import ExprError
-from galdr.expr.typecheck import INT, Decl, Sink, check_derived, id_of
+from galdr.expr.typecheck import INT, Decl, Declarations, Sink, check_derived, id_of
 from galdr.pkg.expressions import (
     AIMED,
     MODE,
@@ -42,62 +45,82 @@ from galdr.pkg.expressions import (
     rule_declarations,
 )
 from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc
-from galdr.pkg.schemas import Condition, ConditionModifier, ModeFile, RuleAction, nested
+from galdr.pkg.schemas import Condition, ConditionModifier, ModeSpec, RuleAction, nested
 
 if TYPE_CHECKING:
-    from galdr.rules.rulesets import RuleFiles, Ruleset
+    from galdr.rules.rulesets import Ruleset
 
 __all__ = ["START", "rule_issues"]
 
 START = "start"
 
 
-def rule_issues(ruleset: Ruleset, files: RuleFiles) -> list[PackageIssue]:
+def rule_issues(ruleset: Ruleset, decls: Declarations | None = None) -> list[PackageIssue]:
     """Every fault in how a ruleset's modes are played.
 
     Args:
-        ruleset: The ruleset.
-        files: Its files with their sources, for the line of each fault.
+        ruleset: The ruleset, by itself or as a game changes it.
+        decls: What a rule of the game reads; what the ruleset's own read when
+            None.
 
     Returns:
-        One issue per fault; none for a ruleset without modes.
+        One issue per fault; none for a ruleset without modes. One in the
+        ruleset's own files says that the game's ``rules.yaml`` brought it.
     """
-    return _Check(ruleset, files).run()
+    issues = _Check(ruleset, decls or rule_declarations(ruleset)).run()
+    own = ruleset.files.own
+    return issues if own is None else [
+        issue if issue.file == own.file else issue.model_copy(update={
+            "message": f"with what {own.file} changes, {issue.message}"})
+        for issue in issues]
 
 
 class _Check:
     """Collects the faults of one ruleset."""
 
-    def __init__(self, ruleset: Ruleset, files: RuleFiles) -> None:
+    def __init__(self, ruleset: Ruleset, decls: Declarations) -> None:
         self.ruleset = ruleset
-        self.files = files
-        self.walker = RuleWalker(rule_declarations(ruleset), ruleset=ruleset)
+        self.files = ruleset.files
+        self.walker = RuleWalker(decls, ruleset=ruleset)
 
     def run(self) -> list[PackageIssue]:
         try:
             check_derived(self.walker.decls)
         except ExprError as exc:
-            self.issue(self.files.info, ("actor", "derived"), "err.expression", exc.message)
+            self.issue(*self.stated("actor", "derived"), "err.expression", exc.message)
         actor, fields = self.ruleset.info.actor, actor_fields(self.ruleset)
         for name in sorted(set(actor.derived) & set(fields)):
-            self.issue(self.files.info, ("actor", "derived", name), "err.duplicate_id",
+            self.issue(*self.stated("actor", "derived", name), "err.duplicate_id",
                        f"every actor already has {name}; give the derived value a name of its own.")
         if actor.unarmoured is not None:
-            self.known(self.files.info, ("actor", "unarmoured", "ability"), "the ability",
+            self.known(*self.stated("actor", "unarmoured", "ability"), "the ability",
                        actor.unarmoured.ability, self.ruleset.abilities)
         elif any(kind.versus == "ac" for kind in self.ruleset.checks.kinds.values()):
             self.issue(self.files.info, ("actor",), "err.missing_field", (
                 "a check is made against an armour class, so unarmoured must give that of someone "
                 "whose file has none."))
+        info = self.ruleset.info
+        for kind in ("melee", "ranged"):
+            band = getattr(info.weapon_range, kind, None)
+            if band is not None:
+                self.known(*self.stated("weapon_range", kind), "the range band", band,
+                           info.range_bands)
         self.conditions()
         self.rules()
         self.actions()
-        for doc, mode in self.files.modes:
-            self.mode(doc, mode)
-        if self.files.tactics is not None:
-            doc, file = self.files.tactics
-            self.walker.tactics(doc, file.tables)
+        for mode in self.files.modes.values():
+            self.mode(mode.doc, mode.path, mode.value)
+        for name, table in self.files.tactics.items():
+            self.walker.tactics(table.doc, {name: table.value})
         return self.walker.found()[1]
+
+    def stated(self, *path: str) -> tuple[SourceDoc, DataPath]:
+        """Where something of ``ruleset.yaml`` is said: in the game's file if that has it too."""
+        own = self.files.own
+        found = own.data if own is not None else None
+        for key in path:
+            found = found.get(key) if isinstance(found, dict) else None
+        return (self.files.info if own is None or found is None else own), path
 
     def issue(self, doc: SourceDoc, path: DataPath, code: str, message: str) -> None:
         self.walker.issue(doc, path, code, message)
@@ -110,24 +133,22 @@ class _Check:
     # -- conditions ---------------------------------------------------------
 
     def conditions(self) -> None:
-        if self.files.conditions is None:
-            return
-        doc, file = self.files.conditions
-        for name, condition in file.conditions.items():
-            here = ("conditions", name)
+        there = self.ruleset.conditions
+        for name, entry in self.files.conditions.items():
+            doc, here, condition = entry.doc, entry.path, entry.value
             for key in ("implies", "ends_with"):
                 for index, other in enumerate(getattr(condition, key)):
-                    self.known(doc, (*here, key, index), "the condition", other, file.conditions)
+                    self.known(doc, (*here, key, index), "the condition", other, there)
             if condition.levels is not None and condition.levels.at_max is not None:
                 self.known(doc, (*here, "levels", "at_max"), "the condition",
-                           condition.levels.at_max, file.conditions)
+                           condition.levels.at_max, there)
             circle = _circle(name, lambda one: [
-                other for other in file.conditions[one].implies if other in file.conditions])
+                other for other in there[one].implies if other in there])
             if circle:
                 self.issue(doc, here, "err.cycle",
                            f"the condition implies itself: {' -> '.join(circle)}.")
             else:
-                self.comes(doc, here, name, file.conditions)
+                self.comes(doc, here, name, there)
             for index, modifier in enumerate(condition.modifiers):
                 self.modifier(doc, (*here, "modifiers", index), modifier)
 
@@ -166,28 +187,20 @@ class _Check:
     # -- rules and actions --------------------------------------------------
 
     def rules(self) -> None:
-        first: dict[str, str] = {}
-        for doc, file in self.files.rules:
-            for name, rule in file.rules.items():
-                here = ("rules", name)
-                if name in first:
-                    self.issue(doc, here, "err.duplicate_id",
-                               f"the rule '{name}' is also in {first[name]}.")
-                first[name] = doc.file
-                params = tuple(
-                    Param(param, Decl(type=PARAM_TYPES[kind]))
-                    for param, kind in rule.params.items()
-                )
-                try:
-                    self.walker.scope(RULE, params)
-                except ExprError as exc:
-                    self.issue(doc, (*here, "params"), "err.expression", exc.message)
-                    continue
-                self.walker.effects(doc, rule.do, (*here, "do"), RULE, params)
-                circle = _circle(name, self.calls)
-                if circle:
-                    self.issue(doc, here, "err.cycle",
-                               f"the rule calls itself: {' -> '.join(circle)}.")
+        for name, entry in self.files.rules.items():
+            doc, here, rule = entry.doc, entry.path, entry.value
+            params = tuple(Param(param, Decl(type=PARAM_TYPES[kind]))
+                           for param, kind in rule.params.items())
+            try:
+                self.walker.scope(RULE, params)
+            except ExprError as exc:
+                self.issue(doc, (*here, "params"), "err.expression", exc.message)
+                continue
+            self.walker.effects(doc, rule.do, (*here, "do"), RULE, params)
+            circle = _circle(name, self.calls)
+            if circle:
+                self.issue(doc, here, "err.cycle",
+                           f"the rule calls itself: {' -> '.join(circle)}.")
 
     def calls(self, name: str) -> list[str]:
         """The rules a rule calls."""
@@ -197,14 +210,12 @@ class _Check:
         ]
 
     def actions(self) -> None:
-        if self.files.actions is None:
-            return
-        doc, file = self.files.actions
-        for menu, listed in file.menus.items():
-            for index, action in enumerate(listed):
-                self.known(doc, ("menus", menu, index), "the action", action, file.actions)
-        for name, action in file.actions.items():
-            here = ("actions", name)
+        for listed in self.files.menus.values():
+            for index, name in enumerate(listed.value):
+                self.known(listed.doc, (*listed.path, index), "the action", name,
+                           self.ruleset.actions)
+        for entry in self.files.actions.values():
+            doc, here, action = entry.doc, entry.path, entry.value
             self.walker.condition(doc, (*here, "available_when"), action.available_when, MODE)
             self.walker.cost(doc, (*here, "cost"), action.cost)
             slots = self.walker.slots(doc, (*here, "slots"), action.slots)
@@ -213,27 +224,24 @@ class _Check:
 
     # -- modes --------------------------------------------------------------
 
-    def mode(self, doc: SourceDoc, mode: ModeFile) -> None:
-        stem = PurePosixPath(doc.file).stem
-        if mode.mode != stem:
-            self.issue(doc, ("mode",), "err.invalid_ref",
-                       f"the mode '{mode.mode}' must be the file name '{stem}'.")
-        self.walker.expression(doc, ("turn_order", "key"), mode.turn_order.key, MODE, INT,
+    def mode(self, doc: SourceDoc, path: DataPath, mode: ModeSpec) -> None:
+        self.walker.expression(doc, (*path, "turn_order", "key"), mode.turn_order.key, MODE, INT,
                                Sink.BRANCH)
         for index, source in enumerate(mode.turn_order.tiebreak):
-            self.walker.expression(doc, ("turn_order", "tiebreak", index), source, MODE, INT,
-                                   Sink.BRANCH)
+            self.walker.expression(doc, (*path, "turn_order", "tiebreak", index), source, MODE,
+                                   INT, Sink.BRANCH)
         if START not in mode.states:
-            self.issue(doc, ("states",), "err.unknown_ref", f"a mode begins in the state '{START}'.")
+            self.issue(doc, (*path, "states"), "err.unknown_ref",
+                       f"a mode begins in the state '{START}'.")
             return
-        for name in mode.states:
-            self.state(doc, mode, name)
-        self.ways(doc, mode)
+        for state in mode.states:
+            self.state(doc, path, mode, state)
+        self.ways(doc, path, mode)
 
-    def state(self, doc: SourceDoc, mode: ModeFile, name: str) -> None:
+    def state(self, doc: SourceDoc, path: DataPath, mode: ModeSpec, name: str) -> None:
         """One state: what it runs, waits for and leads to."""
         state = mode.states[name]
-        here = ("states", name)
+        here = (*path, "states", name)
         # The order is made when start has run, so nobody's turn it is before that.
         self.walker.effects(doc, state.do, (*here, "do"), RULE if name == START else MODE)
         if state.await_ is not None:
@@ -243,7 +251,7 @@ class _Check:
         if state.choose is not None:
             self.menu(doc, (*here, "choose", "menu"), state.choose.menu, awaited=False)
             self.known(doc, (*here, "choose", "tactics"), "the tactics table",
-                       state.choose.tactics, self.ruleset.tactics)
+                       state.choose.tactics, {*self.ruleset.tactics, *self.files.tables})
             self.walker.condition(doc, (*here, "choose", "among"), state.choose.among, MODE,
                                   rolls=(AIMED,))
             self.walker.condition(doc, (*here, "choose", "while"), state.choose.while_, MODE)
@@ -270,7 +278,7 @@ class _Check:
                 "expands; a player whose turn it is needs one that is always there."
             ))
 
-    def ways(self, doc: SourceDoc, mode: ModeFile) -> None:
+    def ways(self, doc: SourceDoc, path: DataPath, mode: ModeSpec) -> None:
         """No way round runs for ever, and every state can end the turn or the encounter."""
         states = mode.states
 
@@ -287,7 +295,7 @@ class _Check:
             circle = _circle(name, straight) if name not in pauses else []
             if circle and not seen & set(circle):
                 seen |= set(circle)
-                self.issue(doc, ("states", name), "err.cycle", (
+                self.issue(doc, (*path, "states", name), "err.cycle", (
                     f"{' -> '.join(circle)} goes round without await or advance, and would "
                     "never end."
                 ))
@@ -295,7 +303,7 @@ class _Check:
         passes = {n for n, s in states.items() if s.advance is not None}
         for name in states:
             if _circle(name, onward) and not passes & _reached(name, onward):
-                self.issue(doc, ("states", name), "err.dead_end",
+                self.issue(doc, (*path, "states", name), "err.dead_end",
                            f"the state '{name}' goes round without reaching advance, so no "
                            "round passes and the encounter would never time out.")
 

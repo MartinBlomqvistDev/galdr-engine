@@ -68,8 +68,8 @@ from galdr.pkg.expressions import (
     PARAM_TYPES,
     SURPRISED,
     Local,
+    as_compiled,
     declarations,
-    in_reading_order,
     local_scope,
     mode_declarations,
     with_combatants,
@@ -88,7 +88,7 @@ from galdr.rules.actors import Creatures, target_actor
 from galdr.rules.checks import CheckError, CheckResult, Roller, resolve_check
 from galdr.rules.conditions import RollSum, has, roll_sum
 from galdr.rules.rng import DiceMode, Rng, session_rng
-from galdr.rules.rulesets import Ruleset, load_ruleset
+from galdr.rules.rulesets import Ruleset, game_ruleset
 from galdr.rules.spatial import distance, engaged_with
 from galdr.rules.store import UNSET, WEIGHT_PREFIX, StateStore
 
@@ -259,20 +259,17 @@ class RuleBook:
                  ruleset: Ruleset | None = None) -> None:
         self.compiled = compiled
         self.lang = lang
-        self.ruleset = ruleset or load_ruleset(compiled.game.ruleset.use)
+        self.ruleset = ruleset or game_ruleset(compiled)
         self.store = StateStore(compiled.state, compiled.party, self.ruleset.abilities)
         self.options = dict(compiled.game.ruleset.options)
         self.decls = with_zones(declarations(
             compiled.state, compiled.party, compiled.cast, list(compiled.scenes), {}, self.ruleset,
         ), [zone for one in (compiled.encounters or {}).values() for zone in one.zones or ()])
         self.items: Mapping[str, Item] = {
-            ident: item.model_copy(update={"actions": [
-                one.model_copy(update={"slots": in_reading_order(one.slots)})
-                for one in item.actions]})
+            ident: item.model_copy(update={"actions": [as_compiled(one) for one in item.actions]})
             for ident, item in (compiled.items or {}).items()}
         self.extra_actions: Mapping[str, list[EncounterAction]] = {
-            ident: [one.model_copy(update={"slots": in_reading_order(one.slots)})
-                    for one in encounter.extra_actions or ()]
+            ident: [as_compiled(one) for one in encounter.extra_actions or ()]
             for ident, encounter in (compiled.encounters or {}).items()}
         self.mode_decls = with_combatants(mode_declarations(self.decls, self.ruleset, self.items),
                                           (compiled.encounters or {}).values())

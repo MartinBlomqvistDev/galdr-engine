@@ -70,7 +70,7 @@ from galdr.pkg.schemas import (
     EncounterAction,
     ItemAction,
     ModeChoose,
-    ModeFile,
+    ModeSpec,
     ModeState,
     RuleAction,
     TurnOrder,
@@ -285,7 +285,7 @@ def _standing(ctx: LiveContext) -> tuple[EncounterState, ModeState]:
     return fight, _mode(ctx, fight).states[fight.at]
 
 
-def _mode(ctx: LiveContext, fight: EncounterState) -> ModeFile:
+def _mode(ctx: LiveContext, fight: EncounterState) -> ModeSpec:
     return ctx.book.ruleset.modes[ctx.book.encounter(fight.id).mode]
 
 

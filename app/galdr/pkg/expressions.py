@@ -131,11 +131,13 @@ from galdr.pkg.schemas import (
     Condition,
     Counter,
     Effect,
+    EncounterAction,
     EncounterFile,
     Flag,
     ForEachArgs,
     GameFile,
     Item,
+    ItemAction,
     ItemCharges,
     KeepLineArgs,
     PartyFile,
@@ -162,18 +164,23 @@ __all__ = [
     "ACTION",
     "CHECK",
     "CHOICE",
+    "GAME_EFFECTS",
+    "IN_ENCOUNTER",
     "ITEM_KINDS",
     "MODE",
     "OUTCOME",
     "PARAM_TYPES",
     "PLAYED",
+    "ROUND",
     "RULE",
     "SIDES",
     "STATE",
+    "TURN",
     "Param",
     "RuleWalker",
     "Site",
     "actor_fields",
+    "as_compiled",
     "check_conditions",
     "check_expressions",
     "declarations",
@@ -182,6 +189,7 @@ __all__ = [
     "mode_declarations",
     "rule_declarations",
     "scope_for",
+    "with_combatants",
     "with_zones",
 ]
 
@@ -1177,6 +1185,17 @@ def in_reading_order(slots: Mapping[str, Slot]) -> dict[str, Slot]:
         name = next((one for one in left if not reads[one] & set(left)), next(iter(left)))
         ordered[name] = left.pop(name)
     return ordered
+
+
+def as_compiled[T: RuleAction | ItemAction | EncounterAction](action: T) -> T:
+    """A game's own action as it is played, from its files or compiled.
+
+    A compiled package holds every map by the alphabet. The slots are put back
+    in the order they are read in, and of the reasons that fail the one first
+    in the alphabet is said, whichever way the package was loaded.
+    """
+    return action.model_copy(update={"slots": in_reading_order(action.slots),
+                                     "legal_when": dict(sorted(action.legal_when.items()))})
 
 
 def _asked(ruleset: Ruleset, args: CheckArgs) -> list[tuple[str, str]]:

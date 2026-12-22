@@ -59,7 +59,7 @@ from galdr.pkg.compiler import (
 from galdr.pkg.loader import PackageError, PackageIssue
 from galdr.pkg.schemas import Action, Effect, SceneFile, Voice, nested
 from galdr.rules.actors import SPEAKER
-from galdr.rules.rulesets import CLASSIC, load_ruleset
+from galdr.rules.rulesets import CLASSIC, game_ruleset
 from galdr.rules.store import WEIGHT_PREFIX
 
 __all__ = ["RULESET", "START_TIME", "Game", "OpeningLine", "PackageGame", "load_game",
@@ -159,7 +159,7 @@ class _View:
         self.compiled = compiled
         self.game = compiled.game
         # The compiler has loaded the ruleset and typed every check against it.
-        self.ruleset = load_ruleset(compiled.game.ruleset.use)
+        self.ruleset = game_ruleset(compiled)
         self.issues: list[PackageIssue] = []
         self.node_ids = {ref: ref.rpartition("/")[2] for ref in compiled.scenes}
         self.save_lines: set[str] = set()

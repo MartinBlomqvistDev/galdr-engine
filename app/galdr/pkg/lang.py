@@ -55,7 +55,13 @@ from galdr.pkg.loader import (
     suggest,
     validate_doc,
 )
-from galdr.pkg.schemas import ID_PATTERN, LangOverrideFile, LangPackFile, RuleActionWords
+from galdr.pkg.schemas import (
+    ID_PATTERN,
+    GameRulesFile,
+    LangOverrideFile,
+    LangPackFile,
+    RuleActionWords,
+)
 
 if TYPE_CHECKING:
     from galdr.rules.rulesets import Ruleset
@@ -733,6 +739,29 @@ def load_lang(
     return Lang(with_floor_stems(pack, floor_stems))
 
 
+def with_rule_words(lang: Lang, rules: GameRulesFile | None) -> Lang:
+    """A language with the words a game gives its own actions and conditions.
+
+    Args:
+        lang: The game's language.
+        rules: The game's ``rules.yaml``, if it has one.
+
+    Returns:
+        The language. An action or a condition the game gives no words keeps
+        those there are.
+    """
+    if rules is None:
+        return lang
+    actions = {name: RuleActionWords(label=action.label, examples=action.examples,
+                                     narration=action.narration)
+               for name, action in rules.actions.items()
+               if action.label is not None and action.narration is not None}
+    conditions = {name: one.word for name, one in rules.conditions.items() if one.word is not None}
+    return Lang(lang.pack.model_copy(update={
+        "actions": {**lang.pack.actions, **actions},
+        "conditions": {**lang.pack.conditions, **conditions}}))
+
+
 def slot_issues(text: str, slots: Collection[str]) -> list[str]:
     """What is wrong with the holes in an action's words.
 
@@ -785,23 +814,24 @@ def ruleset_word_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
 
     Args:
         lang: The language package.
-        ruleset: The ruleset.
+        ruleset: The ruleset, by itself or as a game changes it.
 
     Returns:
         One message per missing or broken word.
     """
+    needs = f"the ruleset {ruleset.ref} needs" if ruleset.files.own is None \
+        else "the game's own rules need"
     issues = []
     for key in ruleset_word_keys(ruleset):
         try:
             lang.ruleset_word(key)
         except KeyError:
             issues.append(f"the language package {lang.locale} has no word for {key}, which "
-                          f"the ruleset {ruleset.ref} needs")
+                          f"{needs}")
         except ExprError as exc:
             issues.append(f"{lang.locale}: {key}: {exc}")
     issues += [
-        f"the language package {lang.locale} has no words for actions.{action}, which the "
-        f"ruleset {ruleset.ref} needs"
+        f"the language package {lang.locale} has no words for actions.{action}, which {needs}"
         for action in ruleset.actions if action not in lang.pack.actions
     ]
     issues += [
@@ -812,8 +842,7 @@ def ruleset_word_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
         for message in slot_issues(text, spec.slots)
     ]
     issues += [
-        f"the language package {lang.locale} has no word for conditions.{condition}, which the "
-        f"ruleset {ruleset.ref} needs"
+        f"the language package {lang.locale} has no word for conditions.{condition}, which {needs}"
         for condition in ruleset.conditions if condition not in lang.pack.conditions
     ]
     # The rules say these words of someone, so they stand as they are.
@@ -823,7 +852,7 @@ def ruleset_word_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
         if "{{" in (word := lang.pack.conditions.get(condition, ""))
     ]
     issues += [
-        f"{message}, which the ruleset {ruleset.ref} needs"
+        f"{message}, which {needs}"
         for message in reason_issues(lang, (
             reason for spec in ruleset.actions.values() for reason in spec.legal_when))
     ]

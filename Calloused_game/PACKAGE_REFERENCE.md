@@ -674,7 +674,7 @@ Something the players can do in one encounter, beside what the ruleset lets them
 | `narration` | text | required | What the action means, told to the narrator; it may name a slot. |
 | `available_when` | text | none | The action is offered while this holds. It reads the game's flags and counters, `current`, who acts, and the encounter, as in `zone(current) == 'pit'`. |
 | `slots` | map from id to [Slot] | empty | What it is aimed at, by name. |
-| `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. |
+| `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. Where more than one fails, a game's own actions give the one first in the alphabet. |
 | `cost` | map from id to whole number | empty | What it costs of the turn, such as `action: 1`; nothing when left out, and then the turn goes on. |
 | `check` | [Check] | none | A check the one who acts makes; needs `outcomes`. |
 | `outcomes` | map from id to list of [Effect] | empty | Effects per tier or per group `success` and `failure`; the most specific wins. |
@@ -827,7 +827,7 @@ Something a device can be used for in an encounter, by the one whose turn it is.
 | `narration` | text | required | What the action means, told to the narrator; it may name a slot. |
 | `available_when` | text | none | The action is offered while this holds. |
 | `slots` | map from id to [Slot] | empty | What it is aimed at, by name. |
-| `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. |
+| `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. Where more than one fails, a game's own actions give the one first in the alphabet. |
 | `cost` | map from id to whole number | required | What it costs: a part of the turn, such as `action`, and `charges` of the item. It is offered only while there is enough. |
 | `do` | list of [Effect] | required | The effects of a ruleset's rule; `call` runs one of the ruleset's rules. They read `current`, who acts, and the slots by name. |
 
@@ -889,6 +889,189 @@ Whom a row of a tactics table is aimed at: one on the other side.
 | --- | --- | --- | --- |
 | `pick` | `nearest` or `lowest_hp` or `highest_hp` or `any` | required | Which of those that fit. When several are equal, and always with `any`, a draw decides. |
 | `among` | text | none | Which of its enemies fit; it reads each as `target`. All that are still in the fight when left out. |
+
+## `rules.yaml` in a game
+
+### GameRulesFile
+
+`rules.yaml` in a game: what the game changes in how its encounters are played. Each part holds named entries, written as in the ruleset's own files. An entry with a name the ruleset has replaces the ruleset's whole entry, and any other is added. What the game does not name stays as the ruleset has it.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/game_rules@1` | required | Always `galdr/game_rules@1`. |
+| `actor` | [ActorSpec] | see the model | What a turn holds (`budget`), the armour class of someone without any (`unarmoured`) and derived values, such as when someone is `out`. |
+| `damage_types` | list of id | empty | Kinds of damage beside the ruleset's. |
+| `weapon_categories` | list of id | empty | Kinds of weapon beside the ruleset's. |
+| `range_bands` | map from id to whole number | empty | How far a weapon can reach, by name, in steps between zones: 0 is the same zone. |
+| `weapon_range` | [WeaponRange] | none | The band of a weapon whose item names none, in place of the ruleset's. |
+| `conditions` | map from id to [GameCondition] | empty | States someone can be in, by id. |
+| `menus` | map from id to list of id | empty | The actions each menu offers, in order. |
+| `actions` | map from id to [GameRuleAction] | empty | What an actor can do on its turn, by id. |
+| `rules` | map from id to [RuleSpec] | empty | Named rules. |
+| `modes` | map from id to [ModeSpec] | empty | The modes encounters are played in, by id, such as `combat`. |
+
+### ActorSpec
+
+What a ruleset adds to the actors of a mode.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `budget` | map from id to whole number | empty | What an actor has to spend on its turn, by name, such as one `action`. |
+| `unarmoured` | [Unarmoured] | none | The armour class of someone whose file gives none. |
+| `derived` | map from id to [DerivedValue] | empty | Values read like a field, such as `current.out`. |
+
+### ConditionLevels
+
+A condition that comes in levels, which add up.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `max` | whole number | required | The highest level. |
+| `d20_penalty` | whole number | `0` | Taken from every check the actor makes, per level. |
+| `at_max` | id | none | The condition the highest level also gives. |
+
+### ConditionModifier
+
+One thing a condition does to a roll.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `rolls` | list of id | required | The check kinds it changes. |
+| `gives` | `advantage` or `disadvantage` or `failure` or `crit` | required | Advantage or disadvantage; a failure whatever the dice say; or that a hit is a critical hit. |
+| `seen` | `by_self` or `against_self` | `by_self` | Whose roll: the one who has the condition, or an attack roll against it. |
+| `range` | `melee` or `ranged` | none | Only with a melee or a ranged weapon; both when left out. |
+| `abilities` | list of id | empty | Only a check with one of these; any when left out. |
+| `source` | `other` or `standing` | none | `other`: not against the one the condition comes from. `standing`: only while that one has hit points left. |
+
+### DerivedValue
+
+A value of an actor worked out from its fields.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `type` | `bool` or `int` | required | What the expression gives. |
+| `expr` | text | required | The expression over `self`, such as `self.hp == 0`. |
+
+### GameCondition
+
+A condition of the game's own, or one it puts in place of the ruleset's.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `implies` | list of id | empty | The conditions that come with it, as long as it lasts. |
+| `modifiers` | list of [ConditionModifier] | empty | What it does to rolls. |
+| `ends_with` | list of id | empty | The conditions that end it when they come. |
+| `levels` | [ConditionLevels] | none | Its levels, if it has any. |
+| `lasting` | true or false | false | Kept when the encounter ends; the others end with it. |
+| `bars_healing` | true or false | false | A scene's `heal` gives nothing back to someone who has it. |
+| `word` | text | none | What someone who has it is said to be. Needed for a condition the ruleset does not have. |
+
+### GameRuleAction
+
+An action of the game's own, or one it puts in place of the ruleset's. The words are needed for an action the ruleset does not have; one that replaces the ruleset's keeps the language package's words without them.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `available_when` | text | none | The action is offered while this holds. |
+| `expand` | `item_actions` | none | `item_actions`: in its place the menu offers what the actor's devices can be used for. |
+| `slots` | map from id to [Slot] | empty | What it is aimed at, by name; the menu offers it once for each combination that fits. |
+| `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. Where more than one fails, a game's own actions give the one first in the alphabet. |
+| `cost` | map from id to whole number | empty | What it costs of `actor.budget`; it is offered only while there is enough. |
+| `do` | list of [Effect] | empty | The action's effects. |
+| `label` | text | none | The menu's words. May name a slot, as in `Attack {{ slot.target }}`. |
+| `examples` | list of text | empty | Lines that mean the action; they may name a slot. |
+| `narration` | text | none | What the action means, told to the narrator; it may name a slot. |
+
+### ModeAwait
+
+The state waits for a player.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `seat` | text | required | The player character whose seat is waited for. |
+| `menu` | id | required | The menu the seat chooses from. |
+
+### ModeChoose
+
+The actor acts without a player, by a tactics table.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `menu` | id | required | The menu it acts from. It does nothing that is not on it, and nothing it could not do if a player asked for it. |
+| `tactics` | id | required | The table in the ruleset's `tactics.yaml` for one whose stat block names none. A game that has a table with this id in its own `content/tactics.yaml` plays with that. |
+| `among` | text | none | Whom a table may aim at at all, read as `target`, such as those still in the fight. |
+| `while` | text | none | The rest of a row is left undone when this no longer holds. |
+
+### ModeRoute
+
+One way on from a state: `{when, goto}`, `{when, exit}` or, last, `{else: state}`.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `when` | text | none | The way is taken when this holds. |
+| `goto` | id | none | The next state. |
+| `exit` | id | none | The exit the encounter leaves by. |
+| `else` | id | none | The next state when no way before it was taken. |
+
+### ModeSpec
+
+How encounters are played: whose turn it is, and what a turn goes through.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `turn_order` | [TurnOrder] | required | In what order the combatants act. |
+| `states` | map from id to [ModeState] | required | The states by name; the mode begins in `start`. |
+
+### ModeState
+
+One state of a mode: its effects, then what it waits for or does, then the way on.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `do` | list of [Effect] | empty | Effects each time it is entered. |
+| `await` | [ModeAwait] | none | Wait for a player's action. |
+| `choose` | [ModeChoose] | none | Act without a player. |
+| `advance` | `turn` | none | `turn`: the next combatant in order acts; after the last a new round begins. |
+| `route` | list of [ModeRoute] | empty | The ways on, in order. |
+| `next` | id | none | The next state, when there is one way on. |
+
+### RuleSpec
+
+A named rule, which a `call` effect runs.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `params` | map from id to `actor` or `item` or `zone` or `damage_type` or `int` or `bool` | empty | What the rule is given, by name. |
+| `do` | list of [Effect] | required | The rule's effects. |
+
+### TurnOrder
+
+In what order the combatants act; it is made when the `start` state has run.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `key` | text | required | Each combatant's place, highest first, read as `current`. |
+| `tiebreak` | list of text | empty | What decides between equals, highest first, in turn. |
+| `final_tiebreak` | `keyed_draw` | `keyed_draw` | Combatants still equal are drawn between, and the journal keeps the draw. |
+| `group_identical` | true or false | false | Combatants with the same stat block act after one another. |
+
+### Unarmoured
+
+The armour class of someone whose file gives none.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `base` | whole number | required | The number to begin from. |
+| `ability` | id | required | The ability whose modifier is added. |
+
+### WeaponRange
+
+The range band of a weapon whose item names none.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `melee` | id | required | The band of a melee weapon. |
+| `ranged` | id | required | The band of a ranged weapon. |
 
 ## `proofs.yaml`
 
@@ -1205,25 +1388,6 @@ How the weather is put into words in this language.
 | `weapon_range` | [WeaponRange] | none | The band of a weapon whose item names none; needed with `range_bands`. |
 | `actor` | [ActorSpec] | see the model | What the ruleset adds to the actors of a mode. |
 
-### ActorSpec
-
-What a ruleset adds to the actors of a mode.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `budget` | map from id to whole number | empty | What an actor has to spend on its turn, by name, such as one `action`. |
-| `unarmoured` | [Unarmoured] | none | The armour class of someone whose file gives none. |
-| `derived` | map from id to [DerivedValue] | empty | Values read like a field, such as `current.out`. |
-
-### DerivedValue
-
-A value of an actor worked out from its fields.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `type` | `bool` or `int` | required | What the expression gives. |
-| `expr` | text | required | The expression over `self`, such as `self.hp == 0`. |
-
 ### RulesetOption
 
 A choice a game makes in `game.yaml` under `ruleset.options`.
@@ -1245,24 +1409,6 @@ The work a ruleset's rules come from, and what its license asks for.
 | `url` | text | required | Where the source can be read. |
 | `attribution` | text | required | The attribution statement the license asks for. |
 | `changes` | list of text | empty | Where these rules differ from the source. |
-
-### Unarmoured
-
-The armour class of someone whose file gives none.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `base` | whole number | required | The number to begin from. |
-| `ability` | id | required | The ability whose modifier is added. |
-
-### WeaponRange
-
-The range band of a weapon whose item names none.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `melee` | id | required | The band of a melee weapon. |
-| `ranged` | id | required | The band of a ranged weapon. |
 
 ## `packages/rulesets/<id>/abilities.yaml`
 
@@ -1445,29 +1591,6 @@ A state someone can be in, and what it does.
 | `lasting` | true or false | false | Kept when the encounter ends; the others end with it. |
 | `bars_healing` | true or false | false | A scene's `heal` gives nothing back to someone who has it. |
 
-### ConditionLevels
-
-A condition that comes in levels, which add up.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `max` | whole number | required | The highest level. |
-| `d20_penalty` | whole number | `0` | Taken from every check the actor makes, per level. |
-| `at_max` | id | none | The condition the highest level also gives. |
-
-### ConditionModifier
-
-One thing a condition does to a roll.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `rolls` | list of id | required | The check kinds it changes. |
-| `gives` | `advantage` or `disadvantage` or `failure` or `crit` | required | Advantage or disadvantage; a failure whatever the dice say; or that a hit is a critical hit. |
-| `seen` | `by_self` or `against_self` | `by_self` | Whose roll: the one who has the condition, or an attack roll against it. |
-| `range` | `melee` or `ranged` | none | Only with a melee or a ranged weapon; both when left out. |
-| `abilities` | list of id | empty | Only a check with one of these; any when left out. |
-| `source` | `other` or `standing` | none | `other`: not against the one the condition comes from. `standing`: only while that one has hit points left. |
-
 ## `packages/rulesets/<id>/actions.yaml`
 
 ### ActionsFile
@@ -1489,7 +1612,7 @@ Something an actor can do on its turn in a mode; its words are in the language p
 | `available_when` | text | none | The action is offered while this holds. |
 | `expand` | `item_actions` | none | `item_actions`: in its place the menu offers what the actor's devices can be used for. |
 | `slots` | map from id to [Slot] | empty | What it is aimed at, by name; the menu offers it once for each combination that fits. |
-| `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. |
+| `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. Where more than one fails, a game's own actions give the one first in the alphabet. |
 | `cost` | map from id to whole number | empty | What it costs of `actor.budget`; it is offered only while there is enough. |
 | `do` | list of [Effect] | empty | The action's effects. |
 
@@ -1503,15 +1626,6 @@ Something an actor can do on its turn in a mode; its words are in the language p
 | --- | --- | --- | --- |
 | `schema` | `galdr/rules@1` | required | Always `galdr/rules@1`. |
 | `rules` | map from id to [RuleSpec] | required | The rules by name. |
-
-### RuleSpec
-
-A named rule, which a `call` effect runs.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `params` | map from id to `actor` or `item` or `zone` or `damage_type` or `int` or `bool` | empty | What the rule is given, by name. |
-| `do` | list of [Effect] | required | The rule's effects. |
 
 ## `packages/rulesets/<id>/tests/rules.yaml`
 
@@ -1585,61 +1699,6 @@ One rule, run on made-up actors with fixed faces.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `schema` | `galdr/mode@1` | required | Always `galdr/mode@1`. |
-| `mode` | id | required | The mode's id; the file is `<mode>.yaml`. |
 | `turn_order` | [TurnOrder] | required | In what order the combatants act. |
 | `states` | map from id to [ModeState] | required | The states by name; the mode begins in `start`. |
-
-### ModeAwait
-
-The state waits for a player.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `seat` | text | required | The player character whose seat is waited for. |
-| `menu` | id | required | The menu the seat chooses from. |
-
-### ModeChoose
-
-The actor acts without a player, by a tactics table.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `menu` | id | required | The menu it acts from. It does nothing that is not on it, and nothing it could not do if a player asked for it. |
-| `tactics` | id | required | The table in the ruleset's `tactics.yaml` for one whose stat block names none. A game that has a table with this id in its own `content/tactics.yaml` plays with that. |
-| `among` | text | none | Whom a table may aim at at all, read as `target`, such as those still in the fight. |
-| `while` | text | none | The rest of a row is left undone when this no longer holds. |
-
-### ModeRoute
-
-One way on from a state: `{when, goto}`, `{when, exit}` or, last, `{else: state}`.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `when` | text | none | The way is taken when this holds. |
-| `goto` | id | none | The next state. |
-| `exit` | id | none | The exit the encounter leaves by. |
-| `else` | id | none | The next state when no way before it was taken. |
-
-### ModeState
-
-One state of a mode: its effects, then what it waits for or does, then the way on.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `do` | list of [Effect] | empty | Effects each time it is entered. |
-| `await` | [ModeAwait] | none | Wait for a player's action. |
-| `choose` | [ModeChoose] | none | Act without a player. |
-| `advance` | `turn` | none | `turn`: the next combatant in order acts; after the last a new round begins. |
-| `route` | list of [ModeRoute] | empty | The ways on, in order. |
-| `next` | id | none | The next state, when there is one way on. |
-
-### TurnOrder
-
-In what order the combatants act; it is made when the `start` state has run.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `key` | text | required | Each combatant's place, highest first, read as `current`. |
-| `tiebreak` | list of text | empty | What decides between equals, highest first, in turn. |
-| `final_tiebreak` | `keyed_draw` | `keyed_draw` | Combatants still equal are drawn between, and the journal keeps the draw. |
-| `group_identical` | true or false | false | Combatants with the same stat block act after one another. |
+| `mode` | id | required | The mode's id; the file is `<mode>.yaml`. |

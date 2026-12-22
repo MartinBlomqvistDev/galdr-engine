@@ -8,7 +8,7 @@ rules:
   move:
     params: {mover: actor, to: zone, withdrawing: bool}
     do:
-      - if: not withdrawing
+      - if: ruleset.opportunity_attacks and not withdrawing
         then:
           - for_each:
               in: combatants

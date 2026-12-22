@@ -43,8 +43,10 @@ states:
     route:
       - {when: "all(e in enemies: e.out)", exit: victory}
       - {when: "all(p in party: p.out)", exit: defeat}
-      # A player's turn goes on while there is an action left to take.
+      # A player's turn goes on while there is an action left to take, and in a
+      # game that says so also while there is somewhere left to go.
       - {when: "current.is_pc and current.can_act and current.budget.action > 0", goto: await_pc}
+      - {when: "not ruleset.turn_ends_with_action and current.is_pc and current.can_move and current.budget.move > 0 and len(zones) > 1", goto: await_pc}
       - {else: advance}
   advance:
     advance: turn
