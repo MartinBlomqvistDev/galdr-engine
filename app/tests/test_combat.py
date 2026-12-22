@@ -501,6 +501,17 @@ def test_whoever_is_stunned_loses_the_turn_with_hit_points_left(tmp_path):
     assert (table.state.mode.seat, table.state.mode.round) == ("ada", 2)
 
 
+def test_the_last_level_of_exhaustion_kills(tmp_path):
+    items = ITEMS.replace("call: {rule: restore_hp, with: {target: vem, amount: klunk.total}}",
+                          "apply: {target: vem, condition: exhaustion, levels: 3}")
+    table = _fight(tmp_path, [3, 3], items=items)
+    table.choose("flaska/drick/bo", seat="Ada")
+    assert _has(table, "bo") == {"exhaustion"}
+    _pass(table)
+    result = table.choose("flaska/drick/bo", seat="Ada")
+    assert _has(table, "bo") == {"dead"} and "Bo är nu död" in result.effects
+
+
 def test_a_flask_begins_with_the_charges_it_starts_with(tmp_path):
     table = _fight(tmp_path, [3], items=ITEMS.replace("{max: 2}", "{max: 2, start: 1}"))
     table.choose("flaska/drick/ada", seat="Ada")

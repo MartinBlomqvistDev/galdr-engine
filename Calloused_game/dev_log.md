@@ -1548,7 +1548,7 @@ The compiler type-checks every expression and hole of a package against its decl
 - `galdr validate` accepted `{{ slot.vem.name }}` in a device's words, a cost higher than there is to pay and a condition that ended itself. Each of them is now refused.
 - A device could set hit points above the maximum or below 0, which stopped the turn.
 
-**Checks:** 1,688 tests in 73 modules; 1,681 pass and 7 are skipped without the game files kept outside the repository, and all pass with them. 320 seeded evenings of CALLOUSED, half from the scenario file and half from the package, give the same words, rolls and states as before the part, and its compiled package has the same content hash. Nothing has been played with a model or read aloud.
+**Checks:** 1,689 tests in 73 modules; 1,682 pass and 7 are skipped without the game files kept outside the repository, and all pass with them. 320 seeded evenings of CALLOUSED, half from the scenario file and half from the package, give the same words, rolls and states as before the part, and its compiled package has the same content hash. Nothing has been played with a model or read aloud.
 
 **Not yet:** nobody can move, keep a distance or act outside the turn (9.3), a creature does not choose whom to attack (9.4), and the table is not told whose turn it is (9.5). A player character at 0 hit points or dead can still act in the scenes after a fight. The 5 that surprise takes from a fixed initiative follows the plan and has not been checked against the SRD's text.
 
