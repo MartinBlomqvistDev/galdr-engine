@@ -64,6 +64,10 @@ meta:
   numbers: [what did i roll, what was the roll, what did the die show, say the numbers]
   back: [go back, back, we go back, let's go back]
   go: [go to, go into, go out on, go up on, go down into, walk to, head to, back to]
+  # The whole line from the one who rolls, said before the die is drawn. A line that
+  # only mentions one of the words below it is answered "With inspiration?".
+  spend_inspiration: [with inspiration, i use my inspiration, i'll use my inspiration, i use inspiration]
+  inspiration_words: [inspiration]
 enum_words:
   hp_band: {unhurt: unhurt, hurt: hurt, badly_hurt: badly hurt, down: down}
 yes_words: [yes, yeah, yep, yup, y, ok, okay, sure, alright]
@@ -295,6 +299,15 @@ announcer:
   numbers: "The die showed {{ slot.face }}. That makes {{ slot.total }} in total."
   numbers_none: "I have no roll to read out."
   numbers_never: "In this game I do not say what the die showed."
+  inspiration_spent: "With inspiration."
+  inspiration_question: "With inspiration?"
+  inspiration_none: "You have no inspiration."
+  inspiration_no_change: "Inspiration changes nothing on this roll. You keep it."
+  inspiration_wrong_seat: "Only the one who rolls can use their inspiration."
+  inspiration_too_late: "Inspiration is used before the roll."
+  inspiration_given: "{{ slot.name }} gains inspiration."
+  inspiration_passed_on: "{{ slot.name }} already has inspiration. The new inspiration goes to {{ slot.next }}."
+  inspiration_lost: "Nobody is without inspiration, so the new one is lost."
   # The course of a fight, for the mode combat of the ruleset srd521.
   fight: "This is a fight. The order is {{ slot.order }}."
   turn: "{{ slot.name }}, your turn. After you comes {{ slot.next }}."
@@ -345,6 +358,8 @@ effects:
   death_save_failed: "{{ slot.name }} failed a death save (failed: {{ slot.now }})"
   charge_spent: "{{ slot.item }}: one use fewer (left: {{ slot.now }})"
   number_changed: "{{ slot.name }}: {{ slot.number }} {{ slot.now }}"
+  inspiration_gained: "{{ slot.name }} has inspiration"
+  inspiration_spent: "{{ slot.name }} has used their inspiration"
   unharmed: "{{ slot.name }} took no harm"
   moved: "{{ slot.name }} moved to {{ slot.zone }}"
   counter_raised: "{{ slot.name }} rose to {{ slot.now }}"

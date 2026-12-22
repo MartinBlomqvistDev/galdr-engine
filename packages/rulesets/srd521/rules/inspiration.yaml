@@ -1,0 +1,29 @@
+schema: galdr/rules@1
+rules:
+  # A game gives Heroic Inspiration with
+  # `call: {rule: grant_inspiration, with: {who: speaker}}`, in a scene or in a
+  # fight. Nobody holds two: a second passes to the next character in the order
+  # of the party who has none, and is lost when nobody is without. When `who` is
+  # none nothing happens.
+  grant_inspiration:
+    params: {who: actor}
+    do:
+      - if: who.is_pc
+        then:
+          - if: not who.heroic_inspiration
+            then:
+              - set: {who.heroic_inspiration: true}
+              - announce: {key: inspiration_given, slots: {name: who}}
+            else:
+              - if: "all(one in party: one.heroic_inspiration)"
+                then:
+                  - announce: {key: inspiration_lost}
+                else:
+                  - for_each:
+                      in: after(party, who)
+                      as: other
+                      where: not other.heroic_inspiration
+                      first: true
+                      do:
+                        - set: {other.heroic_inspiration: true}
+                        - announce: {key: inspiration_passed_on, slots: {name: who, next: other}}

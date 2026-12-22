@@ -15,6 +15,8 @@ this module was not there.
   to try, and how good the odds are, in the ruleset's band for them.
 - The first roll of what the player chose to do then waits, and no die is
   drawn until that player has let it go (``Waits``, ``galdr.core.window``).
+  So does every roll of a player character who has what the ruleset lets a
+  player spend for advantage (``actor.spent_for_advantage``).
 - A ruleset's rules and modes, and a game's own effects, say more lines with
   the effect ``announce``, such as the order of a fight and whose turn it is.
 
@@ -80,19 +82,24 @@ class Desk:
         confirm: How its rolls wait (``announcer.confirm.mode``); ``none``
             for a turn that never waits.
         let_go: How many of its rolls have been let go.
+        spends: Which of those were given advantage, the first being 1.
         heard: The places among the turn's lines of those the table has heard.
         read: The action has been read back in this attempt, or is over.
         drawn: The dice drawn in this attempt.
         waited: The rolls that have waited in this attempt.
+        spendable: A player could have spent something on one of its rolls,
+            had they had it.
     """
 
     declared: str = ""
     confirm: str = "none"
     let_go: int = 0
+    spends: set[int] = field(default_factory=set)
     heard: set[int] = field(default_factory=set)
     read: bool = False
     drawn: int = 0
     waited: int = 0
+    spendable: bool = False
 
     def again(self) -> None:
         """Start an attempt."""
@@ -194,14 +201,15 @@ def _word(ctx: LiveContext, kind: GelType, value: Value) -> Any:
 
 def read_back(ctx: LiveContext, use: str, ability: str | None, by: str, roller: Roller, *,
               target: str | None = None, weapon: str | None = None, name: str = "",
-              **terms: Any) -> None:
+              **terms: Any) -> bool:
     """Say what is about to be rolled and, for someone at the table, how good the odds are.
 
     The first roll of the action a player took is read back as the menu says
     the action. Any other roll is said as what the character has to do, and
-    without odds when nothing is added to its die, as in a death save. What
-    someone no player plays does is said without odds, and of its rolls only
-    an attack is said before it is made.
+    without odds when nothing is added to its die, as in a death save, unless
+    its player can make them better. What someone no player plays does is
+    said without odds, and of its rolls only an attack is said before it is
+    made.
 
     Args:
         ctx: The rules context, before the die is drawn.
@@ -214,16 +222,28 @@ def read_back(ctx: LiveContext, use: str, ability: str | None, by: str, roller: 
         name: The roll's name in the ruleset's rules.
         **terms: The rest of what ``check_odds`` takes.
 
+    Returns:
+        The player spends what gives the roll advantage. It is spent when
+        this returns, and the table has heard so.
+
     Raises:
-        Waits: The player who took the action has not let its roll go yet.
+        Waits: The player who rolls has not let the roll go yet.
     """
     book = ctx.book
     if book.announcer is None:
-        return
+        return False
     seated, desk, since = by in ctx.state.party, ctx.desk, len(ctx.output.lines)
     own = seated and desk is not None and bool(desk.declared) and by == ctx.speaker \
         and not desk.read and not desk.drawn
+    spent = book.ruleset.info.actor.spent_for_advantage
+    holds = seated and spent is not None and ctx.mark(by, spent)
+    taken = seated and desk is not None and desk.confirm != "none" and not roller.fails
+    waits = taken and (own or holds)
     band = ""
+
+    def odds(**terms: Any) -> str:
+        return book.ruleset.band(check_odds(book.ruleset, use, ability, [roller], **terms))
+
     if own:
         assert desk is not None
         desk.read = True
@@ -234,19 +254,37 @@ def read_back(ctx: LiveContext, use: str, ability: str | None, by: str, roller: 
     elif seated:
         say(ctx, f"{ROLL_LINE}{use}", name=_name(ctx, by))
     # A roll that nothing adds to always has the same odds, so they tell the table nothing.
-    if (seated and not roller.fails and ability is not None
+    if (seated and not roller.fails and (ability is not None or waits)
             and book.announcer.odds == "before_roll"):
-        band = book.ruleset.band(check_odds(book.ruleset, use, ability, [roller], **terms))
-        word = book.lang.ruleset_word(f"odds_bands.{band}")
-        say(ctx, "odds", odds=word[:1].lower() + word[1:])
-    if not own or desk is None or desk.confirm == "none" or roller.fails:
-        return
+        band = odds(**terms)
+        _say_band(ctx, band)
+    if desk is None or not taken:
+        return False
+    desk.spendable |= spent is not None
+    if not waits:
+        return False
     desk.waited += 1
     if desk.waited > desk.let_go:
         raise Waits(RollWindow(
             by=by, use=use, ability=ability or "", name=name, target=target or "", band=band,
-            mode=desk.confirm, window_ms=book.announcer.confirm.window_ms,
+            stoppable=own, mode=desk.confirm, window_ms=book.announcer.confirm.window_ms,
+            inspiration="" if spent is None else "none" if not holds
+            else "no_change" if terms.get("advantage") else "held",
         ), ctx.output.lines, since)
+    if desk.waited not in desk.spends:
+        return False
+    assert spent is not None
+    ctx.set_mark(by, spent, False)
+    say(ctx, "inspiration_spent")
+    if band and (now := odds(**{**terms, "advantage": True})) != band:
+        _say_band(ctx, now)
+    return True
+
+
+def _say_band(ctx: LiveContext, band: str) -> None:
+    """Say how good the odds are, in the ruleset's band for them."""
+    word = ctx.book.lang.ruleset_word(f"odds_bands.{band}")
+    say(ctx, "odds", odds=word[:1].lower() + word[1:])
 
 
 def action_over(ctx: LiveContext) -> None:

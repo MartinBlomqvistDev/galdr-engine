@@ -304,7 +304,13 @@ class ForEachArgs(StrictModel):
     """Run effects once for each item of a list, with the item named by `as`."""
 
     in_: Expr = Field(alias="in", description="A list, such as `party`.")
-    as_: Id = Field(alias="as", description="The name each item is known by in `do`.")
+    as_: Id = Field(alias="as", description="The name each item is known by in `where` and `do`.")
+    where: Expr | None = Field(default=None, description=(
+        "Which of them the effects are run for; everyone when left out."
+    ))
+    first: bool | None = Field(default=None, description=(
+        "With `true` only the first that fits."
+    ))
     do: list[Effect] = Field(min_length=1, description="The effects, run once per item.")
 
 
@@ -2218,9 +2224,25 @@ class Unarmoured(StrictModel):
     ability: Id = Field(description="The ability whose modifier is added.")
 
 
+class ActorField(StrictModel):
+    """A yes or a no of a player character's, kept from scene to scene, such as a blessing."""
+
+    type: Literal["bool"] = Field(description="Always `bool`.")
+    default: bool = Field(default=False, description="What it is until a rule sets it.")
+
+
 class ActorSpec(StrictModel):
     """What a ruleset adds to the actors of a mode."""
 
+    fields: dict[Id, ActorField] = Field(default_factory=dict, description=(
+        "What a player character has or not, by name, read as `speaker.<name>` in a scene and "
+        "`who.<name>` in a rule. Only a rule sets it, which a scene can `call`. Everyone else "
+        "has the default."
+    ))
+    spent_for_advantage: Id | None = Field(default=None, description=(
+        "The one of `fields` a player can spend when a roll of theirs has been read back, so that "
+        "it is made with advantage. It needs a game with an `announcer`."
+    ))
     budget: dict[Id, Annotated[int, Field(ge=1)]] = Field(default_factory=dict, description=(
         "What an actor has to spend on its turn, by name, such as one `action`."
     ))
@@ -3211,6 +3233,9 @@ class StepExpect(StrictModel):
     set: dict[VarRef, bool | int | str | None] = Field(
         default_factory=dict, description="Values of flags and counters after the step.",
     )
+    fields: dict[Id, dict[Id, bool]] = Field(default_factory=dict, description=(
+        "What a player character has after the step of the ruleset's `actor.fields`, by who it is."
+    ))
     numbers: dict[Id, dict[Id, int]] = Field(default_factory=dict, description=(
         "What someone has of the game's own `numbers` after the step, by who it is: "
         "`{hanna: {mana: 4}}`."

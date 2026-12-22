@@ -388,14 +388,16 @@ _PLACE = (_ACTOR, id_of("zone"))
 # which it takes any, or one of the markers "ints" (two or more whole numbers)
 # and "sized" (a list or text).
 # `mod` is an ability modifier, as in `mod(actor, <ability>)`; the remainder of
-# a division is `%`. The functions after `len` read the session through the
-# evaluator's world.
+# a division is `%`; `after` is the others in a list, from the one after someone
+# and round to the one before. The functions after it read the session through
+# the evaluator's world.
 FUNCTIONS: dict[str, tuple[tuple[GelType | tuple[GelType, ...], ...] | str, GelType]] = {
     "min": ("ints", INT),
     "max": ("ints", INT),
     "clamp": ((INT, INT, INT), INT),
     "abs": ((INT,), INT),
     "len": ("sized", INT),
+    "after": ((list_of(_ACTOR), _ACTOR), list_of(_ACTOR)),
     "mod": ((_ACTOR, id_of("ability")), INT),
     "prof": ((_ACTOR,), INT),
     "proficient": ((_ACTOR, id_of("skill")), BOOL),

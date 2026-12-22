@@ -58,6 +58,8 @@ class Character(BaseModel):
     charges: dict[str, int] = Field(default_factory=dict)
     # Of the game's own numbers those that outlast an encounter and have changed.
     numbers: dict[str, int] = Field(default_factory=dict)
+    # Of the ruleset's yes or no fields those a rule has set.
+    marks: dict[str, bool] = Field(default_factory=dict)
 
     def crystallize_stats(self, ruleset: Ruleset | None = None) -> bool:
         """Fix the ability scores from the accumulated weights, once.

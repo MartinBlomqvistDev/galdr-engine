@@ -525,6 +525,8 @@ class LiveContext:
         pc = state.party.get(ident)
         if name == "is_pc":
             return pc is not None
+        if name in self.book.ruleset.info.actor.fields:
+            return self.mark(ident, name)
         combatant = state.mode.combatants.get(ident) if state.mode is not None else None
         if name == "side" and combatant is not None:
             return combatant.side
@@ -580,6 +582,26 @@ class LiveContext:
         if bare is None:
             raise ExprError("expr.unset", f"{ident} has no ac.")
         return bare.base + self.book.ruleset.modifier(self._scores(ident), bare.ability)
+
+    def mark(self, ident: str, name: str) -> bool:
+        """One of the ruleset's yes or no fields: a player character's, else the default."""
+        pc, default = self.state.party.get(ident), self.book.ruleset.info.actor.fields[name].default
+        return default if pc is None else pc.marks.get(name, default)
+
+    def set_mark(self, ident: str, name: str, value: bool) -> None:
+        """Set a yes or no field of a player character, and report it when it changed.
+
+        Nobody else has any, and the narrator is told nothing of it.
+        """
+        pc = self.state.party.get(ident)
+        if pc is None or self.mark(ident, name) == value:
+            return
+        pc.marks[name] = value
+        if name == self.book.ruleset.info.actor.spent_for_advantage:
+            kind, slots = "inspiration_gained" if value else "inspiration_spent", {"name": pc.name}
+        else:
+            kind, slots = "flag_set", {"key": name, "value": value}
+        self.output.events.append(EffectEvent(kind=kind, slots=slots))
 
     def number(self, ident: str, name: str) -> int:
         """Someone's number of the game's own: what it has come to, else what it began with."""
@@ -736,16 +758,20 @@ class LiveContext:
             return self._named_check(args, frame)
         roller, terms = self.terms(args, frame)
         assert args.ability is not None
-        self.read_back(args, roller, terms)
+        terms["advantage"] |= self.read_back(args, roller, terms)
         result = resolve_check(self.book.ruleset, args.use, args.ability, [roller], self.port(),
                                **terms)
         self.output.checks.append(result)
         self.verdict(result)
         return result
 
-    def read_back(self, args: CheckArgs | Check, roller: Roller, terms: Mapping[str, Any]) -> None:
-        """Have the announcer say what a scene's check is, before its die is drawn."""
-        announcer.read_back(self, args.use, args.ability, self.acting(), roller, **terms)
+    def read_back(self, args: CheckArgs | Check, roller: Roller, terms: Mapping[str, Any]) -> bool:
+        """Have the announcer say what a scene's check is, before its die is drawn.
+
+        Returns:
+            The player spends what gives the roll advantage (``announcer.read_back``).
+        """
+        return announcer.read_back(self, args.use, args.ability, self.acting(), roller, **terms)
 
     def verdict(self, result: CheckResult) -> None:
         """Have the announcer say how a scene's check went."""
@@ -780,9 +806,9 @@ class LiveContext:
             "disadvantage": total.disadvantage or self._given(args.disadvantage_when, frame),
             "options": book.options,
         }
-        announcer.read_back(self, args.use, ability, by, roller, target=aimed,
-                            weapon=str(held) if held is not None else None, name=args.name,
-                            **terms)
+        terms["advantage"] |= announcer.read_back(
+            self, args.use, ability, by, roller, target=aimed,
+            weapon=str(held) if held is not None else None, name=args.name, **terms)
         result = resolve_check(
             book.ruleset, args.use, ability, [roller], self.port(), crits=total.crits, **terms)
         announcer.show_dice(self, by, result)

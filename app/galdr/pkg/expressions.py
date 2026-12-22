@@ -198,9 +198,11 @@ __all__ = [
     "check_expressions",
     "check_start",
     "declarations",
+    "every_actor",
     "is_literal_value",
     "memory_declarations",
     "mode_declarations",
+    "needs_encounter",
     "rule_declarations",
     "scope_for",
     "with_combatants",
@@ -242,6 +244,8 @@ NUMBERS = "numbers."
 # The effects a ruleset's rules, actions and modes can use, and an item's actions.
 RULE_EFFECTS = frozenset({"set", "if", "for_each", "roll", "call", "check", "apply", "remove",
                           "spend", "restore", "place", "engage", "announce"})
+# Those of a rule a scene calls.
+_CALLED_BY_A_SCENE = frozenset({"set", "if", "for_each", "call", "announce"})
 # The effects of an encounter's clock and of its own actions.
 ENCOUNTER_EFFECTS = (RULE_EFFECTS - {"check"}) | {"add", "line", "exit"}
 # Those among them that reach out of the fight, into the game.
@@ -377,7 +381,9 @@ def declarations(
         },
         fields={
             "actor": {"name": Decl(type=TEXT), "hp": Decl(type=INT, low=0),
-                      "hp_max": Decl(type=INT, low=1)},
+                      "hp_max": Decl(type=INT, low=1),
+                      **{name: Decl(type=BOOL) for name in
+                         (ruleset.info.actor.fields if ruleset is not None else ())}},
             "cast": {"name": Decl(type=TEXT)},
             "roll": {"total": Decl(type=INT)},
         },
@@ -394,6 +400,12 @@ def outlasting(ruleset: Ruleset) -> tuple[str, ...]:
 
 def actor_fields(ruleset: Ruleset) -> dict[str, Decl]:
     """What a ruleset's rules and modes read of an actor, beside its derived values."""
+    marks = {name: Decl(type=BOOL) for name in ruleset.info.actor.fields}
+    return {**marks, **every_actor(ruleset)}
+
+
+def every_actor(ruleset: Ruleset) -> dict[str, Decl]:
+    """What the engine itself knows of an actor, which no ruleset can name a field after."""
     kinds = Decl(type=list_of(id_of("damage_type")))
     fields = {
         "name": Decl(type=TEXT),
@@ -659,6 +671,7 @@ class _Walker:
     sites: list[Site] = field(default_factory=list)
     issues: list[PackageIssue] = field(default_factory=list)
     played: frozenset[str] = PLAYED
+    ruleset: Ruleset | None = None
 
     def scope(self, place: str, rolls: tuple[Local, ...] = ()) -> Scope:
         return local_scope(self.decls, place, rolls)
@@ -783,11 +796,32 @@ class _Walker:
 
     def call(self, doc: SourceDoc, path: DataPath, args: CallArgs, place: str,
              rolls: tuple[Local, ...]) -> None:
-        """A ``call``: only a ruleset's rules can be played with one, so a scene's is refused."""
+        """A ``call``: the rule exists, and is given exactly what it asks for."""
+        rule = self.ruleset.rules.get(args.rule) if self.ruleset is not None else None
+        if rule is None:
+            self.issue(doc, (*path, "rule"), "err.unknown_ref",
+                       f"the rule '{args.rule}' does not exist.")
+            return
+        if set(args.with_) != set(rule.params):
+            self.issue(doc, path, "err.invalid_ref", (
+                f"the rule {args.rule} takes {', '.join(rule.params) or 'nothing'}, "
+                f"not {', '.join(args.with_) or 'nothing'}."))
+            return
+        for name, value in args.with_.items():
+            self.argument(doc, (*path, "with", name), value, PARAM_TYPES[rule.params[name]],
+                          place, rolls, given=rule.params[name] == "zone")
+
+    def argument(self, doc: SourceDoc, path: DataPath, value: Any, kind: GelType, place: str,
+                 rolls: tuple[Local, ...], *, given: bool = False) -> None:
+        """A value for a parameter or a field: text is an expression, the rest a literal."""
+        if isinstance(value, str):
+            self.expression(doc, path, value, place, kind, Sink.BRANCH, rolls, given=given)
+        elif (kind, type(value)) not in ((INT, int), (BOOL, bool)):
+            self.issue(doc, path, "err.type_mismatch", f"{value!r} is not {kind.describe()}.")
 
     def targets(self, doc: SourceDoc, path: DataPath, effect: Effect, place: str,
                 rolls: tuple[Local, ...]) -> None:
-        """An effect on an actor's conditions or turn; a scene's is refused as a ``call`` is."""
+        """An effect on an actor's conditions or turn, which no scene can have."""
 
     def assignment(self, doc: SourceDoc, path: DataPath, target: str, source: str,
                    place: str, rolls: tuple[str, ...]) -> None:
@@ -929,7 +963,7 @@ class _Walker:
 
     def for_each(self, doc: SourceDoc, path: DataPath, args: ForEachArgs, place: str,
                  rolls: tuple[Local, ...]) -> None:
-        """A ``for_each``: its list checks, and ``do`` sees the item under ``as``."""
+        """A ``for_each``: its list checks, and the rest sees the item under ``as``."""
         try:
             checked = check_expression(args.in_, self.scope(place, rolls), None, Sink.BRANCH)
         except ExprError as exc:
@@ -948,6 +982,7 @@ class _Walker:
         except ExprError as exc:
             self.report(doc, (*path, "as"), args.as_, exc, "as")
             return
+        self.condition(doc, (*path, "where"), args.where, place, rolls=(*rolls, item))
         self.effects(doc, args.do, (*path, "do"), place, (*rolls, item))
 
     def keep_line(self, doc: SourceDoc, path: DataPath, args: KeepLineArgs, place: str) -> None:
@@ -1035,7 +1070,6 @@ class RuleWalker(_Walker):
         ruleset: The ruleset.
     """
 
-    ruleset: Ruleset | None = None
     played: frozenset[str] = PLAYED_IN_MODE
     allowed: frozenset[str] = RULE_EFFECTS
     where: str = "in a rule or an item's action"
@@ -1291,7 +1325,8 @@ class RuleWalker(_Walker):
                   rolls: tuple[Local, ...]) -> None:
         """A ``set`` on a field of an actor the rule knows by name."""
         owner, _, name = target.partition(".")
-        fields = {*SET_IN_RULES, *(f"{NUMBERS}{number}" for number in self.rules.numbers)}
+        marks = self.rules.info.actor.fields
+        fields = {*SET_IN_RULES, *(f"{NUMBERS}{number}" for number in self.rules.numbers), *marks}
         wrong = (f"a rule or an item's action sets {', '.join(sorted(fields))} of an actor, "
                  f"not '{target}'.")
         if owner in _GLOBAL:
@@ -1305,32 +1340,60 @@ class RuleWalker(_Walker):
         if known != id_of("actor") or name not in fields:
             self.issue(doc, path, "err.unknown_ref", wrong)
             return
-        self.argument(doc, path, value, INT, place, rolls)
+        self.argument(doc, path, value, BOOL if name in marks else INT, place, rolls)
+
+
+class _SceneRule(RuleWalker):
+    """Checks a ruleset's rule as a scene plays it, where there is no encounter."""
+
+    def __init__(self, ruleset: Ruleset) -> None:
+        fields, marks = actor_fields(ruleset), ruleset.info.actor.fields
+        rules = rule_declarations(ruleset)
+        super().__init__(rules.model_copy(update={
+            "variables": {name: decl for name, decl in rules.variables.items()
+                          if name == "party" or name.startswith("ruleset.")},
+            "fields": {"actor": {name: fields[name]
+                                 for name in ("name", "is_pc", "hp", "hp_max", "hp_band", *marks)}},
+            "derived": {},
+        }), ruleset=ruleset, played=PLAYED, allowed=_CALLED_BY_A_SCENE,
+            where="in a rule a scene calls")
+        self.seen: set[str] = set()
+
+    def rule(self, name: str) -> None:
+        """Check a rule and those it calls, each once."""
+        rule = self.rules.rules.get(name)
+        if rule is None or name in self.seen:
+            return
+        self.seen.add(name)
+        self.effects(SourceDoc(file="", data=None), rule.do, (), RULE, tuple(
+            Param(param, Decl(type=PARAM_TYPES[kind])) for param, kind in rule.params.items()))
+
+    def set_value(self, doc: SourceDoc, path: DataPath, target: str, value: Any, place: str,
+                  rolls: tuple[Local, ...]) -> None:
+        """A ``set``: of what a player character keeps between the scenes."""
+        if target.partition(".")[2] not in self.rules.info.actor.fields:
+            self.issue(doc, path, "err.not_playable",
+                       f"{target} is set in an encounter alone.")
+            return
+        super().set_value(doc, path, target, value, place, rolls)
 
     def call(self, doc: SourceDoc, path: DataPath, args: CallArgs, place: str,
              rolls: tuple[Local, ...]) -> None:
-        """A ``call``: the rule exists, and is given exactly what it asks for."""
-        rule = self.rules.rules.get(args.rule)
-        if rule is None:
-            self.issue(doc, (*path, "rule"), "err.unknown_ref",
-                       f"the rule '{args.rule}' does not exist.")
-            return
-        if set(args.with_) != set(rule.params):
-            self.issue(doc, path, "err.invalid_ref", (
-                f"the rule {args.rule} takes {', '.join(rule.params) or 'nothing'}, "
-                f"not {', '.join(args.with_) or 'nothing'}."))
-            return
-        for name, value in args.with_.items():
-            self.argument(doc, (*path, "with", name), value, PARAM_TYPES[rule.params[name]],
-                          place, rolls, given=rule.params[name] == "zone")
+        super().call(doc, path, args, place, rolls)
+        self.rule(args.rule)
 
-    def argument(self, doc: SourceDoc, path: DataPath, value: Any, kind: GelType, place: str,
-                 rolls: tuple[Local, ...], *, given: bool = False) -> None:
-        """A value for a parameter or a field: text is an expression, the rest a literal."""
-        if isinstance(value, str):
-            self.expression(doc, path, value, place, kind, Sink.BRANCH, rolls, given=given)
-        elif (kind, type(value)) not in ((INT, int), (BOOL, bool)):
-            self.issue(doc, path, "err.type_mismatch", f"{value!r} is not {kind.describe()}.")
+
+def needs_encounter(ruleset: Ruleset, name: str) -> str:
+    """Why a scene cannot call a ruleset's rule; empty when it can.
+
+    A scene has no turns, sides or zones and nobody's conditions change in
+    it, so a rule it calls only reads who the player characters are and
+    how they stand, sets the ruleset's own fields of theirs and has the
+    announcer say so.
+    """
+    walker = _SceneRule(ruleset)
+    walker.rule(name)
+    return next((issue.message for issue in walker.found()[1]), "")
 
 
 def _none_in(tree: TExpr) -> bool:
@@ -1514,7 +1577,7 @@ def check_expressions(
         played yet.
     """
     decls = declarations(state, party, cast, list(scenes), reads, ruleset)
-    walker = _Walker(decls, words)
+    walker = _Walker(decls, words, ruleset=ruleset)
     empty = SourceDoc(file="state.yaml", data=None)
     walker.game(docs["game.yaml"], game)
     walker.state(docs.get("state.yaml", empty), state)

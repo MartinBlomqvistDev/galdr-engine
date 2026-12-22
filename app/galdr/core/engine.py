@@ -26,7 +26,7 @@ import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
@@ -132,9 +132,10 @@ HISTORY_TURNS = 8
 
 # The actions ``meta.menu`` names at a time; ``meta.menu_more`` names the next.
 MENU_SIZE = 3
-# Meta commands the engine answers itself (decision 36); ``meta.again`` is
-# answered as ``meta.repeat`` until step 9.5.
-ANSWERED_META = ("meta.repeat", "meta.again", "meta.menu", "meta.menu_more")
+# Meta commands the engine answers itself (decision 36). The last two are there
+# in some games only (``GaldrEngine._meta_command``).
+ANSWERED_META = ("meta.repeat", "meta.again", "meta.menu", "meta.menu_more", "meta.numbers",
+                 "meta.spend_inspiration")
 # Meta commands that get the scene's rule for unmatched input.
 UNMATCHED_META = ("meta.retract", "meta.quit")
 
@@ -424,9 +425,12 @@ class GaldrEngine:
         self.sessions: dict[str, GameState] = {}
         # Per session, in memory only: the last turn's spoken segments, for
         # meta.repeat, the last roll somebody at the table made, for meta.numbers,
-        # and how far meta.menu has named the actions of which node.
+        # whether the last turn had a roll a player could have spent something on,
+        # for meta.again, and how far
+        # meta.menu has named the actions of which node.
         self._last_spoken: dict[str, list[Segment]] = {}
         self._shown: dict[str, CheckResult] = {}
+        self._spendable: dict[str, bool] = {}
         self._menu_shown: dict[str, tuple[str, int]] = {}
         # The action each session waits for an answer about.
         self._pending: dict[str, _Pending] = {}
@@ -528,8 +532,8 @@ class GaldrEngine:
             state.party = {actor: pc for actor, pc in state.party.items() if actor in actors}
         if self.rules is not None and (reason := lost(self.rules.book, state)):
             raise CheckpointError(f"the save stands in {reason}")
-        for memory in (self._pending, self._windows, self._seats, self._last_spoken, self._shown,
-                       self._menu_shown):
+        for memory in (self._pending, self._windows, self._seats, self._last_spoken,
+                       self._shown, self._spendable, self._menu_shown):
             memory.pop(state.session_id, None)
         self.sessions[state.session_id] = state
         return state
@@ -989,11 +993,12 @@ class GaldrEngine:
                     method="no", from_node=node.id, node_id=node.id, stopped=pending.action_id)
                 return Telling(said=[
                     self._engine_segment(node, self.lang.text("engine_lines.confirm_no"))])
-            elif self._meta_command(event) not in (*ANSWERED_META, "meta.numbers"):
+            elif self._meta_command(event) not in ANSWERED_META:
                 del self._pending[state.session_id]
+        if event.meant == Meant.WRONG_SEAT:
+            result.heard = WindowLine(meant=event.meant, text=event.text, seat=event.seat)
+            return self._answer(node, "inspiration_wrong_seat")
         meta = self._meta_command(event)
-        if meta == "meta.numbers":
-            return Telling(said=[self._numbers(state, node)], remember=False)
         if meta in ANSWERED_META:
             return Telling(said=self._meta_answer(state, node, meta, event.seat), remember=False)
         if meta in UNMATCHED_META:
@@ -1026,6 +1031,7 @@ class GaldrEngine:
         result.next = waiting.later
         if resolution.asked:
             return Telling(said=[self._engine_segment(node, resolution.asked)])
+        self._spendable[state.session_id] = waiting.desk.spendable
         beats = _last_said(self._turn_beats(state, legs, resolution))
         self._hear_openings(state, beats)
         return Telling(beats, player_line=waiting.player_line, player_index=waiting.player_index)
@@ -1034,21 +1040,27 @@ class GaldrEngine:
                    result: TurnResult) -> Telling:
         """Say what is about to be rolled, and keep the turn until its player has answered.
 
-        The session is as it was before the turn. What the turn has said
-        before the read-back is said once it goes on: until the roll is let
-        go none of it has happened.
+        The session is as it was before the turn. While the player can still
+        stop the roll nothing of the turn has happened, and what it has said
+        before the read-back is said once it goes on. Before a roll that
+        cannot be stopped it is said here, so that a blow lands before the
+        roll it forced.
         """
-        read, new = waiting.read, asked.lines[asked.since:]
+        read, new, heard = waiting.read, asked.lines[asked.since:], waiting.desk.heard
         assert read.action is not None
-        waiting.desk.heard |= set(range(asked.since, len(asked.lines)))
-        waiting.roll = asked.roll.model_copy(update={"action": read.action.id})
+        before = [] if asked.roll.stoppable else [
+            line for place, line in enumerate(asked.lines[:asked.since]) if place not in heard]
+        heard |= set(range(asked.since if asked.roll.stoppable else 0, len(asked.lines)))
+        waiting.roll = asked.roll.model_copy(
+            update={"action": read.action.id if asked.roll.stoppable else ""})
         waiting.lines = self._written(new, node.id)
         self._windows[state.session_id] = waiting
         result.resolution = TurnResolution(
             action=read.action, method=read.method, confidence=read.confidence,
             from_node=node.id, node_id=node.id, addressee_id=read.addressee or "",
             asked=" ".join(line.text for line in new))
-        return Telling([_Beat(node=node, kind="lines", lines=waiting.lines)])
+        return Telling([_Beat(node=node, kind="lines",
+                              lines=[*self._written(before, node.id), *waiting.lines])])
 
     def _in_window(self, state: GameState, node: NarrativeNode, waiting: Waiting,
                    event: InputEvent, result: TurnResult) -> Telling:
@@ -1061,31 +1073,53 @@ class GaldrEngine:
         meta = self._meta_command(event)
         by = self._seat_key(state, event.seat) if event.seat.strip() else waiting.roll.by
         meant = event.meant or hear(self.lang, waiting.roll, event, own=by == waiting.roll.by,
-                                    command=meta in (*ANSWERED_META, "meta.numbers"))
+                                    command=meta in ANSWERED_META, asked=waiting.asked)
         result.heard = WindowLine(meant=meant, text=event.text, seat=event.seat, roll=waiting.roll)
         match meant:
             case Meant.LATER:
                 waiting.later.append(event)
                 return Telling()
+            case Meant.WRONG_SEAT:
+                waiting.later.append(event.model_copy(update={"meant": meant}))
+                return Telling()
             case Meant.NOTHING:
                 return Telling()
+            case Meant.ASK:
+                waiting.asked = True
+                return self._answer(node, "inspiration_question")
+            case Meant.SPEND if waiting.roll.inspiration != "held":
+                waiting.asked = False
+                return self._answer(node, f"inspiration_{waiting.roll.inspiration}")
             case Meant.AGAIN:
+                waiting.asked = False
                 return Telling([_Beat(node=node, kind="lines", lines=waiting.lines)])
             case Meant.COMMAND:
-                if meta == "meta.numbers":
-                    return Telling(said=[self._numbers(state, node)], remember=False)
                 return Telling(said=self._meta_answer(state, node, meta, event.seat)
                                if meta is not None else [], remember=False)
             case Meant.NEXT:
                 waiting.later.append(event)
         del self._windows[state.session_id]
+        waiting.asked = False
         result.event = waiting.event
         if meant == Meant.STOP:
             assert waiting.read.action is not None
             waiting.read = Read(method="wait", stopped=waiting.read.action.id)
         else:
             waiting.desk.let_go += 1
+            if meant == Meant.SPEND:
+                waiting.desk.spends.add(waiting.desk.let_go)
         return self._play_on(state, node, waiting, result)
+
+    def _answer(self, node: NarrativeNode, key: str, **slots: Any) -> Telling:
+        """A line of the announcer's that answers a player, and is no part of a turn."""
+        return Telling(said=[self._announced(node, key, **slots)], remember=False)
+
+    def _announced(self, node: NarrativeNode, key: str, **slots: Any) -> Segment:
+        assert self.package is not None
+        voice = self.package.announcer(node.id, self.lang.text("announcer.name"))
+        return Segment(source=SegmentSource.AUTHORED, kind=SegmentKind.ANNOUNCER, node_id=node.id,
+                       speaker=voice.character_name,
+                       text=self.lang.text(f"announcer.{key}", **slots))
 
     async def _tell(self, state: GameState, telling: Telling, result: TurnResult,
                     sink: SegmentSink | None) -> None:
@@ -1170,9 +1204,16 @@ class GaldrEngine:
             return None
         if event.kind != InputKind.SAY or not event.text.strip():
             return None
-        numbers = ("meta.numbers",) if self.package.compiled.game.announcer is not None else ()
-        return next((key for key in (*ANSWERED_META, *numbers, *UNMATCHED_META)
-                     if self.lang.is_phrase(event.text, key)), None)
+        heard = {"meta.numbers": self.package.compiled.game.announcer is not None,
+                 "meta.spend_inspiration": self._spends}
+        return next((key for key in (*ANSWERED_META, *UNMATCHED_META)
+                     if heard.get(key, True) and self.lang.is_phrase(event.text, key)), None)
+
+    @property
+    def _spends(self) -> bool:
+        """Whether a player can spend something for advantage before a roll."""
+        return (self.package is not None and self.package.compiled.game.announcer is not None
+                and self.ruleset.info.actor.spent_for_advantage is not None)
 
     def _numbers(self, state: GameState, node: NarrativeNode) -> Segment:
         """What the last roll somebody at the table made showed, for a player who asks.
@@ -1183,25 +1224,30 @@ class GaldrEngine:
         assert self.package is not None and self.package.compiled.game.announcer is not None
         shown = self._shown.get(state.session_id)
         if self.package.compiled.game.announcer.numbers_aloud == "never":
-            text = self.lang.text("announcer.numbers_never")
-        elif shown is None:
-            text = self.lang.text("announcer.numbers_none")
-        else:
-            text = self.lang.text("announcer.numbers", face=shown.face, total=shown.total)
-        voice = self.package.announcer(node.id, self.lang.text("announcer.name"))
-        return Segment(source=SegmentSource.AUTHORED, kind=SegmentKind.ANNOUNCER, node_id=node.id,
-                       speaker=voice.character_name, text=text)
+            return self._announced(node, "numbers_never")
+        if shown is None:
+            return self._announced(node, "numbers_none")
+        return self._announced(node, "numbers", face=shown.face, total=shown.total)
 
     def _meta_answer(
         self, state: GameState, node: NarrativeNode, meta: str, seat: str
     ) -> list[Segment]:
         """What answers a meta command, which is no turn.
 
-        ``meta.repeat`` and ``meta.again`` say the last turn's spoken segments
-        again and never read the history; ``meta.menu`` names the speaker's
-        available actions, ``MENU_SIZE`` at a time, and ``meta.menu_more``
-        the next ones in the same node. Nothing is counted, run or written into the history.
+        ``meta.repeat`` says the last turn's spoken segments again and never
+        reads the history. So does ``meta.again``, except after a turn with a
+        roll that a player could have spent something on: nothing is rolled
+        twice, and the announcer says that it is spent before the roll, as it
+        does to ``meta.spend_inspiration``. ``meta.numbers`` says what the last
+        roll showed. ``meta.menu`` names the speaker's available actions,
+        ``MENU_SIZE`` at a time, and ``meta.menu_more`` the next ones in the
+        same node. Nothing is counted, run or written into the history.
         """
+        if meta == "meta.numbers":
+            return [self._numbers(state, node)]
+        if meta == "meta.spend_inspiration" or (
+                meta == "meta.again" and self._spendable.get(state.session_id)):
+            return [self._announced(node, "inspiration_too_late")]
         if meta in ("meta.repeat", "meta.again"):
             segments = self._last_spoken.get(state.session_id, [])
             if not segments:

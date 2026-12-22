@@ -44,6 +44,7 @@ from galdr.pkg.expressions import (
     asks_source,
     brought,
     check_start,
+    every_actor,
     rule_declarations,
 )
 from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc
@@ -91,6 +92,12 @@ class _Check:
         except ExprError as exc:
             self.issue(*self.stated("actor", "derived"), "err.expression", exc.message)
         actor, fields = self.ruleset.info.actor, actor_fields(self.ruleset)
+        for name in sorted(set(actor.fields) & set(every_actor(self.ruleset))):
+            self.issue(*self.stated("actor", "fields", name), "err.duplicate_id",
+                       f"every actor already has {name}; give the field a name of its own.")
+        if actor.spent_for_advantage is not None:
+            self.known(*self.stated("actor", "spent_for_advantage"), "the field",
+                       actor.spent_for_advantage, actor.fields)
         for name in sorted(set(actor.derived) & set(fields)):
             self.issue(*self.stated("actor", "derived", name), "err.duplicate_id",
                        f"every actor already has {name}; give the derived value a name of its own.")

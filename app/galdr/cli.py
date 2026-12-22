@@ -327,7 +327,7 @@ def _replay(args: argparse.Namespace) -> int:
 
 
 def _mask(args: argparse.Namespace) -> int:
-    from galdr.pkg.lang import load_lang
+    from galdr.pkg.lang import SAID_ALONE, load_lang
 
     path: Path = args.journal.expanduser().resolve()
     if not path.is_file():
@@ -341,7 +341,8 @@ def _mask(args: argparse.Namespace) -> int:
     except ValueError as exc:
         _write(sys.stderr, f"{path.name} is not a turn journal: {exc}\n")
         return 2
-    phrases = [*lang.phrases("meta.quit"), *lang.pack.yes_words, *lang.pack.no_words]
+    phrases = [*(phrase for key in SAID_ALONE for phrase in lang.phrases(key)),
+               *lang.pack.yes_words, *lang.pack.no_words]
     masked = mask_journal(records, phrases)
     out: Path = args.out.expanduser().resolve()
     out.write_text("".join(r.model_dump_json() + "\n" for r in masked), encoding="utf-8")

@@ -67,6 +67,7 @@ from galdr.core.nodes import EffectEvent
 from galdr.core.state import CombatantState, HeldCondition, InventoryItem
 from galdr.expr.dice_grammar import Dice, parse_dice
 from galdr.expr.evaluator import evaluate
+from galdr.expr.lexer import ExprError
 from galdr.expr.templates import render_line
 from galdr.expr.typecheck import BOOL, INT, Decl
 from galdr.pkg.expressions import (
@@ -79,6 +80,7 @@ from galdr.pkg.expressions import (
     RULE,
     Param,
     is_literal_value,
+    needs_encounter,
 )
 from galdr.pkg.schemas import CheckArgs, Effect, RestoreArgs, SpendArgs, effect_name, nested
 from galdr.rules.actors import SPEAKER, hp_band
@@ -219,8 +221,11 @@ def _name(ctx: LiveContext, ident: str) -> str:
     return str(ctx.field("actor", ident, "name"))
 
 
-def _set_field(ctx: LiveContext, ident: str, name: str, value: int) -> None:
-    """A ruleset's ``set`` on a field of a combatant."""
+def _set_field(ctx: LiveContext, ident: str, name: str, value: Any) -> None:
+    """A ruleset's ``set`` on a field of an actor."""
+    if name in ctx.book.ruleset.info.actor.fields:
+        ctx.set_mark(ident, name, value)
+        return
     if name == "hp":
         _set_hp(ctx, ident, value)
         return
@@ -285,7 +290,8 @@ def _set(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     store, given = ctx.book.store, effect.set or {}
     if frame.place in (RULE, MODE):
         fields = [(_actor(ctx, path.partition(".")[0], frame), path.partition(".")[2],
-                   _number(ctx, source, frame)) for path, source in given.items()]
+                   ctx.evaluate(source, frame) if isinstance(source, str) else source)
+                  for path, source in given.items()]
         for ident, field, value in fields:
             _set_field(ctx, ident, field, value)
         return frame
@@ -393,7 +399,12 @@ def _call(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     for name, kind in rule.params.items():
         value = args.with_[name]
         if isinstance(value, str):
-            value = ctx.evaluate(value, frame, PARAM_TYPES[kind])
+            try:
+                value = ctx.evaluate(value, frame, PARAM_TYPES[kind])
+            except ExprError as exc:
+                if exc.code != "expr.unset" or frame.place in IN_ENCOUNTER:
+                    raise
+                value = None  # nobody has spoken in the scene yet, or the flag is not set
         inner = inner.bind(Param(name, Decl(type=PARAM_TYPES[kind])), value)
     run(rule.do, ctx, inner)
     return frame
@@ -561,7 +572,12 @@ def _for_each(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     decl, items = ctx.each(args.in_, frame)
     local = (args.as_, decl)
     for item in items:
-        run(args.do, ctx, frame.bind(local, item))
+        inner = frame.bind(local, item)
+        if not ctx.holds(args.where, inner):
+            continue
+        run(args.do, ctx, inner)
+        if args.first:
+            break
     return frame
 
 
@@ -673,7 +689,7 @@ def _words(line: str) -> Iterator[tuple[int, int]]:
 
 
 # The effects only a ruleset's rules and an item's actions have.
-RULES_ONLY = ("call", "apply", "remove", "spend", "place", "engage")
+RULES_ONLY = ("apply", "remove", "spend", "place", "engage")
 # The effects that act on one actor, which their ``target`` names; ``speaker`` by default.
 ACTOR_EFFECTS = ("grant", "damage", "heal", "crystallize")
 
@@ -802,6 +818,9 @@ def unplayable(effects: Sequence[Effect], ruleset: Ruleset, pcs: Collection[str]
         elif name == "if":
             yield from unplayable(effect.then or [], ruleset, pcs, creatures)
             yield from unplayable(effect.else_ or [], ruleset, pcs, creatures)
+        elif effect.call is not None:
+            if why := needs_encounter(ruleset, effect.call.rule):
+                yield f"the rule {effect.call.rule} cannot be called in a scene: {why}"
         elif name == "for_each":
             assert effect.for_each is not None
             if any(inner.start is not None for inner in nested(effect.for_each.do)):

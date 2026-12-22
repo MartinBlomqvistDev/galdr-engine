@@ -363,7 +363,9 @@ Run effects once for each item of a list, with the item named by `as`.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `in` | text | required | A list, such as `party`. |
-| `as` | id | required | The name each item is known by in `do`. |
+| `as` | id | required | The name each item is known by in `where` and `do`. |
+| `where` | text | none | Which of them the effects are run for; everyone when left out. |
+| `first` | true or false | none | With `true` only the first that fits. |
 | `do` | list of [Effect] | required | The effects, run once per item. |
 
 ### Hooks
@@ -965,12 +967,23 @@ Whom a row of a tactics table is aimed at: one on the other side.
 | `rules` | map from id to [RuleSpec] | empty | Named rules. |
 | `modes` | map from id to [ModeSpec] | empty | The modes encounters are played in, by id, such as `combat`. |
 
+### ActorField
+
+A yes or a no of a player character's, kept from scene to scene, such as a blessing.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `type` | `bool` | required | Always `bool`. |
+| `default` | true or false | false | What it is until a rule sets it. |
+
 ### ActorSpec
 
 What a ruleset adds to the actors of a mode.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `fields` | map from id to [ActorField] | empty | What a player character has or not, by name, read as `speaker.<name>` in a scene and `who.<name>` in a rule. Only a rule sets it, which a scene can `call`. Everyone else has the default. |
+| `spent_for_advantage` | id | none | The one of `fields` a player can spend when a roll of theirs has been read back, so that it is made with advantage. It needs a game with an `announcer`. |
 | `budget` | map from id to whole number | empty | What an actor has to spend on its turn, by name, such as one `action`. |
 | `unarmoured` | [Unarmoured] | none | The armour class of someone whose file gives none. |
 | `derived` | map from id to [DerivedValue] | empty | Values read like a field, such as `current.out`. |
@@ -1266,6 +1279,7 @@ What a step gives. A field left out is not checked.
 | `confirm_prompt` | true or false | none | The engine reads the action back and waits for a yes. |
 | `scene` | text | none | The scene the group stands in after the step. |
 | `set` | map from key to true or false or whole number or text | empty | Values of flags and counters after the step. |
+| `fields` | map from id to map from id to true or false | empty | What a player character has after the step of the ruleset's `actor.fields`, by who it is. |
 | `numbers` | map from id to map from id to whole number | empty | What someone has of the game's own `numbers` after the step, by who it is: `{hanna: {mana: 4}}`. |
 | `guard_events` | list of id | none | The guards that stopped a sentence, in order. |
 | `announce` | list of id | none | The announcer's lines in the step, in order, each by its key. |

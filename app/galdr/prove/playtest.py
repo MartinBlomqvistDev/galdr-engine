@@ -336,6 +336,12 @@ class _Player:
             if value != wanted:
                 yield f"{ref} is {_said(value)}, not {_said(wanted)}"
         table = engine.rules.context(state, state.current_node_id)
+        for actor, marks in expect.fields.items():
+            for name, wanted in marks.items():
+                if name not in engine.ruleset.info.actor.fields or actor not in state.party:
+                    yield f"nobody has {actor}.{name}"
+                elif table.mark(actor, name) != wanted:
+                    yield f"{actor}.{name} is {_said(not wanted)}, not {_said(wanted)}"
         for actor, held in expect.numbers.items():
             for name, wanted in held.items():
                 value = table.number_now(actor, name)

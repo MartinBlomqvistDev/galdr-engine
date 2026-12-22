@@ -31,6 +31,7 @@ source:
     - Only creatures make Opportunity Attacks, and only with a melee weapon they carry; the SRD gives them to player characters too, and lets them be Unarmed Strikes.
     - Whoever cannot act does not move, and whoever is grappled or restrained stays where it is but can still dodge; a grapple lasts until an effect ends it or the encounter does, while the SRD also ends it when the grappler is incapacitated or out of range, and lets the one held try to escape; whoever is frightened can move closer to what it fears; whoever is prone moves as far as others and does not stand up; exhaustion does not lower Speed.
     - A creature with Multiattack makes all its attacks at one target, and those left when the target falls are lost; the SRD lets each attack have a target of its own.
+    - Heroic Inspiration is spent before a d20 Test that the announcer reads back, and gives that test Advantage; under the SRD it rerolls any die right after that die was rolled. A second one passes by itself to the next character in the party who has none, where the SRD lets its player give it to one of them, and is lost when nobody is without.
     - The Dash action, bonus actions and other reactions are not part of this version, nor are the conditions charmed, deafened, invisible, paralyzed and petrified.
 # The options this version reads. The rest of the options in the plan's
 # section 5.1 come with the rules that read them.
@@ -74,6 +75,10 @@ actor:
   # as one's own begins.
   budget: {action: 1, move: 1, reaction: 1}
   unarmoured: {base: 10, ability: dexterity}
+  # A game gives it with the rule grant_inspiration.
+  fields:
+    heroic_inspiration: {type: bool, default: false}
+  spent_for_advantage: heroic_inspiration
   derived:
     out: {type: bool, expr: "self.hp == 0 or has(self, 'dead') or has(self, 'surrendered')"}
     can_act: {type: bool, expr: "not self.out and not has(self, 'incapacitated')"}

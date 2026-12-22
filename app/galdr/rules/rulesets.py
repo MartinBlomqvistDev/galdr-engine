@@ -183,6 +183,9 @@ class Ruleset:
                 "budget": {**actor.budget, **rules.actor.budget},
                 "unarmoured": rules.actor.unarmoured or actor.unarmoured,
                 "derived": {**actor.derived, **rules.actor.derived},
+                "fields": {**actor.fields, **rules.actor.fields},
+                "spent_for_advantage": (rules.actor.spent_for_advantage
+                                        or actor.spent_for_advantage),
             }),
         })
         return Ruleset(info, self.abilities_file, self.checks, self.folder, replace(

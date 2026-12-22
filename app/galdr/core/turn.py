@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -40,6 +41,9 @@ class Meant(str, Enum):
     NEXT = "next"        # the die is drawn, and the line is played after it
     LATER = "later"      # another player's line, played after the roll, which waits on
     NOTHING = "nothing"  # it changes nothing, and the roll waits on
+    SPEND = "spend"      # what gives the roll advantage is spent and the die drawn, if it can be
+    ASK = "ask"          # it only names that, so the player is asked, and the roll waits on
+    WRONG_SEAT = "wrong_seat"  # another player says it, and is answered after the roll
 
 
 class InputEvent(BaseModel):
@@ -343,7 +347,7 @@ class RollWindow(BaseModel):
 
     Attributes:
         by: The player character who rolls.
-        action: The action the player took.
+        action: The action it is the roll of; empty for a roll that was forced.
         use: The check kind.
         ability: The ability it adds, if any.
         name: The roll's name in the ruleset's rules, such as ``hit``; empty
@@ -355,6 +359,9 @@ class RollWindow(BaseModel):
         mode: ``implicit`` lets the roll go when nobody says anything,
             ``explicit`` only on a yes.
         window_ms: How long a client that listens waits.
+        inspiration: What the ruleset lets a player spend for advantage, on
+            this roll: ``held``, ``none`` for one who has none, ``no_change``
+            when the roll has advantage already; empty in a ruleset without.
     """
     by: str
     action: str = ""
@@ -366,6 +373,7 @@ class RollWindow(BaseModel):
     stoppable: bool = True
     mode: str = "implicit"
     window_ms: int = 0
+    inspiration: Literal["", "held", "none", "no_change"] = ""
 
 
 class WindowLine(BaseModel):
@@ -375,12 +383,13 @@ class WindowLine(BaseModel):
         meant: What it was read as.
         text: The line; empty for the signal that nobody said anything.
         seat: Who said it.
-        roll: The roll.
+        roll: The roll; None once it has been made, for a player who is
+            then answered.
     """
     meant: Meant
     text: str = ""
     seat: str = ""
-    roll: RollWindow
+    roll: RollWindow | None = None
 
 
 class NamedRoll(BaseModel):

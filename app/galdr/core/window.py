@@ -13,12 +13,21 @@ commands and the matcher:
   the start of it, stops the roll. The action is not taken, but the line that
   asked for it stays said. Only the first roll of what the player said can be
   stopped, and only while no die has been drawn in the turn.
+- "With inspiration" spends what the ruleset lets a player spend for
+  advantage (``actor.spent_for_advantage``), and lets the roll go. A player who
+  has none, or whose roll has advantage already, is told so, and the roll goes
+  on waiting. A line that only names it is answered with a question, and a yes
+  then spends it.
 - "One more time" has the action read back again. A question the engine
   answers itself is answered, and the roll goes on waiting.
 - Nothing said, or a yes, lets the roll go. So does any other line, which is
   then played as the next one.
 - From anybody else nothing stops or closes the window. What they say is
-  played after the roll.
+  played after the roll, and if it was "with inspiration" they are then told
+  that only the one who rolls can use it.
+
+A roll that was forced also waits when its player has something to spend on
+it. That player cannot stop it, since what led to it has happened.
 
 With ``announcer.confirm.mode`` set to ``explicit`` the roll goes only on a
 yes, and anything else has the action read back again.
@@ -71,6 +80,7 @@ class Waiting:
         desk: What the announcer has said of the turn, and what its rolls were let go with.
         roll: The roll that waits, while one does.
         lines: The read-back of that roll.
+        asked: Its player has been asked whether to spend what gives it advantage.
         later: What others said while it waited, and the line that let it go
             without answering it.
     """
@@ -82,10 +92,12 @@ class Waiting:
     desk: Desk
     roll: RollWindow | None = None
     lines: list[WrittenLine] = field(default_factory=list)
+    asked: bool = False
     later: list[InputEvent] = field(default_factory=list)
 
 
-def hear(lang: Lang, roll: RollWindow, event: InputEvent, *, own: bool, command: bool) -> Meant:
+def hear(lang: Lang, roll: RollWindow, event: InputEvent, *, own: bool, command: bool,
+         asked: bool = False) -> Meant:
     """What an input means while a roll waits.
 
     Args:
@@ -94,6 +106,8 @@ def hear(lang: Lang, roll: RollWindow, event: InputEvent, *, own: bool, command:
         event: The input.
         own: It comes from the player whose roll it is.
         command: It is one of the engine's own commands, which it answers itself.
+        asked: The player has just been asked whether to spend what gives the
+            roll advantage; anything but a yes then means no.
 
     Returns:
         What to do with it.
@@ -101,10 +115,20 @@ def hear(lang: Lang, roll: RollWindow, event: InputEvent, *, own: bool, command:
     said = event.text if event.kind == InputKind.SAY else ""
     if event.kind == InputKind.SIGNAL or (event.kind == InputKind.SAY and not said.strip()):
         return Meant.NOTHING if roll.mode == "explicit" and roll.stoppable else Meant.GO
-    stops = _stops(lang, said)
+    words = f" {normalize_phrase(said)} "
+    waits = any(f" {normalize_phrase(phrase)} " in words for phrase in lang.phrases("meta.retract"))
+    refuses = any(words.startswith(f" {normalize_phrase(word)} ") for word in lang.pack.no_words)
+    spends = bool(roll.inspiration) and lang.is_phrase(said, "meta.spend_inspiration")
     if not own:
-        return Meant.NOTHING if stops else Meant.LATER
-    if stops:
+        return Meant.WRONG_SEAT if spends else Meant.NOTHING if waits else Meant.LATER
+    if spends or (asked and lang.is_yes(said)):
+        return Meant.SPEND
+    if waits:
+        return Meant.STOP if roll.stoppable else Meant.GO
+    if roll.inspiration and any(f" {normalize_phrase(word)} " in words
+                                for word in lang.phrases("meta.inspiration_words")):
+        return Meant.ASK if roll.inspiration == "held" else Meant.SPEND
+    if refuses and not asked:
         return Meant.STOP if roll.stoppable else Meant.GO
     if lang.is_phrase(said, "meta.again") or lang.is_phrase(said, "meta.repeat"):
         return Meant.AGAIN
@@ -112,11 +136,6 @@ def hear(lang: Lang, roll: RollWindow, event: InputEvent, *, own: bool, command:
         return Meant.COMMAND
     if said and lang.is_yes(said):
         return Meant.GO
-    return Meant.AGAIN if roll.mode == "explicit" and roll.stoppable else Meant.NEXT
-
-
-def _stops(lang: Lang, line: str) -> bool:
-    """Whether a line says "wait" anywhere, or begins with a no."""
-    said = f" {normalize_phrase(line)} "
-    return any(f" {normalize_phrase(phrase)} " in said for phrase in lang.phrases("meta.retract")) \
-        or any(said.startswith(f" {normalize_phrase(word)} ") for word in lang.pack.no_words)
+    if roll.mode == "explicit" and roll.stoppable:
+        return Meant.AGAIN
+    return Meant.GO if refuses else Meant.NEXT

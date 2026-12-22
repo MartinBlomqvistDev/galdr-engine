@@ -47,8 +47,8 @@ __all__ = ["PURE", "MappingWorld", "Value", "World", "evaluate"]
 
 Value = int | bool | str | None | tuple["Value", ...] | Mapping[str, "Value"]
 
-# Whole-number functions GEL computes itself; the others ask the world.
-PURE = frozenset({"min", "max", "clamp", "abs", "len"})
+# The functions GEL computes itself; the others ask the world.
+PURE = frozenset({"min", "max", "clamp", "abs", "len", "after"})
 
 
 class World(Protocol):
@@ -238,6 +238,11 @@ class _Evaluator:
             value = args[0]
             assert isinstance(value, str | tuple)
             return len(value)
+        if func == "after":
+            listed, one = args
+            assert isinstance(listed, tuple)
+            at = listed.index(one) if one in listed else -1
+            return tuple(other for other in (*listed[at + 1:], *listed[:at + 1]) if other != one)
         numbers = [_int(arg) for arg in args]
         if func == "min":
             return min(numbers)

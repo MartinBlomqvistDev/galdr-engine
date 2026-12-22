@@ -225,6 +225,17 @@ REGISTRY: dict[str, frozenset[str]] = {
     "announcer.numbers_none": _NONE,
     "announcer.numbers_never": _NONE,
     # The name the announcer's lines go under in the text runner.
+    # Said when a player spends what gives a roll of theirs advantage, or tries to, and
+    # when a rule gives it to somebody.
+    "announcer.inspiration_spent": _NONE,
+    "announcer.inspiration_question": _NONE,
+    "announcer.inspiration_none": _NONE,
+    "announcer.inspiration_no_change": _NONE,
+    "announcer.inspiration_wrong_seat": _NONE,
+    "announcer.inspiration_too_late": _NONE,
+    "announcer.inspiration_given": _slots("name"),
+    "announcer.inspiration_passed_on": _slots("name", "next"),
+    "announcer.inspiration_lost": _NONE,
     "announcer.name": _NONE,
     "prompt.geo.arrived": _slots("distance"),
     "prompt.geo.approaching": _slots("distance"),
@@ -264,6 +275,8 @@ REGISTRY: dict[str, frozenset[str]] = {
     "effects.death_save_failed": _slots("name", "now"),
     "effects.charge_spent": _slots("item", "now"),
     "effects.number_changed": _slots("name", "number", "now"),
+    "effects.inspiration_gained": _slots("name"),
+    "effects.inspiration_spent": _slots("name"),
     "effects.unharmed": _slots("name"),
     "effects.moved": _slots("name", "zone"),
     "effects.line_kept": _slots("key", "speaker"),
@@ -276,8 +289,13 @@ REGISTRY: dict[str, frozenset[str]] = {
 # Phrase lists the engine reads from the free ``meta`` section.
 PHRASE_KEYS: frozenset[str] = frozenset({
     "meta.quit", "meta.repeat", "meta.retract", "meta.menu", "meta.menu_more", "meta.again",
-    "meta.back", "meta.go", "meta.numbers",
+    "meta.back", "meta.go", "meta.numbers", "meta.spend_inspiration", "meta.inspiration_words",
 })
+
+# Those of them that are whole lines, which decide how a turn runs and tell nothing of who
+# said them (``galdr mask``).
+SAID_ALONE = ("meta.quit", "meta.repeat", "meta.retract", "meta.menu", "meta.menu_more",
+              "meta.again", "meta.back", "meta.numbers", "meta.spend_inspiration")
 
 # What the announcer says before a roll somebody has to make is ``announcer.roll_<check kind>``.
 ROLL_LINE = "roll_"
