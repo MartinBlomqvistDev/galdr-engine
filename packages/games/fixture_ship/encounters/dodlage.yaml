@@ -1,13 +1,16 @@
 schema: galdr/encounter@2
 # The customs men want aboard, and nobody lets go of the rail. A customs man who
-# is beaten gives up. The two of them and Märta pass until the tactics tables
-# choose for them, so the crew cannot lose yet.
+# is beaten gives up. Märta carries no weapon, so she passes; the customs men
+# hit whom a draw says until the tactics tables choose for them.
 id: dodlage
 mode: combat
 combatants:
   - {ref: styrman}
   - {ref: tullare, id: tullare_1, name: tullaren Holm}
   - {ref: tullare, id: tullare_2, name: tullaren Ek}
+# Whoever has started counting the crates has their back to the rail.
+surprised:
+  party: counter.larar >= 1
 max_rounds: 4
 exits:
   victory:
@@ -15,7 +18,12 @@ exits:
     do:
       - {set: {flag.tullen_har_gatt: true}}
       - line: {cast: styrman, text: "Låt dem gå. De kommer inte tillbaka i kväll."}
-  defeat: {goto: kvall1/kajen}
+  defeat:
+    goto: kvall1/kajen
+    do:
+      - heal: {target: hanna, amount: 8}
+      - heal: {target: styrman, amount: 8}
+      - line: {cast: styrman, text: "Så, upp med dig. De har gått nu."}
   timeout:
     goto: kvall1/kajen
     do:

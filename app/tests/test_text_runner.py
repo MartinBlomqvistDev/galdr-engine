@@ -186,11 +186,11 @@ def test_a_fight_in_text_says_what_the_rules_decided():
     lines = ["Vi går till däcket", "Vi ställer oss vid relingen mot tullarna", *[attack] * 4]
     turns = [line for seed in range(1, 8)
              for line in _play(lines, FIXTURE_SHIP, seed=seed)[0].splitlines() if "Holm med" in line]
-    missed = "Hanna anfaller tullaren Holm med båtshaken och missar]"
-    beaten = ("Hanna träffar tullaren Holm med båtshaken; "
-              "Tullaren Holm är nu besegrad och ger upp]")
-    assert any(line.endswith(missed) for line in turns)
-    assert any(line.endswith(beaten) for line in turns)
+    assert any("; Hanna anfaller tullaren Holm med båtshaken och missar" in line for line in turns)
+    assert any("; Hanna träffar tullaren Holm med båtshaken; "
+               "Tullaren Holm är nu besegrad och ger upp" in line for line in turns)
+    # What the opponents do before the player's next turn is in the same line.
+    assert any("; Tullaren Ek anfaller " in line for line in turns)
 
 
 def test_galdr_play_needs_a_game_and_the_mock_for_mock_replies(tmp_path, capsys):

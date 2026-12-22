@@ -6,16 +6,20 @@ steps:
     expect: {scene: kvall1/dacket}
   - say: Vi ställer oss vid relingen mot tullarna
     # Hanna rolls 5, so Märta and the customs men act before her in every round.
-    force: {faces: [5]}
+    # Each customs man draws whom to hit, Hanna or Märta, and rolls too low.
+    force: {faces: [5, 1, 2, 2, 3]}
     expect: {action: mota_tullen, scene: kvall1/dacket}
   - say: Vi går till kajen
     # Nobody walks out of an encounter.
     expect: {action: none, scene: kvall1/dacket}
   - say: Jag avstår
+    force: {faces: [2, 4, 1, 3]}
     expect: {action: pass_turn, scene: kvall1/dacket}
   - say: Avstå
+    force: {faces: [1, 2, 1, 5]}
     expect: {action: pass_turn, scene: kvall1/dacket}
   - say: Jag avstår
+    force: {faces: [2, 4, 1, 3]}
     expect: {action: pass_turn, scene: kvall1/dacket}
   - say: Jag avstår
     expect:

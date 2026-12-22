@@ -1,0 +1,20 @@
+schema: galdr/playthrough@2
+# The customs men beat Hanna down. A swig from the flask is not enough, and Märta gets her up.
+seed: 7
+steps:
+  - say: Vi går till däcket
+    expect: {scene: kvall1/dacket}
+  - say: Vi ställer oss vid relingen mot tullarna
+    # Hanna rolls 5 and acts last. Holm hits her for 6 + 1, and Ek misses Märta.
+    force: {faces: [5, 1, 18, 6, 2, 3]}
+    expect: {action: mota_tullen, scene: kvall1/dacket}
+  - say: Jag ger Hanna en klunk ur pluntan
+    # The flask gives back 3 + 1. Then Holm lands a critical hit for 6 + 6 + 1.
+    force: {faces: [3, 1, 20, 6, 6]}
+    expect:
+      action: plunta/klunk/hanna
+      scene: kvall1/kajen
+      set: {flag.tullen_har_gatt: false}
+      lines: [{cast: styrman, text: "Så, upp med dig. De har gått nu."}]
+  - say: Vi går till däcket
+    expect: {scene: kvall1/dacket}

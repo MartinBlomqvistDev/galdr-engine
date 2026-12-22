@@ -10,4 +10,6 @@ tullare:
   hp: {fixed: 5}
   ac: 12
   initiative: {fixed: 10}
-  abilities: {dexterity: 12}
+  abilities: {strength: 12, dexterity: 12}
+  proficiencies: {weapons: [simple]}
+  items: [batong]

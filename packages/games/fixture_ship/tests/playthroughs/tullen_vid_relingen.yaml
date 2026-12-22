@@ -8,12 +8,13 @@ steps:
     force: {faces: [15]}
     expect: {action: mota_tullen, scene: kvall1/dacket}
   - say: Jag slår tullaren Holm med båtshaken
-    # The attack roll and the damage: he has 5 hit points and gives up.
-    force: {faces: [14, 6]}
+    # The attack roll and the damage: he has 5 hit points and gives up. Then Ek
+    # draws whom to hit, Hanna or Märta, and misses.
+    force: {faces: [14, 6, 1, 2]}
     expect: {action: attack/batshake/tullare_1, scene: kvall1/dacket}
   - say: Jag slår ner tullaren Ek men inte för att döda
-    # A natural 1 misses.
-    force: {faces: [1]}
+    # A natural 1 misses, and so does Ek, who goes for Märta.
+    force: {faces: [1, 2, 5]}
     expect: {action: subdue/batshake/tullare_2, scene: kvall1/dacket}
   - say: Jag slår ner tullaren Ek men inte för att döda
     # A natural 20 rolls the damage twice.
