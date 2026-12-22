@@ -122,7 +122,7 @@ def test_srd521_has_a_combat_mode_that_leaves_by_three_exits():
     (CONDITIONS, "ends_with: [incapacitated, dead]", "ends_with: [incapacitated, dodging]",
      "dodging brings dodging, which would end it as it comes."),
     (CONDITIONS, "    lasting: true\n", "    lasting: true\n    implies: [prone]\n",
-     "a condition that lasts has no levels and no modifiers, and implies nothing"),
+     "a condition that lasts has no levels, no modifiers and no ac, and implies nothing"),
     (ACTIONS, "  dodge:\n    cost: {action: 1}\n", "  dodge:\n    cost: {action: 2}\n",
      "the action costs 2 of action, and there is never more than 1."),
     ("ruleset.yaml", "  unarmoured: {base: 10, ability: dexterity}\n", "",

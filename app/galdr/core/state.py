@@ -56,6 +56,8 @@ class Character(BaseModel):
     # in each device that has been used, by item id.
     conditions: list[str] = Field(default_factory=list)
     charges: dict[str, int] = Field(default_factory=dict)
+    # Of the game's own numbers those that outlast an encounter and have changed.
+    numbers: dict[str, int] = Field(default_factory=dict)
 
     def crystallize_stats(self, ruleset: Ruleset | None = None) -> bool:
         """Fix the ability scores from the accumulated weights, once.
@@ -175,6 +177,8 @@ class CombatantState(BaseModel):
     death_f: int = Field(default=0, ge=0)
     # What is left to spend this turn, by the names of the ruleset's budget.
     budget: dict[str, int] = Field(default_factory=dict)
+    # The game's own numbers that have changed; the others are as they began.
+    numbers: dict[str, int] = Field(default_factory=dict)
     # Where it stands; None in an encounter without zones.
     zone: str | None = None
 

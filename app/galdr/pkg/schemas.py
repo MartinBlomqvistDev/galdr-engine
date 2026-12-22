@@ -70,7 +70,8 @@ VarRef = Annotated[str, StringConstraints(pattern=r"^(?:flag|counter)\.[a-z][a-z
 CounterRef = Annotated[str, StringConstraints(pattern=r"^counter\.[a-z][a-z0-9_]*$")]
 FlagRef = Annotated[str, StringConstraints(pattern=r"^flag\.[a-z][a-z0-9_]*$")]
 # What ``set`` writes: a flag, a counter or, in a ruleset's rules, a field of an actor.
-SetRef = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")]
+SetRef = Annotated[str, StringConstraints(
+    pattern=r"^[a-z][a-z0-9_]*\.(numbers\.)?[a-z][a-z0-9_]*$")]
 # What a player can choose: an action's id, in an encounter with what it is aimed at after
 # it, as in ``attack/rapier/guard``.
 ChoiceId = Annotated[str, StringConstraints(pattern=SCENE_REF_PATTERN)]
@@ -291,6 +292,9 @@ class CheckArgs(StrictModel):
     weapon: Expr | None = Field(
         default=None, description="In a rule: the weapon an attack roll is made with.",
     )
+    plus: int | Expr | None = Field(default=None, description=(
+        "In a rule: added to the roll, a number or an expression; below zero it is taken from it."
+    ))
     advantage_when: Expr | None = Field(
         default=None, description="In a rule: advantage while this holds.",
     )
@@ -925,6 +929,10 @@ class PlayerCharacter(StrictModel):
     hp_max: int | None = Field(default=None, ge=1, description="Most hit points.")
     ac: int | None = Field(default=None, ge=0, description="Armour class.")
     items: list[Id] = Field(default_factory=list, description="Starting items, from `content/`.")
+    numbers: dict[Id, int] | None = Field(default=None, description=(
+        "What the character begins with of the game's own `numbers` in `rules.yaml`; the number's "
+        "`start` for one left out."
+    ))
 
 
 class PartyFile(StrictModel):
@@ -1094,6 +1102,10 @@ class StatBlock(StrictModel):
     tactics: Id | None = Field(default=None, description=(
         "The table in `content/tactics.yaml` that says what it does on its turn; the ruleset's "
         "own when left out."
+    ))
+    numbers: dict[Id, int] | None = Field(default=None, description=(
+        "What it begins with of the game's own `numbers` in `rules.yaml`; the number's `start` for "
+        "one left out."
     ))
 
 
@@ -1290,6 +1302,12 @@ class Item(StrictModel):
     damage_type: Id | None = Field(
         default=None, description="A weapon's damage type, one of the ruleset's.",
     )
+    attack_bonus: int | None = Field(default=None, description=(
+        "Added to every attack roll made with the weapon; below zero it is taken from it."
+    ))
+    damage_bonus: int | None = Field(default=None, description=(
+        "Added to the weapon's damage dice; below zero it is taken from them."
+    ))
     charges: ItemCharges | None = Field(
         default=None, description="A device's charges; without them it is never spent.",
     )
@@ -1307,9 +1325,10 @@ class Item(StrictModel):
                 raise ValueError(f"a weapon needs {', '.join(missing)}")
             if self.charges is not None or self.actions:
                 raise ValueError("only a device has charges and actions")
-        elif self.ranged or self.range is not None \
-                or any(value is not None for value in weapon.values()):
-            raise ValueError(f"only a weapon has {', '.join(weapon)}, ranged and range")
+        elif self.ranged or any(value is not None for value in (
+                self.range, self.attack_bonus, self.damage_bonus, *weapon.values())):
+            raise ValueError(f"only a weapon has {', '.join(weapon)}, ranged, range, attack_bonus "
+                             "and damage_bonus")
         _unique([action.id for action in self.actions], "the action")
         for action in self.actions:
             if "charges" in action.cost and self.charges is None:
@@ -2398,9 +2417,13 @@ class ConditionModifier(StrictModel):
     """One thing a condition does to a roll."""
 
     rolls: list[Id] = Field(min_length=1, description="The check kinds it changes.")
-    gives: Literal["advantage", "disadvantage", "failure", "crit"] = Field(description=(
-        "Advantage or disadvantage; a failure whatever the dice say; or that a hit is a "
-        "critical hit."
+    gives: Literal["advantage", "disadvantage", "failure", "crit", "bonus"] = Field(description=(
+        "Advantage or disadvantage; a failure whatever the dice say; that a hit is a critical "
+        "hit; or a `bonus` of `amount` to the roll."
+    ))
+    amount: int | None = Field(default=None, description=(
+        "Of a `bonus`: what is added to the roll, once for each level of the condition; below "
+        "zero it is taken from it."
     ))
     seen: Literal["by_self", "against_self"] = Field(default="by_self", description=(
         "Whose roll: the one who has the condition, or an attack roll against it."
@@ -2415,6 +2438,12 @@ class ConditionModifier(StrictModel):
         "`other`: not against the one the condition comes from. `standing`: only while that "
         "one has hit points left."
     ))
+
+    @model_validator(mode="after")
+    def _amount(self) -> ConditionModifier:
+        if (self.gives == "bonus") != bool(self.amount):
+            raise ValueError("a bonus has an amount other than 0, and nothing else has one")
+        return self
 
 
 class ConditionLevels(StrictModel):
@@ -2442,6 +2471,10 @@ class Condition(StrictModel):
         default_factory=list, description="The conditions that end it when they come.",
     )
     levels: ConditionLevels | None = Field(default=None, description="Its levels, if it has any.")
+    ac: int | None = Field(default=None, description=(
+        "Added to the armour class of whoever has it, once for each level; below zero it is taken "
+        "from it."
+    ))
     lasting: bool = Field(default=False, description=(
         "Kept when the encounter ends; the others end with it."
     ))
@@ -2451,9 +2484,9 @@ class Condition(StrictModel):
 
     @model_validator(mode="after")
     def _kept_by_name(self) -> Condition:
-        if self.lasting and (self.levels is not None or self.modifiers or self.implies):
-            raise ValueError("a condition that lasts has no levels and no modifiers, and implies "
-                             "nothing: the scenes' checks do not read it")
+        if self.lasting and (self.levels is not None or self.modifiers or self.implies or self.ac):
+            raise ValueError("a condition that lasts has no levels, no modifiers and no ac, and "
+                             "implies nothing: the scenes' checks do not read it")
         return self
 
 
@@ -2806,6 +2839,59 @@ class GameRuleAction(RuleAction):
         return self
 
 
+class NumberWord(StrictModel):
+    """What the narrator is told of someone whose number is at least so high."""
+
+    at_least: int = Field(description="The lowest value the word stands for.")
+    word: Text = Field(description="What someone there is said to be, as in `vid god kraft`.")
+
+
+class OwnNumber(StrictModel):
+    """A number of the game's own that everyone in an encounter has, such as mana or morale."""
+
+    name: Text = Field(description="What it is called where the players see it.")
+    start: int | Expr = Field(default=0, description=(
+        "What someone begins an encounter with whose file does not say: a number, or an "
+        "expression over `self`, as in `self.hp_max // 2`."
+    ))
+    min: int = Field(default=0, description="It never goes below this.")
+    max: int | Literal["start"] | None = Field(default=None, description=(
+        "It never goes above this: a number, or `start` for what each one begins with. No limit "
+        "when left out."
+    ))
+    lasting: bool = Field(default=False, description=(
+        "A player character has it left in the next encounter. The others, and every number "
+        "without this, begin again."
+    ))
+    words: list[NumberWord] = Field(default_factory=list, description=(
+        "What the narrator is told when it comes to another of these, the highest first. The "
+        "narrator is never given the number. Without words it is told nothing."
+    ))
+
+    @model_validator(mode="after")
+    def _ordered(self) -> OwnNumber:
+        if isinstance(self.max, int) and self.max <= self.min:
+            raise ValueError("max is above min")
+        limits = [word.at_least for word in self.words]
+        if sorted(set(limits), reverse=True) != limits or (limits and limits[-1] > self.min):
+            raise ValueError("the words fall, highest at_least first, down to one at min")
+        return self
+
+    def holds(self, value: int) -> bool:
+        """Whether a value is within the limits that are numbers."""
+        return value >= self.min and (not isinstance(self.max, int) or value <= self.max)
+
+    @property
+    def limits(self) -> str:
+        """What a value outside the limits is, in words."""
+        return f"outside {self.min} to {self.max}" if isinstance(self.max, int) \
+            else f"below {self.min}"
+
+    def word(self, value: int) -> str:
+        """What someone with a value is said to be; empty without words."""
+        return next((one.word for one in self.words if value >= one.at_least), "")
+
+
 class GameRulesFile(StrictModel):
     """`rules.yaml` in a game: what the game changes in how its encounters are played.
 
@@ -2836,6 +2922,10 @@ class GameRulesFile(StrictModel):
     conditions: dict[Id, GameCondition] = Field(
         default_factory=dict, description="States someone can be in, by id.",
     )
+    numbers: dict[Id, OwnNumber] = Field(default_factory=dict, description=(
+        "Numbers of the game's own that everyone in an encounter has, by id, such as mana, armour "
+        "that wears down or morale. An action can cost them."
+    ))
     menus: dict[Id, Annotated[list[Id], Field(min_length=1)]] = Field(
         default_factory=dict, description="The actions each menu offers, in order.",
     )

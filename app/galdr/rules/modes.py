@@ -34,6 +34,7 @@ from galdr.expr.lexer import ExprError
 from galdr.expr.typecheck import INT, Decl, Declarations, Sink, check_derived, id_of
 from galdr.pkg.expressions import (
     AIMED,
+    CHARGES,
     MODE,
     PARAM_TYPES,
     RULE,
@@ -42,6 +43,7 @@ from galdr.pkg.expressions import (
     actor_fields,
     asks_source,
     brought,
+    check_start,
     rule_declarations,
 )
 from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc
@@ -109,6 +111,7 @@ class _Check:
                 self.known(*self.stated("weapon_range", kind), "the range band", band,
                            info.range_bands)
         self.conditions()
+        self.numbers()
         self.rules()
         self.actions()
         for mode in self.files.modes.values():
@@ -186,6 +189,23 @@ class _Check:
                 "only an attack roll has someone it is made against, a range and a critical hit."))
         if modifier.gives in ("advantage", "disadvantage") and not checks.advantage:
             self.issue(doc, path, "err.invalid", "the ruleset has no advantage or disadvantage.")
+
+    # -- the game's own numbers ---------------------------------------------
+
+    def numbers(self) -> None:
+        """Each has a name that no cost can take for another, and begins within its limits."""
+        for name, entry in self.files.numbers.items():
+            doc, here, number = entry.doc, entry.path, entry.value
+            if name == CHARGES or name in self.ruleset.info.actor.budget:
+                self.issue(doc, here, "err.duplicate_id", (
+                    f"an action can cost {name} already; give the number a name of its own."))
+            if isinstance(number.start, str):
+                wrong = check_start(self.walker.decls, number.start)
+                if wrong:
+                    self.issue(doc, (*here, "start"), "err.expression", wrong)
+            elif not number.holds(number.start):
+                self.issue(doc, (*here, "start"), "err.invalid",
+                           f"{name} begins at {number.start}, which is {number.limits}.")
 
     # -- rules and actions --------------------------------------------------
 

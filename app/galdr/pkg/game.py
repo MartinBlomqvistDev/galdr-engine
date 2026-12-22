@@ -57,7 +57,7 @@ from galdr.pkg.compiler import (
     load_compiled,
 )
 from galdr.pkg.loader import PackageError, PackageIssue
-from galdr.pkg.schemas import Action, Effect, SceneFile, Voice, nested
+from galdr.pkg.schemas import Action, Effect, RestoreArgs, SceneFile, Voice, nested
 from galdr.rules.actors import SPEAKER
 from galdr.rules.rulesets import CLASSIC, game_ruleset
 from galdr.rules.store import WEIGHT_PREFIX
@@ -279,9 +279,11 @@ class _View:
         if party is None or len(party.pcs) < 2:
             return
         for effect in nested(effects):
-            for name in ("damage", "heal", "grant", "crystallize"):
+            for name in ("damage", "heal", "grant", "crystallize", "restore"):
                 args = getattr(effect, name)
-                if args is not None and (args.get("target") or SPEAKER) == SPEAKER:
+                if args is not None and SPEAKER == (
+                        args.target if isinstance(args, RestoreArgs)
+                        else args.get("target") or SPEAKER):
                     self.refuse(file, f"{where}: {name} needs a target here; nobody has spoken "
                                 "yet, and the party has several player characters")
             if effect.check is not None:

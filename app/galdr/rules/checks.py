@@ -46,6 +46,7 @@ class Roller(BaseModel):
         level: The level, for the proficiency bonus.
         bonus: The proficiency bonus itself, for a creature, which has no level.
         penalty: What a condition takes from the roll.
+        plus: What conditions, the weapon and the rule add to it.
         fails: A condition decides that it fails, whatever the dice say.
     """
 
@@ -54,6 +55,7 @@ class Roller(BaseModel):
     level: int = 1
     bonus: int | None = None
     penalty: int = 0
+    plus: int = 0
     fails: bool = False
 
 
@@ -67,7 +69,7 @@ class CheckResult(BaseModel):
         dc: The difficulty, or the armour class; None for a contest.
         faces: Every face the roller drew, in order; none for one who fails without a roll.
         face: The face kept.
-        modifier: The ability modifier plus any proficiency bonus, minus any penalty.
+        modifier: The ability modifier with any proficiency bonus, penalty and other bonus.
         total: Face plus modifier.
         margin: Total minus difficulty; for a contest total minus the
             opponent's; for a group twice the members who passed minus the
@@ -123,7 +125,7 @@ def _modifier(ruleset: Ruleset, kind: str, roller: Roller, skill: str | None) ->
     modifier = 0 if spec.ability == "none" else ruleset.modifier_of(roller.score)
     if roller.proficient and (spec.proficiency in ("save", "weapon") or skill is not None):
         modifier += ruleset.proficiency(roller.level) if roller.bonus is None else roller.bonus
-    return modifier - roller.penalty
+    return modifier - roller.penalty + roller.plus
 
 
 def _validate(ruleset: Ruleset, kind: str, ability: str | None, skill: str | None,

@@ -71,7 +71,9 @@ from galdr.expr.templates import render_line
 from galdr.expr.typecheck import BOOL, INT, Decl
 from galdr.pkg.expressions import (
     CHECK,
+    IN_ENCOUNTER,
     MODE,
+    NUMBERS,
     OUTCOME,
     PARAM_TYPES,
     RULE,
@@ -95,6 +97,7 @@ __all__ = [
     "outcome_effects",
     "report",
     "run",
+    "set_number",
     "tell",
     "unplayable",
 ]
@@ -205,6 +208,9 @@ def _set_field(ctx: LiveContext, ident: str, name: str, value: int) -> None:
     if name == "hp":
         _set_hp(ctx, ident, value)
         return
+    if name.startswith(NUMBERS):
+        set_number(ctx, ident, name.removeprefix(NUMBERS), value)
+        return
     combatant = _combatant(ctx, ident)
     if name in ("death_s", "death_f"):
         value = max(0, value)
@@ -239,6 +245,23 @@ def _set_hp(ctx: LiveContext, ident: str, value: int) -> None:
     if value > 0:  # at 0 the condition that follows says how it went
         band = ctx.book.lang.pack.enum_words.get("hp_band", {}).get(hp_band(value, most), "")
         tell(ctx, "healed" if value > old else "hurt", name=name, hp_band=band)
+
+
+def set_number(ctx: LiveContext, ident: str, name: str, value: int) -> None:
+    """Set someone's number of the game's own, within its limits, and report what changed.
+
+    The narrator is told only when the number has come to another of its words.
+    """
+    spec, old = ctx.book.ruleset.numbers[name], ctx.number(ident, name)
+    value = ctx.number_within(ident, name, value)
+    if value == old:
+        return
+    ctx.kept_numbers(ident, name)[name] = value
+    who = _name(ctx, ident)
+    report(ctx, "number_changed", name=who, number=spec.name, now=value)
+    word = spec.word(value)
+    if ctx.state.mode is not None and word != spec.word(old):
+        tell(ctx, "number", name=who, word=word)
 
 
 def _set(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
@@ -429,8 +452,20 @@ def _restore(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
 
 def _change_budget(ctx: LiveContext, args: SpendArgs | RestoreArgs, frame: Frame,
                    sign: int) -> None:
-    """Spend a part of an actor's turn or give it back, between nothing and all of it."""
-    combatant = _combatant(ctx, _actor(ctx, args.target, frame))
+    """Spend a part of an actor's turn or give it back, between nothing and all of it.
+
+    A number of the game's own is spent and given back too, and given back
+    whole it is as it began, or stays where it is above that.
+    """
+    ident = _actor(ctx, args.target, frame) if frame.place in IN_ENCOUNTER \
+        else ctx.acting(args.target)
+    if args.resource in ctx.book.ruleset.numbers:
+        now = ctx.number(ident, args.resource)
+        most = max(0, ctx.number_start(ident, args.resource) - now)
+        amount = most if args.amount is None else max(0, _number(ctx, args.amount, frame))
+        set_number(ctx, ident, args.resource, now + sign * amount)
+        return
+    combatant = _combatant(ctx, ident)
     parts = ctx.book.ruleset.info.actor.budget
     if args.resource is None:
         kept = args.keep or () if isinstance(args, SpendArgs) else ()
@@ -513,17 +548,18 @@ def _for_each(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
 def _roll(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     args = effect.roll
     assert args is not None
-    written = args.dice
+    written, more = args.dice, 0
     if args.weapon is not None:
         weapon = ctx.book.items[str(ctx.evaluate(args.weapon, frame, PARAM_TYPES["item"]))]
         if weapon.damage is None:
             raise EffectError(f"{weapon.name} is no weapon")
-        written = weapon.damage
+        written, more = weapon.damage, weapon.damage_bonus or 0
     assert written is not None
     dice = parse_dice(written)
     if args.crit is not None and ctx.evaluate(args.crit, frame, BOOL):
         dice = Dice(dice.count * 2, dice.sides, dice.keep, dice.kept * 2)
     total, _ = ctx.roll(dice, args.name)
+    total += more
     if args.plus is not None:
         total += _number(ctx, args.plus, frame)
     return frame.bind(args.name, {"total": total})
@@ -609,7 +645,7 @@ def _words(line: str) -> Iterator[tuple[int, int]]:
 
 
 # The effects only a ruleset's rules and an item's actions have.
-RULES_ONLY = ("call", "apply", "remove", "spend", "restore", "place", "engage")
+RULES_ONLY = ("call", "apply", "remove", "spend", "place", "engage")
 # The effects that act on one actor, which their ``target`` names; ``speaker`` by default.
 ACTOR_EFFECTS = ("grant", "damage", "heal", "crystallize")
 
@@ -666,6 +702,18 @@ def _starts_and_leaves(effects: Sequence[Effect]) -> bool:
     return len(ways) > 1 and any("start" in way for way in ways)
 
 
+def _unplayable_restore(args: RestoreArgs, ruleset: Ruleset, pcs: Collection[str]) -> Iterator[str]:
+    """Why a scene cannot give something back: it can give a player character a lasting number."""
+    if args.target != SPEAKER and args.target not in pcs:
+        yield f"restore targets {args.target!r}, which is neither speaker nor a player character"
+    number = ruleset.numbers.get(args.resource or "")
+    if number is None or not number.lasting:
+        yield ("restore in a scene names a resource that is one of the lasting numbers in "
+               "rules.yaml, the only one there is outside an encounter")
+    if isinstance(args.amount, str) or args.amount is not None and args.amount <= 0:
+        yield "restore in a scene takes an amount, a whole number above 0, or none for all of it"
+
+
 def unplayable(effects: Sequence[Effect], ruleset: Ruleset, pcs: Collection[str] = (),
                creatures: Collection[str] = ()) -> Iterator[str]:
     """Why each effect in a list, nested lists included, cannot be played yet.
@@ -702,7 +750,9 @@ def unplayable(effects: Sequence[Effect], ruleset: Ruleset, pcs: Collection[str]
                            "character nor a cast member with a stat block")
             elif target != SPEAKER and target not in pcs:
                 yield f"{name} targets {target!r}, which is neither speaker nor a player character"
-        if name == "grant":
+        if effect.restore is not None:
+            yield from _unplayable_restore(effect.restore, ruleset, pcs)
+        elif name == "grant":
             args = effect.grant or {}
             if "name" not in args or not set(args) <= {"name", "description", "target"}:
                 yield "grant takes an item's name and description until items are content"

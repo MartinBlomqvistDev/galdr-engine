@@ -607,6 +607,7 @@ class _Resolver:
             ("actor", "derived"): ("derived value", own.actor.derived, base.info.actor.derived),
             ("range_bands",): ("range band", own.range_bands, base.info.range_bands),
             ("conditions",): ("condition", own.conditions, base.conditions),
+            ("numbers",): ("number", own.numbers, base.numbers),
             ("menus",): ("menu", own.menus, base.menus),
             ("actions",): ("action", own.actions, base.actions),
             ("rules",): ("rule", own.rules, base.rules),
@@ -661,6 +662,7 @@ class _Resolver:
         for pc_id, pc in party.pcs.items():
             self.scores(doc, ("pcs", pc_id, "abilities"), pc.abilities)
             self.carried(doc, ("pcs", pc_id, "items"), pc.items)
+            self.numbers(doc, ("pcs", pc_id, "numbers"), pc.numbers or {})
 
     def proficiencies(self, doc: SourceDoc, path: DataPath, known: Proficiencies) -> None:
         """Check that proficiencies name the ruleset's abilities, skills and weapon categories."""
@@ -684,6 +686,16 @@ class _Resolver:
             elif item in carried[:index]:
                 self.issues.append(_issue(doc, (*path, index), "err.duplicate_id",
                                           f"the item '{item}' is listed twice."))
+
+    def numbers(self, doc: SourceDoc, path: DataPath, begins: dict[str, int]) -> None:
+        """Check that what someone begins with names the game's own numbers, within their limits."""
+        there = self.ruleset.numbers if self.ruleset is not None else {}
+        for name, value in begins.items():
+            if name not in there:
+                self._unknown(doc, (*path, name), "the number", name, set(there))
+            elif not there[name].holds(value):
+                self.issues.append(_issue(doc, (*path, name), "err.invalid",
+                                          f"{name} {value} is {there[name].limits}."))
 
     def scores(self, doc: SourceDoc, path: DataPath, abilities: dict[str, int]) -> None:
         """Check that ability scores name the ruleset's abilities and stay within its bounds."""
@@ -895,6 +907,7 @@ class _Resolver:
             self.scores(doc, (block_id, "abilities"), block.abilities)
             self.proficiencies(doc, (block_id, "proficiencies"), block.proficiencies)
             self.carried(doc, (block_id, "items"), block.items)
+            self.numbers(doc, (block_id, "numbers"), block.numbers or {})
             for index, item in enumerate(block.items):
                 if item in items and items[item].kind != "weapon":
                     self.issues.append(_issue(doc, (block_id, "items", index), "err.not_playable", (

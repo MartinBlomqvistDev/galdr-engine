@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -50,6 +50,7 @@ from galdr.pkg.schemas import (
     GameRulesFile,
     ModeFile,
     ModeSpec,
+    OwnNumber,
     RuleAction,
     RulesetFile,
     RulesetTestsFile,
@@ -100,6 +101,7 @@ class RuleFiles:
         tactics: The tactics tables, without those the game has its own of.
         own: The game's ``rules.yaml``; None for the ruleset by itself.
         tables: The names of the game's own tactics tables.
+        numbers: The game's own numbers.
     """
 
     info: SourceDoc
@@ -111,6 +113,7 @@ class RuleFiles:
     tactics: Mapping[str, Entry[TacticTable]]
     own: SourceDoc | None = None
     tables: frozenset[str] = frozenset()
+    numbers: Mapping[str, Entry[OwnNumber]] = field(default_factory=dict)
 
 
 def _values[T](entries: Mapping[str, Entry[T]]) -> dict[str, T]:
@@ -136,6 +139,7 @@ class Ruleset:
         rules: The named rules.
         modes: The modes, by id.
         tactics: The tables for creatures whose stat blocks name none, by id.
+        numbers: The game's own numbers, by id; a ruleset by itself has none.
     """
 
     def __init__(self, info: RulesetFile, abilities: AbilitiesFile, checks: ChecksFile,
@@ -151,6 +155,7 @@ class Ruleset:
         self.rules: Mapping[str, RuleSpec] = _values(files.rules)
         self.modes: Mapping[str, ModeSpec] = _values(files.modes)
         self.tactics: Mapping[str, TacticTable] = _values(files.tactics)
+        self.numbers: Mapping[str, OwnNumber] = _values(files.numbers)
 
     def changed_by(self, rules: GameRulesFile, doc: SourceDoc | None = None,
                    tables: Collection[str] = ()) -> Ruleset:
@@ -189,6 +194,7 @@ class Ruleset:
             tactics={name: entry for name, entry in files.tactics.items() if name not in tables},
             own=doc,
             tables=frozenset(tables),
+            numbers=_entries(doc, "numbers", rules.numbers),
         ))
 
     @property

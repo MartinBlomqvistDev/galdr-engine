@@ -65,7 +65,17 @@ from galdr.core.state import CombatantState, EncounterState, GameState
 from galdr.expr.dice_grammar import Dice
 from galdr.expr.evaluator import Value
 from galdr.expr.typecheck import INT
-from galdr.pkg.expressions import MODE, PARAM_TYPES, ROUND, RULE, SIDES, STATE, TURN, Param
+from galdr.pkg.expressions import (
+    CHARGES,
+    MODE,
+    PARAM_TYPES,
+    ROUND,
+    RULE,
+    SIDES,
+    STATE,
+    TURN,
+    Param,
+)
 from galdr.pkg.schemas import (
     EncounterAction,
     ItemAction,
@@ -78,15 +88,18 @@ from galdr.pkg.schemas import (
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import expire
 from galdr.rules.context import Frame, LiveContext, RuleBook
-from galdr.rules.effects import EffectError, conditions_over, outcome_effects, report
+from galdr.rules.effects import (
+    EffectError,
+    conditions_over,
+    outcome_effects,
+    report,
+    set_number,
+)
 from galdr.rules.modes import START
 from galdr.rules.tactics import CHOICE, drawn, fitting, plan
 
 __all__ = ["CHARGES", "CHOICE", "TIMEOUT", "TURN_ORDER", "Choice", "act", "barred", "begin",
            "leave", "left_by_exit", "lost", "menu", "stand"]
-
-# What a device's action costs of the device, beside its cost of the turn.
-CHARGES = "charges"
 
 # The exit an encounter leaves by when its rounds are spent; every mode has it.
 TIMEOUT = "timeout"
@@ -372,10 +385,12 @@ def _facing(ctx: LiveContext, actor: str) -> Iterator[None]:
 
 
 def _left(ctx: LiveContext, part: str, item: str) -> int:
-    """What the one whose turn it is has left of a part of the turn, or of a device's charges."""
+    """What the one whose turn it is can pay of a part of the turn, a number or a device's charges."""
     actor = _acting(ctx)
     if item and part == CHARGES:
         return ctx.charges(actor, item)
+    if part in ctx.book.ruleset.numbers:
+        return ctx.number(actor, part) - ctx.book.ruleset.numbers[part].min
     assert ctx.state.mode is not None
     return ctx.state.mode.combatants[actor].budget.get(part, 0)
 
@@ -389,6 +404,8 @@ def _take(ctx: LiveContext, choice: Choice) -> CheckResult | None:
         if choice.item and part == CHARGES:
             ctx.state.party[actor].charges[choice.item] = left
             report(ctx, "charge_spent", item=ctx.book.items[choice.item].name, now=left)
+        elif part in ctx.book.ruleset.numbers:
+            set_number(ctx, actor, part, ctx.number(actor, part) - cost)
         else:
             ctx.state.mode.combatants[actor].budget[part] = left
     action = choice.action

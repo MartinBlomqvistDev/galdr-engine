@@ -54,6 +54,7 @@ from galdr.expr.lexer import ExprError
 from galdr.expr.templates import CheckedTemplate, TemplateWords, check_template
 from galdr.expr.typecheck import (
     BOOL,
+    INT,
     Checked,
     Decl,
     GelType,
@@ -66,6 +67,8 @@ from galdr.guardrails.filter import ContentFilter
 from galdr.pkg.expressions import (
     IN_ENCOUNTER,
     PARAM_TYPES,
+    RULE,
+    SELF,
     SURPRISED,
     Local,
     as_compiled,
@@ -86,7 +89,7 @@ from galdr.pkg.schemas import (
 )
 from galdr.rules.actors import Creatures, target_actor
 from galdr.rules.checks import CheckError, CheckResult, Roller, resolve_check
-from galdr.rules.conditions import RollSum, has, roll_sum
+from galdr.rules.conditions import RollSum, armour, has, roll_sum
 from galdr.rules.rng import DiceMode, Rng, session_rng
 from galdr.rules.rulesets import Ruleset, game_ruleset
 from galdr.rules.spatial import distance, engaged_with
@@ -510,6 +513,8 @@ class LiveContext:
         if name == "budget" and combatant is not None:
             return {part: combatant.budget.get(part, 0)
                     for part in self.book.ruleset.info.actor.budget}
+        if name == "numbers":
+            return {number: self.number(ident, number) for number in self.book.ruleset.numbers}
         if name == "ac":
             return self._armour_class(ident)
         if pc is not None:
@@ -536,7 +541,11 @@ class LiveContext:
         raise ExprError("expr.unset", f"{ident} has no {name}.")
 
     def _armour_class(self, ident: str) -> int:
-        """An actor's armour class: its file's, else the ruleset's for someone without armour."""
+        """An actor's armour class: its file's or the ruleset's, with what its conditions add."""
+        return max(0, self._armour(ident) + armour(self.book.ruleset, self.state, ident))
+
+    def _armour(self, ident: str) -> int:
+        """What an actor's file gives as its armour class, else the ruleset for someone without."""
         party, block = self.book.compiled.party, self.book.creatures.block(self.state, ident)
         own = block if block is not None else party.pcs.get(ident) if party is not None else None
         if own is not None and own.ac is not None:
@@ -545,6 +554,36 @@ class LiveContext:
         if bare is None:
             raise ExprError("expr.unset", f"{ident} has no ac.")
         return bare.base + self.book.ruleset.modifier(self._scores(ident), bare.ability)
+
+    def number(self, ident: str, name: str) -> int:
+        """Someone's number of the game's own: what it has come to, else what it began with."""
+        kept = self.kept_numbers(ident, name).get(name)
+        return self.number_start(ident, name) if kept is None \
+            else self.number_within(ident, name, kept)
+
+    def number_start(self, ident: str, name: str) -> int:
+        """What someone begins with of a number: what its file says, else the number's start."""
+        spec, party = self.book.ruleset.numbers[name], self.book.compiled.party
+        block = self.book.creatures.block(self.state, ident)
+        own = block if block is not None else party.pcs.get(ident) if party is not None else None
+        begins = (own.numbers or {}).get(name, spec.start) if own is not None else spec.start
+        if isinstance(begins, str):
+            begins = self.evaluate(begins, Frame(RULE).bind(SELF, ident), INT)
+        assert isinstance(begins, int)
+        return max(spec.min, begins if not isinstance(spec.max, int) else min(begins, spec.max))
+
+    def number_within(self, ident: str, name: str, value: int) -> int:
+        """A value for someone's number, kept within the number's limits."""
+        spec = self.book.ruleset.numbers[name]
+        most = self.number_start(ident, name) if spec.max == "start" else spec.max
+        return max(spec.min, value if most is None else min(value, int(most)))
+
+    def kept_numbers(self, ident: str, name: str) -> dict[str, int]:
+        """Where someone's number is kept once it has changed: with a player character if it lasts."""
+        if ident in self.state.party and self.book.ruleset.numbers[name].lasting:
+            return self.state.party[ident].numbers
+        assert self.state.mode is not None
+        return self.state.mode.combatants[ident].numbers
 
     def _scores(self, ident: str) -> dict[str, int]:
         """The ability scores of a player character or a creature."""
@@ -678,6 +717,10 @@ class LiveContext:
         ability = weapon.ability if weapon is not None else args.ability
         aimed = str(target) if target is not None else None
         roller, total = self.roller(by, args.use, ability, args.skill, aimed, weapon)
+        if args.plus is not None:
+            plus = self.evaluate(args.plus, frame, INT) if isinstance(args.plus, str) else args.plus
+            assert isinstance(plus, int)
+            roller = roller.model_copy(update={"plus": roller.plus + plus})
         result = resolve_check(
             book.ruleset, args.use, ability, [roller],
             self.book.dice(self.state, book.compiled.game.dice), skill=args.skill,
@@ -704,7 +747,8 @@ class LiveContext:
             weapon: The weapon it is made with.
 
         Returns:
-            The roller, and the conditions' advantage, disadvantage and critical hits.
+            The roller, with what the conditions and the weapon add, and the conditions'
+            advantage, disadvantage and critical hits.
         """
         book, state = self.book, self.state
         block = None if ident in state.party else book.creatures.block(state, ident)
@@ -731,6 +775,7 @@ class LiveContext:
             proficient=proficient, level=party.level if party is not None and block is None else 1,
             bonus=block.proficiency_bonus if block is not None else None,
             penalty=total.penalty, fails=total.fails,
+            plus=total.bonus + ((weapon.attack_bonus or 0) if weapon is not None else 0),
         ), total
 
     def terms(self, args: CheckArgs | Check, frame: Frame) -> tuple[Roller, dict[str, Any]]:

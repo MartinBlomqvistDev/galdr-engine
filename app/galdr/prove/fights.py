@@ -252,11 +252,12 @@ def _pay(ctx: ChosenContext, action: EncounterAction) -> None:
 def _given_back(book: RuleBook, ident: str) -> set[str]:
     """The parts of a turn that something done in an encounter can give back.
 
-    The walk plays none of what is done, so it does not count these. What the
-    mode gives as a turn begins is counted: that is the one turn a round.
+    The walk plays none of what is done, so it does not count these, nor the
+    game's own numbers, which a fight moves both ways. What the mode gives as
+    a turn begins is counted: that is the one turn a round.
     """
     mode = book.ruleset.modes[book.encounter(ident).mode]
-    given: set[str] = set()
+    given: set[str] = set(book.ruleset.numbers)
     for effect in _happens(book, ident, _within_turns(mode)):
         if effect.restore is not None:
             given |= {effect.restore.resource} if effect.restore.resource is not None \

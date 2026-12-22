@@ -220,6 +220,7 @@ A check inside a list of effects, with its own outcomes. In a ruleset's rule and
 | `by` | text | none | In a rule: the actor who rolls. |
 | `target` | text | none | In a rule: the actor an attack roll is made against. |
 | `weapon` | text | none | In a rule: the weapon an attack roll is made with. |
+| `plus` | whole number or text | none | In a rule: added to the roll, a number or an expression; below zero it is taken from it. |
 | `advantage_when` | text | none | In a rule: advantage while this holds. |
 | `disadvantage_when` | text | none | In a rule: disadvantage while this holds. |
 
@@ -451,6 +452,7 @@ A player character.
 | `hp_max` | whole number | none | Most hit points. |
 | `ac` | whole number | none | Armour class. |
 | `items` | list of id | empty | Starting items, from `content/`. |
+| `numbers` | map from id to whole number | none | What the character begins with of the game's own `numbers` in `rules.yaml`; the number's `start` for one left out. |
 
 ### Proficiencies
 
@@ -768,6 +770,7 @@ What the rules know of a creature that no player plays.
 | `reaction_weapon` | id | none | The melee weapon among its `items` it uses outside its own turn; the first one there when left out. |
 | `multiattack` | list of id | empty | The weapons among its `items` it strikes with, one after the other, when it attacks several times in one action. A weapon named twice strikes twice. |
 | `tactics` | id | none | The table in `content/tactics.yaml` that says what it does on its turn; the ruleset's own when left out. |
+| `numbers` | map from id to whole number | none | What it begins with of the game's own `numbers` in `rules.yaml`; the number's `start` for one left out. |
 
 ### StatBlockHp
 
@@ -813,6 +816,8 @@ A weapon or a device someone in the game can carry.
 | `range` | id | none | How far a weapon reaches in an encounter with zones, one of the ruleset's `range_bands`; the ruleset's `weapon_range` when left out. |
 | `damage` | text | none | A weapon's damage dice, such as `1d8`. |
 | `damage_type` | id | none | A weapon's damage type, one of the ruleset's. |
+| `attack_bonus` | whole number | none | Added to every attack roll made with the weapon; below zero it is taken from it. |
+| `damage_bonus` | whole number | none | Added to the weapon's damage dice; below zero it is taken from them. |
 | `charges` | [ItemCharges] | none | A device's charges; without them it is never spent. |
 | `actions` | list of [ItemAction] | empty | What a device can be used for in an encounter. |
 
@@ -906,6 +911,7 @@ Whom a row of a tactics table is aimed at: one on the other side.
 | `range_bands` | map from id to whole number | empty | How far a weapon can reach, by name, in steps between zones: 0 is the same zone. |
 | `weapon_range` | [WeaponRange] | none | The band of a weapon whose item names none, in place of the ruleset's. |
 | `conditions` | map from id to [GameCondition] | empty | States someone can be in, by id. |
+| `numbers` | map from id to [OwnNumber] | empty | Numbers of the game's own that everyone in an encounter has, by id, such as mana, armour that wears down or morale. An action can cost them. |
 | `menus` | map from id to list of id | empty | The actions each menu offers, in order. |
 | `actions` | map from id to [GameRuleAction] | empty | What an actor can do on its turn, by id. |
 | `rules` | map from id to [RuleSpec] | empty | Named rules. |
@@ -938,7 +944,8 @@ One thing a condition does to a roll.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `rolls` | list of id | required | The check kinds it changes. |
-| `gives` | `advantage` or `disadvantage` or `failure` or `crit` | required | Advantage or disadvantage; a failure whatever the dice say; or that a hit is a critical hit. |
+| `gives` | `advantage` or `disadvantage` or `failure` or `crit` or `bonus` | required | Advantage or disadvantage; a failure whatever the dice say; that a hit is a critical hit; or a `bonus` of `amount` to the roll. |
+| `amount` | whole number | none | Of a `bonus`: what is added to the roll, once for each level of the condition; below zero it is taken from it. |
 | `seen` | `by_self` or `against_self` | `by_self` | Whose roll: the one who has the condition, or an attack roll against it. |
 | `range` | `melee` or `ranged` | none | Only with a melee or a ranged weapon; both when left out. |
 | `abilities` | list of id | empty | Only a check with one of these; any when left out. |
@@ -963,6 +970,7 @@ A condition of the game's own, or one it puts in place of the ruleset's.
 | `modifiers` | list of [ConditionModifier] | empty | What it does to rolls. |
 | `ends_with` | list of id | empty | The conditions that end it when they come. |
 | `levels` | [ConditionLevels] | none | Its levels, if it has any. |
+| `ac` | whole number | none | Added to the armour class of whoever has it, once for each level; below zero it is taken from it. |
 | `lasting` | true or false | false | Kept when the encounter ends; the others end with it. |
 | `bars_healing` | true or false | false | A scene's `heal` gives nothing back to someone who has it. |
 | `word` | text | none | What someone who has it is said to be. Needed for a condition the ruleset does not have. |
@@ -1035,6 +1043,28 @@ One state of a mode: its effects, then what it waits for or does, then the way o
 | `advance` | `turn` | none | `turn`: the next combatant in order acts; after the last a new round begins. |
 | `route` | list of [ModeRoute] | empty | The ways on, in order. |
 | `next` | id | none | The next state, when there is one way on. |
+
+### NumberWord
+
+What the narrator is told of someone whose number is at least so high.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `at_least` | whole number | required | The lowest value the word stands for. |
+| `word` | text | required | What someone there is said to be, as in `vid god kraft`. |
+
+### OwnNumber
+
+A number of the game's own that everyone in an encounter has, such as mana or morale.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` | text | required | What it is called where the players see it. |
+| `start` | whole number or text | `0` | What someone begins an encounter with whose file does not say: a number, or an expression over `self`, as in `self.hp_max // 2`. |
+| `min` | whole number | `0` | It never goes below this. |
+| `max` | whole number or `start` | none | It never goes above this: a number, or `start` for what each one begins with. No limit when left out. |
+| `lasting` | true or false | false | A player character has it left in the next encounter. The others, and every number without this, begin again. |
+| `words` | list of [NumberWord] | empty | What the narrator is told when it comes to another of these, the highest first. The narrator is never given the number. Without words it is told nothing. |
 
 ### RuleSpec
 
@@ -1589,6 +1619,7 @@ A state someone can be in, and what it does.
 | `modifiers` | list of [ConditionModifier] | empty | What it does to rolls. |
 | `ends_with` | list of id | empty | The conditions that end it when they come. |
 | `levels` | [ConditionLevels] | none | Its levels, if it has any. |
+| `ac` | whole number | none | Added to the armour class of whoever has it, once for each level; below zero it is taken from it. |
 | `lasting` | true or false | false | Kept when the encounter ends; the others end with it. |
 | `bars_healing` | true or false | false | A scene's `heal` gives nothing back to someone who has it. |
 

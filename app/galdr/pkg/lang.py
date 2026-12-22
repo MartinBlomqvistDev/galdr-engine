@@ -76,6 +76,7 @@ _NONE: frozenset[str] = frozenset()
 # The keys whose slots the rules fill with names and, for these slots, whole numbers.
 _PLAIN = ("prompt.encounter.", "effects.creature_", "effects.attack_", "effects.condition_",
           "effects.death_save_", "effects.charge_spent", "effects.unharmed", "effects.moved",
+          "effects.number_",
           "engine_lines.illegal")
 _NUMBERS = frozenset({"amount", "now"})
 
@@ -177,6 +178,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.encounter.death_save_made": _slots("name"),
     "prompt.encounter.death_save_failed": _slots("name"),
     "prompt.encounter.moved": _slots("name", "zone"),
+    "prompt.encounter.number": _slots("name", "word"),
     # Who stands in a zone, among the lines on how things stand.
     "prompt.encounter.standing": _slots("names", "zone"),
     # One of them without a player, with what they are, such as dead.
@@ -219,6 +221,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "effects.death_save_made": _slots("name", "now"),
     "effects.death_save_failed": _slots("name", "now"),
     "effects.charge_spent": _slots("item", "now"),
+    "effects.number_changed": _slots("name", "number", "now"),
     "effects.unharmed": _slots("name"),
     "effects.moved": _slots("name", "zone"),
     "effects.line_kept": _slots("key", "speaker"),

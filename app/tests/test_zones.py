@@ -642,7 +642,8 @@ def test_a_place_to_begin_needs_zones(tmp_path):
     ({"blocks": BLOCKS.replace("ac: 13,", "ac: 13, items: [varja, bage], reaction_weapon: bage,")},
      "'bage' is not one of the melee weapons in the block's items."),
     ({"items": ITEMS.replace("name: flaskan\n", "name: flaskan\n  range: far\n")},
-     "only a weapon has category, ability, damage, damage_type, ranged and range"),
+     ("only a weapon has category, ability, damage, damage_type, ranged, range, "
+      "attack_bonus and damage_bonus")),
 ])
 def test_a_range_and_a_reaction_weapon_name_what_there_is(tmp_path, files, message):
     with pytest.raises(PackageError) as stopped:

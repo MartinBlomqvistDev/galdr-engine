@@ -49,7 +49,8 @@ tactics tables (``RuleWalker``) and nothing else read what an encounter holds
 the party), ``combatants`` and ``zones``, and an actor's ``side``, ``is_pc``,
 ``hp``, ``hp_max``, ``ac``, ``items``, ``multiattack``, ``reaction_weapon``, ``initiative``,
 ``init_fixed``, ``death_s``, ``death_f``, ``immune``, ``resist``,
-``vulnerable``, ``budget`` and the ruleset's derived values. Where someone
+``vulnerable``, ``budget``, the game's own ``numbers`` and the ruleset's
+derived values. Where someone
 stands is read with ``zone()``, ``distance()`` and ``engaged_with()``, and how
 far a weapon reaches as ``weapon.reach``. Where a combatant of an encounter
 begins is an expression on the state of the game that gives one of the
@@ -164,18 +165,21 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ACTION",
+    "CHARGES",
     "CHECK",
     "CHOICE",
     "GAME_EFFECTS",
     "IN_ENCOUNTER",
     "ITEM_KINDS",
     "MODE",
+    "NUMBERS",
     "OF_THE_FIGHT",
     "OUTCOME",
     "PARAM_TYPES",
     "PLAYED",
     "ROUND",
     "RULE",
+    "SELF",
     "SIDES",
     "STATE",
     "TURN",
@@ -186,6 +190,7 @@ __all__ = [
     "as_compiled",
     "check_conditions",
     "check_expressions",
+    "check_start",
     "declarations",
     "is_literal_value",
     "memory_declarations",
@@ -224,6 +229,10 @@ SURPRISED = "encounter.surprised."
 ITEM_KINDS = ("weapon", "device")
 # The whole numbers of an actor that a rule may set.
 SET_IN_RULES = frozenset({"hp", "initiative", "death_s", "death_f"})
+# What a device's action costs of the device, beside its cost of the turn.
+CHARGES = "charges"
+# A rule also sets the game's own numbers, each by its name after this.
+NUMBERS = "numbers."
 # The effects a ruleset's rules, actions and modes can use, and an item's actions.
 RULE_EFFECTS = frozenset({"set", "if", "for_each", "roll", "call", "check", "apply", "remove",
                           "spend", "restore", "place", "engage"})
@@ -392,7 +401,33 @@ def actor_fields(ruleset: Ruleset) -> dict[str, Decl]:
     }
     if ruleset.info.actor.budget:
         fields["budget"] = Decl(type=record_of("budget"))
+    if ruleset.numbers:
+        fields["numbers"] = Decl(type=record_of("numbers"))
     return fields
+
+
+def check_start(decls: Declarations, source: str) -> str:
+    """What is wrong with the expression for what a number begins with; empty when nothing is.
+
+    It reads of ``self`` only what no encounter changes, so that it has the
+    same value whenever it is asked for.
+    """
+    fixed = decls.model_copy(update={
+        "variables": {name: decl for name, decl in decls.variables.items()
+                      if name.startswith("ruleset.")},
+        "fields": {**decls.fields, "actor": {name: decls.fields["actor"][name]
+                                             for name in ("is_pc", "hp_max")}},
+        "derived": {},
+    })
+    scope = Scope(fixed, frozenset({"ruleset"})).bind_param("self", SELF.decl)
+    try:
+        tree = check_expression(source, scope, INT, Sink.BRANCH).tree
+    except ExprError as exc:
+        return exc.render()
+    called = sorted({node.func for node in nodes_of(tree) if isinstance(node, TCall)}
+                    - PURE - {"mod"})
+    return f"{', '.join(called)} can change in an encounter, and what a number begins with cannot." \
+        if called else ""
 
 
 def with_zones(decls: Declarations, zones: Collection[str]) -> Declarations:
@@ -454,6 +489,9 @@ def mode_declarations(decls: Declarations, ruleset: Ruleset,
             **decls.fields,
             "actor": actor_fields(ruleset),
             "budget": {name: Decl(type=INT, low=0) for name in ruleset.info.actor.budget},
+            "numbers": {name: Decl(type=INT, low=number.min, high=number.max
+                                   if isinstance(number.max, int) else None)
+                        for name, number in ruleset.numbers.items()},
             "check": {"success": Decl(type=BOOL), "crit": Decl(type=BOOL),
                       "natural": Decl(type=INT), "total": Decl(type=INT)},
             "item": {
@@ -519,6 +557,8 @@ class Param(NamedTuple):
 
 # The one a row of a tactics table is aimed at, as its conditions and steps read it.
 AIMED = Param(TARGET, Decl(type=PARAM_TYPES["actor"]))
+# The one whose number an expression says the beginning of.
+SELF = Param("self", Decl(type=PARAM_TYPES["actor"]))
 
 # A name bound inside a rule: a roll's name, which reads as a roll result, or
 # a name with its own declaration, such as the item a ``for_each`` names.
@@ -797,8 +837,8 @@ class _Walker:
     def check(self, doc: SourceDoc, path: DataPath, args: CheckArgs, place: str,
               rolls: tuple[Local, ...]) -> tuple[Local, ...]:
         """A ``check`` with its outcomes; the names after it are the ones before it."""
-        self.in_a_rule(doc, path, args, ("name", "by", "target", "weapon", "advantage_when",
-                                         "disadvantage_when"), place, rolls)
+        self.in_a_rule(doc, path, args, ("name", "by", "target", "weapon", "plus",
+                                         "advantage_when", "disadvantage_when"), place, rolls)
         for tier, listed in args.outcomes.items():
             self.effects(doc, listed, (*path, "outcomes", tier), OUTCOME, rolls)
         return rolls
@@ -957,12 +997,18 @@ class RuleWalker(_Walker):
                 self.argument(doc, (*path, name, "amount"), amount, INT, place, rolls)
 
     def resource(self, doc: SourceDoc, path: DataPath, args: SpendArgs | RestoreArgs) -> None:
-        """What a ``spend`` or a ``restore`` names is a part of the turn."""
+        """What a ``spend`` or a ``restore`` names is a part of the turn or an own number."""
         parts = self.rules.info.actor.budget
         if args.resource is not None:
-            self.known(doc, (*path, "resource"), "the part of a turn", args.resource, parts)
+            self.known(doc, (*path, "resource"), self.payable, args.resource,
+                       {*parts, *self.rules.numbers})
         for index, part in enumerate(getattr(args, "keep", None) or ()):
             self.known(doc, (*path, "keep", index), "the part of a turn", part, parts)
+
+    @property
+    def payable(self) -> str:
+        """What an action can cost, in words."""
+        return "the part of a turn or number" if self.rules.numbers else "the part of a turn"
 
     def condition_of(self, doc: SourceDoc, path: DataPath, args: ApplyArgs | RemoveArgs) -> None:
         """What an ``apply`` or a ``remove`` names is a condition, with what it asks for."""
@@ -1095,12 +1141,19 @@ class RuleWalker(_Walker):
 
     def cost(self, doc: SourceDoc, path: DataPath, cost: Mapping[str, int],
              charges: ItemCharges | None = None) -> None:
-        """What an action costs: parts of the turn and an item's charges, no more than there are."""
+        """What an action costs: parts of the turn, own numbers and an item's charges.
+
+        It costs no more than there can be, and of a number no more than leaves it at its least.
+        """
         there = dict(self.rules.info.actor.budget)
         if charges is not None:
-            there["charges"] = charges.max
+            there[CHARGES] = charges.max
+        numbers = self.rules.numbers
+        there.update({name: number.max - number.min for name, number in numbers.items()
+                      if isinstance(number.max, int)})
         for name, amount in cost.items():
-            self.known(doc, (*path, name), "the part of a turn", name, there)
+            self.known(doc, (*path, name), self.payable, name,
+                       {*there, *numbers})
             if amount > there.get(name, amount):
                 self.issue(doc, (*path, name), "err.invalid", (
                     f"the action costs {amount} of {name}, and there is never more than "
@@ -1126,6 +1179,8 @@ class RuleWalker(_Walker):
             return rolls
         self.in_a_rule(doc, path, args, ("by", "target", "weapon", "advantage_when",
                                          "disadvantage_when"), place, rolls)
+        if args.plus is not None:
+            self.argument(doc, (*path, "plus"), args.plus, INT, place, rolls)
         if not self.rules.checks.advantage:
             for key in ("advantage_when", "disadvantage_when"):
                 if getattr(args, key) is not None:
@@ -1143,7 +1198,8 @@ class RuleWalker(_Walker):
                   rolls: tuple[Local, ...]) -> None:
         """A ``set`` on a field of an actor the rule knows by name."""
         owner, _, name = target.partition(".")
-        wrong = (f"a rule or an item's action sets {', '.join(sorted(SET_IN_RULES))} of an actor, "
+        fields = {*SET_IN_RULES, *(f"{NUMBERS}{number}" for number in self.rules.numbers)}
+        wrong = (f"a rule or an item's action sets {', '.join(sorted(fields))} of an actor, "
                  f"not '{target}'.")
         if owner in _GLOBAL:
             self.issue(doc, path, "err.unknown_ref", wrong)
@@ -1153,7 +1209,7 @@ class RuleWalker(_Walker):
         except ExprError as exc:
             self.report(doc, path, target, exc, "set")
             return
-        if known != id_of("actor") or name not in SET_IN_RULES:
+        if known != id_of("actor") or name not in fields:
             self.issue(doc, path, "err.unknown_ref", wrong)
             return
         self.argument(doc, path, value, INT, place, rolls)

@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from galdr.rules.actors import Creatures
     from galdr.rules.rulesets import Ruleset
 
-__all__ = ["RollSum", "effective", "expire", "give", "has", "held_by", "roll_sum", "take"]
+__all__ = ["RollSum", "armour", "effective", "expire", "give", "has", "held_by", "roll_sum", "take"]
 
 
 @dataclass
@@ -44,7 +44,8 @@ class RollSum:
         disadvantage: Something gives disadvantage; with both, neither counts.
         fails: It fails, whatever the dice say.
         crits: An attack roll that hits is a critical hit.
-        penalty: What is taken from the roll.
+        penalty: What is taken from the roll, for the levels of a condition.
+        bonus: What is added to it; below zero when more is taken than added.
     """
 
     advantage: bool = False
@@ -52,6 +53,7 @@ class RollSum:
     fails: bool = False
     crits: bool = False
     penalty: int = 0
+    bonus: int = 0
 
 
 def held_by(state: GameState, ident: str) -> list[HeldCondition]:
@@ -86,6 +88,12 @@ def effective(ruleset: Ruleset, state: GameState, ident: str) -> list[HeldCondit
 def has(ruleset: Ruleset, state: GameState, ident: str, name: str) -> bool:
     """Whether someone has a condition, given or implied."""
     return any(one.id == name for one in effective(ruleset, state, ident))
+
+
+def armour(ruleset: Ruleset, state: GameState, ident: str) -> int:
+    """What the conditions someone has add to its armour class."""
+    return sum((ruleset.conditions[one.id].ac or 0) * one.levels
+               for one in effective(ruleset, state, ident))
 
 
 def give(ruleset: Ruleset, creatures: Creatures, state: GameState, ident: str,
@@ -214,7 +222,7 @@ def roll_sum(ruleset: Ruleset, state: GameState, by: str, use: str, *, standing:
     """
     total = RollSum()
 
-    def add(modifier: ConditionModifier, source: str) -> None:
+    def add(modifier: ConditionModifier, source: str, levels: int) -> None:
         if use not in modifier.rolls or (modifier.abilities and ability not in modifier.abilities):
             return
         if modifier.range is not None and (modifier.range == "ranged") != ranged:
@@ -227,6 +235,7 @@ def roll_sum(ruleset: Ruleset, state: GameState, by: str, use: str, *, standing:
         total.disadvantage |= modifier.gives == "disadvantage"
         total.fails |= modifier.gives == "failure"
         total.crits |= modifier.gives == "crit"
+        total.bonus += (modifier.amount or 0) * levels
 
     for seen, ident in (("by_self", by), ("against_self", target)):
         if ident is None:
@@ -235,7 +244,7 @@ def roll_sum(ruleset: Ruleset, state: GameState, by: str, use: str, *, standing:
             spec = ruleset.conditions[held.id]
             for modifier in spec.modifiers:
                 if modifier.seen == seen:
-                    add(modifier, held.source)
+                    add(modifier, held.source, held.levels)
             if seen == "by_self" and spec.levels is not None:
                 total.penalty += spec.levels.d20_penalty * held.levels
     return total
