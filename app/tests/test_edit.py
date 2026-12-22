@@ -12,7 +12,7 @@ from galdr import cli
 from galdr.edit import server
 from galdr.edit.asking import Asker
 from galdr.edit.layout import COLUMN, HEIGHT, WIDTH, Layout, arrange, beside
-from galdr.edit.reading import Link, Reader, Way, draw, look, stamps
+from galdr.edit.reading import Link, Reader, SceneCard, Way, draw, look, stamps
 
 GAMES = Path(__file__).parents[2] / "packages" / "games"
 HERE = "http://127.0.0.1:8790"
@@ -28,6 +28,18 @@ max_words: 40
 direction: |-
   The player crushed the cleaning machine. One or two sentences.
 route: {goto: cryo_room}
+"""
+SPOKEN = """\
+schema: galdr/scene@2
+id: way_crushed
+title: On the way
+present: [narrator]
+on_enter:
+  - line: {cast: narrator, text: The machine is in pieces.}
+  - set: {counter.pressure: 1}
+triggers:
+  - {id: onward, when: "true", do: [{line: {cast: narrator, text: You walk on.}}, {goto: cryo_room}]}
+  - {id: silent, when: "true", do: [{goto: cryo_room}]}
 """
 CHARGED = """\
     - set: {flag.destroyed_the_unit: true}
@@ -87,6 +99,24 @@ def test_the_map_has_every_scene_and_every_way_of_calloused():
     assert sum(len(link.ways) for link in links) == 43
     assert [(way.id, way.outcome) for way in _ways(links, DARK, "prologue/dark_wounded")] == [
         ("charge_at_it", "failure"), ("find_the_panel", "failure")]
+
+
+def test_a_scene_that_only_speaks_when_somebody_comes_in_is_not_empty(game):
+    def read(text: str) -> tuple[SceneCard, set[tuple[str, str]]]:
+        _scene(game, "way_crushed").write_text(text, encoding="utf-8")
+        sources = Reader(game).read(stamps(game))
+        scenes, links = draw(sources)
+        card = next(scene for scene in scenes if scene.id == "way_crushed")
+        return card, {(one.code, one.scene) for one in look(sources, scenes, links)}
+
+    empty = ("empty", "prologue/way_crushed")
+    card, found = read(SPOKEN)
+    assert card.arrival == ["The machine is in pieces."] and empty not in found
+    assert [(event.id, event.lines) for event in card.events] == [("onward", ["You walk on."])]
+    _, found = read(SPOKEN.partition("on_enter:")[0] + "triggers:" + SPOKEN.partition("triggers:")[2])
+    assert empty not in found
+    card, found = read(BETWEEN.partition("direction:")[0] + "route: {goto: cryo_room}\n")
+    assert not card.arrival and not card.events and empty in found
 
 
 def test_a_fight_and_a_walk_are_ways_too():

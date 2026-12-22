@@ -169,7 +169,7 @@ function sceneBox(ref) {
   const rolls = s.actions.filter(a => a.ability || a.dc).length;
   return el("section", { class: `scene${on}${fresh.has(ref) ? " new" : ""}${hit(JSON.stringify(s)) ? "" : " dim"}`, at: { left, top }, tabindex: 0, data: { ref }, "aria-label": nameOf(ref) },
     el("h2", {}, nameOf(ref)), el("div", { class: "place" }, s.place),
-    s.opening.length ? el("div", { class: "part written" }, el("div", { class: "clip" }, s.opening[0][1])) : s.direction.trim() ? el("div", { class: "part dir" }, el("div", { class: "clip" }, s.direction)) : null,
+    s.opening.length || s.arrival.length ? el("div", { class: "part written" }, el("div", { class: "clip" }, s.opening.length ? s.opening[0][1] : s.arrival[0])) : s.direction.trim() ? el("div", { class: "part dir" }, el("div", { class: "clip" }, s.direction)) : null,
     el("div", { class: "foot" }, el("span", {}, s.end ? el("span", { class: "last" }, WORDS.end) : !s.actions.length && M.links.some(l => l.source === ref && l.ways.some(way => way.kind === "route")) ? WORDS.passes : WORDS.choices(s.actions.length) + (rolls ? `, ${WORDS.rolls(rolls)}` : "")), wrong ? el("span", { class: "wrong" }, wrong) : null));
 }
 function draw() {
@@ -222,9 +222,11 @@ function scenePanel(ref) {
     ...M.issues.filter(i => i.scene === ref).map(issue), ...M.findings.filter(f => f.scene === ref).map(f => finding(f, false)),
     s.enter_when ? el("p", {}, `${WORDS.enterWhen} `, el("span", { class: "name" }, s.enter_when)) : null,
     el("h3", {}, WORDS.opening), s.opening.length ? s.opening.map(([, text]) => el("div", { class: "written" }, text)) : el("p", { class: "soft" }, WORDS.noOpening),
+    s.arrival.length ? [el("h3", {}, WORDS.arrival), ...s.arrival.map(text => el("div", { class: "written" }, text))] : null,
     el("h3", {}, WORDS.direction), s.direction.trim() ? el("div", { class: "dir" }, s.direction.trim()) : el("p", { class: "soft" }, WORDS.noDirection),
     s.max_words ? el("p", { class: "soft" }, WORDS.maxWords(s.max_words)) : null,
     s.actions.length ? [el("h3", {}, WORDS.actions), el("ul", { class: "list" }, s.actions.map(a => actionRow(s, a)))] : null,
+    s.events.length ? [el("h3", {}, WORDS.events), el("ul", { class: "list" }, s.events.map(e => el("li", {}, el("b", {}, e.id), el("div", { class: "soft" }, WORDS.when(""), el("span", { class: "name" }, e.when)), e.lines.map(text => el("div", { class: "written" }, text)))))] : null,
     onward.length ? [el("h3", {}, WORDS.onward), list(onward, "target")] : null,
     into.length ? [el("h3", {}, WORDS.into), list(into, "source")] : null,
   ].flat().filter(Boolean);

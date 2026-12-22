@@ -82,6 +82,14 @@ class ActionCard(BaseModel):
     outcomes: list[Outcome] = []
 
 
+class Event(BaseModel):
+    """A trigger with something written to say."""
+
+    id: str
+    when: str
+    lines: list[str]
+
+
 class SceneCard(BaseModel):
     """A scene, as the map shows it.
 
@@ -91,6 +99,8 @@ class SceneCard(BaseModel):
         file: The file, relative to the package.
         place: The room it is in, or the place its old-style layer names.
         stale: The file has something wrong in it now, and this is what it last held.
+        arrival: The written lines that can be said when the scene is entered.
+        events: The scene's triggers that have written lines.
         folded: The scene is direction between two others and is drawn on the way.
     """
 
@@ -103,6 +113,8 @@ class SceneCard(BaseModel):
     end: bool = False
     direction: str = ""
     opening: list[tuple[str, str]] = []
+    arrival: list[str] = []
+    events: list[Event] = []
     max_words: int | None = None
     enter_when: str = ""
     actions: list[ActionCard] = []
@@ -356,6 +368,9 @@ def draw(sources: Sources) -> tuple[list[SceneCard], list[Link]]:
         file=f"scenes/{ref}.yaml", title=scene.title, place=_place(scene, sources.game),
         end=scene.end, direction=scene.direction,
         opening=[line for segment in scene.opening for line in segment.items()],
+        arrival=_said(list(scene.on_enter)),
+        events=[Event(id=trigger.id, when=str(trigger.when), lines=lines)
+                for trigger in scene.triggers if (lines := _said(list(trigger.do)))],
         max_words=scene.max_words, enter_when=str(scene.enter_when or ""),
         actions=[_action(a, ref.rpartition("/")[0], sources.encounters) for a in scene.actions],
         stale=f"scenes/{ref}.yaml" in sources.stale,
@@ -410,6 +425,6 @@ def look(sources: Sources, cards: list[SceneCard], links: list[Link]) -> list[Fi
             found.append(Finding(code="no_way_in", scene=card.ref, severe=True))
         if not card.end and not card.folded and not onward.get(card.ref, set()) - {card.ref}:
             found.append(Finding(code="no_way_on", scene=card.ref, severe=True))
-        if not card.opening and not card.direction.strip():
+        if not (card.opening or card.direction.strip() or card.arrival or card.events):
             found.append(Finding(code="empty", scene=card.ref))
     return found
