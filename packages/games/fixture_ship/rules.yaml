@@ -1,7 +1,17 @@
 schema: galdr/game_rules@1
 # What this game changes in its fights. Everything else is the ruleset's.
+numbers:
+  # How much it takes before someone gives up without being beaten.
+  mod:
+    name: mod
+    start: 2
+    max: start
+    words:
+      - {at_least: 2, word: fast besluten}
+      - {at_least: 1, word: tveksam}
+      - {at_least: 0, word: beredd att ge sig}
 menus:
-  combat_actions: [attack, subdue, knuffa, use_item, move, withdraw, dodge, pass_turn]
+  combat_actions: [attack, subdue, knuffa, ryta, use_item, move, withdraw, dodge, pass_turn]
 actions:
   # Whoever lies down is easier to hit from close by, and strikes worse.
   knuffa:
@@ -14,6 +24,15 @@ actions:
     cost: {action: 1}
     do:
       - call: {rule: knuffa_omkull, with: {who: current, target: target}}
+  ryta:
+    label: "Ryt åt {{ slot.target }}"
+    examples: ["jag ryter åt {{ slot.target }}", "jag skriker åt {{ slot.target }} att ge sig av"]
+    narration: "Rollpersonen ryter åt {{ slot.target }} att ge sig av."
+    slots:
+      target: {from: combatants, where: "target.side != current.side and not target.out"}
+    cost: {action: 1}
+    do:
+      - call: {rule: skram, with: {who: current, target: target}}
 rules:
   knuffa_omkull:
     params: {who: actor, target: actor}
@@ -22,3 +41,14 @@ rules:
       - if: knuff.success
         then:
           - apply: {target: target, condition: prone}
+  # Whoever is hurt already is easier to frighten.
+  skram:
+    params: {who: actor, target: actor}
+    do:
+      - check: {name: rop, use: ability_check, ability: charisma, dc: 12, by: who, plus: "if target.hp < target.hp_max then 4 else 0"}
+      - if: rop.success
+        then:
+          - spend: {target: target, resource: mod, amount: 1}
+          - if: target.numbers.mod == 0
+            then:
+              - apply: {target: target, condition: surrendered}

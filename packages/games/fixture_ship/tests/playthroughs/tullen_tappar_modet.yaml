@@ -1,0 +1,29 @@
+schema: galdr/playthrough@2
+# Hanna shouts both customs men off the deck without striking a blow herself.
+seed: 7
+steps:
+  - say: Vi går till däcket
+    expect: {scene: kvall1/dacket}
+  - say: Vi ställer oss vid relingen mot tullarna
+    force: {faces: [15]}
+    expect: {action: mota_tullen, scene: kvall1/dacket}
+  - say: Jag ryter åt tullaren Holm
+    # It takes a 12. Then it is drawn whom Märta strikes at, and she misses Ek.
+    # Both customs men miss Hanna.
+    force: {faces: [12, 2, 1, 2, 3]}
+    expect: {action: ryta/tullare_1, scene: kvall1/dacket}
+  - say: Jag ryter åt tullaren Holm
+    # That was the last of his courage. Märta hits Ek for 2, and he misses.
+    force: {faces: [13, 18, 1, 2]}
+    expect: {action: ryta/tullare_1, scene: kvall1/dacket}
+  - say: Jag ryter åt tullaren Ek
+    # An 8 would not have done, but he is hurt. Märta and he both miss.
+    force: {faces: [8, 2, 3]}
+    expect: {action: ryta/tullare_2, scene: kvall1/dacket}
+  - say: Jag ryter åt tullaren Ek
+    force: {faces: [8]}
+    expect:
+      action: ryta/tullare_2
+      scene: kvall1/dacket
+      set: {flag.tullen_har_gatt: true}
+      lines: [{cast: styrman, text: "Låt dem gå. De kommer inte tillbaka i kväll."}]

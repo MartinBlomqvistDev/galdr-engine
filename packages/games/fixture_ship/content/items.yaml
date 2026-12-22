@@ -27,6 +27,8 @@ kniv:
   category: simple
   ability: dexterity
   damage: 1d4
+  # Newly ground.
+  damage_bonus: 1
   damage_type: piercing
 plunta:
   name: pluntan
