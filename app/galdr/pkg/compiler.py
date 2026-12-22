@@ -63,6 +63,9 @@ A weapon in ``content/items.yaml`` names the ruleset's category, ability and
 damage type, and its dice are read. What a device can be used for is checked
 as the ruleset's own actions are. The items someone carries are in the file,
 and so are the damage types and proficiencies of a stat block in the ruleset.
+A stat block's ``tactics`` is a table of ``content/tactics.yaml`` or of the
+ruleset, and what a table's rows do is on the ruleset's menu for those no
+player plays, with weapons that someone who acts by it carries.
 
 The other files under ``content/`` and ``rules.yaml`` come with later steps
 and stop the load until then. ``expression_sites`` lists every checked
@@ -142,6 +145,8 @@ from galdr.pkg.schemas import (
     StatBlocksFile,
     StateFile,
     StrictModel,
+    TacticsFile,
+    TacticTable,
     VoicesFile,
 )
 from galdr.rules.rulesets import Ruleset, load_ruleset
@@ -172,6 +177,7 @@ _ROOT_FILES: dict[str, type[StrictModel]] = {
     "voices.yaml": VoicesFile,
     "content/statblocks.yaml": StatBlocksFile,
     "content/items.yaml": ItemsFile,
+    "content/tactics.yaml": TacticsFile,
 }
 # The package's own checks, by path, each with where ``CheckFiles`` holds it.
 _CHECK_FILES: dict[str, tuple[str, type[StrictModel]]] = {
@@ -208,6 +214,9 @@ class CompiledPackage(StrictModel):
     )
     items: dict[str, Item] | None = Field(
         default=None, description="The items by id; None for a game without any.",
+    )
+    tactics: dict[str, TacticTable] | None = Field(
+        default=None, description="The tactics tables by id; None for a game without any.",
     )
     lang: dict[Locale, LangOverrideFile] = Field(default_factory=dict)
 
@@ -320,6 +329,7 @@ class _Loaded:
         self.voices: VoicesFile | None = None
         self.statblocks: StatBlocksFile | None = None
         self.items: ItemsFile | None = None
+        self.tactics: TacticsFile | None = None
         self.scenes: dict[str, tuple[str, SceneFile]] = {}
         self.encounters: dict[str, tuple[str, EncounterFile]] = {}
         self.lang: dict[str, tuple[str, LangOverrideFile]] = {}
@@ -775,6 +785,15 @@ class _Resolver:
                     struck not in block.items or struck not in items or items[struck].ranged):
                 self.issues.append(_issue(doc, (block_id, "reaction_weapon"), "err.invalid_ref", (
                     f"'{struck}' is not one of the melee weapons in the block's items.")))
+            for index, item in enumerate(block.multiattack):
+                if item not in block.items:
+                    self.issues.append(_issue(doc, (block_id, "multiattack", index),
+                                              "err.invalid_ref", (
+                        f"'{item}' is not one of the weapons in the block's items.")))
+            tables = self.tables()
+            if block.tactics is not None and block.tactics not in tables:
+                self._unknown(doc, (block_id, "tactics"), "the tactics table", block.tactics,
+                              set(tables))
             types = self.ruleset.info.damage_types if self.ruleset is not None else []
             for key in ("immune", "resist", "vulnerable"):
                 for index, kind in enumerate(getattr(block, key)):
@@ -782,6 +801,46 @@ class _Resolver:
                         self._unknown(doc, (block_id, key, index), "the damage type", kind,
                                       set(types))
         return blocks
+
+    def tables(self) -> dict[str, TacticTable]:
+        """The tactics tables someone in the game can act by: the ruleset's, then its own."""
+        own = self.loaded.tactics.tables if self.loaded.tactics is not None else {}
+        return {**(self.ruleset.tactics if self.ruleset is not None else {}), **own}
+
+    def tactics(self, blocks: dict[str, StatBlock]) -> dict[str, tuple[TacticTable, set[str]]]:
+        """The game's own tactics tables, each with the zones there are wherever it is used.
+
+        A weapon a table names has to be carried by someone who acts by it.
+        """
+        assert self.ruleset is not None and self.loaded.tactics is not None
+        assert self.loaded.cast is not None
+        doc, cast = self.loaded.docs["content/tactics.yaml"], self.loaded.cast.members
+        items = self.loaded.items.items if self.loaded.items is not None else {}
+        every = {zone for _, one in self.loaded.encounters.values() for zone in one.zones or ()}
+        users: dict[str, list[tuple[StatBlock, set[str]]]] = {}
+        for _, encounter in self.loaded.encounters.values():
+            mode = self.ruleset.modes.get(encounter.mode)
+            for one in encounter.combatants:
+                ref = cast[one.ref].statblock if one.ref in cast else one.ref
+                if ref not in blocks or mode is None:
+                    continue
+                named = blocks[ref].tactics
+                for table in {named} if named is not None else {
+                        state.choose.tactics for state in mode.states.values() if state.choose}:
+                    users.setdefault(table, []).append((blocks[ref], set(encounter.zones or ())))
+        found = {}
+        for table_id, table in self.loaded.tactics.tables.items():
+            by = users.get(table_id, [])
+            for index, row in enumerate(table.rows):
+                for number, step in enumerate(row.do):
+                    if by and step.item in items \
+                            and all(step.item not in block.items for block, _ in by):
+                        self.issues.append(_issue(
+                            doc, (table_id, "rows", index, "do", number, "item"),
+                            "err.invalid_ref",
+                            f"nobody who acts by {table_id} carries '{step.item}'."))
+            found[table_id] = (table, set.intersection(every, *(zones for _, zones in by)))
+        return found
 
     def encounter(self, rel: str, encounter: EncounterFile,
                   blocks: dict[str, StatBlock]) -> dict[str, Any]:
@@ -1095,6 +1154,8 @@ class _Resolver:
                 self._check_overrides(doc, override, game_pack)
             lang[override.locale] = _dump(override)
 
+        tactics = self.tactics(blocks) if loaded.tactics is not None \
+            and self.ruleset is not None and loaded.cast is not None else {}
         if not self.issues and game_pack is not None:
             own = next((o for _, o in loaded.lang.values() if o.locale == self.game.language), None)
             self.ruleset_words(game_doc, own)
@@ -1103,7 +1164,7 @@ class _Resolver:
         self.sites, issues = check_expressions(
             docs, self.game, self.state, loaded.party, loaded.cast, loaded.scenes, loaded.reads,
             template_words(game_pack) if game_pack is not None else None, self.ruleset,
-            loaded.encounters, items,
+            loaded.encounters, items, tactics,
         )
         self.issues.extend(issues)
         self.issues.extend(self._check_files())
@@ -1125,6 +1186,8 @@ class _Resolver:
             content["statblocks"] = {ident: _dump(block) for ident, block in blocks.items()}
         if items:
             content["items"] = {ident: _dump(item) for ident, item in items.items()}
+        if tactics:
+            content["tactics"] = {ident: _dump(table) for ident, (table, _) in tactics.items()}
         return content
 
 

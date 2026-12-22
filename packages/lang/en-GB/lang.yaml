@@ -215,11 +215,11 @@ actions:
     label: "Withdraw to {{ slot.to }}"
     examples: ["I withdraw to {{ slot.to }}", "I back away to {{ slot.to }}", "I back off to {{ slot.to }}"]
     narration: "The character backs away to {{ slot.to }} with their guard up."
-  # A creature's move towards the nearest enemy; no player chooses it.
-  approach:
-    label: "Close in"
-    examples: [I close in]
-    narration: "The creature closes in."
+  # Only a creature does this, by its tactics table; no player is offered it.
+  multiattack:
+    label: "Attack {{ slot.target }} several times"
+    examples: ["I strike {{ slot.target }} again and again"]
+    narration: "The character strikes at {{ slot.target }} several times in a row."
   dodge:
     label: "Dodge"
     examples: [I dodge, I defend myself, I keep my guard up]

@@ -8,6 +8,7 @@ reported as an unknown field. The file kinds
 are ``game.yaml``, ``state.yaml``, ``party.yaml``, ``cast.yaml``,
 ``voices.yaml``, one file per scene under ``scenes/`` and per encounter under
 ``encounters/``, ``content/statblocks.yaml``, ``content/items.yaml``,
+``content/tactics.yaml``,
 ``proofs.yaml``, the files under ``tests/``, a game's language overrides under
 ``lang/``, the engine's language packages and the files of a ruleset.
 
@@ -1059,6 +1060,14 @@ class StatBlock(StrictModel):
         "The melee weapon among its `items` it uses outside its own turn; the first one there "
         "when left out."
     ))
+    multiattack: list[Id] = Field(default_factory=list, description=(
+        "The weapons among its `items` it strikes with, one after the other, when it attacks "
+        "several times in one action. A weapon named twice strikes twice."
+    ))
+    tactics: Id | None = Field(default=None, description=(
+        "The table in `content/tactics.yaml` that says what it does on its turn; the ruleset's "
+        "own when left out."
+    ))
 
 
 class StatBlocksFile(StrictModel):
@@ -1081,6 +1090,86 @@ class StatBlocksFile(StrictModel):
     @property
     def blocks(self) -> dict[str, StatBlock]:
         """The stat blocks by id."""
+        return dict(self.__pydantic_extra__ or {})
+
+
+# ---------------------------------------------------------------------------
+# content/tactics.yaml
+# ---------------------------------------------------------------------------
+
+
+class TacticTarget(StrictModel):
+    """Whom a row of a tactics table is aimed at: one on the other side."""
+
+    pick: Literal["nearest", "lowest_hp", "highest_hp", "any"] = Field(description=(
+        "Which of those that fit. When several are equal, and always with `any`, a draw decides."
+    ))
+    among: Expr | None = Field(default=None, description=(
+        "Which of its enemies fit; it reads each as `target`. All that are still in the fight "
+        "when left out."
+    ))
+
+
+class TacticStep(StrictModel):
+    """One thing a row of a tactics table does, when it can be done."""
+
+    action: Id = Field(description=(
+        "An action on the ruleset's menu for those no player plays, such as `attack` or `move`."
+    ))
+    item: Id | None = Field(default=None, description=(
+        "The weapon it is done with; a draw decides between those that can be used when left out."
+    ))
+    toward: Expr | None = Field(default=None, description=(
+        "For an action that goes to a zone: the zone it is on its way to, such as "
+        "`zone(target)`. It goes one step along a shortest way."
+    ))
+    when: Expr | None = Field(default=None, description=(
+        "The step is skipped unless this holds; it reads the row's target as `target`."
+    ))
+
+
+class TacticRow(StrictModel):
+    """A row of a tactics table: when it applies, whom it is aimed at and what it does."""
+
+    when: Expr | None = Field(default=None, description=(
+        "The row is skipped unless this holds. `current` is the one acting, and `enemies` are "
+        "those on the other side from it."
+    ))
+    target: TacticTarget | None = Field(default=None, description="Whom it is aimed at.")
+    do: list[TacticStep] = Field(min_length=1, description=(
+        "What it does, in order. A step that cannot be done when its turn comes is skipped."
+    ))
+
+
+class TacticTable(StrictModel):
+    """What someone no player plays does on its turn: the first row that can be done."""
+
+    rows: list[TacticRow] = Field(min_length=1, description=(
+        "The rows, tried from the top. One is passed over when its `when` does not hold, or "
+        "when none of its steps can be done now."
+    ))
+
+
+class TacticsFile(StrictModel):
+    """`content/tactics.yaml`: every key besides `schema` is a tactics table's id."""
+
+    model_config = ConfigDict(extra="allow", strict=True)
+
+    schema_: Literal["galdr/tactics@2"] = Field(
+        alias="schema", description="Always `galdr/tactics@2`.",
+    )
+    __pydantic_extra__: dict[str, TacticTable] = Field(init=False)
+
+    @model_validator(mode="after")
+    def _ids(self) -> TacticsFile:
+        for key in self.tables:
+            if not _is_id(key):
+                raise ValueError(f"'{key}' is not a valid tactics table id")
+        return self
+
+    @property
+    def tables(self) -> dict[str, TacticTable]:
+        """The tables by id."""
         return dict(self.__pydantic_extra__ or {})
 
 
@@ -2495,11 +2584,21 @@ class ModeAwait(StrictModel):
 
 
 class ModeChoose(StrictModel):
-    """The actor acts without a player."""
+    """The actor acts without a player, by a tactics table."""
 
     menu: Id = Field(description=(
-        "The menu it acts from. It takes the first action it can, and draws whom or what "
-        "to aim it at when there are several."
+        "The menu it acts from. It does nothing that is not on it, and nothing it could not do "
+        "if a player asked for it."
+    ))
+    tactics: Id = Field(description=(
+        "The table in the ruleset's `tactics.yaml` for one whose stat block names none. A game "
+        "that has a table with this id in its own `content/tactics.yaml` plays with that."
+    ))
+    among: Expr | None = Field(default=None, description=(
+        "Whom a table may aim at at all, read as `target`, such as those still in the fight."
+    ))
+    while_: Expr | None = Field(default=None, alias="while", description=(
+        "The rest of a row is left undone when this no longer holds."
     ))
 
 
@@ -2804,6 +2903,7 @@ FILE_SCHEMAS: dict[str, type[StrictModel]] = {
     "encounter": EncounterFile,
     "statblocks": StatBlocksFile,
     "items": ItemsFile,
+    "tactics": TacticsFile,
     "proofs": ProofsFile,
     "lines": LinesFile,
     "intents": IntentsFile,
@@ -2831,6 +2931,7 @@ FILE_TITLES: dict[str, str] = {
     "encounter": "`encounters/<id>.yaml`",
     "statblocks": "`content/statblocks.yaml`",
     "items": "`content/items.yaml`",
+    "tactics": "`content/tactics.yaml`, and `tactics.yaml` in a ruleset",
     "proofs": "`proofs.yaml`",
     "lines": "`tests/lines.yaml`",
     "intents": "`tests/intents.yaml`",

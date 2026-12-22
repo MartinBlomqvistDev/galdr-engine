@@ -728,6 +728,8 @@ What the rules know of a creature that no player plays.
 | `vulnerable` | list of id | empty | Damage types that do double. |
 | `items` | list of id | empty | Its weapons, from `content/items.yaml`. |
 | `reaction_weapon` | id | none | The melee weapon among its `items` it uses outside its own turn; the first one there when left out. |
+| `multiattack` | list of id | empty | The weapons among its `items` it strikes with, one after the other, when it attacks several times in one action. A weapon named twice strikes twice. |
+| `tactics` | id | none | The table in `content/tactics.yaml` that says what it does on its turn; the ruleset's own when left out. |
 
 ### StatBlockHp
 
@@ -809,6 +811,56 @@ What an action is aimed at: the menu offers the action once for each that fits.
 | --- | --- | --- | --- |
 | `from` | text | required | A list of actors, items or zones, such as `combatants`, `current.items` or `zones`. |
 | `where` | text | none | Which of them fit; it reads the slot, and those before it, by name. |
+
+## `content/tactics.yaml`, and `tactics.yaml` in a ruleset
+
+### TacticsFile
+
+`content/tactics.yaml`: every key besides `schema` is a tactics table's id.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/tactics@2` | required | Always `galdr/tactics@2`. |
+
+Every other key is an id with a value of type [TacticTable].
+
+### TacticRow
+
+A row of a tactics table: when it applies, whom it is aimed at and what it does.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `when` | text | none | The row is skipped unless this holds. `current` is the one acting, and `enemies` are those on the other side from it. |
+| `target` | [TacticTarget] | none | Whom it is aimed at. |
+| `do` | list of [TacticStep] | required | What it does, in order. A step that cannot be done when its turn comes is skipped. |
+
+### TacticStep
+
+One thing a row of a tactics table does, when it can be done.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `action` | id | required | An action on the ruleset's menu for those no player plays, such as `attack` or `move`. |
+| `item` | id | none | The weapon it is done with; a draw decides between those that can be used when left out. |
+| `toward` | text | none | For an action that goes to a zone: the zone it is on its way to, such as `zone(target)`. It goes one step along a shortest way. |
+| `when` | text | none | The step is skipped unless this holds; it reads the row's target as `target`. |
+
+### TacticTable
+
+What someone no player plays does on its turn: the first row that can be done.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `rows` | list of [TacticRow] | required | The rows, tried from the top. One is passed over when its `when` does not hold, or when none of its steps can be done now. |
+
+### TacticTarget
+
+Whom a row of a tactics table is aimed at: one on the other side.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `pick` | `nearest` or `lowest_hp` or `highest_hp` or `any` | required | Which of those that fit. When several are equal, and always with `any`, a draw decides. |
+| `among` | text | none | Which of its enemies fit; it reads each as `target`. All that are still in the fight when left out. |
 
 ## `proofs.yaml`
 
@@ -1520,11 +1572,14 @@ The state waits for a player.
 
 ### ModeChoose
 
-The actor acts without a player.
+The actor acts without a player, by a tactics table.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `menu` | id | required | The menu it acts from. It takes the first action it can, and draws whom or what to aim it at when there are several. |
+| `menu` | id | required | The menu it acts from. It does nothing that is not on it, and nothing it could not do if a player asked for it. |
+| `tactics` | id | required | The table in the ruleset's `tactics.yaml` for one whose stat block names none. A game that has a table with this id in its own `content/tactics.yaml` plays with that. |
+| `among` | text | none | Whom a table may aim at at all, read as `target`, such as those still in the fight. |
+| `while` | text | none | The rest of a row is left undone when this no longer holds. |
 
 ### ModeRoute
 

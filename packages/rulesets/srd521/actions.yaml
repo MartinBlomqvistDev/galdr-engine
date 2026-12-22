@@ -7,12 +7,9 @@ schema: galdr/actions@1
 # the language package.
 menus:
   combat_actions: [attack, subdue, use_item, move, withdraw, dodge, pass_turn]
-  # What a creature does before it attacks: it moves only when it reaches nobody
-  # from where it stands.
-  npc_moves: [approach]
-  # A creature attacks when it has a weapon and someone to use it on, and
-  # passes when it does not. The tactics tables will choose for it.
-  npc_actions: [attack, pass_turn]
+  # What someone no player plays can do. Which of it they do is for their
+  # tactics table to say (tactics.yaml, and a game's content/tactics.yaml).
+  npc_actions: [attack, multiattack, subdue, move, withdraw, dodge, pass_turn]
 actions:
   attack:
     slots:
@@ -22,6 +19,22 @@ actions:
     cost: {action: 1}
     do:
       - call: {rule: attack, with: {attacker: current, target: target, weapon: weapon, nonlethal: false}}
+  # Several attacks in one action, with the weapons the stat block lists. They
+  # are all aimed at one target; those left when it falls are lost.
+  multiattack:
+    available_when: len(current.multiattack) > 0
+    slots:
+      target: {from: combatants, where: target.side != current.side and not target.out}
+    legal_when: {out_of_range: "any(w in current.multiattack: distance(current, target) <= w.reach)"}
+    cost: {action: 1}
+    do:
+      - for_each:
+          in: current.multiattack
+          as: struck
+          do:
+            - if: not target.out and distance(current, target) <= struck.reach
+              then:
+                - call: {rule: attack, with: {attacker: current, target: target, weapon: struck, nonlethal: false}}
   # The same attack, made to knock the target out instead of killing it.
   subdue:
     available_when: ruleset.nonlethal_melee
@@ -58,17 +71,6 @@ actions:
     cost: {action: 1, move: 1}
     do:
       - call: {rule: move, with: {mover: current, to: to, withdrawing: true}}
-  # A step towards the nearest enemy, for a creature that has a weapon and
-  # reaches nobody with it. When several ways are as short, a draw decides.
-  approach:
-    available_when: "current.can_move and any(w in current.items: w.kind == 'weapon') and not any(w in current.items: w.kind == 'weapon' and any(e in combatants: e.side != current.side and not e.out and distance(current, e) <= w.reach))"
-    slots:
-      to:
-        from: zones
-        where: "distance(current, to) == 1 and any(e in combatants: e.side != current.side and not e.out and distance(to, e) < distance(current, e) and not any(o in combatants: o.side != current.side and not o.out and distance(current, o) < distance(current, e)))"
-    cost: {move: 1}
-    do:
-      - call: {rule: move, with: {mover: current, to: to, withdrawing: false}}
   dodge:
     cost: {action: 1}
     do:

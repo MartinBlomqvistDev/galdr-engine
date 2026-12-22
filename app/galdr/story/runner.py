@@ -10,9 +10,8 @@ player's turn before it.
 
 A state runs its ``do``, then waits (``await``), lets the actor act
 (``choose``) or passes the turn on (``advance``), then goes on by ``route`` or
-``next``. An actor without a player takes the first action on its menu that it
-can. When that action has several choices, such as one opponent or another, a
-draw decides between them; no model ever does.
+``next``. An actor without a player acts by its tactics table
+(``galdr.rules.tactics``), from what is on its menu; no model ever chooses.
 
 Who is taken by surprise is read once, as the encounter begins, from the state
 of the game (``encounter.surprised``); the mode's rules say what it does.
@@ -52,6 +51,7 @@ leads to as a ``goto`` does.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import groupby
 from operator import itemgetter
@@ -61,11 +61,19 @@ from galdr.expr.dice_grammar import Dice
 from galdr.expr.evaluator import Value, evaluate
 from galdr.expr.typecheck import INT
 from galdr.pkg.expressions import MODE, PARAM_TYPES, RULE, SIDES, STATE, Param
-from galdr.pkg.schemas import ItemAction, ModeFile, ModeState, RuleAction, TurnOrder
+from galdr.pkg.schemas import (
+    ItemAction,
+    ModeChoose,
+    ModeFile,
+    ModeState,
+    RuleAction,
+    TurnOrder,
+)
 from galdr.rules.conditions import expire
 from galdr.rules.context import Frame, LiveContext, RuleBook
 from galdr.rules.effects import EffectError, conditions_over, report
 from galdr.rules.modes import START
+from galdr.rules.tactics import CHOICE, drawn, fitting, plan
 
 __all__ = ["CHARGES", "CHOICE", "TIMEOUT", "TURN_ORDER", "Choice", "act", "barred", "begin",
            "leave", "lost", "menu", "stand"]
@@ -78,7 +86,6 @@ TIMEOUT = "timeout"
 # The name of the draws between combatants whose place in the order is equal.
 TURN_ORDER = "turn_order"
 # The name of the draws between the choices of an actor without a player.
-CHOICE = "choice"
 
 
 @dataclass(frozen=True)
@@ -323,12 +330,36 @@ def _choices(ctx: LiveContext, action: RuleAction | ItemAction, name: str,
         yield Choice("/".join([*path, *held.values()]), action, name, item, held, frame, reason)
 
 
-def _chosen(ctx: LiveContext, name: str) -> Choice | None:
-    """What an actor without a player does from a menu, or None when it can do nothing."""
-    choices = [one for one in _open(ctx, name) if not one.reason]
-    same = [one for one in choices if one.action is choices[0].action]
-    drawn = ctx.roll(Dice(1, len(same)), CHOICE)[0] if len(same) > 1 else 1
-    return same[drawn - 1] if same else None
+def _by_table(ctx: LiveContext, how: ModeChoose) -> None:
+    """Act for the one whose turn it is by its tactics table (``galdr.rules.tactics``)."""
+    actor, book = _acting(ctx), ctx.book
+    block = book.creatures.block(ctx.state, actor)
+    table = book.tactics[block.tactics if block is not None and block.tactics else how.tactics]
+
+    def possible() -> list[Choice]:
+        return [one for one in _open(ctx, how.menu) if not one.reason]
+
+    with _facing(ctx, actor):
+        planned = plan(ctx, actor, table, how.among, possible())
+    if planned is None:
+        return
+    for step in planned.row.do:
+        if not ctx.holds(how.while_, Frame(MODE)):
+            return
+        with _facing(ctx, actor):
+            fit = fitting(ctx, actor, step, planned.frame, possible())
+        if fit:
+            _take(ctx, drawn(ctx, fit))
+
+
+@contextmanager
+def _facing(ctx: LiveContext, actor: str) -> Iterator[None]:
+    """Read ``enemies`` from an actor's side while its table is looked up."""
+    ctx.facing = actor
+    try:
+        yield
+    finally:
+        ctx.facing = None
 
 
 def _left(ctx: LiveContext, part: str, item: str) -> int:
@@ -383,9 +414,7 @@ def _play(ctx: LiveContext, name: str | None) -> None:
             fight.at, fight.seat = name, seat
             return
         if state.choose is not None:
-            choice = _chosen(ctx, state.choose.menu)
-            if choice is not None:
-                _take(ctx, choice)
+            _by_table(ctx, state.choose)
         if state.advance is not None:
             trail.clear()
             _pass_on(ctx, fight)

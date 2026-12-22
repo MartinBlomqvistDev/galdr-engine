@@ -12,6 +12,8 @@ A mode is a small state machine that an encounter is played in
 - an awaited menu in which a player could be left with nothing to choose;
 - a condition that names a check kind, an ability or a condition that does not
   exist, and conditions that imply each other in a circle;
+- a tactics table with a step that is not on the menu, or that lacks what its
+  action asks for;
 - every expression and effect, with the names its place reads
   (``galdr.pkg.expressions.RuleWalker``).
 
@@ -28,6 +30,7 @@ from typing import TYPE_CHECKING
 from galdr.expr.lexer import ExprError
 from galdr.expr.typecheck import INT, Decl, Sink, check_derived, id_of
 from galdr.pkg.expressions import (
+    AIMED,
     MODE,
     PARAM_TYPES,
     RULE,
@@ -91,6 +94,9 @@ class _Check:
         self.actions()
         for doc, mode in self.files.modes:
             self.mode(doc, mode)
+        if self.files.tactics is not None:
+            doc, file = self.files.tactics
+            self.walker.tactics(doc, file.tables)
         return self.walker.found()[1]
 
     def issue(self, doc: SourceDoc, path: DataPath, code: str, message: str) -> None:
@@ -236,6 +242,11 @@ class _Check:
             self.menu(doc, (*here, "await", "menu"), state.await_.menu, awaited=True)
         if state.choose is not None:
             self.menu(doc, (*here, "choose", "menu"), state.choose.menu, awaited=False)
+            self.known(doc, (*here, "choose", "tactics"), "the tactics table",
+                       state.choose.tactics, self.ruleset.tactics)
+            self.walker.condition(doc, (*here, "choose", "among"), state.choose.among, MODE,
+                                  rolls=(AIMED,))
+            self.walker.condition(doc, (*here, "choose", "while"), state.choose.while_, MODE)
         for index, way in enumerate(state.route):
             self.walker.condition(doc, (*here, "route", index, "when"), way.when, MODE)
             for key, target in (("goto", way.goto), ("else", way.else_)):
@@ -248,11 +259,7 @@ class _Check:
                        f"no state leads back to '{START}', where the order is made.")
 
     def menu(self, doc: SourceDoc, path: DataPath, name: str, *, awaited: bool) -> None:
-        """A menu someone acts from: a player always has a choice, and nobody else needs one.
-
-        An actor without a player takes the first action it can, so what
-        stands after one that is always there would never be taken.
-        """
+        """A menu someone acts from: a player always has a choice, and nobody else needs one."""
         self.known(doc, path, "the menu", name, self.ruleset.menus)
         listed = [action for action in self.ruleset.menus.get(name, [])
                   if action in self.ruleset.actions]
@@ -261,10 +268,6 @@ class _Check:
             self.issue(doc, path, "err.dead_end", (
                 f"every action in {name} has an available_when, slots, a legal_when, a cost or "
                 "expands; a player whose turn it is needs one that is always there."
-            ))
-        if not awaited and always and always[0] != listed[-1]:
-            self.issue(doc, path, "err.dead_end", (
-                f"{always[0]} is always there, so nobody takes what stands after it in {name}."
             ))
 
     def ways(self, doc: SourceDoc, mode: ModeFile) -> None:

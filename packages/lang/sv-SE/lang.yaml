@@ -215,11 +215,11 @@ actions:
     label: "Dra dig undan till {{ slot.to }}"
     examples: ["jag drar mig undan till {{ slot.to }}", "jag backar till {{ slot.to }}", "jag tar mig ur striden och går till {{ slot.to }}"]
     narration: "Rollpersonen drar sig undan till {{ slot.to }} med garden uppe."
-  # En varelses förflyttning mot närmaste motståndare; ingen spelare väljer den.
-  approach:
-    label: "Närma sig"
-    examples: [jag går närmare]
-    narration: "Varelsen närmar sig."
+  # Only a creature does this, by its tactics table; no player is offered it.
+  multiattack:
+    label: "Anfall {{ slot.target }} flera gånger"
+    examples: ["jag slår {{ slot.target }} gång på gång"]
+    narration: "Rollpersonen anfaller {{ slot.target }} flera gånger i rad."
   dodge:
     label: "Ducka och parera"
     examples: [jag duckar, jag värjer mig, jag försvarar mig]

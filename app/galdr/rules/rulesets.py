@@ -46,6 +46,8 @@ from galdr.pkg.schemas import (
     RuleSpec,
     RuleTestsFile,
     StrictModel,
+    TacticsFile,
+    TacticTable,
     Tier,
 )
 
@@ -68,6 +70,7 @@ class RuleFiles:
         actions: ``actions.yaml`` and its source, or None.
         rules: Each file under ``rules/`` and its source.
         modes: Each file under ``modes/`` and its source.
+        tactics: ``tactics.yaml`` and its source, or None.
     """
 
     info: SourceDoc
@@ -75,6 +78,7 @@ class RuleFiles:
     actions: tuple[SourceDoc, ActionsFile] | None
     rules: list[tuple[SourceDoc, RulesFile]]
     modes: list[tuple[SourceDoc, ModeFile]]
+    tactics: tuple[SourceDoc, TacticsFile] | None
 
 
 class Ruleset:
@@ -90,6 +94,7 @@ class Ruleset:
         menus: The actions each menu offers.
         rules: The named rules.
         modes: The modes, by id.
+        tactics: The tables for creatures whose stat blocks name none, by id.
     """
 
     def __init__(self, info: RulesetFile, abilities: AbilitiesFile, checks: ChecksFile,
@@ -107,6 +112,8 @@ class Ruleset:
             name: rule for _, file in files.rules for name, rule in file.rules.items()
         }
         self.modes: Mapping[str, ModeFile] = {file.mode: file for _, file in files.modes}
+        self.tactics: Mapping[str, TacticTable] = (
+            files.tactics[1].tables if files.tactics is not None else {})
 
     @property
     def ref(self) -> str:
@@ -237,12 +244,14 @@ def _rule_files(info: SourceDoc, folder: Path, label: str) -> RuleFiles:
         return doc, validate_doc(doc, model)
 
     actions, conditions = folder / "actions.yaml", folder / "conditions.yaml"
+    tactics = folder / "tactics.yaml"
     return RuleFiles(
         info=info,
         conditions=load(conditions, ConditionsFile) if conditions.is_file() else None,
         actions=load(actions, ActionsFile) if actions.is_file() else None,
         rules=[load(path, RulesFile) for path in sorted((folder / "rules").glob("*.yaml"))],
         modes=[load(path, ModeFile) for path in sorted((folder / "modes").glob("*.yaml"))],
+        tactics=load(tactics, TacticsFile) if tactics.is_file() else None,
     )
 
 

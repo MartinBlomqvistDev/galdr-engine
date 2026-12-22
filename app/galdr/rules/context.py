@@ -75,7 +75,7 @@ from galdr.pkg.expressions import (
     mode_declarations,
     with_zones,
 )
-from galdr.pkg.schemas import Check, CheckArgs, Item, Proficiencies, Zone
+from galdr.pkg.schemas import Check, CheckArgs, Item, Proficiencies, TacticTable, Zone
 from galdr.rules.actors import Creatures, target_actor
 from galdr.rules.checks import CheckError, CheckResult, Roller, resolve_check
 from galdr.rules.conditions import RollSum, has, roll_sum
@@ -258,6 +258,8 @@ class RuleBook:
                 for one in item.actions]})
             for ident, item in (compiled.items or {}).items()}
         self.mode_decls = mode_declarations(self.decls, self.ruleset, self.items)
+        self.tactics: Mapping[str, TacticTable] = {
+            **self.ruleset.tactics, **(compiled.tactics or {})}
         self.creatures = Creatures(compiled)
         self.words: TemplateWords = lang.words
         self.dice: Callable[[GameState, DiceMode], Rng] = session_rng
@@ -373,6 +375,8 @@ class LiveContext:
         named: The latest result of each named check in a rule, by its name.
         current: The combatant ``current`` names while the turn order is
             made; otherwise the one whose turn it is.
+        facing: The one whose enemies ``enemies`` names while its tactics
+            table is read; otherwise those on the side against the party.
         run: The effect interpreter; ``galdr.rules.effects.run``.
     """
 
@@ -387,6 +391,7 @@ class LiveContext:
     odds_permille: int | None = None
     band: str | None = None
     current: str | None = None
+    facing: str | None = None
     named: dict[str, CheckResult] = field(default_factory=dict)
 
     @property
@@ -465,8 +470,9 @@ class LiveContext:
             return tuple(self.book.zones(fight.id))
         if path.startswith(SURPRISED):
             return path.removeprefix(SURPRISED) in fight.surprised
+        own = "party" if self.facing is None else fight.combatants[self.facing].side
         return tuple(ident for ident, combatant in fight.combatants.items()
-                     if path == "combatants" or combatant.side != "party")
+                     if path == "combatants" or combatant.side != own)
 
     def _actor_field(self, ident: str, name: str) -> Value:
         """A field of a player character or a creature, as a rule or a mode reads it."""
@@ -490,7 +496,7 @@ class LiveContext:
             listed = self.book.compiled.party.pcs.get(ident) if self.book.compiled.party else None
             known: dict[str, Value] = {
                 "name": pc.name, "hp": pc.hp, "hp_max": pc.max_hp,
-                "items": tuple(listed.items) if listed is not None else (),
+                "items": tuple(listed.items) if listed is not None else (), "multiattack": (),
                 "immune": (), "resist": (), "vulnerable": (),
             }
             if name == "reaction_weapon":
@@ -500,7 +506,8 @@ class LiveContext:
             known = {} if block is None else {
                 "name": creatures.name(state, ident), "hp": creatures.hp(state, ident),
                 "hp_max": block.hp.fixed, "init_fixed": block.initiative.fixed,
-                "items": tuple(block.items), "immune": tuple(block.immune),
+                "items": tuple(block.items), "multiattack": tuple(block.multiattack),
+                "immune": tuple(block.immune),
                 "resist": tuple(block.resist), "vulnerable": tuple(block.vulnerable),
                 "reaction_weapon": block.reaction_weapon or self.book.weapon(block.items),
             }

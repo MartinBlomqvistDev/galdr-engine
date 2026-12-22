@@ -362,7 +362,8 @@ def test_two_meet_fight_and_part_over_two_zones(tmp_path):
 
 
 def test_a_creature_that_reaches_nobody_goes_a_step_closer(tmp_path):
-    table = _fight(tmp_path, [], ZONED.replace("zone: bro}", "zone: dack}"), blocks=ARMED)
+    # Ada and Bo stand as near, so a draw says whom it is after.
+    table = _fight(tmp_path, [1], ZONED.replace("zone: bro}", "zone: dack}"), blocks=ARMED)
     table.choose("pass_turn", seat="Ada")
     table.choose("pass_turn", seat="Bo")
     # Two zones away it takes a step and strikes nobody; there it attacks someone.
@@ -424,7 +425,7 @@ def test_a_draw_picks_between_two_ways_as_short(tmp_path):
         "kaj: {name: kajen, adjacent: [bro]}", "kaj: {name: kajen, adjacent: [bro, stege]}").replace(
         "dack: {name: däcket, adjacent: [bro]}",
         "dack: {name: däcket, adjacent: [bro, stege]}\n  stege: {name: stegen, adjacent: [kaj, dack]}")
-    table = _fight(tmp_path, [2], ring, blocks=ARMED)
+    table = _fight(tmp_path, [1, 2], ring, blocks=ARMED)  # after Ada, by the other way
     table.choose("pass_turn", seat="Ada")
     table.choose("pass_turn", seat="Bo")
     assert _stands(table)["vakt"] == "stege"

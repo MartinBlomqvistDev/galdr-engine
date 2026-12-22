@@ -1,0 +1,19 @@
+schema: galdr/tactics@2
+# What a creature does when its stat block names no table of its own: it
+# strikes someone it reaches, and otherwise goes one step towards the nearest
+# and strikes from there. A game replaces this with a table called default in
+# its own content/tactics.yaml.
+default:
+  rows:
+    - target: {pick: any}
+      do:
+        - {action: multiattack}
+    - target: {pick: any}
+      do:
+        - {action: attack}
+    - when: "any(w in current.items: w.kind == 'weapon')"
+      target: {pick: nearest}
+      do:
+        - {action: move, toward: zone(target)}
+        - {action: multiattack}
+        - {action: attack}

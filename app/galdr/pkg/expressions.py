@@ -42,12 +42,12 @@ and ``disadvantage_when``, ``do``       ``actor``, ``addressee``
 an action's ``outcomes``                as ``do``, and ``check.``   branch
 ======================================  ==========================  =========
 
-A ruleset's rules, actions and modes and the actions of a game's devices
-(``RuleWalker``) and nothing else read what an encounter holds
+A ruleset's rules, actions and modes, the actions of a game's devices and the
+tactics tables (``RuleWalker``) and nothing else read what an encounter holds
 (``mode_declarations``): ``mode.round``, ``encounter.max_rounds``,
 ``encounter.surprised.<side>``, the collections ``enemies`` (the side against
 the party), ``combatants`` and ``zones``, and an actor's ``side``, ``is_pc``,
-``hp``, ``hp_max``, ``ac``, ``items``, ``reaction_weapon``, ``initiative``,
+``hp``, ``hp_max``, ``ac``, ``items``, ``multiattack``, ``reaction_weapon``, ``initiative``,
 ``init_fixed``, ``death_s``, ``death_f``, ``immune``, ``resist``,
 ``vulnerable``, ``budget`` and the ruleset's derived values. Where someone
 stands is read with ``zone()``, ``distance()`` and ``engaged_with()``, and how
@@ -140,11 +140,14 @@ from galdr.pkg.schemas import (
     RemoveArgs,
     RestoreArgs,
     RollArgs,
+    RuleAction,
     SceneFile,
     Side,
     Slot,
     SpendArgs,
     StateFile,
+    TacticStep,
+    TacticTable,
     effect_name,
 )
 
@@ -210,6 +213,8 @@ PARAM_TYPES: dict[str, GelType] = {
 # What the slots of an action choose between.
 CHOICE = (id_of("actor"), id_of("item"), id_of("zone"))
 
+# What a row of a tactics table calls the one it is aimed at.
+TARGET = "target"
 ROLL = Decl(type=record_of("roll"))
 CHECK = Decl(type=record_of("check"))
 
@@ -346,6 +351,7 @@ def actor_fields(ruleset: Ruleset) -> dict[str, Decl]:
         "death_s": Decl(type=INT, low=0),
         "death_f": Decl(type=INT, low=0),
         "items": Decl(type=list_of(id_of("item"))),
+        "multiattack": Decl(type=list_of(id_of("item"))),
         "reaction_weapon": Decl(type=id_of("item")),
         "immune": kinds, "resist": kinds, "vulnerable": kinds,
     }
@@ -462,6 +468,9 @@ class Param(NamedTuple):
     name: str
     decl: Decl
 
+
+# The one a row of a tactics table is aimed at, as its conditions and steps read it.
+AIMED = Param(TARGET, Decl(type=PARAM_TYPES["actor"]))
 
 # A name bound inside a rule: a roll's name, which reads as a roll result, or
 # a name with its own declaration, such as the item a ``for_each`` names.
@@ -969,6 +978,59 @@ class RuleWalker(_Walker):
                 self.legal(doc, (*here, "legal_when"), action.legal_when, slots)
                 self.effects(doc, action.do, (*here, "do"), MODE, slots)
 
+    def tactics(self, doc: SourceDoc, tables: Mapping[str, TacticTable]) -> None:
+        """The rows of tactics tables: what is on the menu, with what its action asks for."""
+        for table_id, table in tables.items():
+            for index, row in enumerate(table.rows):
+                here = (table_id, "rows", index)
+                self.condition(doc, (*here, "when"), row.when, MODE)
+                aimed: tuple[Local, ...] = () if row.target is None else (AIMED,)
+                if row.target is not None:
+                    self.condition(doc, (*here, "target", "among"), row.target.among, MODE,
+                                   rolls=aimed)
+                for number, step in enumerate(row.do):
+                    self.tactic(doc, (*here, "do", number), step, aimed)
+
+    def tactic(self, doc: SourceDoc, path: DataPath, step: TacticStep,
+               aimed: tuple[Local, ...]) -> None:
+        """One step of a row in a tactics table."""
+        ruleset = self.rules
+        menu = [action for mode in ruleset.modes.values() for state in mode.states.values()
+                if state.choose is not None for action in ruleset.menus.get(state.choose.menu, ())]
+        self.known(doc, (*path, "action"), "the action for someone no player plays", step.action,
+                   menu)
+        self.condition(doc, (*path, "when"), step.when, MODE, rolls=aimed)
+        if step.toward is not None:
+            self.expression(doc, (*path, "toward"), step.toward, MODE, PARAM_TYPES["zone"],
+                            Sink.BRANCH, aimed)
+        if step.item is not None:
+            self.known(doc, (*path, "item"), "the item", step.item, self.decls.ids.get("item", ()))
+        if step.action not in menu or step.action not in ruleset.actions:
+            return
+        kinds = self.kinds(ruleset.actions[step.action])
+        for key, kind, what in (("item", "item", "is done with no item"),
+                                ("toward", "zone", "goes to no zone")):
+            if getattr(step, key) is not None and kind not in kinds:
+                self.issue(doc, (*path, key), "err.invalid", f"{step.action} {what}.")
+        if "zone" in kinds and step.toward is None:
+            self.issue(doc, path, "err.missing_field",
+                       f"{step.action} goes to a zone, so the step says toward which.")
+        if "actor" in kinds and not aimed:
+            self.issue(doc, path, "err.missing_field",
+                       f"{step.action} is aimed at someone, so the row needs a target.")
+
+    def kinds(self, action: RuleAction) -> set[str]:
+        """What an action's slots go over: ``actor``, ``item`` and ``zone``."""
+        bound: tuple[Local, ...] = ()
+        for name, slot in action.slots.items():
+            try:
+                over = check_expression(slot.from_, self.scope(MODE, bound), None, Sink.BRANCH)
+            except ExprError:
+                continue  # its own file says so
+            if over.type.of in CHOICE:
+                bound = (*bound, Param(name, Decl(type=over.type.of)))
+        return {local[1].type.name for local in bound if not isinstance(local, str)}
+
     def legal(self, doc: SourceDoc, path: DataPath, legal_when: Mapping[str, str],
               slots: tuple[Local, ...]) -> None:
         """The conditions of ``legal_when``, which read what the choice is aimed at."""
@@ -1131,6 +1193,7 @@ def check_expressions(
     ruleset: Ruleset | None = None,
     encounters: dict[str, tuple[str, EncounterFile]] | None = None,
     items: Mapping[str, Item] | None = None,
+    tactics: Mapping[str, tuple[TacticTable, Collection[str]]] | None = None,
 ) -> tuple[list[Site], list[PackageIssue]]:
     """Type-check every expression and template hole in a package.
 
@@ -1149,6 +1212,8 @@ def check_expressions(
             does not load, which the compiler reports.
         encounters: Its encounters by id, each with its file.
         items: Its items by id, whose actions read what a mode does.
+        tactics: Its tactics tables by id, each with the zones there are
+            wherever someone acts by it.
 
     Returns:
         Every checked expression with its place, one issue per expression
@@ -1178,6 +1243,13 @@ def check_expressions(
         used = RuleWalker(mode_declarations(decls, ruleset, items), words, ruleset=ruleset)
         used.items(docs["content/items.yaml"], items)
         more_sites, more_issues = used.found()
+        sites, issues = [*sites, *more_sites], [*issues, *more_issues]
+    for table_id, (table, zones) in (tactics or {}).items():
+        assert ruleset is not None
+        read = RuleWalker(with_zones(mode_declarations(decls, ruleset, items or {}), zones), words,
+                          ruleset=ruleset)
+        read.tactics(docs["content/tactics.yaml"], {table_id: table})
+        more_sites, more_issues = read.found()
         sites, issues = [*sites, *more_sites], [*issues, *more_issues]
     return sites, issues
 

@@ -24,7 +24,7 @@ states:
       - {when: "current.is_pc and current.hp == 0 and not has(current, 'stable') and not has(current, 'dead')", goto: downed_turn}
       - {when: not current.can_act, goto: advance}
       - {when: current.is_pc, goto: await_pc}
-      - {else: npc_approach}
+      - {else: npc_turn}
   downed_turn:
     do:
       - call: {rule: death_save, with: {who: current}}
@@ -32,11 +32,12 @@ states:
   await_pc:
     await: {seat: current, menu: combat_actions}
     next: end_check
-  npc_approach:
-    choose: {menu: npc_moves}
-    next: npc_turn
   npc_turn:
-    choose: {menu: npc_actions}
+    choose:
+      menu: npc_actions
+      tactics: default
+      among: not target.out
+      while: current.can_act
     next: end_check
   end_check:
     route:
