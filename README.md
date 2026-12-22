@@ -16,7 +16,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. CALLOUSED's frozen legacy prompt keeps its English text in code. A format 1 node without a voice name also gets the English default `Narrator` as its cast name.
 - Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening. `galdr eval` measures candidate models on labelled intent lines and played turns and writes their answers for a blind test.
-- 2143 tests in 84 modules. Without the game files kept outside the repository, 2136 pass and 7 are skipped.
+- 2173 tests in 85 modules. Without the game files kept outside the repository, 2166 pass and 7 are skipped.
 
 **What is being built next**
 
@@ -135,6 +135,12 @@ app/
 │   │   ├── rule_cases.py          # A ruleset's tests/rules.yaml, on made-up actors with forced dice
 │   │   ├── report.py              # The report of galdr prove
 │   │   └── playtest.py            # galdr test: playthroughs, players' lines, ruleset cases
+│   ├── edit/
+│   │   ├── reading.py             # Scenes and ways read from the files, half-written ones too
+│   │   ├── asking.py              # What the narrator reads in a turn, asked of the engine itself
+│   │   ├── layout.py              # Where the boxes stand, kept in .editor/ in the package
+│   │   ├── server.py              # galdr edit: the map and its page, on this machine only
+│   │   └── static/                # The page: HTML, CSS and plain JavaScript
 │   ├── pkg/
 │   │   ├── loader.py              # Package YAML with line marks; only true and false are booleans
 │   │   ├── schemas.py             # Strict schemas for every package file
@@ -242,6 +248,10 @@ galdr schema scene
 galdr prove packages/games/fixture_ship
 galdr test packages/games/fixture_ship
 
+# galdr edit draws a package as a map at http://127.0.0.1:8790 and follows its files as
+# they change. It shows what the narrator reads on each way, and writes no package file.
+galdr edit packages/games/calloused
+
 # galdr migrate writes a format 1 scenario as a package folder, compiles it and checks
 # that the engine can play it. packages/games/calloused was written this way; the
 # comments in its lang/en-GB.yaml were added by hand. build/ is ignored by git.
@@ -306,7 +316,7 @@ RUNTIME_PROFILE=mock
 python -m pytest app/tests
 ```
 
-2006 tests in 79 modules: 1999 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 2006 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte, once with the game played from the scenario file and once from `packages/games/calloused`. Over 1000 seeded walks the package and the scenario file crystallize the same ability scores. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
+2173 tests in 85 modules: 2166 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 2173 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every node, the full message list sent to the narrator for every node and for ten seeded walks, and prompts for player states the walks never reach. They are compared byte for byte, once with the game played from the scenario file and once from `packages/games/calloused`. Over 1000 seeded walks the package and the scenario file crystallize the same ability scores. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
 
 ---
 

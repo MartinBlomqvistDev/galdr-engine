@@ -144,6 +144,8 @@ The random walker (`random_walker.py`) goes first and plays whole evenings, enco
 
 `galdr test` (`playtest.py`) runs what the package itself holds under `tests/`: playthroughs with forced dice and written narrator replies, and lines that are read through `resolve_input` as in play and scored. The matcher's answer holds an action and a confidence and no other field, so no line can set a difficulty or a tier.
 
+`galdr edit` (`galdr/edit/`) draws a package as a map in the browser. `reading.py` reads the YAML files one by one with the package's own loader and schemas, so the map can be drawn from a package that does not compile; a file that cannot be read keeps its last readable version. `asking.py` plays one turn on the prover's table and records the messages the engine composes for the narrator, so the page shows the real prompt and no copy of its rules. `server.py` listens on 127.0.0.1 only, and the page asks it every 0.7 seconds whether a file has changed. No model is called, and the only files written are the box positions in `.editor/<part>.layout.json`.
+
 ## Skill checks and narrative quality
 
 A check resolves under the game's ruleset (`galdr/rules/checks.py`): a d20 plus the ability modifier, and the proficiency bonus where the ruleset gives one, against a difficulty class. The ruleset is data in `packages/rulesets/` (`galdr/rules/rulesets.py`), so the engine holds no ability or tier name of its own. Under `galdr-classic`, the rules format 1 has always played, the tiers are:

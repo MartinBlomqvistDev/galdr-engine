@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GALDR</title>
+<link rel="stylesheet" href="/map.css">
+</head>
+<body>
+<header class="top">
+  <strong id="title">GALDR</strong>
+  <select id="part"></select>
+  <input id="search" type="search">
+  <button class="button" id="out">&minus;</button>
+  <button class="button" id="in">+</button>
+  <button class="button" id="all"></button>
+  <button class="button" id="arrange"></button>
+  <button class="news" id="news" hidden></button>
+  <span class="fill"></span>
+  <button class="button" id="theme"></button>
+  <button class="button on" id="panelbutton" aria-pressed="true"></button>
+</header>
+<p class="alarm" id="alarm" role="status" hidden></p>
+<main class="desk" id="desk">
+  <div id="canvas" role="group">
+    <div id="world"><div id="areas"></div><svg id="lines" aria-hidden="true"></svg><div id="ways"></div><div id="scenes"></div></div>
+  </div>
+  <aside class="panel">
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="inside" id="inside" role="tabpanel" tabindex="-1"></div>
+  </aside>
+</main>
+<script src="/words.js"></script>
+<script src="/map.js"></script>
+</body>
+</html>

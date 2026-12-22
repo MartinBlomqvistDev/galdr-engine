@@ -11,6 +11,7 @@ project is installed:
     galdr migrate old.json path/to/game  # a format 1 scenario to a package folder
     galdr prove path/to/game             # every way it can be played, and what holds
     galdr test path/to/game              # its playthroughs, its lines, its ruleset's cases
+    galdr edit path/to/game              # a map in the browser that follows its files
     galdr play path/to/game --seed 7     # play a package or a scenario as text
     galdr cost evening.jsonl             # what a journal cost, with the forecast
     galdr replay path/to/game evening.jsonl          # play a journal again and check it
@@ -28,6 +29,8 @@ written to ``build/failed/`` in the package, and ``--replay`` plays it again.
 ``test`` runs the package's own tests (``galdr.prove.playtest``) and exits with
 1 when something did not give what it must; it calls no model unless
 ``--profile`` names one.
+``edit`` draws the package as a map on this machine and shows what the narrator
+reads in a turn; it writes no package file and calls no model (``galdr.edit``).
 ``migrate`` writes a format 1 scenario as a package, then compiles it and
 checks that the engine can play it; it lists every part it does not take.
 ``play`` is the text runner (``galdr.runtime.text_runner``). ``cost``
@@ -187,6 +190,16 @@ def _replay_run(checked: CheckedPackage, engine: ProofEngine, path: Path) -> int
     _write(sys.stdout, f"FAILED {failure.code} in {failure.scene}: {failure.message}, at turn "
                        f"{turn}\n")
     return 1
+
+
+def _edit(args: argparse.Namespace) -> int:
+    from galdr.edit.server import serve
+
+    if not (args.path / "game.yaml").is_file():
+        _write(sys.stderr, f"{args.path}: no game.yaml here; name a package folder\n")
+        return 2
+    serve(args.path, args.port, browser=not args.no_browser)
+    return 0
 
 
 def _test(args: argparse.Namespace) -> int:
@@ -562,6 +575,15 @@ def build_parser() -> argparse.ArgumentParser:
              "may be given more than once",
     )
     test.set_defaults(run=_test)
+
+    edit = commands.add_parser(
+        "edit",
+        help="draw a game package as a map in the browser, which follows its files as they change",
+    )
+    edit.add_argument("path", type=Path, help="the package folder")
+    edit.add_argument("--port", type=_count, default=8790, help="the port on this machine")
+    edit.add_argument("--no-browser", action="store_true", help="only print the address")
+    edit.set_defaults(run=_edit)
 
     schema = commands.add_parser("schema", help="export the JSON Schema of a package file kind")
     schema.add_argument("kind", nargs="?", choices=sorted(SCHEMA_KINDS), help="the file kind")
