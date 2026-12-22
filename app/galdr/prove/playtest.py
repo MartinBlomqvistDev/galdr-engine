@@ -40,7 +40,7 @@ from galdr.prove.table import ProofEngine, quiet
 from galdr.regi.guards import GuardKind
 from galdr.rules.checks import Roller, resolve_check
 from galdr.rules.rng import ForcedRng, session_rng
-from galdr.rules.rulesets import Ruleset, rule_cases, ruleset_cases
+from galdr.rules.rulesets import Ruleset, load_ruleset, rule_cases, ruleset_cases
 from galdr.runtime.metering import turn_cost
 from galdr.runtime.profiles import RuntimeProfile
 from galdr.runtime.providers import Services
@@ -469,7 +469,7 @@ def run_tests(checked: CheckedPackage, game: PackageGame,
         game=checked.package.game.id, plays=plays, matchers=matchers,
         not_run=[name for name in (checks.intents.profiles if checks.intents else [])
                  if name != OFFLINE and name not in asked],
-        ruleset=check_ruleset(engine.ruleset))
+        ruleset=check_ruleset(load_ruleset(engine.ruleset.ref)))
 
 
 def render(found: TestReport) -> str:

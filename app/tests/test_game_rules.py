@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 from galdr.pkg.compiler import load_compiled, load_package, write_compiled
 from galdr.pkg.loader import PackageError
-from galdr.prove.playtest import check_ruleset
+from galdr.prove.playtest import check_ruleset, run_tests
+from galdr.prove.table import open_table
 from galdr.rules.rulesets import game_ruleset, load_ruleset
 
 from tests.small_game import Table, spoken
@@ -294,6 +295,12 @@ def test_what_a_game_changes_is_part_of_its_hash_and_nothing_is_added_without(tm
 def test_the_prover_walks_a_game_with_rules_of_its_own(tmp_path):
     seen, found = _proved(_game(tmp_path, RUSH), "reachable: [kvall1/efter]\n", runs=5)
     assert found.ok and not seen.failed, found
+
+
+def test_the_rulesets_cases_are_tried_on_the_ruleset_and_not_on_what_a_game_makes_of_it(tmp_path):
+    path = _game(tmp_path, FLAT)
+    assert check_ruleset(game_ruleset(load_package(path).package)).problems
+    assert not run_tests(*open_table(path)).ruleset.problems
 
 
 # -- what stops the load ---------------------------------------------------------------

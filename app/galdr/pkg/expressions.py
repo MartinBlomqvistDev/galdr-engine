@@ -222,9 +222,9 @@ SET_IN_RULES = frozenset({"hp", "initiative", "death_s", "death_f"})
 RULE_EFFECTS = frozenset({"set", "if", "for_each", "roll", "call", "check", "apply", "remove",
                           "spend", "restore", "place", "engage"})
 # The effects of an encounter's clock and of its own actions.
-ENCOUNTER_EFFECTS = (RULE_EFFECTS - {"check"}) | {"add", "line", "direct", "exit"}
+ENCOUNTER_EFFECTS = (RULE_EFFECTS - {"check"}) | {"add", "line", "exit"}
 # Those among them that reach out of the fight, into the game.
-GAME_EFFECTS = frozenset({"set", "add", "line", "direct", "exit"})
+GAME_EFFECTS = frozenset({"set", "add", "line", "exit"})
 # What a rule's parameter holds.
 PARAM_TYPES: dict[str, GelType] = {
     "actor": id_of("actor"), "item": id_of("item"), "zone": id_of("zone"),
