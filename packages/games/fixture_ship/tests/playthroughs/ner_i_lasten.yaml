@@ -1,7 +1,7 @@
 schema: galdr/playthrough@2
-# A natural 20 opens the hatch at once.
+# A 20 opens the hatch at once.
 seed: 7
 steps:
   - say: Vi öppnar lastluckan
     force: {faces: [20]}
-    expect: {action: oppna_luckan, tier: spectacular, scene: kvall1/lastrummet, ended: true}
+    expect: {action: oppna_luckan, tier: pass, scene: kvall1/lastrummet, ended: true}

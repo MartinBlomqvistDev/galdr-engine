@@ -3,11 +3,11 @@ schema: galdr/playthrough@2
 seed: 7
 steps:
   - say: Jag bänder upp luckan
-    force: {tier: failure}
+    force: {tier: fail}
     mock_reply: Luckan rör sig inte. Den väger 300 kilo.
     expect:
       action: oppna_luckan
-      tier: failure
+      tier: fail
       scene: kvall1/kajen
       set: {flag.luckan_fast: true}
       guard_events: [numbers]

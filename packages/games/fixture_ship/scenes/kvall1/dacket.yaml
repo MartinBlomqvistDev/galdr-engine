@@ -5,6 +5,7 @@ location: dacket
 exits: {kajen: kajen}
 direction: |
   Skutans däck är halt av dimma. Tågvirket ligger i prydliga ringar, och från kajen hörs Märta räkna.
+  Två tullare väntar utanför relingen och vill ombord.
 opening:
   - narrator: "Däcket gungar under fötterna. Tågvirket ligger i ringar, och dimman droppar från riggen."
 actions:
@@ -19,6 +20,13 @@ actions:
           cast: narrator
           text: "I loggen står det nu: {{ flag.loggrad }}"
           fallback: "Bläcket flyter ut i fukten, och raden går inte att läsa."
+  - id: mota_tullen
+    label: Möt tullarna vid relingen
+    examples: [vi möter tullarna, vi ställer oss vid relingen]
+    narration: "Två tullare vill ombord, och någon ställer sig i vägen vid relingen."
+    available_when: not flag.tullen_har_gatt
+    do:
+      - {start: {encounter: dodlage}}
   - id: kasta_loss
     label: Kasta loss
     examples: [jag kastar loss, vi kastar loss skutan]

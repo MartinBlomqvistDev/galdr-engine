@@ -4,6 +4,10 @@ flags:
     type: bool
     default: false
     narrator: {"true": "Lastluckan har kärvat och sitter fast."}
+  tullen_har_gatt:
+    type: bool
+    default: false
+    narrator: {"true": "Tullarna har stått vid relingen och gått igen."}
   loggrad: {type: text, default: "", player_text: true, max_words: 12}
   loggskrivare: {type: actor, default: none}
 counters:

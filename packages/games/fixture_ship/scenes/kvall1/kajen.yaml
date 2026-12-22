@@ -17,11 +17,11 @@ actions:
     examples: [jag bänder upp luckan, vi öppnar lastluckan]
     narration: "Någon försöker bända upp den tunga lastluckan."
     by: speaker
-    check: {use: skill_check, ability: strength, dc: 12}
+    check: {use: ability_check, ability: strength, skill: athletics, dc: 12}
     outcomes:
-      success:
+      pass:
         - {goto: lastrummet}
-      failure:
+      fail:
         - {set: {flag.luckan_fast: true}}
   - id: rakna_lararna
     label: Räkna lårarna

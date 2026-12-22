@@ -7,6 +7,7 @@ narrator:
 styrman:
   name: Märta Lind
   voice: marta
+  statblock: styrman
   direction: |
     Du är Märta Lind, styrman på Kråkan. Du är trött, kort i tonen och vänlig.
     Svara på frågor om lasten, vädret och rutten till Visby.

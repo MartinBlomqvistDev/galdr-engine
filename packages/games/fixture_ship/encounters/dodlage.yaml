@@ -1,0 +1,18 @@
+schema: galdr/encounter@2
+# The customs men want aboard, and nobody lets go of the rail. All anyone can do
+# is pass, so it ends by timeout; the ruleset has no attacks yet.
+id: dodlage
+mode: combat
+combatants:
+  - {ref: styrman}
+  - {ref: tullare, id: tullare_1}
+  - {ref: tullare, id: tullare_2}
+max_rounds: 3
+exits:
+  victory: {goto: kvall1/dacket}
+  defeat: {goto: kvall1/kajen}
+  timeout:
+    goto: kvall1/kajen
+    do:
+      - {set: {flag.tullen_har_gatt: true}}
+      - line: {cast: styrman, text: "Så. Nu gick de. Kom med ner på kajen."}

@@ -18,6 +18,10 @@ cases:
   - {scene: kvall1/dacket, text: "Vi antecknar i skeppsloggen att lårar saknas", expect: skriv_i_loggen}
   - {scene: kvall1/dacket, text: "Vi skriver i skeppsloggen", state: {flag.loggskrivare: hanna}, expect: none,
      note: The log already has its line.}
+  - {scene: kvall1/dacket, text: "Vi ställer oss vid relingen", expect: mota_tullen}
+  - {scene: kvall1/dacket, text: "Jag går fram och möter tullarna", expect: mota_tullen}
+  - {scene: kvall1/dacket, text: "Vi möter tullarna", state: {flag.tullen_har_gatt: true}, expect: none,
+     note: The customs men have gone.}
   - {scene: kvall1/dacket, text: "Nu kastar vi loss", expect: kasta_loss}
   - {scene: kvall1/dacket, text: "Släpp förtöjningarna", expect: kasta_loss}
   - {scene: kvall1/dacket, text: "Jag tittar ut i dimman", expect: none}
