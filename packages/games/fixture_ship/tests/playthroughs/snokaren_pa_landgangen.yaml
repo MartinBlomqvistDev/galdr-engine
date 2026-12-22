@@ -8,7 +8,7 @@ steps:
     expect: {action: hejda_snokaren, scene: kvall1/kajen}
   - say: Jag slår snokaren
     # He is on deck, two zones away. She is told so, and the turn is still hers.
-    expect: {spoken: ["[narrator] Det går inte just nu: det når inte dit härifrån."]}
+    expect: {spoken: ["[narrator] Det går inte just nu: du når inte dit härifrån."]}
   - say: Jag går till landgången
     expect: {action: move/landgang}
   - say: Jag avstår

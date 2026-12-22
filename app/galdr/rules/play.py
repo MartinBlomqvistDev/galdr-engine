@@ -41,6 +41,7 @@ from galdr.pkg.lang import normalize_phrase
 from galdr.pkg.schemas import Action, Effect, SceneFile, effect_name, nested
 from galdr.rules.actors import party_actors
 from galdr.rules.checks import CheckResult
+from galdr.rules.conditions import held_by
 from galdr.rules.context import Frame, LiveContext, RuleBook, TurnOutput
 from galdr.rules.effects import outcome_effects, run
 from galdr.story import runner
@@ -413,13 +414,25 @@ class PackageRules:
                 *self._standing(ctx)]
 
     def _standing(self, ctx: LiveContext) -> Iterator[str]:
-        """Who stands in each zone of the encounter being played, a line for each with anyone."""
+        """Who is in each zone of the encounter being played, a line for each with anyone.
+
+        Someone without a player is named with their conditions, such as dead,
+        or the narrator would have them on their feet. Those of the player
+        characters stand among the lines on the party.
+        """
         fight, lang = ctx.state.mode, self.book.lang
         if fight is None:
             return
         for ident, zone in self.book.zones(fight.id).items():
-            there = [str(ctx.field("actor", one, "name"))
-                     for one, combatant in fight.combatants.items() if combatant.zone == ident]
+            there = []
+            for one, combatant in fight.combatants.items():
+                if combatant.zone != ident:
+                    continue
+                name = str(ctx.field("actor", one, "name"))
+                words = [lang.pack.conditions.get(held.id, held.id)
+                         for held in held_by(ctx.state, one)] if one not in ctx.state.party else []
+                there.append(lang.text("prompt.encounter.with_conditions", name=name,
+                                       conditions=", ".join(words)) if words else name)
             if there:
                 yield lang.text("prompt.encounter.standing", zone=zone.name,
                                 names=lang.pack.list_join.sep.join(there))

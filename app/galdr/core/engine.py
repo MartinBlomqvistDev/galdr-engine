@@ -1289,14 +1289,18 @@ class GaldrEngine:
 
         Returns:
             The player's text, or for a ``choose`` without text the chosen
-            action's label. An id that is no action stands as it is in a
-            scene; in an encounter, where it was written by the engine and
-            may name what is no longer on the menu, it gives no words.
+            action's label, also when it is not possible now. An id that is
+            no action stands as it is in a scene; in an encounter, where it
+            was written by the engine and may name what is no longer on the
+            menu, it gives no words.
         """
         if event.text or event.kind == InputKind.SAY:
             return event.text
-        known = node.actions if state.mode is None \
-            else self.available_actions(state, node, state.mode.seat)
+        known = node.actions
+        if state.mode is not None and self.rules is not None:
+            known = [*self.available_actions(state, node, state.mode.seat), *(
+                action for action, _ in self.rules.barred(
+                    state, node.id, state.mode.seat).values())]
         for action in known:
             if action.id == event.action_id:
                 return action.label
@@ -2620,10 +2624,12 @@ class GaldrEngine:
         as "where am I" or "what was that" resolve to nothing instead of an
         action with a roll.
 
-        What is barred in an encounter competes too, so that a line about
-        someone out of reach is never taken for someone within it; with the
-        same score, what can be done wins. Several that are barred with the
-        same score are as good as one, since none of them is done.
+        What is barred in an encounter competes on the same terms, so that a
+        line about someone out of reach is never taken for someone within it.
+        Several that are barred and score the same are as good as one when
+        the line shares two words with them, since none of them is done. A
+        question (``matcher.no_walk``) names nothing where something is
+        barred: "what is the guard doing" is no wish to reach the guard.
 
         Args:
             player_input: The player's line.
@@ -2642,6 +2648,8 @@ class GaldrEngine:
         input_words = _content_words(player_input, matcher)
         if not input_words or not available:
             return None
+        if barred and set(normalize_phrase(player_input).split()) & set(matcher.no_walk):
+            return None
 
         def hits(action_words: set[str]) -> int:
             return sum(
@@ -2659,10 +2667,9 @@ class GaldrEngine:
         if best == (0, 0):
             return None
         winners = [action for score, action in scores if score == best]
-        possible = [action for action in winners if action not in barred]
-        if len(possible) > 1:
+        if len(winners) > 1 and (best[0] < 2 or any(one in available for one in winners)):
             return None
-        return (possible or winners)[0]
+        return winners[0]
 
     async def _match_action_llm(
         self,

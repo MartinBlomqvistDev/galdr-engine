@@ -35,17 +35,26 @@ actions:
   use_item:
     expand: item_actions
   move:
-    available_when: current.can_move
     slots:
-      to: {from: zones, where: "distance(current, to) == 1"}
+      to: {from: zones}
+    legal_when:
+      already_there: "distance(current, to) > 0"
+      held: current.can_move
+      moved_already: current.budget.move > 0
+      too_far: "distance(current, to) == 1"
     cost: {move: 1}
     do:
       - call: {rule: move, with: {mover: current, to: to, withdrawing: false}}
   # The Disengage action and the turn's movement in one, out of melee.
   withdraw:
-    available_when: "current.can_move and any(e in combatants: e.side != current.side and not e.out and engaged_with(current, e))"
+    available_when: "any(e in combatants: e.side != current.side and not e.out and engaged_with(current, e))"
     slots:
-      to: {from: zones, where: "distance(current, to) == 1"}
+      to: {from: zones}
+    legal_when:
+      already_there: "distance(current, to) > 0"
+      held: current.can_move
+      moved_already: current.budget.move > 0
+      too_far: "distance(current, to) == 1"
     cost: {action: 1, move: 1}
     do:
       - call: {rule: move, with: {mover: current, to: to, withdrawing: true}}

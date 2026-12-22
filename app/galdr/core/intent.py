@@ -145,7 +145,8 @@ def match_exact(player_input: str, available: Sequence[MatchableAction],
         available: The actions the player can take now.
         barred: Those that could be taken if they were possible now. One of
             them is named only when no available action is, and by its id or
-            an example, never by a number.
+            an example, never by a number. Where several share the example
+            the first will do, since none of them is done.
 
     Returns:
         The action, or None.
@@ -166,8 +167,9 @@ def match_exact(player_input: str, available: Sequence[MatchableAction],
         return [action for action in actions
                 if any(_normalize_line(example) == line for example in action.examples)]
 
-    meant = named(available) or [action for action in barred if action.id.lower() == text] \
-        or named(barred)
+    meant = named(available)
+    if not meant:
+        meant = [action for action in barred if action.id.lower() == text] or named(barred)[:1]
     return meant[0] if len(meant) == 1 else None
 
 

@@ -4,7 +4,8 @@ Every turn the engine runs is written as a ``TurnRecord``: the seed, the
 seat, the input, the matched action and how it was found, every die face,
 the tier, the effects, the nodes from and to, the guard events and the
 spoken segments. A question the engine asked before an action ran has a
-record of its own, and so has the answer, a no among them. Player lines are
+record of its own, and so has the answer, a no among them, and so has a
+choice in an encounter that was not possible when it was made. Player lines are
 kept in full (decision 20), so journals belong outside the repository and
 must be masked before anything from them is published.
 
@@ -112,8 +113,9 @@ class TurnRecord(BaseModel):
             ``any``, ``move`` for a walk, ``no`` for a no to the engine's
             question, or ``none``.
         addressee: The cast member the line talked to, by id.
-        asked: The engine's question before the action could run; the
-            action did not run in this turn.
+        asked: What the engine said in place of running the action, its
+            question or why the action is not possible now; the action did
+            not run in this turn.
         stopped: The action a no stopped.
         walk_to: The node the line walked the group to.
         confidence: The intent model's confidence, when it decided and gave one.

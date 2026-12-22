@@ -137,7 +137,7 @@ def test_a_tier_the_check_cannot_give_stops_the_playthrough(tmp_path):
 
 
 def test_an_action_the_engine_only_asked_about_has_not_run(tmp_path):
-    asked = "step 1 (jag betalar): the engine asked"
+    asked = "step 1 (jag betalar): the engine said"
     problems = _problems(tmp_path, "  - {say: jag betalar, expect: {action: betala}}\n")
     assert len(problems) == 1 and problems[0].startswith(asked)
     assert "betala has not run" in problems[0]

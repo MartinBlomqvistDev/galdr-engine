@@ -61,7 +61,7 @@ title: Gården
 actions:
   - {id: anfall, label: Gå till anfall, do: [{start: {encounter: strid}}]}
 """
-OUT_OF_REACH = "Det går inte just nu: det når inte dit härifrån."
+OUT_OF_REACH = "Det går inte just nu: du når inte dit härifrån."
 
 
 def _fight(tmp_path: Path, faces: list[int], encounter: str = ZONED, **files: str) -> Table:
@@ -150,6 +150,30 @@ def test_a_choice_out_of_reach_gets_the_same_line(tmp_path):
     table = _fight(tmp_path, [])
     assert spoken(table.choose("subdue/varja/vakt", seat="Ada")) == [("Berättaren", OUT_OF_REACH)]
     assert _mode(table).seat == "ada"
+    # What Ada chose stands in the dialogue as a choice within reach does.
+    assert table.state.dialog_history[-1].text == "Slå ner vakten med värjan utan att döda"
+
+
+def test_two_weapons_out_of_reach_give_the_reason_and_no_device_is_used_instead(tmp_path):
+    # Two zones away neither the rapier nor the bow reaches, but the bottle can be thrown.
+    table = _fight(tmp_path, [], ZONED.replace("zone: bro}", "zone: dack}"))
+    assert "flaska/kasta/vakt" in _menu(table)
+    for line in ("jag slår vakten", "jag hugger mot vakten"):
+        assert _asked(table.say(line, seat="Ada")) == OUT_OF_REACH
+    assert _mode(table).combatants["vakt"].hp == 7
+
+
+@pytest.mark.parametrize("line", [
+    "Vad gör vakten?", "Vem är vakten", "Vad finns på landgången?", "jag tittar på vakten",
+    "jag hälsar på vakten", "jag säger till Bo att vänta"])
+def test_a_question_or_a_remark_is_no_choice(tmp_path, line):
+    table = _fight(tmp_path, [])
+    told = len(table.ai.requests)
+    result = table.say(line, seat="Ada")
+    assert result.resolution is None or (
+        result.resolution.action is None and not result.resolution.asked)
+    assert len(table.ai.requests) == told + 1 and result.effects == []
+    assert _stands(table)["ada"] == "kaj" and _mode(table).seat == "ada"
 
 
 def test_a_line_about_someone_out_of_reach_is_not_taken_for_someone_within_it(tmp_path):
@@ -158,6 +182,14 @@ def test_a_line_about_someone_out_of_reach_is_not_taken_for_someone_within_it(tm
     assert _asked(table.say("jag slår Ek med värjan", seat="Ada")) == OUT_OF_REACH
     # Without a weapon in the line the bow is the one that can.
     assert table.say("jag slår Ek", seat="Ada").resolution.action.id == "attack/bage/ek"
+
+
+def test_a_line_that_fits_two_choices_within_reach_is_neither_of_them(tmp_path):
+    # Words alone do not tell a blow from one meant to knock out.
+    table = _fight(tmp_path, [], TWO)
+    result = table.say("jag hugger vakten med värjan så hårt jag kan", seat="Ada")
+    assert result.effects == [] and _mode(table).combatants["vakt"].hp == 7
+    assert _mode(table).combatants["ada"].budget["action"] == 1
 
 
 def test_the_intent_model_reads_what_is_out_of_reach_too(tmp_path):
@@ -226,6 +258,18 @@ def test_the_narrator_is_told_who_stands_where(tmp_path):
     assert "Plats: landgången. Där är Ada, vakten." in told and "däcket" not in told
 
 
+def test_the_narrator_is_told_who_has_fallen_where_they_lie(tmp_path):
+    # Ada's natural 20 kills the guard beside her, and Ek stands on the gangway.
+    table = _fight(tmp_path, [20, 8, 8], TWO)
+    assert "Plats: kajen. Där är Ada, Bo, vakten." in _told(table)
+    table.choose("attack/varja/vakt", seat="Ada")
+    table.choose("pass_turn", seat="Bo")
+    assert _mode(table).seat == "ada" and _mode(table).combatants["vakt"].hp == 0
+    table.say("jag tittar ut över vattnet", seat="Ada")
+    assert "Plats: kajen. Där är Ada, Bo, vakten (död)." in _told(table)
+    assert "Plats: landgången. Där är Ek." in _told(table)
+
+
 def test_the_creature_strikes_with_the_weapon_its_block_names(tmp_path):
     blocks = ARMED.replace("[varja]", "[varja, paken], reaction_weapon: paken")
     items = ITEMS + ("paken: {name: påken, kind: weapon, category: simple, ability: strength, "
@@ -264,11 +308,34 @@ def test_withdrawing_costs_the_action_and_draws_no_blow(tmp_path):
     assert _mode(table).seat == "bo" and _mode(table).combatants["vakt"].budget["reaction"] == 1
 
 
+@pytest.mark.parametrize(("line", "reason"), [
+    ("jag går till däcket", "det är för långt att gå på en gång"),
+    ("jag springer till kajen", "du är redan där"),
+])
+def test_a_zone_one_cannot_go_to_gets_the_line_with_the_reason(tmp_path, line, reason):
+    table = _fight(tmp_path, [])
+    result = table.say(line, seat="Ada")
+    assert spoken(result) == [("Berättaren", f"Det går inte just nu: {reason}.")]
+    assert _stands(table)["ada"] == "kaj" and _mode(table).combatants["ada"].budget["move"] == 1
+
+
+def test_a_second_move_in_a_turn_gets_the_reason(tmp_path):
+    table = _fight(tmp_path, [])
+    table.choose("move/bro", seat="Ada")
+    assert _asked(table.say("jag går till däcket", seat="Ada")) == (
+        "Det går inte just nu: du har redan förflyttat dig den här turen.")
+    assert _stands(table)["ada"] == "bro" and _mode(table).seat == "ada"
+
+
 @pytest.mark.parametrize("condition", ["grappled", "restrained"])
 def test_whoever_is_held_goes_nowhere(tmp_path, condition):
-    table = _fight(tmp_path, [])
+    table = _fight(tmp_path, [], ZONED.replace("zone: bro}", "zone: kaj}"))
+    spatial.engage(_mode(table), "ada", "vakt")
     _mode(table).combatants["ada"].conditions.append(HeldCondition(id=condition, source="vakt"))
-    assert not [one for one in _menu(table) if one.startswith("move")]
+    assert not [one for one in _menu(table) if one.startswith(("move", "withdraw"))]
+    for line in ("jag går till landgången", "jag drar mig undan till landgången"):
+        assert _asked(table.say(line, seat="Ada")) == "Det går inte just nu: du sitter fast."
+    assert _stands(table)["ada"] == "kaj" and _mode(table).engaged == [("ada", "vakt")]
 
 
 def test_two_meet_fight_and_part_over_two_zones(tmp_path):

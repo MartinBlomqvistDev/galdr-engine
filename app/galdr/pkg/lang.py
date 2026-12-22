@@ -173,6 +173,8 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.encounter.moved": _slots("name", "zone"),
     # Who stands in a zone, among the lines on how things stand.
     "prompt.encounter.standing": _slots("names", "zone"),
+    # One of them without a player, with what they are, such as dead.
+    "prompt.encounter.with_conditions": _slots("name", "conditions"),
     "prompt.encounter.only": _NONE,
     "prompt.geo.arrived": _slots("distance"),
     "prompt.geo.approaching": _slots("distance"),

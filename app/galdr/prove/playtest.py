@@ -284,8 +284,9 @@ class _Player:
                 yield f"{name} is {_said(value)}, not {_said(wanted)}"
         if resolution is not None and resolution.asked and expect.action not in (None, NO_ACTION) \
                 and not expect.confirm_prompt and expect.spoken is None:
-            yield (f"the engine asked {_said(resolution.asked)} and {expect.action} has not run; "
-                   "a step that expects the question says so with confirm_prompt or spoken")
+            how = "confirm_prompt or spoken" if got["confirm_prompt"] else "spoken"
+            yield (f"the engine said {_said(resolution.asked)} and {expect.action} has not run; "
+                   f"a step that expects that says so with {how}")
         store = engine.rules.book.store
         for ref, literal in expect.set.items():
             wanted = literal_value(self.package.state, list(store.actors), ref, literal)

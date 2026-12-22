@@ -146,6 +146,7 @@ prompt:
     death_save_failed: "{{ slot.name }} fights for life and gets worse."
     moved: "{{ slot.name }} moves to {{ slot.zone }}."
     standing: "Place: {{ slot.zone }}. There: {{ slot.names }}."
+    with_conditions: "{{ slot.name }} ({{ slot.conditions }})"
     only: "Narrate only this, in one or two short sentences."
   tiers:
     spectacular: "Spectacular success. Describe an outstanding result, beyond what was hoped for."
@@ -213,7 +214,7 @@ actions:
   withdraw:
     label: "Withdraw to {{ slot.to }}"
     examples: ["I withdraw to {{ slot.to }}", "I back away to {{ slot.to }}", "I back off to {{ slot.to }}"]
-    narration: "The character backs away to {{ slot.to }} with their guard up, and no blow follows them."
+    narration: "The character backs away to {{ slot.to }} with their guard up."
   # A creature's move towards the nearest enemy; no player chooses it.
   approach:
     label: "Close in"
@@ -230,6 +231,10 @@ actions:
 # Why something in a fight cannot be done, by the reason's id, as it is said after a colon.
 reason_words:
   out_of_range: "it is out of reach from here"
+  already_there: "you are already there"
+  held: "you are held fast"
+  moved_already: "you have already moved this turn"
+  too_far: "it is too far to go in one move"
 # The word for each of a ruleset's conditions, by its id, as it is said of someone.
 conditions:
   prone: "on the ground"

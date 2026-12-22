@@ -293,10 +293,14 @@ def _open(ctx: LiveContext, name: str) -> Iterator[Choice]:
 
 def _choices(ctx: LiveContext, action: RuleAction | ItemAction, name: str,
              item: str = "") -> Iterator[Choice]:
-    """An action once for each combination of what its slots go over, if it can be paid for."""
-    if not ctx.holds(action.available_when, Frame(MODE)) or any(
-            _left(ctx, part, item) < cost for part, cost in action.cost.items()):
+    """An action once for each combination of what its slots go over.
+
+    One that is not possible now has its reason. One that is, and that the
+    actor cannot pay for, is no choice at all.
+    """
+    if not ctx.holds(action.available_when, Frame(MODE)):
         return
+    paid = all(_left(ctx, part, item) >= cost for part, cost in action.cost.items())
     ways: list[tuple[dict[str, str], Frame]] = [({}, Frame(MODE))]
     for slot_name, slot in action.slots.items():
         longer = []
@@ -314,6 +318,8 @@ def _choices(ctx: LiveContext, action: RuleAction | ItemAction, name: str,
         path = [item, name] if item else [name]
         reason = next((reason for reason, source in action.legal_when.items()
                        if not ctx.holds(source, frame)), "")
+        if not reason and not paid:
+            continue
         yield Choice("/".join([*path, *held.values()]), action, name, item, held, frame, reason)
 
 
