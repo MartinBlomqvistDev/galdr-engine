@@ -43,12 +43,12 @@ from galdr.expr.typecheck import (
     TVar,
 )
 
-__all__ = ["MappingWorld", "Value", "World", "evaluate"]
+__all__ = ["PURE", "MappingWorld", "Value", "World", "evaluate"]
 
 Value = int | bool | str | None | tuple["Value", ...] | Mapping[str, "Value"]
 
 # Whole-number functions GEL computes itself; the others ask the world.
-_PURE = frozenset({"min", "max", "clamp", "abs", "len"})
+PURE = frozenset({"min", "max", "clamp", "abs", "len"})
 
 
 class World(Protocol):
@@ -232,7 +232,7 @@ class _Evaluator:
     def call(self, tree: TCall, names: Mapping[str, Value]) -> Value:
         args = tuple(self.run(arg, names) for arg in tree.args)
         func = tree.func
-        if func not in _PURE:
+        if func not in PURE:
             return _checked(self.world.call(func, args), tree.type, f"{func}()")
         if func == "len":
             value = args[0]

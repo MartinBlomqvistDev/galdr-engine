@@ -112,6 +112,39 @@ prompt_independent_of: [flag.strm]
     assert "speaker" in found[-1][3]
 
 
+def test_a_proof_calls_only_functions_that_can_be_played(tmp_path):
+    proofs = """\
+schema: galdr/proofs@2
+never:
+  - mod('ulf', 'strength') > 2 and visited('kvall1/slutet')
+  - max(counter.forsok, 1) > 9
+"""
+    found = _issues(_game(tmp_path, proofs=proofs))
+    assert [(code, line) for code, _, line, _ in found] == [("err.not_playable", 3)]
+    assert "the function mod cannot be played yet" in found[0][3]
+
+
+def test_the_lines_name_matchers_that_exist(tmp_path):
+    intents = "schema: galdr/intents@2\nprofiles: [ofline, haiku]\ncases: []\n"
+    found = _issues(_game(tmp_path, intents=intents))
+    assert [(code, line) for code, _, line, _ in found] == [("err.unknown_ref", 2)]
+    assert "'ofline'" in found[0][3]
+
+
+def test_a_players_words_in_a_test_fit_the_flag(tmp_path):
+    path = _game(tmp_path, intents="""\
+schema: galdr/intents@2
+cases:
+  - {scene: kvall1/start, text: hej, state: {flag.ord: ett två tre}, expect: none}
+  - {scene: kvall1/start, text: hej, state: {flag.ord: ett två}, expect: none}
+""")
+    state = path / "state.yaml"
+    state.write_text(state.read_text(encoding="utf-8") + (
+        "  ord: {type: text, default: '', player_text: true, max_words: 2}\n"), encoding="utf-8")
+    found = _issues(path)
+    assert [(code, line) for code, _, line, _ in found] == [("err.type_mismatch", 3)]
+
+
 def test_an_intent_case_names_an_action_of_its_scene_a_seat_and_values_the_variables_take(tmp_path):
     intents = """\
 schema: galdr/intents@2

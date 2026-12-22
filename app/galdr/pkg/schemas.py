@@ -1664,8 +1664,9 @@ class ProofsFile(StrictModel):
     prompt_independent_of: list[VarRef] = Field(
         default_factory=list,
         description=(
-            "Flags and counters the narrator's prompt never depends on. Every `secret` variable "
-            "is checked without being named here."
+            "Flags and counters the narrator's prompt never depends on, in any state the prover "
+            "reaches; a written line that says one breaks this, since what is said stays in the "
+            "narrator's history. Every `secret` variable is checked without being named here."
         ),
     )
 
@@ -1694,7 +1695,10 @@ class IntentCase(StrictModel):
     text: Text = Field(description="The line.")
     state: dict[VarRef, bool | int | str | None] = Field(
         default_factory=dict,
-        description="Flags and counters that differ from their start values.",
+        description=(
+            "Flags and counters that differ from their start values. Where the menu depends on "
+            "`visited()` or the turns in the scene, the line belongs in a playthrough."
+        ),
     )
     expect: Id = Field(description="The action the line means, or `none`.")
     note: str = Field(default="", description="Why the case is there; nothing reads it.")
@@ -1729,7 +1733,9 @@ class IntentsFile(StrictModel):
 class ForcedDice(StrictModel):
     """The dice of one step: the tier a check gives, or every face in order."""
 
-    tier: Id | None = Field(default=None, description="The tier the action's check gives.")
+    tier: Id | None = Field(default=None, description=(
+        "The tier the first check of the step gives, whoever makes it."
+    ))
     faces: list[int] | None = Field(
         default=None, min_length=1, description="The faces of every die the turn rolls, in order.",
     )
@@ -1751,8 +1757,16 @@ class ExpectedLine(StrictModel):
 class StepExpect(StrictModel):
     """What a step gives. A field left out is not checked."""
 
-    action: Id | None = Field(default=None, description="The action taken, or `none`.")
-    tier: Id | None = Field(default=None, description="The tier of the action's check.")
+    action: Id | None = Field(
+        default=None,
+        description=(
+            "The action the line is read as, or `none`. When the engine asks something before "
+            "it runs the action, the step says so with `confirm_prompt` or `spoken`."
+        ),
+    )
+    tier: Id | None = Field(
+        default=None, description="The tier of the first check of the step, whoever makes it.",
+    )
     confirm_prompt: bool | None = Field(
         default=None, description="The engine reads the action back and waits for a yes.",
     )
@@ -1775,7 +1789,9 @@ class StepExpect(StrictModel):
     lines: list[ExpectedLine] = Field(
         default_factory=list, description="Written lines said in the step, in this order.",
     )
-    ended: bool | None = Field(default=None, description="The step ends the evening.")
+    ended: bool | None = Field(default=None, description=(
+        "The step ends the evening. No step may follow it."
+    ))
     generated_segments_contain_no_digits: bool | None = Field(
         default=None, description="No sentence the narrator made holds a digit.",
     )

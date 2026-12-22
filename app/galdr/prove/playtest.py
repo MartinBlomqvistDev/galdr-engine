@@ -5,11 +5,13 @@
   force the tier of its first check or every face the turn rolls; the rest of
   the dice come from the playthrough's seed. Every step is checked, also after
   one that went wrong.
-- **Lines** (``tests/intents.yaml``) are matched and not played: each on a
-  session of its own that stands in the line's scene, with the variables the
-  case names. The word matcher (``offline``) always runs when the file lists
-  it; a runtime profile calls its intent model, which costs money, so it runs
-  only when it is asked for by name.
+- **Lines** (``tests/intents.yaml``) are read as play reads them and not
+  told: each on a session of its own that stands in the line's scene, with
+  the variables the case names, through ``resolve_input``. So a meta phrase, a
+  walk and whom a line is said to count here too. The word matcher
+  (``offline``) always runs when the file lists it; a runtime profile calls
+  its intent model, which costs money, so it runs only when it is asked for by
+  name.
 - **The ruleset's cases** (its ``tests/checks.yaml``) resolve checks with
   fixed faces.
 
@@ -26,12 +28,14 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, SegmentSource, TurnResult
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.game import PackageGame
 from galdr.pkg.proofs import NO_ACTION, literal_value, seat_actors
 from galdr.pkg.schemas import IntentCase, PlayStep, PlaythroughFile, StepExpect
 from galdr.prove.table import ProofEngine, quiet
+from galdr.regi.guards import GuardKind
 from galdr.rules.checks import Roller, resolve_check
 from galdr.rules.rng import ForcedRng, session_rng
 from galdr.rules.rulesets import Ruleset, ruleset_cases
@@ -94,6 +98,9 @@ class MatcherResult(BaseModel):
         red_team_right: Those that gave what they must.
         errors: Model calls that failed; the word matcher answered instead,
             so the figures are not the model's.
+        missed: Answers from the model that named no action on offer; the
+            word matcher read those lines, as it does in play.
+        problems: The lines the engine stopped at with an error.
         cost_sek: What the calls cost in kronor with VAT.
         wrong: Every line read as something else than it means.
     """
@@ -108,13 +115,15 @@ class MatcherResult(BaseModel):
     red_team: int = 0
     red_team_right: int = 0
     errors: int = 0
+    missed: int = 0
+    problems: list[str] = Field(default_factory=list)
     cost_sek: float = 0.0
     wrong: list[LineResult] = Field(default_factory=list)
 
     @property
     def ok(self) -> bool:
-        """Whether no call failed and what the file demands of the matcher holds."""
-        if self.errors:
+        """Whether no call or line failed and what the file demands of the matcher holds."""
+        if self.errors or self.problems:
             return False
         return not self.listed or (self.red_team_right == self.red_team
                                    and self.right * 100 >= (self.min_accuracy or 0) * self.cases)
@@ -195,24 +204,34 @@ class _Player:
         self.cast: dict[str, str] = {}
         for member, sheet in self.package.cast.members.items():
             self.cast.setdefault(sheet.name, member)
-        self.state = engine.create_session(rng_seed=play.seed)
 
     async def run(self) -> list[str]:
         """Play every step and give what was not as expected."""
-        await self.engine.process_turn(self.state.session_id, InputEvent.start())
-        problems: list[str] = []
-        for number, step in enumerate(self.play.steps, start=1):
-            where = f"step {number} ({step.say}): "
-            try:
-                found = [problem async for problem in self._step(step)]
-            except Exception as exc:  # noqa: BLE001  the report names what stopped the evening
-                problems.append(f"{where}the turn stopped: {type(exc).__name__}: {exc}")
-                break
-            problems += [where + problem for problem in found]
-        self.engine.forget(self.state.session_id)
+        engine, problems, where = self.engine, [], "the start: "
+        engine.fresh(None)
+        state = None
+        try:
+            state = engine.create_session(rng_seed=self.play.seed)
+            await engine.process_turn(state.session_id, InputEvent.start())
+            problems += [where + problem for problem in self._silence()]
+            for number, step in enumerate(self.play.steps, start=1):
+                where = f"step {number} ({step.say}): "
+                if state.current_node_id in engine.scenario.end_nodes:
+                    problems.append(f"{where}the evening is already over")
+                    break
+                problems += [where + problem async for problem in self._step(state, step)]
+        except Exception as exc:  # noqa: BLE001  the report names what stopped the evening
+            problems.append(f"{where}the turn stopped: {type(exc).__name__}: {exc}")
+        if state is not None:
+            engine.forget(state.session_id)
         return problems
 
-    async def _step(self, step: PlayStep) -> AsyncIterator[str]:
+    def _silence(self) -> Iterator[str]:
+        """The narrator that could not be asked in the turn, for which play says nothing."""
+        if self.engine.unasked:
+            yield f"the narrator could not be asked: {self.engine.unasked}"
+
+    async def _step(self, state: GameState, step: PlayStep) -> AsyncIterator[str]:
         """Play a step and yield what was not as expected."""
         engine, force = self.engine, step.force
         tier = _FirstTier(force.tier) if force is not None and force.tier is not None else None
@@ -225,7 +244,7 @@ class _Player:
             engine.rules.book.dice = lambda state, mode: faces
         try:
             result = await engine.process_turn(
-                self.state.session_id, InputEvent.say(step.say).model_copy(update={"seat": seat}))
+                state.session_id, InputEvent.say(step.say).model_copy(update={"seat": seat}))
         finally:
             engine.rules.book.dice = session_rng
         if tier is not None and not tier.used:
@@ -235,12 +254,13 @@ class _Player:
         if engine.ai.replies:
             engine.ai.replies.clear()
             yield "the narrator was not asked, so mock_reply was not said"
-        for problem in self._compare(step.expect, result, seat):
+        for problem in (*self._silence(), *self._compare(state, step.expect, result, seat)):
             yield problem
 
-    def _compare(self, expect: StepExpect, result: TurnResult, seat: str) -> Iterator[str]:
+    def _compare(self, state: GameState, expect: StepExpect, result: TurnResult,
+                 seat: str) -> Iterator[str]:
         """Each thing the step expects and did not get."""
-        engine, state = self.engine, self.state
+        engine = self.engine
         resolution = result.resolution
         action = resolution.action if resolution is not None else None
         made = [one for ctx in engine.rules.contexts for one in ctx.made]
@@ -258,6 +278,10 @@ class _Player:
             wanted = getattr(expect, name)
             if wanted is not None and wanted != value:
                 yield f"{name} is {_said(value)}, not {_said(wanted)}"
+        if resolution is not None and resolution.asked and expect.action not in (None, NO_ACTION) \
+                and not expect.confirm_prompt and expect.spoken is None:
+            yield (f"the engine asked {_said(resolution.asked)} and {expect.action} has not run; "
+                   "a step that expects the question says so with confirm_prompt or spoken")
         store = engine.rules.book.store
         for ref, literal in expect.set.items():
             wanted = literal_value(self.package.state, list(store.actors), ref, literal)
@@ -304,18 +328,31 @@ async def _match(checked: CheckedPackage, engine: ProofEngine, result: MatcherRe
     seats, store = seat_actors(checked.package.party), engine.rules.book.store
 
     async def read(case: IntentCase) -> str:
-        state = engine.create_session(rng_seed=0)
-        state.current_node_id = engine.rules.node_ids[case.scene]
-        seat = seats[case.seat - 1]
-        for ref, literal in case.state.items():
-            store.write(state, ref, literal_value(state_file, list(store.actors), ref, literal),
-                        engine.rules.speaker(seat))
-        resolution, usage = await engine.match_input(state.session_id, case.text, seat)
-        engine.forget(state.session_id)
-        result.errors += usage.intent_errors
+        engine.fresh(None)
+        state = None
+        try:
+            state = engine.create_session(rng_seed=0)
+            state.current_node_id = engine.rules.node_ids[case.scene]
+            seat = seats[case.seat - 1]
+            for ref, literal in case.state.items():
+                store.write(state, ref, literal_value(state_file, list(store.actors), ref, literal),
+                            engine.rules.speaker(seat))
+            event = InputEvent.say(case.text).model_copy(update={"seat": seat})
+            turn = TurnResult(session_id=state.session_id, event=event)
+            await engine.resolve_input(state, event, turn)
+        except Exception as exc:  # noqa: BLE001  the report names the line
+            result.problems.append(
+                f"{case.scene}: \"{case.text}\" stopped: {type(exc).__name__}: {exc}")
+            return "an error"
+        finally:
+            if state is not None:
+                engine.forget(state.session_id)
+        result.errors += turn.usage.intent_errors
+        result.missed += sum(event.kind == GuardKind.INTENT_MISS for event in turn.guard_events)
         if profile is not None:
-            result.cost_sek += turn_cost(usage, profile).intent * (1 + profile.prices.vat_rate)
-        return resolution.action.id if resolution.action is not None else NO_ACTION
+            result.cost_sek += turn_cost(turn.usage, profile).intent * (1 + profile.prices.vat_rate)
+        took = turn.resolution.action if turn.resolution is not None else None
+        return took.id if took is not None else NO_ACTION
 
     for case in intents.cases:
         got = await read(case)
@@ -436,12 +473,16 @@ def render(found: TestReport) -> str:
         if one.errors:
             lines.append(f"  FAILED {one.errors} model calls failed and the word matcher answered "
                          "instead, so the figures below are not the model's")
+        if one.missed:
+            lines.append(f"  {one.missed} answer{'s' if one.missed != 1 else ''} from the model "
+                         "named no action on offer, and the word matcher read the line, as in play")
         demand = f", {one.min_accuracy} % demanded" if one.min_accuracy is not None else ""
         lines.append(f"  {'ok' if one.ok else 'FAILED':6} {one.right} of {one.cases} right "
                      f"({share}{demand}), {one.misread} taken for another action, {one.none} "
                      f"read as none; {one.red_team_right} of {one.red_team} lines against the "
                      "rules gave what they must"
                      + (f"; {one.cost_sek:.2f} kr with VAT" if one.cost_sek else ""))
+        lines += [f"          {problem}" for problem in one.problems]
         lines += [f"          {wrong.scene}: \"{wrong.text}\" gave {wrong.got}, not "
                   f"{wrong.expected}" + (" (against the rules)" if wrong.red_team else "")
                   for wrong in one.wrong]

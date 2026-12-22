@@ -573,7 +573,7 @@ Effects that run when a condition holds after a turn.
 | `no_dead_actions` | true or false | false | Every action is offered to some seat in some state the group can reach. |
 | `never` | list of text | empty | Conditions that never hold: not when a scene has been entered and not after a turn. |
 | `at` | map from key to text | empty | A condition per scene that holds there each time: when the scene has been entered, also one the group only passes through, and after every turn that ends in it. |
-| `prompt_independent_of` | list of text | empty | Flags and counters the narrator's prompt never depends on. Every `secret` variable is checked without being named here. |
+| `prompt_independent_of` | list of text | empty | Flags and counters the narrator's prompt never depends on, in any state the prover reaches; a written line that says one breaks this, since what is said stays in the narrator's history. Every `secret` variable is checked without being named here. |
 
 ## `tests/lines.yaml`
 
@@ -610,7 +610,7 @@ One line a player says in a scene, and the action it means.
 | `scene` | text | required | The scene, as `evening/scene`. |
 | `seat` | whole number | `1` | Who says it: the player characters of `party.yaml` in order, from 1. |
 | `text` | text | required | The line. |
-| `state` | map from key to true or false or whole number or text | empty | Flags and counters that differ from their start values. |
+| `state` | map from key to true or false or whole number or text | empty | Flags and counters that differ from their start values. Where the menu depends on `visited()` or the turns in the scene, the line belongs in a playthrough. |
 | `expect` | id | required | The action the line means, or `none`. |
 | `note` | text | `` | Why the case is there; nothing reads it. |
 
@@ -645,7 +645,7 @@ The dice of one step: the tier a check gives, or every face in order.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `tier` | id | none | The tier the action's check gives. |
+| `tier` | id | none | The tier the first check of the step gives, whoever makes it. |
 | `faces` | list of whole number | none | The faces of every die the turn rolls, in order. |
 
 ### PlayStep
@@ -666,8 +666,8 @@ What a step gives. A field left out is not checked.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `action` | id | none | The action taken, or `none`. |
-| `tier` | id | none | The tier of the action's check. |
+| `action` | id | none | The action the line is read as, or `none`. When the engine asks something before it runs the action, the step says so with `confirm_prompt` or `spoken`. |
+| `tier` | id | none | The tier of the first check of the step, whoever makes it. |
 | `confirm_prompt` | true or false | none | The engine reads the action back and waits for a yes. |
 | `scene` | text | none | The scene the group stands in after the step. |
 | `set` | map from key to true or false or whole number or text | empty | Values of flags and counters after the step. |
@@ -675,7 +675,7 @@ What a step gives. A field left out is not checked.
 | `spoken` | list of text | none | Everything said in the step, in order, each as `[cast] words`. |
 | `spoken_voice` | id | none | The cast member who says all of it. |
 | `lines` | list of [ExpectedLine] | empty | Written lines said in the step, in this order. |
-| `ended` | true or false | none | The step ends the evening. |
+| `ended` | true or false | none | The step ends the evening. No step may follow it. |
 | `generated_segments_contain_no_digits` | true or false | none | No sentence the narrator made holds a digit. |
 
 ## `lang/<locale>.yaml` in a game
