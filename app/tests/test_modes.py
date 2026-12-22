@@ -27,7 +27,7 @@ def test_srd521_has_a_combat_mode_that_leaves_by_three_exits():
     ruleset = load_ruleset("srd521@1.0.0")
     assert ruleset.modes["combat"].exits == ["victory", "defeat", "timeout"]
     assert ruleset.menus["combat_actions"] == [
-        "attack", "subdue", "use_item", "dodge", "pass_turn"]
+        "attack", "subdue", "use_item", "move", "withdraw", "dodge", "pass_turn"]
     assert load_ruleset("galdr-classic@1.0.0").modes == {}
 
 
@@ -42,7 +42,7 @@ def test_srd521_has_a_combat_mode_that_leaves_by_three_exits():
     (COMBAT, "mode: combat\n", "mode: battle\n",
      "the mode 'battle' must be the file name 'combat'."),
     # A way round that neither waits for a player nor passes the turn on.
-    (COMBAT, "- {else: npc_turn}",
+    (COMBAT, "- {else: npc_approach}",
      "- {else: end_check}\n  spin: {next: spin_back}\n  spin_back: {next: spin}",
      "spin -> spin_back -> spin goes round without await or advance, and would never end."),
     # A way round that waits for a player each time, and never passes the turn on.
@@ -97,8 +97,8 @@ def test_srd521_has_a_combat_mode_that_leaves_by_three_exits():
     (DAMAGE, "if target.is_pc then 'stable' else", "if target.is_pc then 'stabel' else",
      "'stabel'"),
     (ATTACK, "use: attack_roll", "use: attack", "the check kind 'attack' does not exist."),
-    (ATTACK, ", weapon: weapon}\n      - if", "}\n      - if", "attack_roll needs its weapon."),
-    (ATTACK, "name: hit,", "name: hit, dc: 12,", "attack_roll takes no dc."),
+    (ATTACK, "          weapon: weapon\n          dis", "          dis", "attack_roll needs its weapon."),
+    (ATTACK, "name: hit\n", "name: hit\n          dc: 12\n", "attack_roll takes no dc."),
     (ATTACK, "if: hit.success", "if: hit.sucess", "sucess"),
     (ATTACK, "type: weapon.damage_type", "type: weapon.ability", "damage_type"),
     (TURNS, "check: {name: save, use: death_save, by: who}",

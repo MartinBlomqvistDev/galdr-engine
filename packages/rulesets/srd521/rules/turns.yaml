@@ -21,10 +21,12 @@ rules:
             then:
               - set: {who.initiative: who.init_fixed - 5}
   # Someone who comes into an encounter with 0 hit points lies there, a player
-  # character stable. A creature that yields at 0 has given up instead.
+  # character stable. A creature that yields at 0 has given up instead. The
+  # reaction is there from the first, before anyone's turn has begun.
   enter:
     params: {who: actor}
     do:
+      - restore: {target: who, resource: reaction}
       - if: who.hp == 0 and not has(who, 'dead')
         then:
           - if: not who.is_pc and ruleset.npc_death_at_zero == 'yields'
@@ -39,6 +41,8 @@ rules:
     params: {who: actor}
     do:
       - restore: {target: who, resource: action}
+      - restore: {target: who, resource: move}
+      - restore: {target: who, resource: reaction}
   # Made at the start of the turn at 0 hit points. A natural 20 gives 1 hit
   # point back, and the turn goes on; a natural 1 counts as two failures.
   death_save:

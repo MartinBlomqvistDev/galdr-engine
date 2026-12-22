@@ -2,11 +2,22 @@ schema: galdr/rules@1
 rules:
   # The attack roll adds the weapon's ability and, with proficiency in its
   # category, the proficiency bonus. A critical hit rolls the weapon's dice
-  # twice and adds the ability once.
+  # twice and adds the ability once. A blow with a melee weapon puts the two in
+  # melee. SRD 5.2.1 (p. 15): a shot has Disadvantage while an enemy who can act
+  # and see is within 5 feet of the one who shoots.
   attack:
     params: {attacker: actor, target: actor, weapon: item, nonlethal: bool}
     do:
-      - check: {name: hit, use: attack_roll, by: attacker, target: target, weapon: weapon}
+      - if: not weapon.ranged
+        then:
+          - engage: {a: attacker, b: target}
+      - check:
+          name: hit
+          use: attack_roll
+          by: attacker
+          target: target
+          weapon: weapon
+          disadvantage_when: "weapon.ranged and any(e in combatants: e.side != attacker.side and not e.out and engaged_with(e, attacker) and not has(e, 'incapacitated') and not has(e, 'blinded'))"
       - if: hit.success
         then:
           - roll: {name: harm, weapon: weapon, plus: "mod(attacker, weapon.ability)", crit: hit.crit}

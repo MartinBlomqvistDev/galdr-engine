@@ -1,7 +1,7 @@
 schema: galdr/conditions@1
 # The SRD's conditions but for charmed, deafened, invisible, paralyzed and
-# petrified. What they do to movement comes with the zones, and what they do to
-# the senses has nothing to read it.
+# petrified. What they do to movement is in the derived can_move in
+# ruleset.yaml, and what they do to the senses has nothing to read it.
 # Death ends every one of them.
 conditions:
   prone:

@@ -312,7 +312,7 @@ def test_an_encounter_and_its_stat_blocks_are_compiled(tmp_path):
      "err.duplicate_id", "cannot also be the name of who speaks"),
     ("game.yaml", "schema: galdr/game@2\n",
      "schema: galdr/game@2\nlimits: {steps_per_turn: 4}\n", "err.invalid",
-     "passes up to 5 states in one turn"),
+     "passes up to 6 states in one turn"),
     ("content/statblocks.yaml", "dexterity: 12", "smidighet: 12", "err.unknown_ref", "smidighet"),
     ("party.yaml", "pcs: {ada: {name: Ada, hp_max: 10}}", "pcs: {}", "err.invalid_ref",
      "needs the player characters"),

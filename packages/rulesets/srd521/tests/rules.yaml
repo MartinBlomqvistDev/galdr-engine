@@ -464,3 +464,132 @@ cases:
       t: {is_pc: false, hp: 9, hp_max: 9}
     with: {who: t}
     expect: {t.initiative: 5}
+
+  # Movement and Opportunity Attacks.
+  - name: leaving melee draws an Opportunity Attack and spends the reaction
+    rule: move
+    zones: {kaj: [bro], bro: [kaj]}
+    actors:
+      p: {is_pc: true, hp: 9, hp_max: 9, ac: 12, zone: kaj, engaged: [t]}
+      t: {is_pc: false, hp: 9, hp_max: 9, items: [mace], zone: kaj, budget: {reaction: 1}}
+    with: {mover: p, to: "'bro'", withdrawing: false}
+    faces: [12, 3]
+    expect: {hit.success: true, p.hp: 6, p.zone: bro, p.engaged: [], t.reaction: 0, t.zone: kaj}
+  - name: withdrawing draws none
+    rule: move
+    zones: {kaj: [bro], bro: [kaj]}
+    actors:
+      p: {is_pc: true, hp: 9, hp_max: 9, zone: kaj, engaged: [t]}
+      t: {is_pc: false, hp: 9, hp_max: 9, items: [mace], zone: kaj, budget: {reaction: 1}}
+    with: {mover: p, to: "'bro'", withdrawing: true}
+    expect: {p.hp: 9, p.zone: bro, p.engaged: [], t.reaction: 1}
+  - name: a creature that has spent its reaction makes none, and the one beside it does
+    rule: move
+    zones: {kaj: [bro], bro: [kaj]}
+    actors:
+      p: {is_pc: true, hp: 9, hp_max: 9, ac: 12, zone: kaj, engaged: [t, u]}
+      t: {is_pc: false, hp: 9, hp_max: 9, items: [mace], zone: kaj}
+      u: {is_pc: false, hp: 9, hp_max: 9, items: [mace], zone: kaj, budget: {reaction: 1}}
+    with: {mover: p, to: "'bro'", withdrawing: false}
+    faces: [2]
+    expect: {hit.success: false, p.zone: bro, u.reaction: 0}
+  - name: whoever was never in melee draws none, though it stands in the same zone
+    rule: move
+    zones: {kaj: [bro], bro: [kaj]}
+    actors:
+      p: {is_pc: true, hp: 9, hp_max: 9, zone: kaj}
+      t: {is_pc: false, hp: 9, hp_max: 9, items: [mace], zone: kaj, budget: {reaction: 1}}
+    with: {mover: p, to: "'bro'", withdrawing: false}
+    expect: {p.zone: bro, t.reaction: 1}
+  - name: a creature that cannot act, one that cannot see and one with only a bow make none
+    rule: move
+    zones: {kaj: [bro], bro: [kaj]}
+    actors:
+      p: {is_pc: true, hp: 9, hp_max: 9, zone: kaj, engaged: [t, u, v]}
+      t: {is_pc: false, hp: 9, hp_max: 9, items: [mace], zone: kaj, budget: {reaction: 1}, conditions: [stunned]}
+      u: {is_pc: false, hp: 9, hp_max: 9, items: [mace], zone: kaj, budget: {reaction: 1}, conditions: [blinded]}
+      v: {is_pc: false, hp: 9, hp_max: 9, items: [shortbow], zone: kaj, budget: {reaction: 1}}
+    with: {mover: p, to: "'bro'", withdrawing: false}
+    expect: {p.zone: bro, t.reaction: 1, u.reaction: 1, v.reaction: 1}
+  - name: whoever is struck down on the way stays, and nobody else strikes
+    rule: move
+    zones: {kaj: [bro], bro: [kaj]}
+    actors:
+      p: {is_pc: true, hp: 3, hp_max: 9, ac: 12, zone: kaj, engaged: [t, u]}
+      t: {is_pc: false, hp: 9, hp_max: 9, items: [mace], zone: kaj, budget: {reaction: 1}}
+      u: {is_pc: false, hp: 9, hp_max: 9, items: [mace], zone: kaj, budget: {reaction: 1}}
+    with: {mover: p, to: "'bro'", withdrawing: false}
+    faces: [12, 3]
+    expect: {p.hp: 0, p.zone: kaj, t.reaction: 0, u.reaction: 1}
+  - name: a player character makes none
+    rule: move
+    zones: {kaj: [bro], bro: [kaj]}
+    actors:
+      p: {is_pc: true, hp: 9, hp_max: 9, items: [mace], zone: kaj, budget: {reaction: 1}}
+      t: {is_pc: false, hp: 9, hp_max: 9, zone: kaj, engaged: [p]}
+    with: {mover: t, to: "'bro'", withdrawing: false}
+    expect: {t.zone: bro, p.reaction: 1}
+
+  # Melee, and shots from it.
+  - name: a blow puts the two in melee, whether it hits or not
+    rule: attack
+    zones: {kaj: []}
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [mace], zone: kaj}
+      t: {is_pc: false, hp: 9, hp_max: 9, ac: 12, zone: kaj}
+    with: {attacker: a, target: t, weapon: "'mace'", nonlethal: false}
+    faces: [2]
+    expect: {hit.success: false, a.engaged: [t], t.engaged: [a]}
+  - name: a shot in melee has disadvantage, whoever it is aimed at
+    rule: attack
+    zones: {kaj: [bro], bro: [kaj]}
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [shortbow], zone: kaj, engaged: [t]}
+      t: {is_pc: false, hp: 9, hp_max: 9, zone: kaj}
+      u: {is_pc: false, hp: 9, hp_max: 9, ac: 12, zone: bro}
+    with: {attacker: a, target: u, weapon: "'shortbow'", nonlethal: false}
+    faces: [15, 4]
+    expect: {hit.success: false, hit.natural: 4, a.engaged: [t], u.engaged: []}
+  - name: a shot at someone in the same zone but not in melee is made as usual
+    rule: attack
+    zones: {kaj: []}
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [shortbow], zone: kaj}
+      t: {is_pc: false, hp: 9, hp_max: 9, ac: 12, zone: kaj}
+    with: {attacker: a, target: t, weapon: "'shortbow'", nonlethal: false}
+    faces: [4]
+    expect: {hit.success: false, hit.natural: 4, a.engaged: []}
+  - name: an enemy who cannot act or cannot see does not disturb a shot
+    rule: attack
+    zones: {kaj: [bro], bro: [kaj]}
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [shortbow], zone: kaj, engaged: [t, v]}
+      t: {is_pc: false, hp: 9, hp_max: 9, zone: kaj, conditions: [stunned]}
+      v: {is_pc: false, hp: 9, hp_max: 9, zone: kaj, conditions: [blinded]}
+      u: {is_pc: false, hp: 9, hp_max: 9, ac: 12, zone: bro}
+    with: {attacker: a, target: u, weapon: "'shortbow'", nonlethal: false}
+    faces: [4]
+    expect: {hit.success: false, hit.natural: 4}
+  - name: a shot from melee at someone on the ground is as near as a blow
+    rule: attack
+    zones: {kaj: []}
+    actors:
+      a: {is_pc: true, hp: 9, hp_max: 9, items: [shortbow], zone: kaj, engaged: [t]}
+      t: {is_pc: false, hp: 9, hp_max: 9, ac: 12, zone: kaj, conditions: [prone, blinded]}
+    with: {attacker: a, target: t, weapon: "'shortbow'", nonlethal: false}
+    faces: [4, 15, 2]
+    expect: {hit.success: true, hit.natural: 15, t.hp: 7}
+
+  # What a turn gives back.
+  - name: a turn that begins gives back the action, the movement and the reaction
+    rule: refresh_turn
+    actors:
+      p: {is_pc: true, hp: 9, hp_max: 9}
+    with: {who: p}
+    expect: {p.action: 1, p.move: 1, p.reaction: 1}
+  - name: whoever comes into an encounter has a reaction before the first turn
+    rule: enter
+    actors:
+      t: {is_pc: false, hp: 9, hp_max: 9}
+    with: {who: t}
+    expect: {t.action: 0, t.move: 0, t.reaction: 1}

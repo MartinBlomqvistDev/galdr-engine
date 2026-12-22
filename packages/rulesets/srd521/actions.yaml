@@ -2,9 +2,14 @@ schema: galdr/actions@1
 # What an actor can do on its turn. The words for each action, which the menu,
 # the matcher and the narrator read, are under actions in the language package.
 # An action is offered once for each combination of its slots, and only while
-# the one whose turn it is can pay for it.
+# the one whose turn it is can pay for it. A combination that fails legal_when
+# is not offered; a player who asks for it is told why, by the reason's word in
+# the language package.
 menus:
-  combat_actions: [attack, subdue, use_item, dodge, pass_turn]
+  combat_actions: [attack, subdue, use_item, move, withdraw, dodge, pass_turn]
+  # What a creature does before it attacks: it moves only when it reaches nobody
+  # from where it stands.
+  npc_moves: [approach]
   # A creature attacks when it has a weapon and someone to use it on, and
   # passes when it does not. The tactics tables will choose for it.
   npc_actions: [attack, pass_turn]
@@ -13,6 +18,7 @@ actions:
     slots:
       weapon: {from: current.items, where: weapon.kind == 'weapon'}
       target: {from: combatants, where: target.side != current.side and not target.out}
+    legal_when: {out_of_range: "distance(current, target) <= weapon.reach"}
     cost: {action: 1}
     do:
       - call: {rule: attack, with: {attacker: current, target: target, weapon: weapon, nonlethal: false}}
@@ -22,11 +28,38 @@ actions:
     slots:
       weapon: {from: current.items, where: weapon.kind == 'weapon' and not weapon.ranged}
       target: {from: combatants, where: target.side != current.side and not target.out}
+    legal_when: {out_of_range: "distance(current, target) <= weapon.reach"}
     cost: {action: 1}
     do:
       - call: {rule: attack, with: {attacker: current, target: target, weapon: weapon, nonlethal: true}}
   use_item:
     expand: item_actions
+  move:
+    available_when: current.can_move
+    slots:
+      to: {from: zones, where: "distance(current, to) == 1"}
+    cost: {move: 1}
+    do:
+      - call: {rule: move, with: {mover: current, to: to, withdrawing: false}}
+  # The Disengage action and the turn's movement in one, out of melee.
+  withdraw:
+    available_when: "current.can_move and any(e in combatants: e.side != current.side and not e.out and engaged_with(current, e))"
+    slots:
+      to: {from: zones, where: "distance(current, to) == 1"}
+    cost: {action: 1, move: 1}
+    do:
+      - call: {rule: move, with: {mover: current, to: to, withdrawing: true}}
+  # A step towards the nearest enemy, for a creature that has a weapon and
+  # reaches nobody with it. When several ways are as short, a draw decides.
+  approach:
+    available_when: "current.can_move and any(w in current.items: w.kind == 'weapon') and not any(w in current.items: w.kind == 'weapon' and any(e in combatants: e.side != current.side and not e.out and distance(current, e) <= w.reach))"
+    slots:
+      to:
+        from: zones
+        where: "distance(current, to) == 1 and any(e in combatants: e.side != current.side and not e.out and distance(to, e) < distance(current, e) and not any(o in combatants: o.side != current.side and not o.out and distance(current, o) < distance(current, e)))"
+    cost: {move: 1}
+    do:
+      - call: {rule: move, with: {mover: current, to: to, withdrawing: false}}
   dodge:
     cost: {action: 1}
     do:

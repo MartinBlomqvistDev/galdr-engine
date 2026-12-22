@@ -483,12 +483,12 @@ def test_the_journal_holds_the_encounter_and_replays_it(tmp_path):
 
 def test_a_mode_that_passes_too_many_states_stops_with_its_chain(tmp_path):
     table = _table(tmp_path)
-    limits = table.engine.rules.book.compiled.game.limits.model_copy(update={"steps_per_turn": 3})
+    limits = table.engine.rules.book.compiled.game.limits.model_copy(update={"steps_per_turn": 4})
     object.__setattr__(table.engine.rules.book.compiled.game, "limits", limits)
     ctx = table.engine.rules.context(table.state, "start", speaker="ada")
-    runner.begin(ctx, "strid")  # start, turn_start and await_pc are three
+    runner.begin(ctx, "strid")  # start, turn_start and await_pc are three of the four
     # Ada's pass leads over end_check to advance; the dog's turn is one too long.
-    with pytest.raises(EffectError, match="turn_start -> npc_turn -> end_check -> advance"):
+    with pytest.raises(EffectError, match="turn_start -> npc_approach -> npc_turn -> end_check -> advance"):
         runner.act(ctx, "pass_turn")
 
 
