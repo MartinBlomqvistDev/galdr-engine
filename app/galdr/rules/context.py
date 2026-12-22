@@ -70,6 +70,7 @@ from galdr.pkg.expressions import (
     SURPRISED,
     Local,
     declarations,
+    in_reading_order,
     local_scope,
     mode_declarations,
     with_zones,
@@ -251,7 +252,11 @@ class RuleBook:
         self.decls = with_zones(declarations(
             compiled.state, compiled.party, compiled.cast, list(compiled.scenes), {}, self.ruleset,
         ), [zone for one in (compiled.encounters or {}).values() for zone in one.zones or ()])
-        self.items: Mapping[str, Item] = compiled.items or {}
+        self.items: Mapping[str, Item] = {
+            ident: item.model_copy(update={"actions": [
+                one.model_copy(update={"slots": in_reading_order(one.slots)})
+                for one in item.actions]})
+            for ident, item in (compiled.items or {}).items()}
         self.mode_decls = mode_declarations(self.decls, self.ruleset, self.items)
         self.creatures = Creatures(compiled)
         self.words: TemplateWords = lang.words
@@ -552,10 +557,8 @@ class LiveContext:
             if func == "engaged_with":
                 return engaged_with(fight, *named)
             if func == "zone":
-                where = fight.combatants[named[0]].zone
-                if where is None:
-                    raise ExprError("expr.unset", f"{named[0]} stands in no zone.")
-                return where
+                # Without zones everyone stands in the same one, which has no id.
+                return fight.combatants[named[0]].zone or ""
         raise ExprError("expr.value", f"the function {func} cannot be played yet.")
 
     # Expressions

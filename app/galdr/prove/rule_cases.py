@@ -48,6 +48,10 @@ def check_rule_case(ruleset: Ruleset, tests: RuleTestsFile, case: RuleCase) -> l
         return [f"the ruleset has no option {', '.join(unknown)}"]
     if case.rule not in ruleset.rules:
         return [f"the ruleset has no rule {case.rule}"]
+    parts = sorted({part for actor in case.actors.values() for part in actor.budget}
+                   - {*ruleset.info.actor.budget})
+    if parts:
+        return [f"a turn has no {', '.join(parts)} in the ruleset"]
     ctx = _bench(ruleset, tests, case)
     dice = ForcedRng(case.faces)
     ctx.book.dice = lambda state, mode: dice

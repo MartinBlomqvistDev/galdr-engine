@@ -87,11 +87,12 @@ from __future__ import annotations
 import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
 from galdr.expr.dice_grammar import parse_dice
 from galdr.expr.evaluator import PURE
-from galdr.expr.lexer import ExprError
+from galdr.expr.lexer import ExprError, Kind, tokenize
 from galdr.expr.templates import CheckedHole, CheckedTemplate, TemplateWords, check_template
 from galdr.expr.typecheck import (
     BOOL,
@@ -105,6 +106,9 @@ from galdr.expr.typecheck import (
     Scope,
     Sink,
     TCall,
+    TConst,
+    TExpr,
+    TIf,
     check_assignment,
     check_expression,
     enum_of,
@@ -541,14 +545,20 @@ class _Walker:
         ))
 
     def expression(self, doc: SourceDoc, path: DataPath, source: str, place: str,
-                   expected: GelType | None, sink: Sink, rolls: tuple[str, ...] = ()) -> None:
+                   expected: GelType | None, sink: Sink, rolls: tuple[str, ...] = (),
+                   *, given: bool = False) -> None:
+        """Check an expression; ``given`` refuses one that is written to be ``none``."""
+        # An item of a list is named after the list: "never", not "0".
+        named = next(str(step) for step in reversed(path) if isinstance(step, str))
         try:
             checked = check_expression(source, self.scope(place, rolls), expected, sink)
         except ExprError as exc:
-            # An item of a list is named after the list: "never", not "0".
-            self.report(doc, path, source, exc,
-                        next(str(step) for step in reversed(path) if isinstance(step, str)))
+            self.report(doc, path, source, exc, named)
             return
+        if given and _none_in(checked.tree):
+            self.issue(doc, path, "err.type_mismatch", (
+                f"{named} '{source}' can be none, and it has to name "
+                f"{checked.type.describe()}."))
         self.sites.append(Site(doc.file, path, doc.line_of(path), source, checked))
 
     def condition(self, doc: SourceDoc, path: DataPath, source: str | None, place: str,
@@ -580,8 +590,10 @@ class _Walker:
         for site in self.sites:
             called = {node.func for node in nodes_of(site.checked.tree) if isinstance(node, TCall)}
             self.issues.extend(
-                PackageIssue(code="err.not_playable", file=site.file, line=site.line,
-                             message=f"the function {func} cannot be played yet.")
+                PackageIssue(code="err.not_playable", file=site.file, line=site.line, message=(
+                    f"the function {func} can be read in a ruleset's rules and in a device's "
+                    "actions, not here." if func in PLAYED_IN_MODE
+                    else f"the function {func} cannot be played yet."))
                 for func in sorted(called - PURE - self.played)
             )
         return self.sites, self.issues
@@ -635,7 +647,8 @@ class _Walker:
             begins.append((("start_positions", "party"), encounter.start_positions.party))
         for path, source in begins:
             if source is not None:
-                self.expression(doc, path, source, STATE, PARAM_TYPES["zone"], Sink.BRANCH)
+                self.expression(doc, path, source, STATE, PARAM_TYPES["zone"], Sink.BRANCH,
+                                given=True)
         self.decls = package
 
     def call(self, doc: SourceDoc, path: DataPath, args: CallArgs, place: str,
@@ -875,10 +888,10 @@ class RuleWalker(_Walker):
                 source = getattr(args, key, None)
                 if source is not None:
                     self.argument(doc, (*path, name, key), source, PARAM_TYPES["actor"], place,
-                                  rolls)
+                                  rolls, given=True)
             if isinstance(args, PlaceArgs):
                 self.argument(doc, (*path, name, "zone"), args.zone, PARAM_TYPES["zone"], place,
-                              rolls)
+                              rolls, given=True)
             amount = getattr(args, "amount", None)
             if amount is not None:
                 self.argument(doc, (*path, name, "amount"), amount, INT, place, rolls)
@@ -1042,15 +1055,42 @@ class RuleWalker(_Walker):
             return
         for name, value in args.with_.items():
             self.argument(doc, (*path, "with", name), value, PARAM_TYPES[rule.params[name]],
-                          place, rolls)
+                          place, rolls, given=rule.params[name] == "zone")
 
     def argument(self, doc: SourceDoc, path: DataPath, value: Any, kind: GelType, place: str,
-                 rolls: tuple[Local, ...]) -> None:
+                 rolls: tuple[Local, ...], *, given: bool = False) -> None:
         """A value for a parameter or a field: text is an expression, the rest a literal."""
         if isinstance(value, str):
-            self.expression(doc, path, value, place, kind, Sink.BRANCH, rolls)
+            self.expression(doc, path, value, place, kind, Sink.BRANCH, rolls, given=given)
         elif (kind, type(value)) not in ((INT, int), (BOOL, bool)):
             self.issue(doc, path, "err.type_mismatch", f"{value!r} is not {kind.describe()}.")
+
+
+def _none_in(tree: TExpr) -> bool:
+    """Whether an expression is ``none`` as it is written, in a branch of its own or alone."""
+    if isinstance(tree, TIf):
+        return _none_in(tree.then_) or _none_in(tree.else_)
+    return isinstance(tree, TConst) and tree.value is None
+
+
+def in_reading_order(slots: Mapping[str, Slot]) -> dict[str, Slot]:
+    """An action's slots, each after those its ``from`` and ``where`` read by name.
+
+    A compiled package holds them by the alphabet, whatever their order was
+    where they were written and checked.
+    """
+    reads: dict[str, set[str]] = {}
+    for name, slot in slots.items():
+        tokens = [token for source in (slot.from_, slot.where or "true")
+                  for token in tokenize(source)]
+        reads[name] = {token.text for before, token in pairwise([None, *tokens])
+                       if token is not None and token.kind is Kind.NAME
+                       and (before is None or before.text != ".")} - {name}
+    left, ordered = dict(slots), {}
+    while left:
+        name = next((one for one in left if not reads[one] & set(left)), next(iter(left)))
+        ordered[name] = left.pop(name)
+    return ordered
 
 
 def _asked(ruleset: Ruleset, args: CheckArgs) -> list[tuple[str, str]]:

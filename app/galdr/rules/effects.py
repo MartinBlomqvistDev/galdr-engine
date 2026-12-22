@@ -184,7 +184,8 @@ def _number(ctx: LiveContext, source: int | str, frame: Frame) -> int:
 def _actor(ctx: LiveContext, source: str, frame: Frame) -> str:
     """The actor an expression in a rule names."""
     ident = ctx.evaluate(source, frame, PARAM_TYPES["actor"])
-    assert isinstance(ident, str)
+    if not isinstance(ident, str):
+        raise EffectError(f"'{source}' is nobody, and an effect needs someone")
     return ident
 
 

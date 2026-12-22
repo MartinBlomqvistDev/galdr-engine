@@ -932,7 +932,7 @@ What a step gives. A field left out is not checked.
 
 ### LangOverrideFile
 
-`lang/<locale>.yaml` in a game: overrides of existing language keys only.
+`lang/<locale>.yaml` in a game: overrides of language keys, and words for its own ids. A game may add a word where the key ends in an id it has made up itself, such as `reason_words.<id>`; every other key has to exist already.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |

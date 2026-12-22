@@ -16,16 +16,21 @@ from galdr.core.engine import GaldrEngine
 from galdr.core.state import EncounterState, GameState, HeldCondition
 from galdr.core.turn import InputEvent, InputKind, TurnResult
 from galdr.pkg.compiler import load_package
+from galdr.pkg.expressions import RULE
 from galdr.pkg.game import load_game
 from galdr.pkg.lint import lint
 from galdr.pkg.loader import PackageError
-from galdr.pkg.schemas import Zone
+from galdr.pkg.schemas import Effect, RuleCase, Zone
+from galdr.prove.rule_cases import check_rule_case
 from galdr.rules import spatial
+from galdr.rules.context import Frame
+from galdr.rules.effects import EffectError, run
+from galdr.rules.rulesets import load_ruleset, rule_cases
 from galdr.runtime.journal import TurnJournal, read_journal, replay_journal
 from galdr.services.mock_service import MockAIService
 
 from tests.small_game import Table, spoken
-from tests.test_combat import BLOCKS, FACES, ITEMS, PARTY, STRID, _menu, _path, _told
+from tests.test_combat import BLOCKS, FACES, ITEMS, PARTY, START, STRID, _menu, _path, _told
 from tests.test_encounters import _force
 from tests.test_intent_routing import ScriptedLLM
 
@@ -353,6 +358,104 @@ def test_without_zones_it_moves_nobody(tmp_path):
     assert _stands(table) == {"ada": None, "bo": None, "vakt": None} and _mode(table).engaged == []
 
 
+def test_without_zones_the_rule_that_moves_moves_nobody_either(tmp_path):
+    ways = ROPE.replace("- place: {target: vem, zone: zone(current)}",
+                        "- call: {rule: move, with: {mover: vem, to: zone(current), withdrawing: true}}")
+    table = _fight(tmp_path, [], STRID, items=ways, party=WITH_ROPE)
+    assert table.choose("rep/dra/vakt", seat="Ada").effects == []
+    assert _stands(table)["vakt"] is None
+
+
+# A lamp that shines on someone from beside them. Its slots are written in the
+# order they are read, and a compiled package has them by the alphabet.
+LAMP = ITEMS + """\
+lykta:
+  name: lyktan
+  kind: device
+  actions:
+    - id: lys
+      label: "Lys på {{ slot.vem }} från {{ slot.hall }}"
+      examples: ["jag lyser på {{ slot.vem }} från {{ slot.hall }}"]
+      narration: "Rollpersonen lyser på {{ slot.vem }} från {{ slot.hall }}."
+      slots:
+        vem: {from: combatants, where: vem != current}
+        hall: {from: zones, where: "distance(vem, hall) == 1"}
+      cost: {action: 1}
+      do:
+        - place: {target: current, zone: hall}
+"""
+
+
+def test_a_slot_can_read_one_that_comes_later_in_the_alphabet(tmp_path):
+    table = _fight(tmp_path, [], TWO, items=LAMP, party=PARTY.replace("bage, flaska", "bage, lykta"))
+    assert [one for one in _menu(table) if one.startswith("lykta")] == [
+        "lykta/lys/bo/bro", "lykta/lys/vakt/bro", "lykta/lys/ek/dack", "lykta/lys/ek/kaj"]
+    table.choose("lykta/lys/ek/dack", seat="Ada")
+    assert _stands(table)["ada"] == "dack"
+
+
+SHORT_ROPE = ROPE.replace("      cost: {action: 1}\n      do:\n        - place:", """\
+      legal_when: {for_kort: "distance(current, vem) <= 1"}
+      cost: {action: 1}
+      do:
+        - place:""")
+WORDS = """\
+schema: galdr/lang@1
+locale: sv-SE
+override: {reason_words.for_kort: "repet är för kort"}
+"""
+
+
+def test_a_device_gives_a_reason_in_the_games_own_words(tmp_path):
+    assert SHORT_ROPE != ROPE
+    path = _path(tmp_path, encounter=ZONED.replace("zone: bro}", "zone: dack}"),
+                 items=SHORT_ROPE, party=WITH_ROPE)
+    with pytest.raises(PackageError) as stopped:
+        load_package(path)
+    assert any("reason_words.for_kort" in issue.message for issue in stopped.value.issues)
+    (path / "lang").mkdir(exist_ok=True)
+    (path / "lang" / "sv-SE.yaml").write_text(WORDS, encoding="utf-8")
+    table = Table(path)
+    _force(table.engine, FACES)
+    table.choose("anfall", seat="Ada")
+    assert "rep/dra/vakt" not in _menu(table) and "rep/dra/bo" in _menu(table)
+    said = table.say("jag drar vakten till mig med repet", seat="Ada")
+    assert _asked(said) == "Det går inte just nu: repet är för kort."
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("zone: zone(current)}", "zone: none}"),
+    ("zone: zone(current)}", "zone: \"if vem == current then none else zone(current)\"}"),
+    ("target: vem,", "target: none,"),
+    ("b: vem}", "b: \"if vem == current then vem else none\"}"),
+])
+def test_a_device_cannot_move_nobody_or_to_nowhere(tmp_path, old, new):
+    assert old in ROPE
+    with pytest.raises(PackageError) as stopped:
+        load_package(_path(tmp_path, encounter=ZONED, party=WITH_ROPE, items=ROPE.replace(old, new)))
+    [issue] = stopped.value.issues
+    assert "can be none, and it has to name" in issue.message and issue.file == "content/items.yaml"
+
+
+def test_an_effect_that_names_nobody_says_so_when_it_is_played(tmp_path):
+    table = _fight(tmp_path, [])
+    ctx = table.engine.rules.context(table.state, "start", speaker="ada")
+    nobody = Effect.model_validate({"engage": {"a": "'ada'", "b": "none"}})
+    with pytest.raises(EffectError, match="'none' is nobody, and an effect needs someone"):
+        run([nobody], ctx, Frame(RULE))
+
+
+def test_moving_and_melee_stand_in_no_scene(tmp_path):
+    for effect in ("place: {target: ada, zone: kaj}", "engage: {a: ada, b: bo}"):
+        start = START.replace("[{heal: {amount: 5, target: bo}}]", f"[{{{effect}}}]")
+        assert start != START
+        with pytest.raises(PackageError) as stopped:
+            load_game(_path(tmp_path / effect[:5], encounter=ZONED, start=start))
+        name = effect.partition(":")[0]
+        assert any(f"{name} stands in a ruleset's rules" in issue.message
+                   for issue in stopped.value.issues), [i.message for i in stopped.value.issues]
+
+
 def test_a_device_names_no_zone_since_every_encounter_has_its_own(tmp_path):
     with pytest.raises(PackageError) as stopped:
         load_package(_path(tmp_path, encounter=ZONED, party=WITH_ROPE,
@@ -398,6 +501,9 @@ def test_a_save_from_other_zones_is_refused(
     ("start_positions: {party: kaj}\n", "", "the party needs start_positions"),
     ("{ref: vakt, zone: bro}", "{ref: vakt, zone: bryggan}", "bryggan"),
     ("{party: kaj}", "{party: \"counter.x\"}", "counter.x"),
+    ("{party: kaj}", "{party: none}", "party 'none' can be none, and it has to name"),
+    ("{ref: vakt, zone: bro}", "{ref: vakt, zone: \"if flag.slut then 'bro' else none\"}",
+     "can be none, and it has to name"),
     ("adjacent: [kaj, dack]", "adjacent: [kaj]", "a way between two zones goes both ways"),
     ("adjacent: [kaj, dack]", "adjacent: [kaj, dack, mast]", "the zone 'mast' does not exist."),
     ("adjacent: [kaj, dack]", "adjacent: [kaj, dack, kaj]", "'kaj' is listed twice."),
@@ -426,6 +532,8 @@ def test_a_place_to_begin_needs_zones(tmp_path):
      "the range band of srd521@1.0.0 'farr' does not exist."),
     ({"blocks": BLOCKS.replace("ac: 13,", "ac: 13, items: [varja, bage], reaction_weapon: bage,")},
      "'bage' is not one of the melee weapons in the block's items."),
+    ({"items": ITEMS.replace("name: flaskan\n", "name: flaskan\n  range: far\n")},
+     "only a weapon has category, ability, damage, damage_type, ranged and range"),
 ])
 def test_a_range_and_a_reaction_weapon_name_what_there_is(tmp_path, files, message):
     with pytest.raises(PackageError) as stopped:
@@ -438,3 +546,48 @@ def test_two_zones_with_one_name_are_warned_of(tmp_path):
     path = _path(tmp_path, encounter=ZONED.replace("name: däcket", "name: Gången"))
     assert ("encounter strid: the zones bro and dack are both called 'Gången', so a player cannot "
             "tell them apart") in lint(load_package(path).package)
+
+
+def test_bands_need_to_say_which_one_a_weapon_has_by_itself(house):
+    with pytest.raises(PackageError) as stopped:
+        house("ruleset.yaml", ("weapon_range: {melee: engaged, ranged: far}\n", ""))
+    assert any("range_bands and weapon_range come together" in issue.message
+               for issue in stopped.value.issues)
+
+
+# -- the ruleset's own cases ----------------------------------------------------------
+
+
+CASE = {
+    "name": "someone moves", "rule": "move",
+    "zones": {"kaj": ["bro"], "bro": ["kaj"]},
+    "actors": {"p": {"is_pc": True, "hp": 9, "hp_max": 9, "zone": "kaj", "engaged": ["t"]},
+               "t": {"is_pc": False, "hp": 9, "hp_max": 9, "zone": "kaj"}},
+    "with": {"mover": "p", "to": "'bro'", "withdrawing": False},
+    "expect": {"p.zone": "bro"},
+}
+
+
+def _case(**changes: object) -> RuleCase:
+    return RuleCase.model_validate({**CASE, **changes})
+
+
+@pytest.mark.parametrize(("changes", "message"), [
+    ({"zones": {"kaj": ["bro"], "bro": []}}, "bro is not another zone that names kaj back"),
+    ({"zones": {"kaj": ["kaj", "bro"], "bro": ["kaj"]}}, "kaj is not another zone"),
+    ({"zones": {"kaj": ["bro"], "bro": ["kaj", "t"], "t": ["bro"]}}, "t is both a zone and an actor"),
+    ({"actors": {**CASE["actors"], "t": {**CASE["actors"]["t"], "zone": "bro"}}},
+     "p and t are engaged and stand in no zone together"),
+])
+def test_a_case_whose_zones_do_not_fit_is_no_case(changes, message):
+    with pytest.raises(ValueError, match=message):
+        _case(**changes)
+
+
+def test_a_case_names_only_parts_of_a_turn_that_there_are():
+    ruleset = load_ruleset("srd521@1.0.0")
+    tests = rule_cases(ruleset)
+    assert check_rule_case(ruleset, tests, _case()) == []
+    actors = {**CASE["actors"], "t": {**CASE["actors"]["t"], "budget": {"reactions": 1}}}
+    assert check_rule_case(ruleset, tests, _case(actors=actors)) == [
+        "a turn has no reactions in the ruleset"]

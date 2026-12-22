@@ -1625,7 +1625,11 @@ class SceneFile(StrictModel):
 
 
 class LangOverrideFile(StrictModel):
-    """`lang/<locale>.yaml` in a game: overrides of existing language keys only."""
+    """`lang/<locale>.yaml` in a game: overrides of language keys, and words for its own ids.
+
+    A game may add a word where the key ends in an id it has made up itself,
+    such as `reason_words.<id>`; every other key has to exist already.
+    """
 
     schema_: Literal["galdr/lang@1"] = Field(alias="schema", description="Always `galdr/lang@1`.")
     locale: Locale = Field(description="The language; the file is `<locale>.yaml`.")
@@ -2380,6 +2384,15 @@ class RuleCase(StrictModel):
                 raise ValueError(f"{name} stands in {actor.zone}, which is not one of the zones")
             if not set(actor.engaged) <= set(self.actors) - {name}:
                 raise ValueError(f"{name} is engaged with someone who is not another actor")
+            for other in actor.engaged:
+                if actor.zone is None or self.actors[other].zone != actor.zone:
+                    raise ValueError(f"{name} and {other} are engaged and stand in no zone together")
+        for ident, beside in self.zones.items():
+            if ident in self.actors:
+                raise ValueError(f"{ident} is both a zone and an actor")
+            for other in beside:
+                if other == ident or ident not in self.zones.get(other, ()):
+                    raise ValueError(f"{other} is not another zone that names {ident} back")
         return self
 
 

@@ -121,7 +121,7 @@ never:
 """
     found = _issues(_game(tmp_path, proofs=proofs))
     assert [(code, line) for code, _, line, _ in found] == [("err.not_playable", 3)]
-    assert "the function mod cannot be played yet" in found[0][3]
+    assert "the function mod can be read in a ruleset's rules" in found[0][3]
 
 
 def test_the_lines_name_matchers_that_exist(tmp_path):

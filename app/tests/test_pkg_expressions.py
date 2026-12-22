@@ -469,4 +469,6 @@ def test_a_function_the_engine_cannot_play_yet_stops_the_validation(
                 if f"{func}(" in row)
     issues = _issues(package)
     assert [(i.code, i.file, i.line) for i in issues] == [("err.not_playable", file, line)]
-    assert issues[0].message == f"the function {func} cannot be played yet."
+    assert issues[0].message == (
+        "the function mod can be read in a ruleset's rules and in a device's actions, not here."
+        if func == "mod" else f"the function {func} cannot be played yet.")
