@@ -1552,6 +1552,44 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** nobody can move, keep a distance or act outside the turn (9.3), a creature does not choose whom to attack (9.4), and the table is not told whose turn it is (9.5). A player character at 0 hit points or dead can still act in the scenes after a fight. The 5 that surprise takes from a fixed initiative follows the plan and has not been checked against the SRD's text.
 
+## 2026-12-22: Zones, movement and opportunity attacks in an encounter
+
+**Why:** everyone in an encounter stood in one place and reached everyone else, so there was nothing to gain by moving and a bow was no different from a knife. This part gives an encounter places to stand in and gives distance a meaning (plan 9.3).
+
+**Change, the engine:**
+
+- An encounter's file can have `zones`, each with a name and the zones next to it. Every combatant has a `zone` it begins in and the player characters have `start_positions`, as an id or as an expression on the state of the game. Without zones an encounter plays as before.
+- `galdr/rules/spatial.py` counts the steps between zones and keeps who is in melee with whom. The effects `place` and `engage`, which were in the format and refused, now play in a ruleset's rules and in a device's actions, with `distance()`, `engaged_with()`, `zone()` and the collection `zones`.
+- A ruleset names its range bands and how far each kind of weapon reaches, and a weapon can name a band of its own with `range`.
+- An action can have `legal_when`, a condition for each reason it may not be possible. Such a choice is not on the menu. A player who asks for it is told why, nothing is rolled or spent, and no model is asked for the answer.
+- The narrator is told who went where, and every turn who stands in each zone.
+
+**Change, the ruleset `srd521`:**
+
+- A player character can move to the next zone, or withdraw there at the price of its action. A zone further away, a second move in a turn and a move by someone who is held each have their reason.
+- Whoever leaves melee without withdrawing gets an attack from each opponent it leaves that can act and see, has a melee weapon and has its reaction left. The attack is resolved in the turn of the one who moves, before the move. Player characters make no such attacks yet.
+- A shot has disadvantage while an opponent in melee with the one who shoots can act and see.
+- An opponent that reaches nobody goes one zone towards the nearest of the other side before it attacks.
+- `tests/rules.yaml` has 93 cases, 16 of them new.
+
+**Change, `fixture_ship`:** a second encounter, over three zones: the quay, the gangway and the deck. A playthrough has Hanna and her opponent meet on the gangway, fight, part, meet again on the quay and end it there.
+
+**Checked against the SRD:** the 5 that surprise takes from a fixed initiative is the SRD's own rule (5.2.1, p. 184), so it is no longer listed among the departures. The entry above says that it had not been checked.
+
+**Change, faults found when the part was reviewed:**
+
+- "I go to the deck", said two zones away, moved the player to the zone between, since only what was possible took part in the matching. What is not possible now takes part too, and the answer says that it is too far.
+- "What is the snooper doing?" was taken for an attack out of reach. A question is no longer taken for a choice where something is out of reach or too far away.
+- With two weapons out of reach, "I hit the guard" threw the bottle at the guard instead of giving the reason.
+- A creature that had died was named among those who stand in a zone. It is now named with its condition.
+- `galdr validate` accepted `none` as the zone someone begins in or is moved to, which stopped the turn.
+- A device whose slot reads another slot could stop the turn, since a compiled package holds the slots by the alphabet.
+- A weapon that reaches into the next zone made its attack as if from close by, and got an opportunity attack on someone it still reached.
+
+**Checks:** 1,770 tests in 74 modules; 1,763 pass and 7 are skipped without the game files kept outside the repository, and all pass with them. 320 seeded evenings of CALLOUSED, half from the scenario file and half from the package, give the same words, rolls and states as before the part, and its compiled package has the same content hash. `galdr prove` on `fixture_ship`: 9 of 9 proofs proven, 0 errors and 0 warnings; the fight on the gangway was begun 247 times in random play and ended by victory 73 times, by defeat 9 times and by the round limit 165 times. Nothing has been played with a model or read aloud.
+
+**Not yet:** a player character's turn ends when its action is taken, so whoever wants to move does it first, and nobody can strike and then step back. Player characters make no opportunity attacks (9.8), a creature does not choose whom to attack or where to stand (9.4), and moving and attacking are two lines from the player until the grammar of combat can read them as one (9.6). There is no way to break free of a grapple, which nothing in a game gives yet.
+
 ---
 
 ## Pending / Next
