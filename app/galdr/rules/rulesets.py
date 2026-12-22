@@ -9,7 +9,8 @@ the rules they call, ``conditions.yaml``, the states those rules put someone
 in, and ``tests/rules.yaml``, cases for the rules; ``galdr.rules.modes`` checks
 them when the ruleset loads. A ruleset with a source needs ``ATTRIBUTION.md``
 beside it. The engine holds no ability, skill, tier, condition or mode name of
-its own: every one comes from here.
+its own: every one comes from here, or from the ``rules.yaml`` of a game, which
+adds to the ruleset's combat and replaces named entries of it (``game_ruleset``).
 
 ``galdr-classic`` is the engine's own rules since format 1, and every format 1
 scenario plays under it. ``srd521`` holds the checks and the combat of the SRD

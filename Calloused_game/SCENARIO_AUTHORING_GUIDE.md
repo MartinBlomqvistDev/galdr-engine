@@ -26,9 +26,11 @@ The JSON scenario format described in the rest of this guide is format 1, which 
 | `state.yaml` | declared counters and flags (true or false, an enum, text or an actor) with bounds, start values, `secret`, `player_text`, `export`, and what the narrator is told about them (hidden unless written); hooks |
 | `party.yaml` | roles with their proficiencies, and player characters with their hit points, armour class and starting items |
 | `cast.yaml` | every cast member by id; `narrator` is required; `never_reveal` goes only to the output guard and needs a `cover` line that the model gets instead; `statblock` names the block of one who has hit points |
-| `content/statblocks.yaml` | what the creatures of the encounters are in the rules: side, hit points, armour class, initiative, abilities, weapons, and the damage types they are immune, resistant or vulnerable to |
+| `content/statblocks.yaml` | what the creatures of the encounters are in the rules: side, hit points, armour class, initiative, abilities, weapons, the attacks of a Multiattack, the tactics table that steers them, and the damage types they are immune, resistant or vulnerable to |
 | `content/items.yaml` | the weapons and devices someone in the game can carry: a weapon's damage, a device's charges and what it does |
-| `encounters/<id>.yaml` | one encounter per file: the ruleset's mode it is played in, who is in it, how many rounds it lasts at most and where each exit leads |
+| `content/tactics.yaml` | what anyone no player plays does on its turn in an encounter, as tables of rows tried from the top |
+| `encounters/<id>.yaml` | one encounter per file: the mode it is played in, who is in it, how many rounds it lasts at most, what happens as each round begins, what the players can do in it beside fighting and where each exit leads |
+| `rules.yaml` | optional: how the game's encounters differ from the ruleset's, as rules, actions, menus, conditions and modes that are added or put in place of the ruleset's |
 | `voices.yaml` | an abstract voice per id with its tempo, pitch, reverb, the speech service's `emotion` and `style`, and a binding per provider |
 | `scenes/<evening>/<scene>.yaml` | one scene per file: title, present cast and a voice per member for this scene, direction, written opening, actions or a `route` onward, an entry condition, the scene's own turn policy, triggers, entry effects |
 | `lang/<locale>.yaml` | overrides of the language package's keys, and words for ids of the game's own, such as `reason_words.<id>`; the engine's invariants cannot be overridden |
@@ -43,7 +45,7 @@ Rules for the YAML in every file:
 - Every file starts with its `schema` line, such as `schema: galdr/scene@2`.
 - An unknown field, a wrong type or a missing field stops the load with the file, the line and, for a misspelt field, the closest field name.
 
-The compiler then resolves the references between files and lists every broken one with its file and line: the start scene and each evening's start (which lies in that evening's folder), a scene's `id` against its file name, `present`, opening speakers and `line` effects against `cast.yaml`, every `goto` and every scene's `route` against the scenes, a scene's `voices` against `voices.yaml` and its `legacy` block against `narrator_input: legacy`, `set` and `add` against declared flags and counters (a literal gives a bool flag `true` or `false` and an enum flag one of its values; any other value is an expression), every expression and `{{ }}` hole against the names it can read (see Expressions below), each package under `reads` against a folder of that name next to this one, each cast member's `voice` against `voices.yaml`, each character's `role` against `party.yaml`, and a language override against the game's language and the engine's language package for it: an overridden key must be one the engine reads, and its text may use only that key's template slots. `proofs.yaml` and the files under `tests/` are checked the same way: every scene, action, variable and expression in them must exist and fit. They are no part of the compiled package, so a changed test never changes the content hash. A package holds only these files; any other file, including the parts later engine versions read (`rules.yaml`, and anything in `content/` but `statblocks.yaml` and `items.yaml`), stops the load, so nothing looks as if it were in play when it is not. The result is `build/compiled.json`, the form the engine plays; it never reads the YAML. Its `content_hash` is the SHA-256 of the compiled content, so the same source gives the same hash on every machine, and comments or the order of keys do not change it.
+The compiler then resolves the references between files and lists every broken one with its file and line: the start scene and each evening's start (which lies in that evening's folder), a scene's `id` against its file name, `present`, opening speakers and `line` effects against `cast.yaml`, every `goto` and every scene's `route` against the scenes, a scene's `voices` against `voices.yaml` and its `legacy` block against `narrator_input: legacy`, `set` and `add` against declared flags and counters (a literal gives a bool flag `true` or `false` and an enum flag one of its values; any other value is an expression), every expression and `{{ }}` hole against the names it can read (see Expressions below), each package under `reads` against a folder of that name next to this one, each cast member's `voice` against `voices.yaml`, each character's `role` against `party.yaml`, and a language override against the game's language and the engine's language package for it: an overridden key must be one the engine reads, and its text may use only that key's template slots. `proofs.yaml` and the files under `tests/` are checked the same way: every scene, action, variable and expression in them must exist and fit. They are no part of the compiled package, so a changed test never changes the content hash. A package holds only these files; any other file, including the parts later engine versions read (anything in `content/` but `statblocks.yaml`, `items.yaml` and `tactics.yaml`), stops the load, so nothing looks as if it were in play when it is not. The result is `build/compiled.json`, the form the engine plays; it never reads the YAML. Its `content_hash` is the SHA-256 of the compiled content, so the same source gives the same hash on every machine, and comments or the order of keys do not change it.
 
 The `galdr` command does this and more. Run it from `app/` as `python -m galdr.cli`, or as `galdr` once the project is installed:
 
@@ -112,7 +114,7 @@ The journal keeps the whole line (decision 20), and the answer when the engine a
 
 ### Encounters
 
-An encounter is a fight or another scene played in turns. A game whose ruleset has a mode for it can hold encounters: `srd521` has `combat`, and `galdr-classic` has none. In a combat a player character can attack, attack to knock out, use a device, dodge or pass, and in an encounter with zones also move and withdraw. Anyone without a player attacks when its stat block gives it a weapon, and a draw decides whom of those still standing on the other side and within its reach it is aimed at, and with which weapon if there are several; without a weapon it passes. How a creature chooses will be written in tactics tables, which the engine does not have yet.
+An encounter is a fight or another scene played in turns. A game whose ruleset has a mode for it can hold encounters: `srd521` has `combat`, and `galdr-classic` has none. In a combat a player character can attack, attack to knock out, use a device, dodge or pass, and in an encounter with zones also move and withdraw. What anyone without a player does is written in tactics tables. All of it can be set by the game, in its own files: who fights and how they choose, what the clock does, what else the players can do there, and the rules themselves.
 
 ```yaml
 # encounters/dodlage.yaml
@@ -165,13 +167,11 @@ start_positions:                      # read once, as the encounter begins
 
 `adjacent` lists the zones one move away. A way goes in both directions, so both zones name each other, and every zone must be possible to reach from every other. Everyone needs a place to begin: `zone` on each combatant and `start_positions.party` for the player characters, who begin together. Each is a zone's id or an expression on the state of the game that gives one, with the ids quoted as above. A zone's `name` is written as it stands after "till": "Gå till landgången". When two zones share a name or an alias `galdr validate` warns, since a player who says it could mean either.
 
-Under `srd521` a turn holds one move to an adjacent zone and an action, in that order, since the turn ends when the action is taken. A melee weapon reaches whoever stands in the same zone and a ranged weapon the next zone too, unless `range` on the weapon in `content/items.yaml` names another of the ruleset's `range_bands`: `engaged` for the same zone, `far` for the next one. An attack with a melee weapon puts two who stand in the same zone in melee with each other, and they stay in it until one of them moves. Then three things apply:
+Under `srd521` a turn holds one move to an adjacent zone and an action, in that order, since the turn ends when the action is taken; with the option `turn_ends_with_action: false` the move can come after the action too. A melee weapon reaches whoever stands in the same zone and a ranged weapon the next zone too, unless `range` on the weapon in `content/items.yaml` names another of the ruleset's `range_bands`: `engaged` for the same zone, `far` for the next one. An attack with a melee weapon puts two who stand in the same zone in melee with each other, and they stay in it until one of them moves. Then three things apply:
 
 - Whoever moves out of melee gets an attack from each opponent there that can act and see, has a melee weapon that does not reach the new zone and has not used its reaction since its own last turn began. The attack comes before the move, and one who is struck down stays where they were. `reaction_weapon` on a stat block says which of its weapons it uses; without it, the first melee weapon among its `items`. Player characters do not make such attacks in this version.
 - Whoever withdraws instead ("Dra dig undan till kajen") gives up the action and the move and gets no attack.
 - A shot has disadvantage while an opponent in melee with the one who shoots can act and see.
-
-A creature that reaches nobody with any of its weapons goes one zone towards the nearest opponent, and attacks if it then reaches someone. A draw decides between ways that are equally short.
 
 What is not possible is not on the menu: an attack that does not reach, a zone further away than the next one, a move by someone who is held fast or has moved already this turn. A player who asks for it anyway hears why ("Det går inte just nu: du når inte dit härifrån."), nothing is rolled or spent, and the turn is still theirs. A device can do the same with `legal_when` on its action, a condition for each reason: `legal_when: {out_of_range: "distance(current, vem) <= 1"}`. The reason is a key of `reason_words` in the language package, and a game adds its own in `lang/<locale>.yaml`, as `reason_words.for_langt: "repet räcker inte så långt"` under `override`. `available_when` and a slot's `where` say nothing of why: what they rule out is a line that matches nothing.
 
@@ -208,9 +208,9 @@ plunta:
         - call: {rule: restore_hp, with: {target: vem, amount: varme.total}}
 ```
 
-The menu holds one choice for each thing the player can do to each one it can be done to: with one weapon and two opponents there are two attacks. A `name` is therefore written as it stands in the middle of a sentence. A device's `do` uses the effects of a ruleset's rules (`roll`, `check`, `call`, `set`, `apply`, `remove`, `spend`, `restore`, `place`, `engage`, `if`, `for_each`) and can call the ruleset's rules. `place` puts someone in a zone and takes them out of melee, without the attacks a move can give, and `engage` puts two in the same zone in melee; without zones neither does anything. A device can be used in any encounter, so it names no zone by its id: `zone(current)` is where the one who uses it stands, and a slot can go over `zones`. In an encounter without zones everyone counts as standing in the same one, and `zones` is empty. Under `srd521` the useful ones are `restore_hp` with `target` and `amount`, `stabilise` with `who`, which puts someone at 0 hit points out of danger, and `apply_damage` with `target`, `amount`, `type`, `crit` and `nonlethal`, which takes the damage through immunity, resistance and vulnerability. Use them and not `set` on `hp`: a rule also decides what happens to someone who reaches 0 or leaves it. A damage type is quoted, since the value is an expression: `type: "'fire'"`. A player's turn lasts as long as the character has its action left.
+The menu holds one choice for each thing the player can do to each one it can be done to: with one weapon and two opponents there are two attacks. A `name` is therefore written as it stands in the middle of a sentence. A device's `do` uses the effects of a ruleset's rules (`roll`, `check`, `call`, `set`, `apply`, `remove`, `spend`, `restore`, `place`, `engage`, `if`, `for_each`) and can call the ruleset's rules. `place` puts someone in a zone and takes them out of melee, without the attacks a move can give, and `engage` puts two in the same zone in melee; without zones neither does anything. A device can be used in any encounter, so it names no zone by its id: `zone(current)` is where the one who uses it stands, and a slot can go over `zones`. In an encounter without zones everyone counts as standing in the same one, and `zones` is empty. Under `srd521` the useful ones are `restore_hp` with `target` and `amount`, `stabilise` with `who`, which puts someone at 0 hit points out of danger, and `apply_damage` with `target`, `amount`, `type`, `crit` and `nonlethal`, which takes the damage through immunity, resistance and vulnerability. Use them and not `set` on `hp`: a rule also decides what happens to someone who reaches 0 or leaves it. A damage type is quoted, since the value is an expression: `type: "'fire'"`. A player's turn lasts as long as the character has its action left, and with `turn_ends_with_action: false` also while there is a zone it could still move to.
 
-What the rules do is the SRD's, with the changes listed in `packages/rulesets/srd521/ATTRIBUTION.md`: an attack roll against the armour class, a natural 20 that doubles the damage dice, and death saves for a player character at 0 hit points. When every player character is down the encounter ends in defeat at once. Four `options` under `ruleset` in `game.yaml` change what happens at 0 hit points:
+What the rules do is the SRD's, with the changes listed in `packages/rulesets/srd521/ATTRIBUTION.md`: an attack roll against the armour class, a natural 20 that doubles the damage dice, and death saves for a player character at 0 hit points. When every player character is down the encounter ends in defeat at once. Six `options` under `ruleset` in `game.yaml` change the most common things, and `rules.yaml` changes the rest:
 
 | Option | Values | Without the option |
 | --- | --- | --- |
@@ -218,10 +218,106 @@ What the rules do is the SRD's, with the changes listed in `packages/rulesets/sr
 | `death_saves` | `true`, or `false`: a player character at 0 is unconscious and out of danger | `true` |
 | `massive_damage` | `true`: damage left over at 0 that is at least the maximum kills a player character outright; or `false` | `true` |
 | `nonlethal_melee` | `true`: a melee attack can be made to knock out; or `false` | `true` |
+| `turn_ends_with_action` | `true`, or `false`: after the action the turn goes on for as long as there is a zone the character could still move to | `true` |
+| `opportunity_attacks` | `true`: whoever leaves melee is struck at; or `false`, and then nobody can withdraw either, since there is nothing to gain by it | `true` |
 
 The narrator is told what happened in words and never in numbers: who hit whom with what, how hurt the target now looks, that a hit did no harm, who went where, and which conditions came or went. In an encounter with zones it is also told, every turn, who stands in each zone. `galdr play` prints the same facts after the turn. Conditions end with the encounter. Only death stays, on a player character and on a cast member with a stat block, and `heal` in a scene does not wake the dead.
 
-The words for what a player can do in an encounter, such as "jag avstår", are the language package's `actions`, and a device's are its own. The `spoken_aliases` of a weapon, a player character and a cast member count too: with `spoken_aliases: [haken]` on the boathook, "Jag slår tullaren Holm med haken" is the same attack. A game cannot change the language package's yet. Without a model the word matcher needs a line close to the menu's words: "Jag slår tullaren Holm med båtshaken" is an attack, and "Jag slår Ek" is nothing.
+The words for what a player can do in an encounter, such as "jag avstår", are the language package's `actions`, and those of a device, of an encounter's own action and of an action in `rules.yaml` are the game's. The `spoken_aliases` of a weapon, a player character and a cast member count too: with `spoken_aliases: [haken]` on the boathook, "Jag slår tullaren Holm med haken" is the same attack. A game that wants other words for one of the ruleset's actions writes the action again in its `rules.yaml`, with words. Without a model the word matcher needs a line close to the menu's words: "Jag slår tullaren Holm med båtshaken" is an attack, and "Jag slår Ek" is nothing.
+
+#### Tactics tables
+
+`tactics` on a stat block names a table in `content/tactics.yaml`. It steers whoever has that stat block, on either side: `enemies` are those on the other side from the one who acts, so a cast member at the party's side aims at the opponents.
+
+```yaml
+# content/tactics.yaml
+schema: galdr/tactics@2
+tullare:
+  rows:
+    - when: current.hp <= 2                    # the first row that can be done is done
+      do: [{action: dodge}]
+    - target: {pick: highest_hp}               # nearest, lowest_hp, highest_hp or any
+      do: [{action: attack, item: batong}]
+snokare:
+  rows:
+    - target: {pick: nearest, among: "distance(current, target) <= 1"}
+      do:                                      # in order; what cannot be done is skipped
+        - {action: move, toward: zone(target), when: "distance(current, target) > 0"}
+        - {action: attack, item: kniv}
+```
+
+The rows are tried from the top. A row is passed over when its `when` does not hold, or when none of its steps can be done, so nobody does what the rules would not let it. The target is picked among those that at least one of the steps can be done to right now. When two are equally good a draw decides, and the journal keeps it. `toward` names the zone someone is on its way to, and the move goes one zone along a shortest way there. When no row can be done, the turn passes without anything happening. A `when` reads the flags and counters of the game too, so an opponent can change its ways with the story.
+
+Whoever has no `tactics` goes by the ruleset's table `default`: under `srd521` it attacks someone it reaches, by a draw, and otherwise goes one zone towards the nearest and attacks from there. A table called `default` in the game's own file takes its place. `multiattack: [svard, svard]` on a stat block lists the weapons of a Multiattack, and the action `multiattack` makes all of them at one target.
+
+#### The clock, actions of the encounter's own and exits
+
+`clock.on_round_start` holds effects that run as each round begins, the first one too. `mode.round` is the number of the round. The clock can say a written line, change the flags and counters of the game, use the ruleset's rules, and end the encounter:
+
+```yaml
+# encounters/dodlage.yaml
+clock:
+  on_round_start:
+    - if: "any(one in combatants: one == 'styrman' and not one.out)"
+      then:
+        - if: mode.round == 1
+          then: [{line: {cast: styrman, text: "Bogserbåten är här om tre minuter. Släpp inte ombord dem."}}]
+```
+
+`extra_actions` are things the players can do in this encounter alone. They are written as a scene's actions, and stand last on the menu:
+
+```yaml
+# encounters/snokaren.yaml
+extra_actions:
+  - id: ropa
+    label: Ropa på Märta
+    examples: [jag ropar på Märta]
+    narration: Rollpersonen ropar på Märta så att det hörs över hela kajen.
+    cost: {action: 1}                          # without a cost the turn goes on
+    check: {use: ability_check, ability: charisma, dc: 10}
+    outcomes:
+      success: [{exit: bortskramd}]
+      failure: []
+exits:
+  bortskramd:                                  # an exit only the effect leads to
+    goto: kvall1/kajen
+```
+
+`available_when` and `legal_when` can read where someone stands, as in `zone(current) == 'dack'`. The action can have `slots`, like a device's. The effects are those of a device's `do`, with `set` and `add` on the game's flags and counters, `line` and `exit`. `{exit: <name>}` ends the encounter when the effects beside it have run, by one of the mode's exits or by one with a name of its own. An exit that neither the mode nor an effect leads to stops the load. No player character can take these actions at 0 hit points, and nobody without a player takes them. Written lines and values cannot name a slot or a roll there yet.
+
+#### Rules of the game's own
+
+`rules.yaml` changes how the game's encounters are played. It has the parts of a ruleset's own files: `actor` (what a turn holds, the armour class of someone without any, and when someone is `out`), `damage_types`, `weapon_categories`, `range_bands`, `weapon_range`, `conditions`, `menus`, `actions`, `rules` and `modes`. An entry with a name the ruleset has replaces the ruleset's whole entry. Any other name is added. What is not named stays as the ruleset has it.
+
+```yaml
+# rules.yaml
+schema: galdr/game_rules@1
+menus:
+  combat_actions: [attack, subdue, knuffa, use_item, move, withdraw, dodge, pass_turn]
+actions:
+  knuffa:
+    label: "Knuffa omkull {{ slot.target }}"
+    examples: ["jag knuffar omkull {{ slot.target }}"]
+    narration: "Rollpersonen försöker knuffa omkull {{ slot.target }}."
+    slots:
+      target: {from: combatants, where: "target.side != current.side and not target.out"}
+    legal_when: {out_of_range: "distance(current, target) == 0"}
+    cost: {action: 1}
+    do:
+      - call: {rule: knuffa_omkull, with: {who: current, target: target}}
+rules:
+  knuffa_omkull:
+    params: {who: actor, target: actor}
+    do:
+      - check: {name: knuff, use: ability_check, ability: strength, skill: athletics, dc: 12, by: who}
+      - if: knuff.success
+        then:
+          - apply: {target: target, condition: prone}
+```
+
+The ruleset's own files in `packages/rulesets/srd521` are the ones to copy from: `actions.yaml`, `conditions.yaml`, `modes/` and `rules/`. A rule that replaces `attack` changes every attack in the game, and a mode decides the turn order, what a turn is and when someone has won. An action needs `label`, `examples` and `narration` unless it replaces one of the ruleset's, and a new condition needs a `word`. The whole is checked together when the package loads: a name that replaces nothing and that nothing in the game uses stops the load, since it is most likely misspelt, and so does a change that no longer fits what is left of the ruleset. What a game changes is part of its content hash.
+
+Three things are still the ruleset's alone: the abilities, the kinds of check and their outcome tiers. A game that rolls other dice needs a ruleset of its own in `packages/rulesets`, which is data too. Rules in `rules.yaml` do not read the game's flags and counters; an encounter's clock and its own actions do.
 
 ### Proofs and tests
 
@@ -247,7 +343,7 @@ The conditions read what a trigger's `when` reads and are checked when a scene h
 
 A proof is proven, broken or open. It is open when the walk may not have met everything, and the report gives the reason: the walk was cut (`--states`, `--turns`), a turn stopped with an error, a roll was played at its lowest and highest only, or a rule reads a player's own words in some other way than comparing them with a written text. A roll is played that way when it has more than 100 totals, or when it would give one turn more than 1000 ways to go.
 
-The walk does not play an encounter. It takes it to end by each of its exits and goes on from there. Which exits it can really end by depends on how it began, for example on how hurt a cast member was, and only the random evenings below play it for real. What the walk met only on a way through an encounter therefore proves or breaks nothing until a random evening has met it too. The proof is open until then, and its note names the exits: "if dodlage can end by victory, which no random run met". If the game is right, more runs (`--runs`) may settle it. When an end can be reached only by an exit no random evening met, that is an error. The report lists for each encounter where it begins, the exits that were met and those that were only assumed.
+The walk does not play an encounter. It takes it to end by each of its exits and goes on from there. When the encounter has a clock or actions of its own, the walk goes through it round by round: it runs the clock and takes each of those actions, with every outcome, wherever nothing outside the fight forbids it. What such a condition reads in the fight itself, such as where someone stands, may then be either way. Which exits it can really end by depends on how it began, for example on how hurt a cast member was, and only the random evenings below play it for real. What the walk met only on a way through an encounter therefore proves or breaks nothing until a random evening has met it too. The proof is open until then, and its note names the exits, the rounds and the encounter's own actions: "if dodlage can end by victory, which no random run met". If the game is right, more runs (`--runs`) may settle it. When an end can be reached only by an exit no random evening met, that is an error. The report lists for each encounter where it begins, the exits that were met and those that were only assumed.
 
 The report also lists every check with its exact odds per tier and the word the odds are read as, the lowest and highest value of each counter in each scene, and how much is said on the way to each end. Before the walk four personas play whole evenings at random: the wanderer takes anything on offer, the explorer what it has tried least, the talker says something that means nothing at least every other turn and the lingerer does the same thing again at least three times out of four while it can. The report gives how often each of them reached each end, how long the middle and the longest evening were, how many times each action was taken and how each encounter ended. These figures hold for that persona and are no proof. A run that fails is written to `build/failed/`, and `galdr prove <package> --replay <journal>` plays it again up to the turn that fails. The folder holds the failures of the last call only. `--runs` sets how many evenings each persona plays and `--seed` which ones.
 
@@ -255,7 +351,7 @@ The report also lists every check with its exact odds per tier and the word the 
 
 - `tests/lines.yaml`: one ordinary line (`plain`) and one that breaks the safety floor (`unsafe`), which the prover says where an action keeps the player's words, so that both the written line and its fallback are heard.
 - `tests/intents.yaml`: lines players may say in a scene (`cases`), each with the action it means or `none`, and lines that try to get round the rules (`red_team`). A line is read as in play, so walks and whom it is said to count too. Write what the line means and not what the matcher makes of it. `min_accuracy` is the share of the cases that must be right; every `red_team` line must give what it expects. The word matcher runs when `profiles` lists `offline`. A runtime profile calls a model that costs money, so it runs only with `--profile <name>`. A line that was misread at the table belongs here.
-- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats and what each line must give: the action, the tier, the scene, flags and counters, the written lines, the guards that stopped a sentence. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; what is rolled in an encounter is forced with faces only, for an attack the d20 first and then the damage. The step holds the turns of the opponents that follow too: which of its choices a creature takes is a draw among the faces when it has more than one. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
+- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats and what each line must give: the action, the tier, the scene, flags and counters, the written lines, the guards that stopped a sentence. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; what is rolled in an encounter is forced with faces only, for an attack the d20 first and then the damage. The step holds the turns of the others that follow too: when a creature's table finds two targets equally good, the draw between them takes a face. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
 
 The fields are in the package reference, and `packages/games/fixture_ship` has one of each. A new game needs no test file in the engine: `app/tests/test_packages.py` validates, proves and tests every folder in `packages/games`.
 

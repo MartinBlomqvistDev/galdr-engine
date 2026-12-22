@@ -62,7 +62,7 @@ options:
   opportunity_attacks:
     values: [true, false]
     default: true
-    description: Whether a creature strikes at a player character who leaves its reach. Without them nobody has to withdraw.
+    description: Whether a creature strikes at someone who leaves its reach. Without them nobody has to withdraw.
 damage_types: [acid, bludgeoning, cold, fire, force, lightning, necrotic, piercing, poison, psychic, radiant, slashing, thunder]
 weapon_categories: [simple, martial]
 # How many zones away something reaches, and how far each kind of weapon does
