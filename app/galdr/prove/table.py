@@ -54,6 +54,7 @@ from galdr.pkg.game import PackageGame, scene_view
 from galdr.pkg.schemas import Action, Check, CheckArgs, nested
 from galdr.prove import fights
 from galdr.prove.standing import Standing, asks
+from galdr.rules.announcer import Desk
 from galdr.rules.checks import CheckResult, Roller, TierOdds, resolve_check, tier_odds
 from galdr.rules.context import Frame, LiveContext, Rolled
 from galdr.rules.effects import run
@@ -326,9 +327,11 @@ class ChosenContext(LiveContext):
             result = super().check(args, frame)
         else:
             rolling, tier = ways[names[picked]]
+            self.read_back(args, rolling, terms)
             result = resolve_check(ruleset, args.use, args.ability, [rolling],
                                    ForcedRng(tier.example), **terms)
             self.output.checks.append(result)
+            self.verdict(result)
         self.made.append(Made(self.action, actor, result, odds))
         return result
 
@@ -410,7 +413,7 @@ class ProofRules(PackageRules):
         return super().available(state, node, seat, addressee)
 
     def resolve(self, state: GameState, node_id: str, action_id: str, *, line: str, seat: str,
-                addressee: str | None = None) -> Resolution:
+                addressee: str | None = None, desk: Desk | None = None) -> Resolution:
         """Resolve an action, with its id on the contexts it uses."""
         self.action = action_id
         try:
@@ -420,7 +423,7 @@ class ProofRules(PackageRules):
                 dice = fights.take(ctx, action_id)
                 return self._arrive(state, node_id, seat, ctx, dice)
             return super().resolve(state, node_id, action_id, line=line, seat=seat,
-                                   addressee=addressee)
+                                   addressee=addressee, desk=desk)
         finally:
             self.action = ""
 

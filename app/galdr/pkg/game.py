@@ -112,6 +112,14 @@ class PackageGame(BaseModel):
         scene = self.compiled.scenes[self.scene_refs[node_id]]
         return _voice(self.compiled, member.name, scene.voices.get(member_id, member.voice))
 
+    def announcer(self, node_id: str, name: str) -> VoiceParams:
+        """The announcer's voice: ``system.announcer``, or the one a node's scene is told in."""
+        system = self.compiled.voices.system
+        if system is None or system.announcer is None:
+            narrator = self.compiled.scenes[self.scene_refs[node_id]].present[0]
+            return self.voice(node_id, narrator).model_copy(update={"character_name": name})
+        return _params(system.announcer, name)
+
 
 class Game(BaseModel):
     """What the engine plays: a scenario, and the package it was made from.
@@ -129,7 +137,10 @@ class Game(BaseModel):
 
 
 def _voice(compiled: CompiledPackage, name: str, voice_id: str) -> VoiceParams:
-    voice: Voice = compiled.voices.voices[voice_id]
+    return _params(compiled.voices.voices[voice_id], name)
+
+
+def _params(voice: Voice, name: str) -> VoiceParams:
     return VoiceParams(
         character_name=name,
         pitch_shift=voice.pitch,

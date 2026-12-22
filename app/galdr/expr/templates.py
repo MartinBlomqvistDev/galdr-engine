@@ -106,12 +106,15 @@ class TemplateWords:
         and_: Before the last item of a list, such as ``and`` or ``och``.
         or_: Before the last item of a ``Choice``, such as ``or``.
         enum_words: A word per value, by enum name.
+        announcer: What the announcer says, by key; the check of an
+            ``announce`` reads it.
     """
 
     sep: str = ", "
     and_: str = "and"
     or_: str = "or"
     enum_words: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    announcer: Mapping[str, str] = field(default_factory=dict)
 
     def join(self, items: Sequence[str], word: str) -> str:
         """Join items as a list is said: ``a``, ``a and b``, ``a, b and c``."""

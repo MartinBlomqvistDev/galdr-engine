@@ -26,7 +26,7 @@ line), and a test keeps the documents current.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
@@ -61,6 +61,7 @@ from galdr.pkg.schemas import (
     TacticsFile,
     TacticTable,
     Tier,
+    nested,
 )
 
 if TYPE_CHECKING:
@@ -316,6 +317,18 @@ class Ruleset:
             if odds_permille >= band.min_permille:
                 return band.id
         raise AssertionError("the last band starts at 0")
+
+    def announced(self) -> Iterator[tuple[str, Collection[str]]]:
+        """Every line the rules, actions and modes announce, with the names of its slots."""
+        states = [state for mode in self.modes.values() for state in mode.states.values()]
+        for listed in (*self.rules.values(), *self.actions.values(), *states):
+            for effect in nested(listed.do):
+                if effect.announce is not None:
+                    yield effect.announce.key, effect.announce.slots
+        for state in states:
+            for way in state.route:
+                if way.announce is not None:
+                    yield way.announce.key, way.announce.slots
 
 
 def _rule_files(info: SourceDoc, folder: Path, label: str) -> tuple[RuleFiles, list[PackageIssue]]:

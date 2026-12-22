@@ -58,6 +58,8 @@ meta:
   menu: [meny, vad kan vi göra, vad kan jag göra]
   menu_more: [fler, fler val]
   again: [en gång till]
+  # Svaret säger vad det senaste slaget visade, när spelets announcer.numbers_aloud tillåter det.
+  numbers: [vad visade tärningen, vad slog jag, vad blev slaget, säg siffrorna]
   back: [gå tillbaka, tillbaka, vi går tillbaka, backa]
   go: [gå till, går till, gå in i, går in i, gå ut på, går ut på, gå upp på, går upp på, gå ner i, går ner i, tillbaka till]
 enum_words:
@@ -257,6 +259,47 @@ conditions:
   stable: "utom fara"
   surrendered: "besegrad och ger upp"
   dodging: "på sin vakt"
+# Det utroparen säger i ett spel som har en (announcer i game.yaml), före berättaren. En rad
+# med samma namn som en rad i prompt.encounter säger det som berättaren får veta där.
+announcer:
+  name: "Utroparen"
+  readback: "{{ slot.action }}."
+  attack: "{{ slot.name }} anfaller {{ slot.target }} med {{ slot.weapon }}."
+  odds: "{{ slot.odds }} odds."
+  # Före ett slag som någon vid bordet måste göra, efter slagets sort i regelpaketet.
+  roll_skill_check: "{{ slot.name }} gör ett försök."
+  roll_ability_check: "{{ slot.name }} gör ett försök."
+  roll_saving_throw: "{{ slot.name }} måste stå emot."
+  roll_death_save: "{{ slot.name }} kämpar för sitt liv."
+  attack_hit: "Träff."
+  attack_missed: "Miss."
+  attack_crit: "Fullträff!"
+  made: "Det lyckas."
+  failed: "Det lyckas inte."
+  hurt: "{{ slot.name }} är {{ slot.hp_band }}."
+  healed: "{{ slot.name }} mår bättre och är {{ slot.hp_band }}."
+  unharmed: "{{ slot.name }} tar ingen skada."
+  condition_gained: "{{ slot.name }} är {{ slot.condition }}."
+  condition_lost: "{{ slot.name }} är inte längre {{ slot.condition }}."
+  check_made: "{{ slot.name }} lyckas."
+  check_failed: "{{ slot.name }} lyckas inte."
+  save_made: "{{ slot.name }} står emot."
+  save_failed: "{{ slot.name }} står inte emot."
+  death_save_made: "{{ slot.name }} håller sig kvar i livet."
+  death_save_failed: "{{ slot.name }} blir sämre."
+  does: "{{ slot.name }} gör så här: {{ slot.action }}."
+  moved: "{{ slot.name }} går till {{ slot.zone }}."
+  number: "{{ slot.name }} är {{ slot.word }}."
+  numbers: "Tärningen visade {{ slot.face }}. Totalt blev det {{ slot.total }}."
+  numbers_none: "Jag har inget slag att läsa upp."
+  numbers_never: "I det här spelet säger jag inte vad tärningen visade."
+  # En strids gång, efter läget combat i regelpaketet srd521.
+  fight: "Nu blir det strid. Ordningen är {{ slot.order }}."
+  turn: "{{ slot.name }}, din tur. Efter dig kommer {{ slot.next }}."
+  turn_again: "Det är fortfarande din tur, {{ slot.name }}."
+  victory: "Striden är över."
+  defeat: "Ingen av er står upp längre."
+  timeout: "Tiden är ute."
 # Vädret i ord: WMO-koder (https://open-meteo.com/en/docs) och vindgränser i m/s.
 weather:
   light_wind_ms: 5

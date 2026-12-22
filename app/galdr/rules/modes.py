@@ -283,6 +283,9 @@ class _Check:
             for key, target in (("goto", way.goto), ("else", way.else_)):
                 if target is not None:
                     self.known(doc, (*here, "route", index, key), "the state", target, mode.states)
+            if way.announce is not None:
+                self.walker.announce(doc, (*here, "route", index, "announce", "slots"),
+                                     way.announce, MODE, ())
         if state.next is not None:
             self.known(doc, (*here, "next"), "the state", state.next, mode.states)
         if START in state.ways:

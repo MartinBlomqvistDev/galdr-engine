@@ -18,17 +18,28 @@ states:
             - call: {rule: enter, with: {who: combatant}}
     # An encounter's clock can have felled someone as the first round began.
     route:
-      - {when: "all(e in enemies: e.out)", exit: victory}
-      - {when: "all(p in party: p.out)", exit: defeat}
-      - {else: turn_start}
+      - {when: "all(e in enemies: e.out)", exit: victory, announce: {key: victory}}
+      - {when: "all(p in party: p.out)", exit: defeat, announce: {key: defeat}}
+      - {else: order}
+  order:
+    do:
+      - announce: {key: fight, slots: {order: order}}
+    next: turn_start
   turn_start:
     do:
       - call: {rule: refresh_turn, with: {who: current}}
     route:
       - {when: "current.is_pc and current.hp == 0 and not has(current, 'stable') and not has(current, 'dead')", goto: downed_turn}
       - {when: not current.can_act, goto: advance}
-      - {when: current.is_pc, goto: await_pc}
+      - {when: current.is_pc, goto: pc_turn}
       - {else: npc_turn}
+  pc_turn:
+    do:
+      - announce:
+          key: turn
+          slots: {name: current, next: {from: order, where: "next != current and not next.out"}}
+          last: true
+    next: await_pc
   downed_turn:
     do:
       - call: {rule: death_save, with: {who: current}}
@@ -45,15 +56,19 @@ states:
     next: end_check
   end_check:
     route:
-      - {when: "all(e in enemies: e.out)", exit: victory}
-      - {when: "all(p in party: p.out)", exit: defeat}
-      - {when: current.is_pc and current.can_go_on, goto: await_pc}
+      - {when: "all(e in enemies: e.out)", exit: victory, announce: {key: victory}}
+      - {when: "all(p in party: p.out)", exit: defeat, announce: {key: defeat}}
+      - {when: current.is_pc and current.can_go_on, goto: pc_goes_on}
       - {else: advance}
+  pc_goes_on:
+    do:
+      - announce: {key: turn_again, slots: {name: current}, last: true}
+    next: await_pc
   advance:
     advance: turn
     route:
-      - {when: mode.round > encounter.max_rounds, exit: timeout}
+      - {when: mode.round > encounter.max_rounds, exit: timeout, announce: {key: timeout}}
       # The clock can have felled someone as this round began, too.
-      - {when: "all(e in enemies: e.out)", exit: victory}
-      - {when: "all(p in party: p.out)", exit: defeat}
+      - {when: "all(e in enemies: e.out)", exit: victory, announce: {key: victory}}
+      - {when: "all(p in party: p.out)", exit: defeat, announce: {key: defeat}}
       - {else: turn_start}

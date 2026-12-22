@@ -99,6 +99,7 @@ from pydantic import Field, ValidationError
 from galdr.expr.dice_grammar import parse_dice
 from galdr.expr.lexer import ExprError
 from galdr.expr.parser import parse, template_expressions
+from galdr.expr.templates import TemplateWords
 from galdr.pkg.expressions import (
     Site,
     check_expressions,
@@ -115,7 +116,6 @@ from galdr.pkg.lang import (
     reason_issues,
     ruleset_word_issues,
     slot_issues,
-    template_words,
     validate_lang_pack,
     with_rule_words,
 )
@@ -539,6 +539,14 @@ class _Resolver:
                     f"the option {name} is one of {', '.join(map(_yaml, option.values))}, "
                     f"not {_yaml(value)}.",
                 ))
+
+    def words(self) -> TemplateWords | None:
+        """The words of the game's language, its overrides included; None when it has no package."""
+        own = next((o for _, o in self.loaded.lang.values() if o.locale == self.game.language), None)
+        try:
+            return load_lang(self.game.language, own.override if own else None).words
+        except PackageError:
+            return None  # the issues on the language and its override say why
 
     def ruleset_words(self, doc: SourceDoc, override: LangOverrideFile | None) -> None:
         """Check that the game's language has a word for each of the ruleset's names."""
@@ -1350,7 +1358,7 @@ class _Resolver:
             return {}
         self.sites, issues = check_expressions(
             docs, self.game, self.state, loaded.party, loaded.cast, loaded.scenes, loaded.reads,
-            template_words(game_pack) if game_pack is not None else None, self.ruleset,
+            self.words(), self.ruleset,
             loaded.encounters, items, tactics,
         )
         self.issues.extend(issues)

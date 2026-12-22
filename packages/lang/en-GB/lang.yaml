@@ -58,6 +58,8 @@ meta:
   menu: [menu, what can we do, what can i do]
   menu_more: [more, more options]
   again: [once more, one more time]
+  # The answer says what the last roll showed, when the game's announcer.numbers_aloud lets it.
+  numbers: [what did i roll, what was the roll, what did the die show, say the numbers]
   back: [go back, back, we go back, let's go back]
   go: [go to, go into, go out on, go up on, go down into, walk to, head to, back to]
 enum_words:
@@ -257,6 +259,47 @@ conditions:
   stable: "out of danger"
   surrendered: "beaten and giving up"
   dodging: "on guard"
+# What the announcer says in a game that has one (announcer in game.yaml), before the narrator.
+# A line with the name of one in prompt.encounter says what the narrator is told there.
+announcer:
+  name: "Announcer"
+  readback: "{{ slot.action }}."
+  attack: "{{ slot.name }} attacks {{ slot.target }} with {{ slot.weapon }}."
+  odds: "Odds: {{ slot.odds }}."
+  # Before a roll somebody at the table has to make, by the kind of roll in the ruleset.
+  roll_skill_check: "{{ slot.name }} makes an attempt."
+  roll_ability_check: "{{ slot.name }} makes an attempt."
+  roll_saving_throw: "{{ slot.name }} has to resist."
+  roll_death_save: "{{ slot.name }} is fighting for life."
+  attack_hit: "Hit."
+  attack_missed: "Miss."
+  attack_crit: "Critical hit!"
+  made: "It works."
+  failed: "It does not work."
+  hurt: "{{ slot.name }} is {{ slot.hp_band }}."
+  healed: "{{ slot.name }} is better and is {{ slot.hp_band }}."
+  unharmed: "{{ slot.name }} takes no harm."
+  condition_gained: "{{ slot.name }} is {{ slot.condition }}."
+  condition_lost: "{{ slot.name }} is no longer {{ slot.condition }}."
+  check_made: "{{ slot.name }} succeeds."
+  check_failed: "{{ slot.name }} does not succeed."
+  save_made: "{{ slot.name }} resists."
+  save_failed: "{{ slot.name }} does not resist."
+  death_save_made: "{{ slot.name }} holds on."
+  death_save_failed: "{{ slot.name }} gets worse."
+  does: "{{ slot.name }} does this: {{ slot.action }}."
+  moved: "{{ slot.name }} goes to {{ slot.zone }}."
+  number: "{{ slot.name }} is {{ slot.word }}."
+  numbers: "The die showed {{ slot.face }}. That makes {{ slot.total }} in total."
+  numbers_none: "I have no roll to read out."
+  numbers_never: "In this game I do not say what the die showed."
+  # The course of a fight, for the mode combat of the ruleset srd521.
+  fight: "This is a fight. The order is {{ slot.order }}."
+  turn: "{{ slot.name }}, your turn. After you comes {{ slot.next }}."
+  turn_again: "It is still your turn, {{ slot.name }}."
+  victory: "The fight is over."
+  defeat: "None of you is left standing."
+  timeout: "Time is up."
 # The weather in words: WMO weather codes (https://open-meteo.com/en/docs) and wind thresholds in m/s.
 weather:
   light_wind_ms: 5

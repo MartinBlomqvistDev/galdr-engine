@@ -87,6 +87,7 @@ from galdr.pkg.schemas import (
     RuleAction,
     TurnOrder,
 )
+from galdr.rules.announcer import announce
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import expire
 from galdr.rules.context import Frame, LiveContext, RuleBook
@@ -572,6 +573,8 @@ def _onward(ctx: LiveContext, state: ModeState) -> str | None:
         if way.else_ is None and not ctx.holds(way.when, Frame(MODE)):
             continue
         if way.exit is not None:
+            if way.announce is not None:
+                announce(ctx, way.announce, Frame(MODE))
             leave(ctx, way.exit)
             return None
         return way.goto or way.else_

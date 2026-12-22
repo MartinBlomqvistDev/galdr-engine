@@ -77,8 +77,8 @@ _NONE: frozenset[str] = frozenset()
 _PLAIN = ("prompt.encounter.", "effects.creature_", "effects.attack_", "effects.condition_",
           "effects.death_save_", "effects.charge_spent", "effects.unharmed", "effects.moved",
           "effects.number_",
-          "engine_lines.illegal")
-_NUMBERS = frozenset({"amount", "now"})
+          "engine_lines.illegal", "announcer.")
+_NUMBERS = frozenset({"amount", "now", "face", "total"})
 
 
 def _slots(*names: str) -> frozenset[str]:
@@ -191,6 +191,38 @@ REGISTRY: dict[str, frozenset[str]] = {
     # One of them without a player, with what they are, such as dead.
     "prompt.encounter.with_conditions": _slots("name", "conditions"),
     "prompt.encounter.only": _NONE,
+    # What the announcer says, in a game with one. The first ones say what an
+    # encounter gives the narrator under the same key.
+    "announcer.attack_hit": _slots("name", "target", "weapon"),
+    "announcer.attack_missed": _slots("name", "target", "weapon"),
+    "announcer.attack_crit": _slots("name", "target", "weapon"),
+    "announcer.hurt": _slots("name", "hp_band"),
+    "announcer.healed": _slots("name", "hp_band"),
+    "announcer.unharmed": _slots("name"),
+    "announcer.condition_gained": _slots("name", "condition"),
+    "announcer.condition_lost": _slots("name", "condition"),
+    "announcer.check_made": _slots("name"),
+    "announcer.check_failed": _slots("name"),
+    "announcer.save_made": _slots("name"),
+    "announcer.save_failed": _slots("name"),
+    "announcer.does": _slots("name", "action"),
+    "announcer.death_save_made": _slots("name"),
+    "announcer.death_save_failed": _slots("name"),
+    "announcer.moved": _slots("name", "zone"),
+    "announcer.number": _slots("name", "word"),
+    # Before a roll: the action a player chose, or an attack nobody read back, and the odds.
+    "announcer.readback": _slots("action"),
+    "announcer.attack": _slots("name", "target", "weapon"),
+    "announcer.odds": _slots("odds"),
+    # How a scene's check went.
+    "announcer.made": _NONE,
+    "announcer.failed": _NONE,
+    # A roll in numbers, when a player asks or a game always says them.
+    "announcer.numbers": _slots("face", "total"),
+    "announcer.numbers_none": _NONE,
+    "announcer.numbers_never": _NONE,
+    # The name the announcer's lines go under in the text runner.
+    "announcer.name": _NONE,
     "prompt.geo.arrived": _slots("distance"),
     "prompt.geo.approaching": _slots("distance"),
     # The ambient line, when a game turns on daylight or weather.
@@ -241,8 +273,12 @@ REGISTRY: dict[str, frozenset[str]] = {
 # Phrase lists the engine reads from the free ``meta`` section.
 PHRASE_KEYS: frozenset[str] = frozenset({
     "meta.quit", "meta.repeat", "meta.retract", "meta.menu", "meta.menu_more", "meta.again",
-    "meta.back", "meta.go",
+    "meta.back", "meta.go", "meta.numbers",
 })
+
+# What the announcer says before a roll somebody has to make is ``announcer.roll_<check kind>``.
+ROLL_LINE = "roll_"
+_ANNOUNCER = "announcer."
 
 # The text runner's word for a tier is ``engine_lines.play_tier_<tier>``.
 PLAY_TIER = "play_tier_"
@@ -272,7 +308,7 @@ OVERRIDABLE: frozenset[str] = frozenset(
 # or add them, for a ruleset the engine's package has no words for, or for the
 # reasons its own devices give.
 RULESET_WORD_PREFIXES = ("prompt.abilities.", "prompt.tiers.", f"engine_lines.{PLAY_TIER}",
-                         "odds_bands.", "reason_words.")
+                         "odds_bands.", "reason_words.", _ANNOUNCER)
 
 
 def is_ruleset_word(key: str) -> bool:
@@ -320,6 +356,7 @@ def template_words(pack: LangPackFile) -> TemplateWords:
     return TemplateWords(
         sep=join.sep, and_=join.and_, or_=join.or_,
         enum_words={name: dict(words) for name, words in pack.enum_words.items()},
+        announcer=dict(pack.announcer),
     )
 
 
@@ -366,6 +403,8 @@ def _template_issues(key: str, text: str, file: str, line: int | None) -> list[P
         used = template_slots(text)
     except ValueError as exc:
         return [PackageIssue(code="err.template", file=file, line=line, message=f"{key}: {exc}.")]
+    if key.startswith(_ANNOUNCER) and key not in REGISTRY:
+        allowed = frozenset(used)  # its slots are what the ``announce`` gives it
     known = ", ".join(sorted(allowed)) or "none"
     return [
         PackageIssue(
@@ -589,6 +628,14 @@ class Lang:
             raise KeyError(key)
         return render(text, {}, self.words)
 
+    def announcer(self, key: str, slots: Mapping[str, Any]) -> str:
+        """A line of the announcer's, by its key under ``announcer``.
+
+        Raises:
+            KeyError: The package has no such line, or a slot has no value.
+        """
+        return render(self.pack.announcer[key], slots, self.words)
+
     def fill(self, text: str, slots: Mapping[str, Any]) -> str:
         """A text from a package or a ruleset's words, with its slots said."""
         return render(text, slots, self.words)
@@ -802,6 +849,23 @@ def _unsayable(text: str, slots: Collection[str]) -> list[str]:
     return []
 
 
+def announcer_issues(lines: Mapping[str, str], key: str, slots: Collection[str]) -> list[str]:
+    """What is wrong with a line somebody has the announcer say.
+
+    Args:
+        lines: The announcer's lines in the language package, by key.
+        key: The line.
+        slots: The names of the slots it is given.
+
+    Returns:
+        One message when there is no such line, or one per hole that asks for
+        a slot it is not given.
+    """
+    if key not in lines:
+        return [f"there is no line announcer.{key} in the language package"]
+    return [f"announcer.{key}: {message}" for message in slot_issues(lines[key], slots)]
+
+
 def ruleset_word_keys(ruleset: Ruleset) -> list[str]:
     """The keys of the words a language package needs for a ruleset.
 
@@ -861,6 +925,12 @@ def ruleset_word_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
         for condition in ruleset.conditions
         if "{{" in (word := lang.pack.conditions.get(condition, ""))
     ]
+    lines = [*ruleset.announced(), *(
+        (f"{ROLL_LINE}{kind}", ["name"])
+        for kind, spec in ruleset.checks.kinds.items() if spec.versus == "dc")]
+    issues += dict.fromkeys(
+        f"{lang.locale}: {message}, which {needs}"
+        for key, slots in lines for message in announcer_issues(lang.pack.announcer, key, slots))
     issues += [
         f"{message}, which {needs}"
         for message in reason_issues(lang, (

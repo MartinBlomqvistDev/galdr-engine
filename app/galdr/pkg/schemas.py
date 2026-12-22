@@ -259,6 +259,35 @@ class CallArgs(StrictModel):
     )
 
 
+class FirstOf(StrictModel):
+    """The first of a list that fits, for a slot of an `announce`."""
+
+    from_: Expr = Field(alias="from", description="A list of actors, items or zones, as `order`.")
+    where: Expr | None = Field(default=None, description=(
+        "Which of them fit; it reads the one looked at by the slot's name."
+    ))
+
+
+class AnnounceArgs(StrictModel):
+    """A line the announcer says, in the words of `announcer.<key>` in the language package.
+
+    Nothing is said in a game without an `announcer`, nor when a slot has nobody to name.
+    """
+
+    key: Id = Field(description=(
+        "The line: `announcer.<key>`. A game gives its own lines their words in its "
+        "`lang/<locale>.yaml`."
+    ))
+    slots: dict[Id, Expr | FirstOf] = Field(default_factory=dict, description=(
+        "What the line's holes say, by name: an actor, an item or a zone, which is said by its "
+        "name, a list of them, a text or a value with words of its own. Never a number."
+    ))
+    last: bool = Field(default=False, description=(
+        "Said when the turn has been told, such as whose turn it is; otherwise before the "
+        "narrator tells it."
+    ))
+
+
 class KeepLineArgs(StrictModel):
     """Keep the line that triggered the action, word for word, and who said it (decision 34)."""
 
@@ -421,7 +450,7 @@ class Effect(StrictModel):
     )
     line: LineArgs | None = Field(default=None, description="Written words for a cast member.")
     direct: DirectArgs | None = Field(default=None, description="Extra direction for the narrator.")
-    announce: dict[str, JsonValue] | None = Field(default=None, description="An announcer line.")
+    announce: AnnounceArgs | None = Field(default=None, description="An announcer line.")
     cue: dict[str, JsonValue] | None = Field(default=None, description="A sound cue.")
     place: PlaceArgs | None = Field(default=None, description=(
         "Put an actor in a zone of the encounter; in a rule or an item's action."
@@ -626,6 +655,25 @@ class Sources(StrictModel):
     )
 
 
+class Announcer(StrictModel):
+    """The voice that says what the rules decide, before the narrator tells it (decision 13)."""
+
+    numbers_aloud: Literal["never", "on_request", "always"] = Field(
+        default="on_request",
+        description=(
+            "When a player's roll is said in numbers: never, when a player asks for it, or with "
+            "every roll. The narrator never has them."
+        ),
+    )
+    odds: Literal["before_roll", "never"] = Field(
+        default="before_roll",
+        description=(
+            "Whether a player hears how good the odds are before the die is rolled, in the "
+            "ruleset's bands and never in numbers."
+        ),
+    )
+
+
 class Limits(StrictModel):
     """Caps that keep a turn finite."""
 
@@ -700,6 +748,10 @@ class GameFile(StrictModel):
         ),
     )
     turn_policy: TurnPolicy = Field(default_factory=TurnPolicy, description="Turn rules.")
+    announcer: Announcer | None = Field(default=None, description=(
+        "A voice of the game's own that says what the rules decide; without it the narrator "
+        "alone tells how things went."
+    ))
     sources: Sources = Field(default_factory=Sources, description="Outside sources.")
     limits: Limits = Field(default_factory=Limits, description="Caps per turn.")
     budget: Budget | None = Field(default=None, description="The cost ceiling per evening.")
@@ -1585,6 +1637,12 @@ class Voice(StrictModel):
     bind: dict[Id, Binding] = Field(default_factory=dict, description="The voice per provider.")
 
 
+class SystemVoices(StrictModel):
+    """The voices that belong to nobody in the cast."""
+
+    announcer: Voice | None = Field(default=None, description="The announcer's voice.")
+
+
 class VoicesFile(StrictModel):
     """`voices.yaml`: an abstract voice per cast member, with a binding per provider."""
 
@@ -1592,6 +1650,9 @@ class VoicesFile(StrictModel):
         alias="schema", description="Always `galdr/voices@2`.",
     )
     voices: dict[Id, Voice] = Field(default_factory=dict, description="Voices by id.")
+    system: SystemVoices | None = Field(default=None, description=(
+        "The voices that belong to nobody in the cast."
+    ))
 
 
 # ---------------------------------------------------------------------------
@@ -2057,6 +2118,9 @@ class LangPackFile(StrictModel):
     matcher: Matcher = Field(description="The matcher's words.")
     sentence_split: SentenceSplit = Field(description="The sentence splitter's abbreviations.")
     prompt: PromptText = Field(description="The narrator prompt's fixed text.")
+    announcer: dict[Id, Text] = Field(default_factory=dict, description=(
+        "What the announcer says, by key: the engine's own lines, and those a ruleset announces."
+    ))
     odds_bands: dict[Id, Text] = Field(
         min_length=1,
         description="The word for each odds band, by the band's id; the ruleset sets the bands' limits.",
@@ -2710,6 +2774,9 @@ class ModeRoute(StrictModel):
     else_: Id | None = Field(
         default=None, alias="else", description="The next state when no way before it was taken.",
     )
+    announce: AnnounceArgs | None = Field(
+        default=None, description="What the announcer says as the encounter leaves by `exit`.",
+    )
 
     @model_validator(mode="after")
     def _one_way(self) -> ModeRoute:
@@ -2718,6 +2785,8 @@ class ModeRoute(StrictModel):
                 raise ValueError("'else' stands alone")
         elif self.when is None or (self.goto is None) == (self.exit is None):
             raise ValueError("a way has 'when' and either 'goto' or 'exit', or it is 'else'")
+        if self.announce is not None and self.exit is None:
+            raise ValueError("'announce' stands on a way that leaves by an 'exit'")
         return self
 
 
@@ -3122,9 +3191,13 @@ class StepExpect(StrictModel):
     guard_events: list[Id] | None = Field(
         default=None, description="The guards that stopped a sentence, in order.",
     )
+    announce: list[Id] | None = Field(default=None, description=(
+        "The announcer's lines in the step, in order, each by its key."
+    ))
     spoken: list[Text] | None = Field(
         default=None,
-        description="Everything said in the step, in order, each as `[cast] words`.",
+        description=("Everything said in the step, in order, each as `[cast] words`; the "
+                     "announcer's lines as `[announcer] words`."),
     )
     spoken_voice: Id | None = Field(
         default=None, description="The cast member who says all of it.",

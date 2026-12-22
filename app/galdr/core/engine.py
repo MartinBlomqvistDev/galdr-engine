@@ -81,6 +81,7 @@ from galdr.regi.guards import (
 from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
 from galdr.regi.tagstream import Piece, TagStream
 from galdr.rules.actors import hp_band
+from galdr.rules.announcer import Desk
 from galdr.rules.checks import CheckResult, Roller, resolve_check
 from galdr.rules.context import TurnOutput
 from galdr.rules.play import PackageRules
@@ -269,6 +270,17 @@ class Telling:
     remember: bool = True
 
 
+def _last_said(beats: list[_Beat]) -> list[_Beat]:
+    """The beats with the lines that wait for the turn to be told said after them all."""
+    last = [line for beat in beats for line in beat.lines if line.last]
+    if not last:
+        return beats
+    told = [beat.model_copy(update={"lines": [line for line in beat.lines if not line.last]})
+            for beat in beats]
+    return [*(beat for beat in told if beat.kind != "lines" or beat.lines),
+            _Beat(node=beats[-1].node, kind="lines", lines=last)]
+
+
 def _as_data(text: str) -> str:
     """A line as a JSON string, for a prompt that marks it as data.
 
@@ -402,8 +414,10 @@ class GaldrEngine:
         )
         self.sessions: dict[str, GameState] = {}
         # Per session, in memory only: the last turn's spoken segments, for
-        # meta.repeat, and how far meta.menu has named the actions of which node.
+        # meta.repeat, the last roll somebody at the table made, for meta.numbers,
+        # and how far meta.menu has named the actions of which node.
         self._last_spoken: dict[str, list[Segment]] = {}
+        self._shown: dict[str, CheckResult] = {}
         self._menu_shown: dict[str, tuple[str, int]] = {}
         # The action each session waits for an answer about.
         self._pending: dict[str, _Pending] = {}
@@ -501,7 +515,8 @@ class GaldrEngine:
             state.party = {actor: pc for actor, pc in state.party.items() if actor in actors}
         if self.rules is not None and (reason := lost(self.rules.book, state)):
             raise CheckpointError(f"the save stands in {reason}")
-        for memory in (self._pending, self._seats, self._last_spoken, self._menu_shown):
+        for memory in (self._pending, self._seats, self._last_spoken, self._shown,
+                       self._menu_shown):
             memory.pop(state.session_id, None)
         self.sessions[state.session_id] = state
         return state
@@ -703,9 +718,14 @@ class GaldrEngine:
                          for roll in output.rolls]
         if output.left is not None:
             result.left.append(output.left)
+        if output.shown is not None:
+            self._shown[result.session_id] = output.shown
+        name = self.lang.text("announcer.name")
         lines, closing = ([
-            WrittenLine(node_id=node_id, voice=voice(node_id, line.cast),
-                        text=line.text, history=line.history, player_text=line.player_text)
+            WrittenLine(node_id=node_id, voice=self.package.announcer(node_id, name)
+                        if line.announced else voice(node_id, line.cast),
+                        text=line.text, history=line.history, player_text=line.player_text,
+                        announced=line.announced, last=line.last)
             for line in said
         ] for said in (output.lines, output.closing))
         return [self._describe(event) for event in output.events], lines, closing
@@ -926,7 +946,7 @@ class GaldrEngine:
             t0 = time.perf_counter()
             legs = [_Leg(node, _LegCause.START, self._apply_entry(state, node, result))]
             legs += self._follow_auto(state, node, result)
-            beats = [self._leg_beat(state, leg) for leg in legs]
+            beats = _last_said([self._leg_beat(state, leg) for leg in legs])
             self._hear_openings(state, beats)
             step_times["mechanics"] = (time.perf_counter() - t0) * 1000
             mark("steps")
@@ -944,9 +964,11 @@ class GaldrEngine:
                     method="no", from_node=node.id, node_id=node.id, stopped=pending.action_id)
                 return Telling(said=[
                     self._engine_segment(node, self.lang.text("engine_lines.confirm_no"))])
-            elif self._meta_command(event) not in ANSWERED_META:
+            elif self._meta_command(event) not in (*ANSWERED_META, "meta.numbers"):
                 del self._pending[state.session_id]
         meta = self._meta_command(event)
+        if meta == "meta.numbers":
+            return Telling(said=[self._numbers(state, node)], remember=False)
         if meta in ANSWERED_META:
             return Telling(said=self._meta_answer(state, node, meta, event.seat), remember=False)
         if meta in UNMATCHED_META:
@@ -960,7 +982,7 @@ class GaldrEngine:
         result.resolution = resolution
         if resolution.asked:
             return Telling(said=[self._engine_segment(node, resolution.asked)])
-        beats = self._turn_beats(state, legs, resolution)
+        beats = _last_said(self._turn_beats(state, legs, resolution))
         self._hear_openings(state, beats)
         return Telling(beats, player_line=player_line, player_index=player_index)
 
@@ -1047,8 +1069,27 @@ class GaldrEngine:
             return None
         if event.kind != InputKind.SAY or not event.text.strip():
             return None
-        return next((key for key in (*ANSWERED_META, *UNMATCHED_META)
+        numbers = ("meta.numbers",) if self.package.compiled.game.announcer is not None else ()
+        return next((key for key in (*ANSWERED_META, *numbers, *UNMATCHED_META)
                      if self.lang.is_phrase(event.text, key)), None)
+
+    def _numbers(self, state: GameState, node: NarrativeNode) -> Segment:
+        """What the last roll somebody at the table made showed, for a player who asks.
+
+        The number the roll had to reach is never said, and none of it enters
+        the dialog history.
+        """
+        assert self.package is not None and self.package.compiled.game.announcer is not None
+        shown = self._shown.get(state.session_id)
+        if self.package.compiled.game.announcer.numbers_aloud == "never":
+            text = self.lang.text("announcer.numbers_never")
+        elif shown is None:
+            text = self.lang.text("announcer.numbers_none")
+        else:
+            text = self.lang.text("announcer.numbers", face=shown.face, total=shown.total)
+        voice = self.package.announcer(node.id, self.lang.text("announcer.name"))
+        return Segment(source=SegmentSource.AUTHORED, kind=SegmentKind.ANNOUNCER, node_id=node.id,
+                       speaker=voice.character_name, text=text)
 
     def _meta_answer(
         self, state: GameState, node: NarrativeNode, meta: str, seat: str
@@ -1470,7 +1511,9 @@ class GaldrEngine:
 
         Each written line is an authored segment in its speaker's voice. It
         goes into the dialog history with the marker ``prompt.player_text``
-        in place of each player's words it inserts.
+        in place of each player's words it inserts. What the announcer says
+        stays out of it: the narrator has the same facts in words of its own,
+        and never a number.
 
         Args are those of ``_narrate_own``.
         """
@@ -1479,13 +1522,17 @@ class GaldrEngine:
         for line in beat.lines:
             segment = Segment(
                 source=SegmentSource.AUTHORED, node_id=line.node_id,
+                kind=SegmentKind.ANNOUNCER if line.announced else SegmentKind.NARRATION,
                 speaker=line.voice.character_name, text=line.text, player_text=line.player_text,
             )
-            # A player's words enter the history only as the marker (decision 34).
-            state.record_dialog(
-                line.voice.character_name, line.history, node_id=line.node_id,
-                emotion=line.voice.emotion,
-            )
+            if line.announced:
+                result.announced.append(line.announced)
+            else:
+                # A player's words enter the history only as the marker (decision 34).
+                state.record_dialog(
+                    line.voice.character_name, line.history, node_id=line.node_id,
+                    emotion=line.voice.emotion,
+                )
             await self._emit(segment, None, sink)
             result.segments.append(segment)
 
@@ -2234,7 +2281,7 @@ class GaldrEngine:
                 ), []
             resolved = self.rules.resolve(
                 state, node.id, matched_action.id, line=event.text, seat=event.seat,
-                addressee=addressee,
+                addressee=addressee, desk=Desk(declared=matched_action.label),
             )
             dice_result = resolved.dice
             next_node_id = resolved.node_id

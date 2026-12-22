@@ -87,7 +87,8 @@ from galdr.pkg.schemas import (
     TacticTable,
     Zone,
 )
-from galdr.rules.actors import Creatures, target_actor
+from galdr.rules import announcer
+from galdr.rules.actors import Creatures, hp_band, target_actor
 from galdr.rules.checks import CheckError, CheckResult, Roller, resolve_check
 from galdr.rules.conditions import RollSum, armour, has, roll_sum
 from galdr.rules.rng import DiceMode, Rng, session_rng
@@ -124,6 +125,9 @@ class SpokenLine:
         player_text: The words insert player text.
         template: The line as the scene writes it, before its holes are
             filled; the prover counts which lines were said.
+        announced: The key of a line the announcer says, which has no
+            ``cast``; empty for a ``line`` effect's.
+        last: Said when the turn has been told.
     """
 
     cast: str
@@ -131,6 +135,8 @@ class SpokenLine:
     history: str
     player_text: bool = False
     template: str = ""
+    announced: str = ""
+    last: bool = False
 
 
 @dataclass(frozen=True)
@@ -172,6 +178,8 @@ class TurnOutput:
         facts: What the rules decided in an encounter, in the language
             package's words and without numbers, for the narrator; in order.
         kept: The player text variables ``keep_line`` wrote, in order.
+        shown: The last roll somebody at the table made, for a player who
+            asks the announcer for its numbers.
         checks: The checks made inside the effects.
         saved: A ``save`` ran: the turn reached a checkpoint.
     """
@@ -190,8 +198,13 @@ class TurnOutput:
     directions: list[str] = field(default_factory=list)
     facts: list[str] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
+    shown: CheckResult | None = None
     checks: list[CheckResult] = field(default_factory=list)
     saved: bool = False
+
+    def announce(self, key: str, text: str, *, last: bool = False) -> None:
+        """Add a line the announcer says to the lines."""
+        self.lines.append(SpokenLine(cast="", text=text, history="", announced=key, last=last))
 
 
 @dataclass(frozen=True)
@@ -283,6 +296,7 @@ class RuleBook:
             **self.ruleset.tactics, **(compiled.tactics or {})}
         self.creatures = Creatures(compiled)
         self.words: TemplateWords = lang.words
+        self.announcer = compiled.game.announcer
         self.dice: Callable[[GameState, DiceMode], Rng] = session_rng
         self._expressions: dict[tuple[object, ...], Checked] = {}
         self._assignments: dict[tuple[object, ...], Checked] = {}
@@ -399,6 +413,8 @@ class LiveContext:
         facing: The one whose enemies ``enemies`` names while it acts by its
             tactics table; otherwise those on the side against the party.
         between: Whether an encounter's clock runs, between two turns.
+        desk: What the announcer knows of the action a player takes; None
+            for effects no player's action runs.
         run: The effect interpreter; ``galdr.rules.effects.run``.
     """
 
@@ -415,6 +431,7 @@ class LiveContext:
     current: str | None = None
     facing: str | None = None
     between: bool = False
+    desk: announcer.Desk | None = None
     named: dict[str, CheckResult] = field(default_factory=dict)
 
     @property
@@ -452,7 +469,7 @@ class LiveContext:
         if path == "mode.active":
             return self.state.mode is not None
         if self.state.mode is not None and (
-                path in ("current", "combatants", "enemies", "zones", "mode.round")
+                path in ("current", "combatants", "enemies", "order", "zones", "mode.round")
                 or namespace == "encounter"):
             return self._encounter_value(self.state.mode, path)
         if path.startswith("ruleset."):
@@ -489,6 +506,8 @@ class LiveContext:
             return fight.round
         if path == "encounter.max_rounds":
             return self.book.encounter(fight.id).max_rounds
+        if path == "order":  # from the one whose turn it is
+            return (*fight.order[fight.turn:], *fight.order[:fight.turn])
         if path == "zones":
             return tuple(self.book.zones(fight.id))
         if path.startswith(SURPRISED):
@@ -517,6 +536,10 @@ class LiveContext:
             return {number: self.number(ident, number) for number in self.book.ruleset.numbers}
         if name == "ac":
             return self._armour_class(ident)
+        if name == "hp_band":
+            hp, most = self._actor_field(ident, "hp"), self._actor_field(ident, "hp_max")
+            assert isinstance(hp, int) and isinstance(most, int)
+            return hp_band(hp, most)
         if pc is not None:
             listed = self.book.compiled.party.pcs.get(ident) if self.book.compiled.party else None
             known: dict[str, Value] = {
@@ -705,10 +728,21 @@ class LiveContext:
             return self._named_check(args, frame)
         roller, terms = self.terms(args, frame)
         assert args.ability is not None
+        self.read_back(args, roller, terms)
         result = resolve_check(self.book.ruleset, args.use, args.ability, [roller],
                                self.book.dice(self.state, self.book.compiled.game.dice), **terms)
         self.output.checks.append(result)
+        self.verdict(result)
         return result
+
+    def read_back(self, args: CheckArgs | Check, roller: Roller, terms: Mapping[str, Any]) -> None:
+        """Have the announcer say what a scene's check is, before its die is drawn."""
+        announcer.read_back(self, args.use, args.ability, self.acting(), roller, **terms)
+
+    def verdict(self, result: CheckResult) -> None:
+        """Have the announcer say how a scene's check went."""
+        announcer.show_dice(self, self.acting(), result)
+        announcer.say(self, "made" if result.success else "failed")
 
     def _named_check(self, args: CheckArgs, frame: Frame) -> CheckResult:
         """Resolve a check in a rule: ``by`` rolls, against a difficulty or a target's armour."""
@@ -731,14 +765,19 @@ class LiveContext:
             plus = self.evaluate(args.plus, frame, INT) if isinstance(args.plus, str) else args.plus
             assert isinstance(plus, int)
             roller = roller.model_copy(update={"plus": roller.plus + plus})
+        terms = {
+            "skill": args.skill,
+            "dc": self._armour_class(aimed) if kind.versus == "ac" and aimed else args.dc,
+            "advantage": total.advantage or self._given(args.advantage_when, frame),
+            "disadvantage": total.disadvantage or self._given(args.disadvantage_when, frame),
+            "options": book.options,
+        }
+        announcer.read_back(self, args.use, ability, by, roller, target=aimed,
+                            weapon=str(held) if held is not None else None, **terms)
         result = resolve_check(
             book.ruleset, args.use, ability, [roller],
-            self.book.dice(self.state, book.compiled.game.dice), skill=args.skill,
-            dc=self._armour_class(aimed) if kind.versus == "ac" and aimed else args.dc,
-            advantage=total.advantage or self._given(args.advantage_when, frame),
-            disadvantage=total.disadvantage or self._given(args.disadvantage_when, frame),
-            crits=total.crits, options=book.options,
-        )
+            self.book.dice(self.state, book.compiled.game.dice), crits=total.crits, **terms)
+        announcer.show_dice(self, by, result)
         self.output.checks.append(result)
         self.output.rolls.append(Rolled(args.name, book.ruleset.checks.die, tuple(result.faces)))
         self.named[args.name] = result

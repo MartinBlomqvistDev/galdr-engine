@@ -525,6 +525,8 @@ class _Walker:
                                   rolled.advantage, rolled.disadvantage), {}).update(made.odds)
         for ctx in turn.contexts:
             for line in (*ctx.output.lines, *ctx.output.closing):
+                if line.announced:
+                    continue
                 walk.lines.setdefault((ctx.scene_ref, line.template), {}).setdefault(
                     "words" if line.player_text else "said", met)
         for event in turn.result.guard_events:

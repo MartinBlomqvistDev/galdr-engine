@@ -82,6 +82,7 @@ from galdr.pkg.expressions import (
 )
 from galdr.pkg.schemas import CheckArgs, Effect, RestoreArgs, SpendArgs, effect_name, nested
 from galdr.rules.actors import SPEAKER, hp_band
+from galdr.rules.announcer import announce, say, say_so
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import effective, give, take
 from galdr.rules.context import Frame, LiveContext, SpokenLine
@@ -147,14 +148,25 @@ def report(ctx: LiveContext, kind: str, **slots: Any) -> None:
 def tell(ctx: LiveContext, key: str, **slots: Any) -> None:
     """Give the narrator a fact from an encounter, in the words of ``prompt.encounter.<key>``.
 
-    A name may be written as it stands inside a sentence, such as "the guard", so the
-    fact's first letter is made a capital here.
+    In a game with an announcer, the announcer says it first, in the words of
+    ``announcer.<key>``.
     """
-    tell_so(ctx, ctx.book.lang.text(f"prompt.encounter.{key}", **slots))
+    _fact(ctx, ctx.book.lang.text(f"prompt.encounter.{key}", **slots))
+    say(ctx, key, **slots)
 
 
 def tell_so(ctx: LiveContext, fact: str) -> None:
-    """Give the narrator a fact from an encounter, as it is worded."""
+    """Give the narrator a fact from an encounter as a game words it, which the announcer says."""
+    _fact(ctx, fact)
+    say_so(ctx, "told", fact)
+
+
+def _fact(ctx: LiveContext, fact: str) -> None:
+    """Keep a fact for the narrator.
+
+    A name may be written as it stands inside a sentence, such as "the guard", so the
+    fact's first letter is made a capital here.
+    """
     ctx.output.facts.append(fact[:1].upper() + fact[1:])
 
 
@@ -510,6 +522,12 @@ def _engage(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     return frame
 
 
+def _announce(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    assert effect.announce is not None
+    announce(ctx, effect.announce, frame)
+    return frame
+
+
 def _save(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     ctx.output.saved = True
     return frame
@@ -684,6 +702,7 @@ REGISTRY: dict[str, Handler] = {
     "roll": _roll,
     "check": _check,
     "keep_line": _keep_line,
+    "announce": _announce,
     "exit": _exit,
 }
 

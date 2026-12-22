@@ -25,11 +25,21 @@ Generated from the schemas in `app/galdr/pkg/schemas.py` by `galdr schema --refe
 | `direction` | [Direction] | required | The narrator's identity and rules. |
 | `narrator_input` | `outcome` or `legacy` | `outcome` | The composer of the narrator's prompt. `outcome` composes it from the game's data and language package and tells the narrator the decided outcome in words. `legacy` is the engine's original prompt, frozen for the one migrated game that still uses it until it moves to the composer; a new game never sets it. |
 | `turn_policy` | [TurnPolicy] | see the model | Turn rules. |
+| `announcer` | [Announcer] | none | A voice of the game's own that says what the rules decide; without it the narrator alone tells how things went. |
 | `sources` | [Sources] | see the model | Outside sources. |
 | `limits` | [Limits] | see the model | Caps per turn. |
 | `budget` | [Budget] | none | The cost ceiling per evening. |
 | `rooms` | map from id to [Room] | empty | The rooms scenes are in, by id; a scene's `location` names one. |
 | `reads` | list of id | empty | Ids of earlier packages whose exported flags and counters this one reads, as `memory.<package>.<name>`; each lies in a folder next to this one (decision 39). |
+
+### Announcer
+
+The voice that says what the rules decide, before the narrator tells it (decision 13).
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `numbers_aloud` | `never` or `on_request` or `always` | `on_request` | When a player's roll is said in numbers: never, when a player asks for it, or with every roll. The narrator never has them. |
+| `odds` | `before_roll` or `never` | `before_roll` | Whether a player hears how good the odds are before the die is rolled, in the ruleset's bands and never in numbers. |
 
 ### Budget
 
@@ -174,6 +184,16 @@ The engine's turn rules for this game (decision 17).
 | `flag_start` | `default` or `legacy_unset` | `default` | `default`: each true-or-false and enum flag starts at its `default`. `legacy_unset`: they start unset, as format 1's flags did, so `flag.x` and `not flag.x` both fail until the flag is set; a migrated game keeps this until its dramatist approves the start values (decision 18). |
 | `hooks` | [Hooks] | see the model | Effects at fixed moments. |
 
+### AnnounceArgs
+
+A line the announcer says, in the words of `announcer.<key>` in the language package. Nothing is said in a game without an `announcer`, nor when a slot has nobody to name.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `key` | id | required | The line: `announcer.<key>`. A game gives its own lines their words in its `lang/<locale>.yaml`. |
+| `slots` | map from id to text or [FirstOf] | empty | What the line's holes say, by name: an actor, an item or a zone, which is said by its name, a list of them, a text or a value with words of its own. Never a number. |
+| `last` | true or false | false | Said when the turn has been told, such as whose turn it is; otherwise before the narrator tells it. |
+
 ### ApplyArgs
 
 Give an actor a condition, in a ruleset's rule or an item's action.
@@ -284,7 +304,7 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 | `schedule` | map from key to any value | none | Schedule effects for later. |
 | `line` | [LineArgs] | none | Written words for a cast member. |
 | `direct` | [DirectArgs] | none | Extra direction for the narrator. |
-| `announce` | map from key to any value | none | An announcer line. |
+| `announce` | [AnnounceArgs] | none | An announcer line. |
 | `cue` | map from key to any value | none | A sound cue. |
 | `place` | [PlaceArgs] | none | Put an actor in a zone of the encounter; in a rule or an item's action. |
 | `engage` | [EngageArgs] | none | Put two actors in melee with each other; in a rule or an item's action. |
@@ -301,6 +321,15 @@ Put two actors in the same zone in melee with each other, until one of them move
 | --- | --- | --- | --- |
 | `a` | text | required | The one, an actor. |
 | `b` | text | required | The other, an actor. |
+
+### FirstOf
+
+The first of a list that fits, for a slot of an `announce`.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `from` | text | required | A list of actors, items or zones, as `order`. |
+| `where` | text | none | Which of them fit; it reads the one looked at by the slot's name. |
 
 ### Flag
 
@@ -508,6 +537,7 @@ A voice the game has: the narrator or a character the model may play.
 | --- | --- | --- | --- |
 | `schema` | `galdr/voices@2` | required | Always `galdr/voices@2`. |
 | `voices` | map from id to [Voice] | empty | Voices by id. |
+| `system` | [SystemVoices] | none | The voices that belong to nobody in the cast. |
 
 ### Binding
 
@@ -516,6 +546,14 @@ A voice at one speech provider.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `voice` | text | required | The provider's voice name, such as `sv-SE-SofieNeural`. |
+
+### SystemVoices
+
+The voices that belong to nobody in the cast.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `announcer` | [Voice] | none | The announcer's voice. |
 
 ### Voice
 
@@ -1022,6 +1060,7 @@ One way on from a state: `{when, goto}`, `{when, exit}` or, last, `{else: state}
 | `goto` | id | none | The next state. |
 | `exit` | id | none | The exit the encounter leaves by. |
 | `else` | id | none | The next state when no way before it was taken. |
+| `announce` | [AnnounceArgs] | none | What the announcer says as the encounter leaves by `exit`. |
 
 ### ModeSpec
 
@@ -1218,7 +1257,8 @@ What a step gives. A field left out is not checked.
 | `set` | map from key to true or false or whole number or text | empty | Values of flags and counters after the step. |
 | `numbers` | map from id to map from id to whole number | empty | What someone has of the game's own `numbers` after the step, by who it is: `{hanna: {mana: 4}}`. |
 | `guard_events` | list of id | none | The guards that stopped a sentence, in order. |
-| `spoken` | list of text | none | Everything said in the step, in order, each as `[cast] words`. |
+| `announce` | list of id | none | The announcer's lines in the step, in order, each by its key. |
+| `spoken` | list of text | none | Everything said in the step, in order, each as `[cast] words`; the announcer's lines as `[announcer] words`. |
 | `spoken_voice` | id | none | The cast member who says all of it. |
 | `lines` | list of [ExpectedLine] | empty | Written lines said in the step, in this order. |
 | `ended` | true or false | none | The step ends the evening. No step may follow it. |
@@ -1262,6 +1302,7 @@ What a step gives. A field left out is not checked.
 | `matcher` | [Matcher] | required | The matcher's words. |
 | `sentence_split` | [SentenceSplit] | required | The sentence splitter's abbreviations. |
 | `prompt` | [PromptText] | required | The narrator prompt's fixed text. |
+| `announcer` | map from id to text | empty | What the announcer says, by key: the engine's own lines, and those a ruleset announces. |
 | `odds_bands` | map from id to text | required | The word for each odds band, by the band's id; the ruleset sets the bands' limits. |
 | `actions` | map from id to [RuleActionWords] | empty | The words for each action of a ruleset's modes, by the action's id. They may name the action's slots, as in `{{ slot.target }}`. |
 | `conditions` | map from id to text | empty | The word for each of a ruleset's conditions, by its id, as said of someone who has it. |

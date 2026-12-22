@@ -206,6 +206,7 @@ class _Player:
         self.cast: dict[str, str] = {}
         for member, sheet in self.package.cast.members.items():
             self.cast.setdefault(sheet.name, member)
+        self.cast.setdefault(engine.lang.text("announcer.name"), "announcer")
 
     async def run(self) -> list[str]:
         """Play every step and give what was not as expected."""
@@ -313,6 +314,9 @@ class _Player:
                 yield (f"{line.cast} does not say {_said(line.text) if line.text else 'anything'} "
                        f"there; said was {_said(spoken)}")
                 break
+        if expect.announce is not None and result.announced != expect.announce:
+            yield (f"the announcer said {_said(result.announced)}, "
+                   f"not {_said(expect.announce)}")
         digits = any(char.isdigit() for _, text, source in said
                      if source == SegmentSource.GENERATED for char in text)
         clean = expect.generated_segments_contain_no_digits

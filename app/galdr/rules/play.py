@@ -41,6 +41,7 @@ from galdr.pkg.expressions import ACTION, OUTCOME, STATE
 from galdr.pkg.lang import normalize_phrase
 from galdr.pkg.schemas import Action, Effect, SceneFile, effect_name, nested
 from galdr.rules.actors import party_actors
+from galdr.rules.announcer import Desk
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import held_by
 from galdr.rules.context import Frame, LiveContext, RuleBook, TurnOutput
@@ -451,7 +452,7 @@ class PackageRules:
         return ctx.output
 
     def resolve(self, state: GameState, node_id: str, action_id: str, *, line: str,
-                seat: str, addressee: str | None = None) -> Resolution:
+                seat: str, addressee: str | None = None, desk: Desk | None = None) -> Resolution:
         """Resolve an action the player took.
 
         Args:
@@ -462,12 +463,14 @@ class PackageRules:
                 without words.
             seat: Who spoke.
             addressee: The cast member the line talks to, if any (decision 32).
+            desk: What the announcer knows of the action, for its read-back.
 
         Returns:
             The check, what the effects left and where the turn goes.
         """
         ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line,
                            addressee=addressee)
+        ctx.desk = desk
         if state.mode is not None:
             with _whole(state):
                 dice = runner.act(ctx, action_id)

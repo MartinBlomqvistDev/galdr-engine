@@ -106,6 +106,7 @@ class SegmentKind(str, Enum):
     NARRATION = "narration"  # an opening, a generated reply, a fallback line
     LISTEN = "listen"        # the scenario's line that asks for the next input
     WAIT = "wait"            # the scenario's line while the narrator is slow to start
+    ANNOUNCER = "announcer"  # what the rules decided, in the announcer's words
 
 
 class Segment(BaseModel):
@@ -113,7 +114,7 @@ class Segment(BaseModel):
 
     Attributes:
         source: Authored or generated.
-        kind: Narration or the listen line.
+        kind: Narration, the listen line, the wait line or the announcer's.
         node_id: The node the segment is spoken in.
         speaker: Who speaks it: the node voice's character name, or for a
             segment of a package's written opening the cast member who
@@ -224,21 +225,27 @@ class GuardEvent(BaseModel):
 
 
 class WrittenLine(BaseModel):
-    """A written line a game package's ``line`` effect says, verbatim.
+    """A written line of a game package, said verbatim: a ``line`` effect's or the announcer's.
 
     Attributes:
         node_id: The node it is said in.
-        voice: The cast member's voice in that node, in the member's name.
+        voice: The cast member's voice in that node, in the member's name,
+            or the announcer's.
         text: The words.
         history: The words as the dialog history holds them, with the marker
-            ``prompt.player_text`` in place of a player's words.
+            ``prompt.player_text`` in place of a player's words. The history
+            holds none of the announcer's.
         player_text: The line inserts a player's words.
+        announced: The key of a line the announcer says; empty for others.
+        last: Said when the turn has been told.
     """
     node_id: str
     voice: VoiceParams
     text: str
     history: str
     player_text: bool = False
+    announced: str = ""
+    last: bool = False
 
 
 class TurnResolution(BaseModel):
@@ -268,7 +275,8 @@ class TurnResolution(BaseModel):
         effects: Descriptions of the state changes, in the order applied.
         blocked: The node the action would have led to when its entry
             conditions refused the player; empty otherwise.
-        lines: The written lines the action's effects said, in order.
+        lines: The written lines the action's effects said and what the
+            announcer said of it, in order.
         closing: The written lines of the exit an encounter ended by.
         kept: The flags a game package's ``keep_line`` wrote the player's
             line into.
@@ -340,6 +348,7 @@ class TurnResult(BaseModel):
             as an encounter's turn order and its attack rolls.
         left: The encounters that ended in the turn, in order, each with the
             exit it left by.
+        announced: The announcer's lines the turn said, in order, each by its key.
         ended: True when the session stands on an end node.
         error: The code of why the turn could not run, such as
             ``session_not_found``; empty when it ran. Never spoken.
@@ -361,6 +370,7 @@ class TurnResult(BaseModel):
     available_actions: list[dict[str, str]] = Field(default_factory=list)
     rolls: list[NamedRoll] = Field(default_factory=list)
     left: list[tuple[str, str]] = Field(default_factory=list)
+    announced: list[str] = Field(default_factory=list)
     checkpoint: bool = False
     ended: bool = False
     error: str = ""

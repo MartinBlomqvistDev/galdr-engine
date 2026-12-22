@@ -126,10 +126,12 @@ from galdr.expr.typecheck import (
     nodes_of,
     record_of,
 )
+from galdr.pkg.lang import announcer_issues
 from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc, suggest
 from galdr.pkg.schemas import (
     ID_PATTERN,
     Action,
+    AnnounceArgs,
     ApplyArgs,
     CallArgs,
     CastFile,
@@ -139,6 +141,7 @@ from galdr.pkg.schemas import (
     Effect,
     EncounterAction,
     EncounterFile,
+    FirstOf,
     Flag,
     ForEachArgs,
     GameFile,
@@ -238,7 +241,7 @@ CHARGES = "charges"
 NUMBERS = "numbers."
 # The effects a ruleset's rules, actions and modes can use, and an item's actions.
 RULE_EFFECTS = frozenset({"set", "if", "for_each", "roll", "call", "check", "apply", "remove",
-                          "spend", "restore", "place", "engage"})
+                          "spend", "restore", "place", "engage", "announce"})
 # The effects of an encounter's clock and of its own actions.
 ENCOUNTER_EFFECTS = (RULE_EFFECTS - {"check"}) | {"add", "line", "exit"}
 # Those among them that reach out of the fight, into the game.
@@ -250,6 +253,12 @@ PARAM_TYPES: dict[str, GelType] = {
 }
 # What the slots of an action choose between.
 CHOICE = (id_of("actor"), id_of("item"), id_of("zone"))
+
+# How hurt someone is; ``galdr.rules.actors.hp_band`` gives one of them.
+HP_BANDS = ("unhurt", "hurt", "badly_hurt", "down")
+
+# What the announcer says by its name.
+NAMED = frozenset({"actor", "cast", "item", "zone"})
 
 # What a row of a tactics table calls the one it is aimed at.
 TARGET = "target"
@@ -392,6 +401,7 @@ def actor_fields(ruleset: Ruleset) -> dict[str, Decl]:
         "side": Decl(type=enum_of(SIDES, "actor.side")),
         "hp": Decl(type=INT, low=0),
         "hp_max": Decl(type=INT, low=1),
+        "hp_band": Decl(type=enum_of(HP_BANDS, "actor.hp_band")),
         "ac": Decl(type=INT, low=0),
         "initiative": Decl(type=INT),
         "init_fixed": Decl(type=INT),
@@ -500,6 +510,7 @@ def mode_declarations(decls: Declarations, ruleset: Ruleset,
             **{f"{SURPRISED}{side}": Decl(type=BOOL) for side in SIDES},
             "enemies": actors,
             "combatants": actors,
+            "order": actors,
             "zones": Decl(type=list_of(id_of("zone"))),
         },
         "ids": {
@@ -823,6 +834,58 @@ class _Walker:
                 rolls = self.check(doc, (*here, "check"), effect.check, place, rolls)
             if effect.keep_line is not None:
                 self.keep_line(doc, (*here, "keep_line"), effect.keep_line, place)
+            if effect.announce is not None:
+                self.announce(doc, (*here, "announce", "slots"), effect.announce, place, rolls)
+
+    def announce(self, doc: SourceDoc, path: DataPath, args: AnnounceArgs, place: str,
+                 rolls: tuple[Local, ...]) -> None:
+        """An ``announce``: each slot is something that has a name or words of its own."""
+        if self.words is not None:
+            for message in announcer_issues(self.words.announcer, args.key, args.slots):
+                self.issue(doc, path[:-1], "err.missing_lang_key", f"{message}.")
+        for name, source in args.slots.items():
+            first = isinstance(source, FirstOf)
+            here = (*path, name, "from") if first else (*path, name)
+            text = source.from_ if isinstance(source, FirstOf) else source
+            try:
+                checked = check_expression(text, self.scope(place, rolls), None, Sink.SPOKEN)
+            except ExprError as exc:
+                self.report(doc, here, text, exc, name)
+                continue
+            one = checked.type.of if checked.type.kind == "list" else checked.type
+            assert one is not None
+            if first and (checked.type.kind != "list" or one not in CHOICE):
+                self.issue(doc, here, "err.type_mismatch", (
+                    f"{name} takes the first of a list of actors, items or zones, not "
+                    f"{checked.type.describe()}."))
+                continue
+            if wrong := self.unsaid(one, checked):
+                self.issue(doc, here, "err.type_mismatch", f"{name}: {wrong}.")
+                continue
+            self.sites.append(Site(doc.file, here, doc.line_of(here), text, checked))
+            if isinstance(source, FirstOf) and source.where is not None:
+                local = Param(name, Decl(type=one))
+                try:
+                    self.scope(place, (*rolls, local))
+                except ExprError as exc:
+                    self.report(doc, here, name, exc, "the slot")
+                    continue
+                self.condition(doc, (*path, name, "where"), source.where, place,
+                               rolls=(*rolls, local))
+
+    def unsaid(self, one: GelType, checked: Checked) -> str:
+        """Why the announcer cannot say a value; empty for one it can."""
+        if checked.player_text:
+            return "the announcer says nothing in a player's own words"
+        if one in (INT, BOOL) or one.kind not in ("id", "enum", "text"):
+            return ("the announcer says names and words, not "
+                    f"{one.describe()}; the dice are said in numbers by announcer.numbers_aloud")
+        if one.kind == "id" and one.name not in NAMED:
+            return f"{one.describe()} has no name to say"
+        if one.kind == "enum" and self.words is not None \
+                and any(self.words.enum_word(one, value) is None for value in one.values):
+            return f"{one.describe()} has no words under enum_words in the language package"
+        return ""
 
     def named(self, doc: SourceDoc, path: DataPath, name: str, place: str,
               rolls: tuple[Local, ...], decl: Decl = ROLL) -> tuple[Local, ...]:
