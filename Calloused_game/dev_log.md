@@ -1486,6 +1486,35 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** CALLOUSED has no `proofs.yaml`, so its pressure rules are still tested by `test_pressure_budget.py` and `test_scenario_graph.py`. The walk plays no line that nobody is named for and no evening for fewer players than the party holds, and the report says so. After `crystallize` it takes a character to have any score of the creation array. Encounters, combat personas and Heroic Inspiration come in step 9.
 
+## 2026-12-22: Encounters: the mode runner
+
+**Why:** the engine could play scenes and single checks and had no turn order, no rounds and no opponents, so a fight had to be written as a chain of scenes. Step 9 of the plan builds combat in parts, and this first part is what the others stand on: an encounter where the combatants can only pass goes from its start to its last round and back into the scenes (plan 9.1, decisions 40 and 41).
+
+**Change, encounters:**
+
+- `srd521` has three new kinds of files: a mode (`modes/combat.yaml`), named rules (`rules/turns.yaml`) and the actions of the modes (`actions.yaml`). They are data that the ruleset's loader checks: names, types, and that no loop of states can run on without an `await` or an `advance`.
+- A game package has `encounters/<id>.yaml` and `content/statblocks.yaml`, and `statblock` on a cast member. The effect `start` begins an encounter.
+- `galdr/story/runner.py` plays it. Player characters roll initiative and others have a fixed one. Ties go to the higher Dexterity and then to a journalled draw. An exit's effects run before its `goto`.
+- While an encounter is played, the scene's actions, triggers, walks and `after_turn` rest, and only the player whose turn it is has a menu.
+- A cast member with a stat block keeps its hit points between encounters and in the save. It stands on the party's side without being in `party`, so what heals the group does not heal it.
+- The journal holds the dice an encounter rolls, where it stands and how it ended, and a replay compares them. A save in the middle of an encounter resumes there, and one that no longer fits the package says why.
+- `galdr prove` takes an encounter to end by each of its exits and plays it on real dice in its random evenings. What the walk meets only beyond an encounter leaves a proof open until a random run has met it too.
+- An encounter is one turn with the turn that began it, so a trigger that begins one does not fire again when it ends.
+- `galdr validate` also stops what this engine version cannot play. It said OK before, and the game stopped when it was loaded.
+- A save with a player character the game no longer has goes on without that character.
+- `fixture_ship` plays under `srd521` and has an encounter with two customs men. CALLOUSED stays on `galdr-classic`.
+
+**Change, four faults found in step 8:**
+
+- A menu condition that reads `speaker.name` does not hold until somebody has spoken. It stopped a game with several player characters at its start.
+- `galdr play` asks who says a line when a group of several leaves out the name, and no turn is played.
+- The table hears the fallback line when the narrator's request cannot be composed. It heard nothing.
+- `galdr validate` stops a function the engine cannot play yet, wherever it stands.
+
+**Checks:** 1,531 tests in 71 modules; 1,524 pass and 7 are skipped without the game files kept outside the repository, and all pass with them. 320 seeded evenings of CALLOUSED, half from the scenario file and half from the package, give the same words, rolls and states as before the step, apart from two new empty fields in the state. `galdr prove` on `fixture_ship`: 468 states, 9 of 9 proofs proven, and the encounter begun 148 times in random play and always ended by its last round. CALLOUSED still gives 28 states, 0 errors and 17 warnings.
+
+**Not yet:** nobody can attack, move or end an encounter early, so in play `fixture_ship`'s victory and defeat are never reached, and the report of `galdr prove` says so. The table is not told whose turn it is (9.5), and a player who speaks out of turn gets the scene's ordinary answer to unmatched input (9.6). A game cannot change the words of a mode's actions. The engine has no rest yet, so that a rest does not heal a cast member is tested as healing every player character. `surprised` stands in no step of the plan, and Fyrstationen needs it (9.7).
+
 ---
 
 ## Pending / Next
