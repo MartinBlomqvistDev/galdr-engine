@@ -58,8 +58,9 @@ def _proof(found: Report, kind: str) -> tuple[str, str]:
 def test_the_walk_goes_on_from_every_exit_and_says_which_it_assumed(tmp_path):
     seen, found, played = _proved(_game(tmp_path, start=START, efter=EFTER, state=STATE), runs=5)
     assert played is not None and played.exits == {("strid", "timeout")}
-    assert {step.move.to for step in (edge.step for edge in seen.edges)
-            if step.move.kind == "leave"} == {"victory", "defeat", "timeout"}
+    # A defeat leads to the same state as a victory here, and of such turns the first is kept.
+    assert {edge.step.move.to for edge in seen.edges if edge.step.move.kind == "leave"} == {
+        "victory", "timeout"}
     assert [(one.begun, one.possible, one.assumed) for one in found.encounters] == [
         (["kvall1/start"], ["timeout"], ["victory", "defeat"])]
     hits = played.encounters[0]
