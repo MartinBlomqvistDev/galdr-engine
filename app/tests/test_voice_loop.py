@@ -200,7 +200,7 @@ def test_lines_from_a_journal_reach_the_run_with_its_seed(tmp_path, monkeypatch,
     started: list[Any] = []
 
     async def fake_run(path: Path, journal_path: Path | None, profile: Any, name: str,
-                       heard: Any = None, group: str = "") -> None:
+                       heard: Any = None, group: str = "", buttons: bool = False) -> None:
         started.append(heard)
 
     monkeypatch.setattr(voice_play, "_run", fake_run)
@@ -352,7 +352,7 @@ def test_scenario_argument_resolves_against_the_working_directory(tmp_path, monk
     started: list[Path] = []
 
     async def fake_run(path: Path, journal_path: Path | None, profile: Any, name: str,
-                       heard: Any = None, group: str = "") -> None:
+                       heard: Any = None, group: str = "", buttons: bool = False) -> None:
         started.append(path)
 
     monkeypatch.setattr(voice_play, "_run", fake_run)
@@ -364,7 +364,7 @@ def test_the_voice_loop_takes_the_claude_profile_and_its_fallback(tmp_path, monk
     started: list[str] = []
 
     async def fake_run(path: Path, journal_path: Path | None, profile: Any, name: str,
-                       heard: Any = None, group: str = "") -> None:
+                       heard: Any = None, group: str = "", buttons: bool = False) -> None:
         started.append(name)
 
     monkeypatch.setattr(voice_play, "_run", fake_run)
@@ -418,7 +418,7 @@ def test_the_voice_loop_builds_its_services_from_the_profile(tmp_path, monkeypat
 
     async def fake_loop(path, llm, stt, tts, intent_llm=None, journal_path=None,
                         engine_options=None, chunk_min_chars=None, metering=None,
-                        rng_seed=None, saves=True, group=None):
+                        rng_seed=None, saves=True, group=None, buttons=None):
         played.update(llm=llm, stt=stt, tts=tts, intent=intent_llm, options=engine_options,
                       chunk=chunk_min_chars, metering=metering)
 

@@ -215,8 +215,9 @@ def test_a_streaming_synthesis_starts_playing_before_it_is_done(scripted):
     assert events.index("play starts") < events.index("synth done")
     assert tts.playback_before_done == [True]
     assert b"".join(played) == b"".join(bytes([i]) * 2000 for i in range(5))
-    # Playback waits for PREBUFFER_MS of audio: 3200 bytes at 16 kHz, so two pieces.
-    assert len(played[0]) == 4000
+    # Playback waits for PREBUFFER_MS of audio: 3200 bytes at 16 kHz, so two pieces. They are
+    # handed over in blocks of BLOCK_MS, which a press on a button can stop between.
+    assert [len(block) for block in played[:3]] == [1600, 1600, 800]
     timing = clock.timing()
     assert timing.first_chunk_ms <= timing.first_synthesis_ms <= timing.playback_ms
 

@@ -49,6 +49,11 @@ engine_lines:
   which_addressee: "Till vem, {{ slot.names }}?"
   # Röstloopens fråga när den inte vet vem av spelarna som talade.
   which_speaker: "Vem var det som sa det, {{ slot.names }}?"
+  # Uppropet när var och en har en knapp: till dem som inte har någon än, till den sista
+  # och till den som just har fått sin.
+  roll_call_button: "Tryck på din knapp och säg vem du spelar, {{ slot.names }}."
+  roll_call_last: "{{ slot.name }}, tryck på din knapp."
+  roll_call_bound: "Det är din knapp, {{ slot.name }}."
   # Svaret när det en spelare vill göra i en strid inte går just nu; skälet står under reason_words.
   illegal: "Det går inte just nu: {{ slot.reason }}."
   # Svar i en strid när raden nämner något som inte går att välja, och när flera saker passar.

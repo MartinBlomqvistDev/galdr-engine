@@ -34,6 +34,11 @@ engine_lines:
   which_addressee: "To whom, {{ slot.names }}?"
   # The voice loop's question when it cannot tell which player spoke.
   which_speaker: "Who said that, {{ slot.names }}?"
+  # The roll call when each player has a button: to those who have none yet, to the last of them,
+  # and to a player who has just got theirs.
+  roll_call_button: "Press your button and say who you are playing, {{ slot.names }}."
+  roll_call_last: "{{ slot.name }}, press your button."
+  roll_call_bound: "That button is yours, {{ slot.name }}."
   # The answer when what a player asks for in a fight is not possible now; reason_words has the reason.
   illegal: "That can't be done right now: {{ slot.reason }}."
   # Answers in a fight when a line names something that cannot be chosen, and when several fit.

@@ -72,6 +72,8 @@ class ConsoleSTT:
             out: The stream the prompt is printed to; None is standard output.
         """
         self._read = read or _read_line
+        # The player types on the keyboard, where the buttons may be too.
+        self.reads_keyboard = read is None
         self._out = out
 
     async def listen_from_mic(self, within_ms: int = 0) -> str:

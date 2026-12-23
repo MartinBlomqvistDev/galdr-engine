@@ -1907,6 +1907,26 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: A button for each player
+
+**Why:** with one microphone and several players the loop had to ask who spoke, and nobody could say anything until the narrator was done.
+
+**Change:** `python app/voice_play.py --game <package> --buttons` gives each player a button: a key, a pedal or a USB button that sends one.
+
+- The evening begins with a roll call. Each player presses and says whom they play, and the last one only presses. The buttons are given out again every evening and are not saved.
+- A press opens the microphone for that player, and silence closes it. The loop no longer asks who spoke.
+- A press while the narrator speaks stops the speech within about 50 ms of audio, stops the synthesis and opens the microphone. What the announcer says is always said in full. What the narrator would have said after it is dropped, and the model is not asked for it.
+- A press while a roll waits holds the roll until the player's line is read. A press without a word lets the roll go.
+- An opening that was cut short still counts as read. "Repetera" says all of it.
+- With one player every key works, also in a scenario file.
+- The new lines are `engine_lines.roll_call_button`, `roll_call_last` and `roll_call_bound`. The engine hears of a cut through the exception `Interrupted`, which a client's sink raises.
+
+**Checks:** 15 new tests with scripted players. The ship is played to its end with three and with four of them. One test cuts ten seconds of audio and sees the speaker go quiet before the microphone opens. No real button, microphone or speech service has been used.
+
+**Not yet:** the keyboard says when a key goes down and not when it is let go, so silence closes the microphone in every case. Whether 1.2 seconds is long enough to decide and press has to be tried at a table. No sound tells the players that the microphone is open.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

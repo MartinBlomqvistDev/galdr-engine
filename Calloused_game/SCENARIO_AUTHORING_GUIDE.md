@@ -134,6 +134,12 @@ voices:
 
 `python app/voice_play.py --game <package> --profile eu` plays the game by voice. While a roll waits, the loop listens for the game's `window_ms`, and silence lets the roll go. With one microphone and several player characters it cannot hear who is speaking, so it asks when the line needs a player: "Vem var det som sa det, Hanna eller Bo?".
 
+#### A button for each player
+
+`--buttons` gives each player a button: a key, a pedal or a USB button that sends one. The evening begins with a roll call, in which each player presses and says whom they play. After that a press opens the microphone for that player and silence closes it, and nobody is asked who spoke. A press while a roll waits holds the roll until the player's line has been read; a press without a word lets it go.
+
+A press while the narrator speaks cuts the narrator short. The announcer is never cut short, so what the rules decided is always heard. An opening that was cut short still counts as read, and "repetera" says all of it. A written line in the narrator's or a character's voice can be cut short too, so let the announcer say what the players must hear (`announce`), or put it early in the opening. With one player every key opens the microphone.
+
 #### Saving an evening
 
 The voice loop saves a package after every turn, in `app/saves/groups/<group>.json`. `--group` names the group and is `table` when it is left out. `galdr play --group <name>` uses the same file, so an evening begun by voice can go on at the keyboard. The next time, the loop asks whether to go on. On a yes it says the scene's opening again, as the session makes it now, and in an encounter also how the player characters are and whose turn it is. Silence or an unclear answer gets the question once more and then counts as a yes. The dice go on from where they were.

@@ -516,6 +516,7 @@ class TurnResult(BaseModel):
     next: list[InputEvent] = Field(default_factory=list)
     checkpoint: bool = False
     ended: bool = False
+    interrupted: bool = Field(default=False, exclude=True)
     error: str = ""
     usage: TurnUsage = Field(default_factory=TurnUsage)
     timing: TurnTiming | None = None
@@ -536,4 +537,13 @@ class TurnResult(BaseModel):
 # A consumer of speech while the turn runs. It gets each segment in order: an
 # authored segment with None and its full text, a generated segment with an
 # async iterator of sentences that drives the narrator model as it is read.
+class Interrupted(Exception):
+    """Raised by a sink when the players have cut the telling short.
+
+    The turn is already decided and stands. The narrator is asked for
+    nothing more in it, and the sink still gets what is written, so that it
+    can say what the rules decided.
+    """
+
+
 SegmentSink = Callable[[Segment, AsyncIterator[str] | None], Awaitable[None]]

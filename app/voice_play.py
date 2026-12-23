@@ -17,7 +17,7 @@ spoken in the voice of whoever says it, and the game's language package says
 which language is spoken and listened for. While a roll waits for its player
 the loop listens for as long as the game sets, and silence then lets the
 roll go. In a game with several player characters the loop asks who spoke
-when it needs to know.
+when it needs to know, unless ``--buttons`` gives each player a button.
 
 A package is saved after every turn, under the name ``--group`` gives. The
 next evening the loop asks whether to go on, and says again where the group is.
@@ -60,8 +60,10 @@ import logging
 import queue
 import re
 import sys
+import threading
 import time
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -79,9 +81,10 @@ if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
 from galdr.config import SettingsError
 from galdr.core.engine import GaldrEngine
 from galdr.core.saves import names_a_group
-from galdr.core.turn import InputEvent, Segment, SegmentKind
+from galdr.core.turn import InputEvent, Interrupted, Segment, SegmentKind
 from galdr.pkg.game import Game, load_game
 from galdr.pkg.loader import PackageError
+from galdr.runtime.buttons import Buttons, keyboard
 from galdr.runtime.evening import Evening, GroupSave, Save, ScenarioSave, take_up
 from galdr.runtime.journal import TurnJournal, read_journal
 from galdr.runtime.metering import Metering, TurnClock, mark
@@ -138,6 +141,19 @@ Player = Callable[[Iterable[bytes]], None]
 # pieces about 4.5 times faster than they play, and a 32-second opening never
 # needed more than 27 ms in hand to play without a gap (measured 2026-12-18).
 PREBUFFER_MS = 100
+
+
+# How much of the speech is handed to the speaker at a time: a press stops it within this.
+BLOCK_MS = 50
+
+
+def _blocks(pieces: Iterable[bytes], stop: threading.Event, size: int) -> Iterator[bytes]:
+    """The audio in blocks of at most ``size`` bytes, until ``stop`` is set."""
+    for piece in pieces:
+        for start in range(0, len(piece), size):
+            if stop.is_set():
+                return
+            yield piece[start:start + size]
 
 
 def _player(tts: object, voice: VoiceParams) -> Player:
@@ -216,6 +232,7 @@ async def narrate_stream(
 
     play = play or _player(tts, voice)
     prebuffer = _sample_rate(tts) * 2 * PREBUFFER_MS // 1000
+    block = _sample_rate(tts) * BLOCK_MS // 1000 * 2
     loop = asyncio.get_running_loop()
     Audio = asyncio.Queue[bytes | None]
     chunks: asyncio.Queue[tuple[asyncio.Task[None], Audio] | None] = asyncio.Queue()
@@ -248,14 +265,20 @@ async def narrate_stream(
         mark("playback")
         feed: queue.SimpleQueue[bytes | None] = queue.SimpleQueue()
         feed.put(b"".join(held))
-        playing = loop.run_in_executor(None, play, iter(feed.get, None))
+        stop = threading.Event()
+        playing = loop.run_in_executor(None, play, _blocks(iter(feed.get, None), stop, block))
         try:
             if piece is not None:
                 while (piece := await audio.get()) is not None:
                     feed.put(piece)
-        finally:
             feed.put(None)
-        await playing
+            await asyncio.shield(playing)
+        except BaseException:
+            # Cut short: the speaker is quiet before anybody is listened to.
+            stop.set()
+            feed.put(None)
+            await asyncio.wait({playing})
+            raise
 
     async def player() -> None:
         while (item := await chunks.get()) is not None:
@@ -277,9 +300,11 @@ async def narrate_stream(
         chunks.put_nowait(None)
         await player_task
     finally:
-        for task in [player_task, *pending]:
-            if not task.done():
-                task.cancel()
+        unfinished = [task for task in (player_task, *pending) if not task.done()]
+        for task in unfinished:
+            task.cancel()
+        if unfinished:
+            await asyncio.wait(unfinished)
 
     if spoken:
         logger.info("[NARRATOR] %s", " ".join(spoken))
@@ -456,6 +481,7 @@ async def voice_loop(
     rng_seed: int | None = None,
     saves: bool = True,
     group: str | None = None,
+    buttons: Buttons | None = None,
 ) -> None:
     """Play a game by voice until its end, a quit word or Ctrl+C.
 
@@ -486,6 +512,9 @@ async def voice_loop(
         group: Whose evening it is in a package, which names the save its
             characters are kept in; None saves nothing. A scenario file has
             one save of its own.
+        buttons: A button for each player: a press opens the microphone and
+            cuts the narrator short. With one player every key is theirs.
+            None listens all the time between the turns.
     """
     game = source if isinstance(source, Game) else load_game(source)
     scenario = game.scenario
@@ -523,17 +552,71 @@ async def voice_loop(
     if metering is not None:
         metering.on_switch = switch
 
-    async def sink(segment: Segment, stream: AsyncIterator[str] | None) -> None:
+    async def say(segment: Segment, stream: AsyncIterator[str] | None) -> None:
         """Speak one segment: a scripted block at once, generated text as it streams."""
         voice = segment.voice or _NARRATOR_VOICE
         if segment.delay_seconds:
             await asyncio.sleep(segment.delay_seconds)
         if stream is not None:
             await narrate_stream(live.tts, stream, voice, min_chars=live.chunk_min_chars)
-        elif segment.kind == SegmentKind.LISTEN:
+        elif segment.kind == SegmentKind.LISTEN and buttons is None:
             await speak(live.tts, segment.text, voice)
         else:
             await narrate_sentences(live.tts, segment.text, voice)
+
+    async def tell(segment: Segment, stream: AsyncIterator[str] | None = None) -> bool:
+        """Speak one segment; False when a press on a button cut it short.
+
+        What the rules decided is always said in full, and a press meanwhile
+        cuts what the narrator would have said after it (decision 30).
+        """
+        if buttons is None or segment.kind == SegmentKind.ANNOUNCER:
+            await say(segment, stream)
+            return True
+        if buttons.waiting:
+            return False
+        speech = asyncio.ensure_future(say(segment, stream))
+        press = asyncio.ensure_future(buttons.pressed())
+        try:
+            await asyncio.wait({speech, press}, return_when=asyncio.FIRST_COMPLETED)
+            if speech.done():
+                await speech
+                return True
+        finally:
+            press.cancel()
+            if not speech.done():
+                speech.cancel()
+                await asyncio.wait({speech})
+        logger.info("[CUT] A press stopped %s in %s", segment.speaker, segment.node_id)
+        return False
+
+    async def sink(segment: Segment, stream: AsyncIterator[str] | None) -> None:
+        """Speak a segment of a turn, and let the engine know when nobody waits for more."""
+        await tell(segment, stream)
+        if buttons is not None and buttons.waiting:
+            raise Interrupted
+
+    async def answer_press(buttons: Buttons, key: str) -> tuple[str, float]:
+        """Open the microphone for whoever pressed: their line and the seconds listened."""
+        typed = getattr(live.stt, "reads_keyboard", False)
+        with buttons.looking_away() if typed else nullcontext():
+            heard = await _listen(live)
+        buttons.forget(key)  # it was held down
+        return heard
+
+    async def hear(within_ms: int = 0) -> tuple[str, float, str]:
+        """One line, the seconds the recognizer listened, and whose button opened the microphone.
+
+        With buttons, ``within_ms`` is how long somebody has to press one.
+        The microphone then listens until the player has said something, or
+        until the recognizer has waited for that long enough.
+        """
+        if buttons is None:
+            return *await _listen(live, within_ms), ""
+        key = await buttons.next(within_ms)
+        if key is None:
+            return "", 0.0, ""
+        return *await answer_press(buttons, key), buttons.seat(key)
 
     lang = engine.lang
     print("\n" + "=" * 50)
@@ -549,7 +632,7 @@ async def voice_loop(
         nonlocal carried
         await speak(live.tts, lang.text(f"engine_lines.{key}"), narrator)
         print("\n[Listening for an answer...]")
-        answer, seconds = await _listen(live)
+        answer, seconds, _ = await hear()
         carried += seconds
         return answer
 
@@ -573,7 +656,8 @@ async def voice_loop(
                     names, state.current_node_id, state.rng_seed)
         await speak(live.tts, lang.text("engine_lines.resume", name=names), narrator)
         for segment in engine.where(state):
-            await sink(segment, None)
+            if not await tell(segment):
+                break
 
     evening = Evening(engine, state, sink, save)
 
@@ -590,8 +674,8 @@ async def voice_loop(
         nonlocal carried
         asked = engine.line(state, "which_speaker", names=lang.words.join(names, lang.words.or_))
         for _ in range(2):
-            await sink(asked, None)
-            answer, seconds = await _listen(live)
+            await tell(asked)
+            answer, seconds, _ = await hear()
             carried += seconds
             if lang.is_phrase(answer, "meta.quit"):
                 return None
@@ -602,12 +686,40 @@ async def voice_loop(
     async def leave() -> None:
         """Stop for the night, and say so where the evening was saved."""
         if (goodbye := evening.leave()) is not None:
-            await sink(goodbye, None)
+            await tell(goodbye)
 
-    # 4. Opening: the start signal enters the first node
+    async def call_roll(buttons: Buttons) -> bool:
+        """Let each player press a button and say who they play; False when they quit instead."""
+        nonlocal carried
+        left = {actor: pc.name for actor, pc in state.party.items()}
+        while len(left) > 1:
+            names = lang.words.join(list(left.values()), lang.words.or_)
+            await tell(engine.line(state, "roll_call_button", names=names))
+            key = await buttons.next()
+            if buttons.seat(key):
+                continue  # one who has a button already
+            answer, seconds = await answer_press(buttons, key)
+            carried += seconds
+            if lang.is_phrase(answer, "meta.quit"):
+                return False
+            if (seat := engine.speaker_in(answer)) in left:
+                buttons.bind(key, seat)
+                await tell(engine.line(state, "roll_call_bound", name=left.pop(seat)))
+        for seat, name in left.items():
+            await tell(engine.line(state, "roll_call_last", name=name))
+            while buttons.seat(key := await buttons.next()):
+                pass
+            buttons.bind(key, seat)
+        buttons.settled = True
+        return True
+
+    # 4. The roll call, and the opening: the start signal enters the first node
+    if buttons is not None and len(state.party) > 1 and not await call_roll(buttons):
+        await leave()
+        return
     if not resumed:
         if (told := engine.roll_call(state)) is not None:
-            await sink(told, None)
+            await tell(told)
         await take(InputEvent.start())
 
     # 5. Main Loop
@@ -622,17 +734,18 @@ async def voice_loop(
             # The scenario's listen line already asked; do not ask twice in a row.
             asked = bool(result.segments) and result.segments[-1].kind == SegmentKind.LISTEN
             print(f"\n[Listening, node: {result.node_id}]")
-            if asks and not asked and result.available_actions and engine.listen_line:
+            cut = buttons is not None and buttons.waiting  # somebody has something to say
+            if asks and not asked and not cut and result.available_actions and engine.listen_line:
                 await speak(live.tts, engine.listen_line, listen_voice)
             # Only a roll that silence lets go is waited for a set time.
             closes = window is not None and window.phase == "confirm" and window.mode == "implicit"
-            user_input, heard_seconds = await _listen(live, window.window_ms if closes else 0)
+            user_input, heard_seconds, seat = await hear(window.window_ms if closes else 0)
 
             if not user_input and asks:
                 logger.info("[LISTEN] no input detected; re-prompting")
                 if engine.listen_line:
                     await speak(live.tts, engine.listen_line, listen_voice)
-                user_input, again = await _listen(live)
+                user_input, again, seat = await hear()
                 heard_seconds += again
             if not user_input:
                 carried += heard_seconds
@@ -646,7 +759,9 @@ async def voice_loop(
                 await leave()
                 break
             logger.info("[USER INPUT]: %s", user_input)
-            event = InputEvent.say(user_input)
+            event = InputEvent.say(user_input).model_copy(update={"seat": seat})
+            if buttons is not None and window is None:
+                buttons.forget()  # one line, one turn; in a window each press gets its line
 
         if names := engine.who_speaks(state, event):
             carried += heard_seconds
@@ -675,6 +790,7 @@ async def _run(
     profile_name: str = "azure",
     heard: tuple[int, list[str]] | None = None,
     group: str | None = None,
+    with_buttons: bool = False,
 ) -> None:
     """Build the services a runtime profile names and play the game.
 
@@ -687,6 +803,7 @@ async def _run(
         heard: A journal's dice seed and player lines to hear instead of the
             microphone (``journal_lines``), or None to listen.
         group: Whose evening it is in a package; None saves nothing.
+        with_buttons: The keys of the keyboard are the players' buttons.
     """
     game = load_game(game_path)
     if game.package is not None and (unbound := unbound_voices(
@@ -702,17 +819,28 @@ async def _run(
     if hasattr(services.tts, "warmup"):
         logger.info("[TTS] Pre-warming synthesizer connections...")
         await asyncio.get_event_loop().run_in_executor(None, services.tts.warmup)
-    await voice_loop(
-        game, services.narrate, stt, services.tts,
-        intent_llm=services.intent,
-        journal_path=journal_path,
-        engine_options=services.engine_options(),
-        chunk_min_chars=profile.audio.chunk_min_chars,
-        metering=metering,
-        rng_seed=None if heard is None else heard[0],
-        saves=heard is None,
-        group=group,
-    )
+    buttons, give_back = None, None
+    if with_buttons:
+        read_key, give_back = keyboard()
+        buttons = Buttons()
+        buttons.watch(read_key)
+    try:
+        await voice_loop(
+            game, services.narrate, stt, services.tts,
+            intent_llm=services.intent,
+            journal_path=journal_path,
+            engine_options=services.engine_options(),
+            chunk_min_chars=profile.audio.chunk_min_chars,
+            metering=metering,
+            rng_seed=heard[0] if heard is not None else None,
+            saves=heard is None,
+            group=group,
+            buttons=buttons,
+        )
+    finally:
+        if buttons is not None and give_back is not None:
+            buttons.close()
+            give_back()
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -754,7 +882,17 @@ def main(argv: list[str] | None = None) -> None:
         help="whose evening it is: a package is saved under this name, and the group's "
         "characters go with it from game to game (default: table)",
     )
+    parser.add_argument(
+        "--buttons",
+        action="store_true",
+        help="give each player a button: a key, a pedal or a USB button that sends one. A press "
+        "opens the microphone and cuts the narrator short",
+    )
     args = parser.parse_args(argv)
+    if args.buttons and args.lines_from:
+        parser.error("--buttons and --lines-from do not go together")
+    if args.buttons and not sys.stdin.isatty():
+        parser.error("--buttons needs a terminal with a keyboard")
     if not names_a_group(args.group):
         parser.error("--group takes letters, digits, - and _ only")
     game_path = args.game.expanduser().resolve()
@@ -793,7 +931,8 @@ def main(argv: list[str] | None = None) -> None:
             parser.error(f"cannot read the lines from {lines_path}: {exc}")
 
     try:
-        asyncio.run(_run(game_path, journal_path, profile, args.profile, heard, args.group))
+        asyncio.run(_run(game_path, journal_path, profile, args.profile, heard, args.group,
+                         args.buttons))
     except (MissingKeyError, SettingsError, PackageError) as exc:
         parser.exit(2, f"{parser.prog}: error: {exc}\n")
     except KeyboardInterrupt:

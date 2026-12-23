@@ -50,6 +50,7 @@ from galdr.core.turn import (
     GuardEvent,
     InputEvent,
     InputKind,
+    Interrupted,
     Meant,
     NamedRoll,
     Segment,
@@ -1386,7 +1387,7 @@ class GaldrEngine:
                     sink: SegmentSink | None) -> None:
         """Say what a resolved turn has left to say: the engine's own lines, or its beats."""
         for segment in telling.said:
-            await self._emit(segment, None, sink)
+            await self._emit(segment, None, sink, result)
             result.segments.append(segment)
         if telling.beats is None:
             return
@@ -2113,7 +2114,7 @@ class GaldrEngine:
                     line.voice.character_name, line.history, node_id=line.node_id,
                     emotion=line.voice.emotion,
                 )
-            await self._emit(segment, None, sink)
+            await self._emit(segment, None, sink, result)
             result.segments.append(segment)
 
     async def _narrate_own(
@@ -2156,16 +2157,18 @@ class GaldrEngine:
                 state.record_dialog(
                     line_voice.character_name, text, node_id=node.id, emotion=line_voice.emotion
                 )
-                await self._emit(segment, None, sink)
+                await self._emit(segment, None, sink, result)
                 result.segments.append(segment)
             return
+        if result.interrupted:
+            return  # nobody is listening, so the narrator is asked for nothing
         if beat.kind == "listen":
             segment = Segment(
                 source=SegmentSource.AUTHORED, kind=SegmentKind.LISTEN, node_id=node.id,
                 speaker=voice.character_name, voice=voice, text=self.listen_line,
             )
             if segment.text:
-                await self._emit(segment, None, sink)
+                await self._emit(segment, None, sink, result)
         else:
             try:
                 messages = self._compose(state, beat, player_line,
@@ -2180,7 +2183,7 @@ class GaldrEngine:
                 if segment.text:
                     state.record_dialog(voice.character_name, segment.text, node_id=node.id,
                                         emotion=voice.emotion)
-                    await self._emit(segment, None, sink)
+                    await self._emit(segment, None, sink, result)
                     result.segments.append(segment)
                 return
             segment = Segment(
@@ -2205,7 +2208,7 @@ class GaldrEngine:
             stream = self._sentences(node, messages, spoken, result, unresolved)
             if sink is not None and self._wait_line_due(result):
                 stream = self._wait_line_first(stream, node, result, str)
-            await self._emit(segment, stream, sink)
+            await self._emit(segment, stream, sink, result)
             segment.text = " ".join(spoken)
             if segment.text:
                 state.record_dialog(voice.character_name, segment.text, node_id=node.id, emotion=voice.emotion)
@@ -2274,7 +2277,7 @@ class GaldrEngine:
                 segment = Segment(source=SegmentSource.GENERATED, node_id=node.id,
                                   speaker=voice.character_name, voice=voice, delay_seconds=delay)
                 delay = 0.0
-                await self._emit(segment, run(), sink)
+                await self._emit(segment, run(), sink, result)
                 segment.text = " ".join(words)
                 if segment.text:
                     state.record_dialog(voice.character_name, segment.text, node_id=node.id,
@@ -2305,9 +2308,8 @@ class GaldrEngine:
         return [(node.voice, node.opening_text)]
 
     @staticmethod
-    async def _emit(
-        segment: Segment, stream: AsyncIterator[str] | None, sink: SegmentSink | None
-    ) -> None:
+    async def _emit(segment: Segment, stream: AsyncIterator[str] | None,
+                    sink: SegmentSink | None, result: TurnResult) -> None:
         """Hand a segment to the sink, or read its stream when there is none.
 
         An exception in the sink is logged and swallowed: the turn is already
@@ -2317,6 +2319,7 @@ class GaldrEngine:
             segment: The segment.
             stream: The guarded sentences of a generated segment, else None.
             sink: The consumer of speech, or None.
+            result: The turn's result, which keeps that the players cut it short.
         """
         try:
             if sink is not None:
@@ -2324,6 +2327,8 @@ class GaldrEngine:
             elif stream is not None:
                 async for _ in stream:
                     pass
+        except Interrupted:
+            result.interrupted = True
         except Exception as exc:
             logger.error("Speech failed in %s: %s", segment.node_id, exc)
         finally:

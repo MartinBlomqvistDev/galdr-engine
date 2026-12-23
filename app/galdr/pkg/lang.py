@@ -118,6 +118,11 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.which_addressee": _slots("names"),
     # The voice loop's question when it cannot tell which player spoke.
     "engine_lines.which_speaker": _slots("names"),
+    # The roll call at a table with a button for each player: to those who have no
+    # button yet, to the last of them, and to a player whose button is now theirs.
+    "engine_lines.roll_call_button": _slots("names"),
+    "engine_lines.roll_call_last": _slots("name"),
+    "engine_lines.roll_call_bound": _slots("name"),
     # Said when what a player asks for in an encounter is not possible now; the
     # reason is the ``reason_words`` a ruleset's or a device's action names.
     "engine_lines.illegal": _slots("reason"),
