@@ -309,7 +309,7 @@ class _Player:
                 queue.insert(0, window.pop(0) if window else InputEvent.let_go())
                 continue
             turn = turn or result
-            queue += result.next
+            queue[:0] = result.next
         assert turn is not None
         return turn.model_copy(update={
             "segments": spoken, "announced": announced, "cues": cues, "guard_events": guards})

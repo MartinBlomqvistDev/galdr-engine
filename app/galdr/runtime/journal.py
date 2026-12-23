@@ -379,7 +379,7 @@ def replay_event(record: TurnRecord) -> InputEvent:
     return InputEvent(
         kind=InputKind.SAY, text=record.text, seat=record.seat, match_input=False,
         addressee=record.addressee, walk_to=record.walk_to, refused=record.method == "no",
-        asked=record.asked,
+        asked=record.asked, answer=record.answer,
     )
 
 

@@ -230,7 +230,7 @@ async def play(
     queue: list[InputEvent] = []  # said while a roll waited, and played after it
     result = await engine.process_turn(state.session_id, InputEvent.start(), sink=sink)
     while not result.ended and not result.error:
-        queue += result.next
+        queue[:0] = result.next
         result.next = []
         if queue and result.window is None:
             event = queue.pop(0)

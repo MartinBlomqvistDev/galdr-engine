@@ -456,8 +456,10 @@ class TurnResult(BaseModel):
         heard: What was said while a roll waited, when this input was. When
             it let the roll go or stopped it, ``event`` is the input that
             asked for the action.
-        next: What was said while a roll waited and is still to be played,
-            in order, by the client that sent it.
+        next: What was said and is still to be played, in order, by the
+            client that sent it and before anything else it has waiting: the
+            rest of a line that said two things, and what was said while a
+            roll waited.
         ended: True when the session stands on an end node.
         error: The code of why the turn could not run, such as
             ``session_not_found``; empty when it ran. Never spoken.

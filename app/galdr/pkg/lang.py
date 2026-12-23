@@ -310,7 +310,7 @@ PHRASE_KEYS: frozenset[str] = frozenset({
     "meta.back", "meta.go", "meta.numbers", "meta.spend_inspiration", "meta.inspiration_words",
     "meta.status_self", "meta.status_all", "meta.whose_turn",
     "matcher.descriptors.hurt", "matcher.descriptors.unhurt", "matcher.descriptors.worst_hurt",
-    "matcher.descriptors.nearest", "matcher.descriptors.ranged",
+    "matcher.descriptors.nearest", "matcher.descriptors.other", "matcher.descriptors.ranged",
 })
 
 # Those of them that are whole lines, which decide how a turn runs and tell nothing of who

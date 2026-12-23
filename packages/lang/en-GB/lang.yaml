@@ -109,13 +109,25 @@ matcher:
   joiners: [and, then, but]
   # A line that begins like this asks or supposes something, and does nothing.
   asking_words: [can, could, should, shall, may, would, do, does, did, is, are, am, "if", suppose]
-  small_words: [a, an, the, to, at, on, in, of, up, down, out, over, under, through, for, by, towards, toward, onto, beside, behind, between, near, my, his, its, is, am, are, as, so, now, m, ll, ve, d, s, t, will, would, can, going, gonna, want, try, trying, take, give, get, make, "no", all, hard, quickly, fast, right, straight, go, just, wildly, around]
+  # Before a verb these make of it something only thought of, or something somebody else does.
+  maybe_words: [can, could, should, would, may, might, had, have, was, were, been, got, hope, wish, wonder, refuse, pretend, let, being, maybe, perhaps, you that, instead of, rather than, before, while, until, without]
+  # Says that it happens on a condition, at another time or to nobody. Then nothing happens now.
+  supposing_words: [nobody, neither, "if", when, unless, otherwise, or else, as soon as, next turn, next round, next time, last turn, last round]
+  # Sounds like something done, and is not.
+  sayings: [would like to, d like to, d love to, have to, ve got to, got to, let's go, lets go, here we go, here goes, my go, your go, my move, your move, until next turn, until next round, until my next turn, good to go, off we go, way to go, go for it, heads up, m hit, am hit, m shot, am shot, as fast as i can, as soon as i can, go ahead, go on, no go]
+  # Takes back what has been said so far.
+  taking_back: ["no", no wait, no actually, no hold on, or no, scratch that, never mind]
+  or_words: [or]
+  with_words: [with]
+  from_words: [from, out of, off]
+  small_words: [a, an, the, to, at, on, in, of, up, down, out, over, under, through, for, by, towards, toward, onto, beside, behind, between, near, my, his, its, is, am, are, as, so, now, m, ll, ve, d, s, t, will, would, can, going, gonna, want, try, trying, take, give, get, make, "no", all, hard, quickly, fast, right, straight, go, just, wildly, around, forward, first, okay, ok, yes, yeah, well, think, guess, carefully, slowly, quietly, actually, strength, force, might, power, hands, hand, everything, got, have, full, whole, way, turn, time, once, then, please, really, bloody, enough, keep, leave, continue, start]
   # What tells which one is meant, by what it is like.
   descriptors:
     hurt: [hurt, wounded, injured, bleeding, bloodied]
     unhurt: [unhurt, uninjured, unharmed]
     worst_hurt: [most hurt, worst hurt, most wounded, worst wounded, most injured, weakest]
     nearest: [nearest, closest]
+    other: [other, other one]
     ranged: [shoot, shooting, fire at]
   suffixes: [ing, ed, es, s]
   min_prefix: 4             # a word shorter than this never counts
@@ -270,11 +282,11 @@ actions:
     label: "Knock {{ slot.target }} out with {{ slot.weapon }} without killing"
     examples: ["I knock {{ slot.target }} out", "I hit {{ slot.target }} but not to kill"]
     narration: "The character attacks {{ slot.target }} with {{ slot.weapon }} to knock them out without killing them."
-    verbs: [knock]
+    verbs: [knock, stun, subdue, incapacitate]
     # A line about an attack that says one of these means this action. Small words may stand
     # between: "not kill" is also "not to kill" and "not trying to kill".
     instead_of: attack
-    when_said: [not kill, not killing, without killing, don't kill, him alive, her alive, it alive, them alive, him unconscious, her unconscious, it unconscious, them unconscious]
+    when_said: [not kill, not killing, without killing, don't kill, not die, doesn't die, alive, unconscious, non lethal, non lethally, nonlethal, nonlethally, not lethal, not lethally, shouldn't die, won't die, don't dead, not dead, breathing, passes out, pass out, spare]
   # Replaced in the menu by what the character's devices can be used for.
   use_item:
     label: "Use a device"
@@ -285,7 +297,7 @@ actions:
     label: "Move to {{ slot.to }}"
     examples: ["I move to {{ slot.to }}", "I go to {{ slot.to }}", "I run to {{ slot.to }}", "I head for {{ slot.to }}"]
     narration: "The character sets off for {{ slot.to }}."
-    verbs: [move, go, going into, going over, going up, going down, going back, head for, head to, head over, head into, head up, head down, head back, run, walk, sneak, step, climb, jump, crawl, rush, charge, back away, back off, withdraw, fall back, retreat]
+    verbs: [move, go, go back, run back, going into, going over, going up, going down, going back, head for, head to, head over, head into, head up, head down, head back, run, walk, sneak, step, climb, jump, crawl, rush, charge, back away, back off, withdraw, fall back, retreat]
   withdraw:
     label: "Withdraw to {{ slot.to }}"
     examples: ["I withdraw to {{ slot.to }}", "I back away to {{ slot.to }}", "I back off to {{ slot.to }}", "I fall back to {{ slot.to }}", "I retreat to {{ slot.to }}"]
@@ -305,7 +317,7 @@ actions:
     label: "Pass"
     examples: [I pass, I do nothing, I hold back]
     narration: "The character holds back and does nothing this turn."
-    verbs: [pass, do nothing, hold back, skip, i wait]
+    verbs: [do nothing, hold back, skip, i wait, i'll wait]
 # Why something in a fight cannot be done, by the reason's id, as it is said after a colon.
 reason_words:
   out_of_range: "it is out of reach from here"

@@ -6,6 +6,7 @@ How a line is read is tested in ``test_combat_grammar``.
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 from pathlib import Path
 
@@ -14,12 +15,14 @@ from galdr.core.engine import GaldrEngine
 from galdr.core.state import HeldCondition
 from galdr.core.turn import InputEvent, InputKind, TurnResult
 from galdr.pkg.game import load_game
+from galdr.runtime import text_runner
 from galdr.runtime.journal import TurnJournal, read_journal, replay_journal
 from galdr.services.mock_service import MockAIService
 
 from tests.small_game import Table, spoken
 from tests.test_combat import BLOCKS, _path
 from tests.test_encounters import _force
+from tests.test_inspiration import KEY
 from tests.test_intent_routing import ScriptedLLM
 from tests.test_zones import ALONE, TWO, YARD, ZONED, _asked, _fight, _mode
 
@@ -32,12 +35,46 @@ CLOSE = TWO.replace("id: ek, name: Ek, zone: bro", "id: ek, name: Ek, zone: kaj"
 GOES_ON = "turn_ends_with_action: false"
 # Ada with her rapier only, so that a blow is open in nothing but whom it is for.
 RAPIER = ALONE.replace("items: [varja, bage]", "items: [varja]")
+# A roll waits until its player lets it go.
+WAITS = "\nannouncer: {}\n"
+# Something to do in the fight that is no blow, and is rolled for.
+SHOUT = """\
+extra_actions:
+  - id: ropa
+    label: Ropa på hjälp
+    examples: [jag ropar på hjälp]
+    narration: Rollpersonen ropar.
+    check: {use: ability_check, ability: charisma, dc: 10}
+    outcomes: {pass: [], fail: []}
+exits:"""
 
 
-def _alone(tmp_path: Path, faces: list[int], encounter: str = CLOSE, options: str = "") -> Table:
+def _alone(tmp_path: Path, faces: list[int], encounter: str = CLOSE, options: str = "",
+           waits: bool = False) -> Table:
     """Ada by herself against two guards, on her turn."""
-    table = Table(_path(tmp_path, encounter=encounter, party=RAPIER, start=YARD, options=options))
+    path = _path(tmp_path, encounter=encounter, party=RAPIER, start=YARD, options=options)
+    if waits:
+        _wait(path)
+    table = Table(path)
     _force(table.engine, [18, *faces])
+    table.choose("anfall", seat="Ada")
+    return table
+
+
+def _wait(path: Path) -> None:
+    game = path / "game.yaml"
+    game.write_text(game.read_text(encoding="utf-8") + WAITS, encoding="utf-8")
+
+
+def _two_fights(tmp_path: Path, second: str) -> Table:
+    """Ada against one guard, and as soon as he is down against two others."""
+    path = _path(tmp_path, encounter=ZONED.replace("zone: bro}", "zone: kaj}"), party=RAPIER,
+                 start=YARD, efter="title: Efteråt\nlocation: dit\ntriggers:\n"
+                 '  - {id: fler, when: "true", do: [{start: {encounter: andra}}]}\n')
+    (path / "encounters" / "andra.yaml").write_text(
+        second.replace("id: strid", "id: andra"), encoding="utf-8")
+    table = Table(path)
+    _force(table.engine, [18, 19, 8, 18, 2, 2, 2, 2, 2, 2])  # first in both, and a hit for 10
     table.choose("anfall", seat="Ada")
     return table
 
@@ -116,6 +153,20 @@ def test_what_was_aimed_at_is_forgotten_with_the_encounter(tmp_path):
     assert table.state.mode is None and table.engine._aimed == {}
 
 
+def test_him_is_nobody_in_the_next_fight(tmp_path):
+    table = _two_fights(tmp_path, CLOSE)
+    table.say("jag slår vakten", seat="Ada")
+    assert _mode(table).id == "andra" and table.engine._aimed == {}
+    assert _asked(table.say("jag slår honom", seat="Ada")) == ASKED
+
+
+def test_whom_one_chose_in_the_menu_is_him(tmp_path):
+    table = _alone(tmp_path, [2] * 6)
+    table.say("jag slår Ek", seat="Ada")
+    table.choose("attack/varja/vakt", seat="Ada")
+    assert _done(table.say("jag slår honom igen", seat="Ada")) == "attack/varja/vakt"
+
+
 def test_a_line_that_names_what_cannot_be_chosen_does_nothing(tmp_path):
     table = _fight(tmp_path, [], CLOSE)
     before = table.state.player_turns
@@ -136,6 +187,44 @@ def test_a_line_that_fits_two_is_asked_about_and_not_guessed_at(tmp_path):
     done = table.say("Ek", seat="Ada")
     assert _done(done) == "attack/varja/ek" and table.state.player_turns == before + 1
     assert _player(table)[-2:] == ["jag anfaller", "Ek"]
+
+
+@pytest.mark.parametrize(("line", "done"), [
+    ("nej, Ek", "attack/varja/ek"),
+    ("inte vakten, Ek", "attack/varja/ek"),
+    ("nej, jag duckar", "dodge"),
+    ("jag orkar inte mer, jag går ut på landgången", "move/bro"),
+])
+def test_a_line_with_a_no_in_it_can_still_say_what_is_done(tmp_path, line, done):
+    table = _alone(tmp_path, [2, 2, 2])
+    table.say("jag anfaller", seat="Ada")
+    assert _done(table.say(line, seat="Ada")) == done
+
+
+def test_an_answer_that_spares_him_does(tmp_path):
+    table = _alone(tmp_path, [19, 8, 2, 2])
+    table.say("jag anfaller", seat="Ada")
+    assert _done(table.say("Ek, utan att döda honom", seat="Ada")) == "subdue/varja/ek"
+    assert "dead" not in {held.id for held in _mode(table).combatants["ek"].conditions}
+
+
+def test_an_answer_can_go_on_with_the_next_thing(tmp_path):
+    table = _alone(tmp_path, [2, 2, 2], options=GOES_ON)
+    table.say("jag anfaller", seat="Ada")
+    result = table.say("Ek, och sen går jag ut på landgången", seat="Ada")
+    assert _done(result) == "attack/varja/ek"
+    assert _done(table.play(result.next[0])) == "move/bro"
+
+
+def test_again_after_a_question_is_the_question(tmp_path):
+    table = _alone(tmp_path, [14, 3, 2, 2], CLOSE.replace("zone: kaj}", "zone: bro}").replace(
+        "{party: kaj}", "{party: bro}"), GOES_ON, waits=True)
+    table.state.party["ada"].marks[KEY] = True
+    table.say("jag slår vakten", seat="Ada")
+    table.play(InputEvent.let_go())
+    asked = _asked(table.say("jag går", seat="Ada"))
+    assert asked.startswith("Vilket ställe menar du")
+    assert [said for _, said in spoken(table.say("en gång till", seat="Ada"))] == [asked]
 
 
 def test_the_choice_can_still_be_made_in_the_menu(tmp_path):
@@ -210,6 +299,37 @@ def test_the_second_half_is_forgotten_when_the_encounter_is_over(tmp_path):
     assert UNDONE not in [text for _, text in spoken(result)]
 
 
+def test_the_second_half_is_not_done_in_the_next_fight(tmp_path):
+    table = _two_fights(tmp_path, CLOSE)
+    result = table.say("jag slår vakten och går ut på landgången", seat="Ada")
+    assert _mode(table).id == "andra" and result.next == []
+    assert UNDONE not in [said for _, said in spoken(result)]
+
+
+def test_a_line_whose_first_half_is_not_possible_is_answered_whole(tmp_path):
+    line = "jag slår Ek med värjan och sen duckar jag"  # he stands on the other side
+    table = _alone(tmp_path, [], TWO)
+    result = table.say(line, seat="Ada")
+    assert _asked(result).startswith("Det går inte just nu") and result.next == []
+    assert _player(table)[-1] == line
+
+
+def test_every_half_comes_before_what_was_said_while_a_roll_waited(tmp_path):
+    path = _path(tmp_path, encounter=TWO.replace("exits:", SHOUT), party=RAPIER, start=YARD)
+    _wait(path)
+    lines = iter(["1", "jag ropar på hjälp, går ut på landgången och slår Ek", "jag duckar"])
+    out = io.StringIO()
+
+    async def read_line() -> str | None:
+        return next(lines, None)
+
+    asyncio.run(text_runner.play(path, read_line, out, seed=1))
+    told = out.getvalue()
+    assert told.index("Det lyckas") < told.index("Ada går till landgången") \
+        < told.index("Slå Ek med värjan.")
+    assert "Ada är på sin vakt" not in told
+
+
 def test_the_second_half_survives_a_question_about_the_first(tmp_path):
     table = _alone(tmp_path, [2, 2, 2], options=GOES_ON)
     assert _asked(table.say("jag anfaller och går sen ut på landgången", seat="Ada")) == ASKED
@@ -263,6 +383,18 @@ def test_whoever_asks_how_they_are_says_who_they_are(tmp_path):
     asks = table.engine.who_speaks
     assert asks(table.state, InputEvent.say("hur mår jag")) == ["Ada", "Bo"]
     assert asks(table.state, InputEvent.say("vems tur är det")) == []
+
+
+def test_the_one_whose_roll_waits_asks_when_nobody_is_named(tmp_path):
+    path = _path(tmp_path, encounter=CLOSE, party=RAPIER + "  bo: {name: Bo, hp_max: 10}\n",
+                 start=YARD)
+    _wait(path)
+    table = Table(path)
+    _force(table.engine, [18, 10, 14, 3])
+    table.choose("anfall", seat="Ada")
+    table.say("jag slår vakten", seat="Ada")
+    assert [said for _, said in spoken(table.say("hur mår jag"))] == ["Du är oskadd."]
+    assert [said for _, said in spoken(table.say("vems tur är det"))] == ["Det är din tur."]
 
 
 def test_outside_a_fight_the_same_words_are_a_line_like_any_other(tmp_path):
@@ -343,8 +475,15 @@ def test_an_answer_that_says_nothing_sure_does_nothing(tmp_path, action, confide
 # -- the journal -----------------------------------------------------------------
 
 
-def test_questions_and_halves_play_the_same_from_the_journal(tmp_path):
-    path = _path(tmp_path, encounter=CLOSE, party=RAPIER + "  bo: {name: Bo, hp_max: 10}\n")
+@pytest.mark.parametrize(("party", "lines", "asked"), [
+    (RAPIER, ["jag anfaller", "nej", "jag slår vakten med bågen", "jag anfaller", "Ek",
+              "jag springer ut på landgången och slår honom igen"], {NOT_NOW, ASKED}),
+    # One question after another, about the same line.
+    (ALONE, ["jag anfaller", "nej", "jag anfaller, men inte för att döda", "vakten",
+             "jag anfaller", "Ek", "bågen"], {ASKED, "Vad tar du, värjan eller bågen?"}),
+])
+def test_questions_and_halves_play_the_same_from_the_journal(tmp_path, party, lines, asked):
+    path = _path(tmp_path, encounter=CLOSE, party=party + "  bo: {name: Bo, hp_max: 10}\n")
     journal = tmp_path / "kvall.jsonl"
 
     def engine(journal: TurnJournal | None = None) -> GaldrEngine:
@@ -357,9 +496,7 @@ def test_questions_and_halves_play_the_same_from_the_journal(tmp_path):
     async def play() -> None:
         waiting = [InputEvent.start(), InputEvent(
             kind=InputKind.CHOOSE, action_id="anfall", seat="Ada")] + [
-            InputEvent(kind=InputKind.SAY, text=text, seat="Ada") for text in (
-                "jag anfaller", "nej", "jag slår vakten med bågen", "jag anfaller", "Ek",
-                "jag springer ut på landgången och slår honom igen")] + [
+            InputEvent(kind=InputKind.SAY, text=text, seat="Ada") for text in lines] + [
             InputEvent(kind=InputKind.SAY, text="Akta dig!", seat="Bo")]
         while waiting:
             result = await first.process_turn(state.session_id, waiting.pop(0))
@@ -368,7 +505,7 @@ def test_questions_and_halves_play_the_same_from_the_journal(tmp_path):
     asyncio.run(play())
     records = read_journal(journal)
     assert {record.method for record in records} >= {"grammar", "choose", "no"}
-    assert {NOT_NOW, ASKED} <= {record.asked for record in records}
+    assert asked <= {record.asked for record in records}
     again = asyncio.run(replay_journal(engine(), records))
     assert again.mode == state.mode and [
         one.text for one in again.dialog_history] == [one.text for one in state.dialog_history]

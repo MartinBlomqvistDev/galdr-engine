@@ -1416,10 +1416,17 @@ The offline matcher's words and the intent prompt.
 | `other_words` | list of text | required | Words for someone else who may be the one who goes, such as `she`. |
 | `suffixes` | list of text | required | Endings stripped before comparing. |
 | `min_prefix` | whole number | required | Shortest prefix that counts as a match. |
-| `descriptors` | map from id to list of text | empty | What a line in an encounter says of the one it means, by what the engine knows of them: `hurt`, `unhurt`, `worst_hurt` and `nearest`, and `ranged` for a weapon. |
+| `descriptors` | map from id to list of text | empty | What a line in an encounter says of the one it means, by what the engine knows of them: `hurt`, `unhurt`, `worst_hurt` and `nearest`, `other` for another than the last one, and `ranged` for a weapon. |
 | `doer_words` | list of text | required | What a player says of the one who acts when it is their own character, such as `I`. |
 | `self_words` | list of text | required | What a player says of their own character as the one something is done to, such as `myself`. |
-| `asking_words` | list of text | required | Words a line in an encounter begins with when it asks or supposes something, such as `can`, and does nothing. |
+| `asking_words` | list of text | required | Words or phrases a line in an encounter begins with when it asks or supposes something, such as `can`, and does nothing. |
+| `maybe_words` | list of text | required | Words before a verb that make of what is done in an encounter something only thought of, or done by somebody else, such as `should` and `hope`. |
+| `supposing_words` | list of text | required | Words that say that something is done in an encounter only on a condition, at another time or to nobody, such as `if`. Such a line does nothing now. |
+| `sayings` | list of text | required | Phrases that sound like something done in an encounter and are not, such as `here we go`; the rest of the line is read without them. |
+| `taking_back` | list of text | required | Words that take back what a line in an encounter has said so far, such as `no wait`. |
+| `or_words` | list of text | required | Words between two things that a player has not chosen between. |
+| `with_words` | list of text | required | Words before what something is done with, such as `with`. |
+| `from_words` | list of text | required | Words before what somebody goes away from, such as `from`. |
 | `pronouns` | list of text | required | Words that point back to whoever a player last aimed at in an encounter, such as `him` and `again`. |
 | `joiners` | list of text | required | Words that begin the next thing a player does in an encounter, such as `then`. |
 | `small_words` | list of text | required | Words that tell nothing of what is done in an encounter, beside `stopwords`. |

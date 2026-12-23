@@ -1982,7 +1982,8 @@ class Matcher(StrictModel):
     descriptors: dict[Id, list[Text]] = Field(
         default_factory=dict, description=(
             "What a line in an encounter says of the one it means, by what the engine knows of "
-            "them: `hurt`, `unhurt`, `worst_hurt` and `nearest`, and `ranged` for a weapon."
+            "them: `hurt`, `unhurt`, `worst_hurt` and `nearest`, `other` for another than the "
+            "last one, and `ranged` for a weapon."
         ),
     )
     doer_words: list[Text] = Field(min_length=1, description=(
@@ -1993,9 +1994,33 @@ class Matcher(StrictModel):
         "`myself`."
     ))
     asking_words: list[Text] = Field(min_length=1, description=(
-        "Words a line in an encounter begins with when it asks or supposes something, such as "
-        "`can`, and does nothing."
+        "Words or phrases a line in an encounter begins with when it asks or supposes something, "
+        "such as `can`, and does nothing."
     ))
+    maybe_words: list[Text] = Field(min_length=1, description=(
+        "Words before a verb that make of what is done in an encounter something only thought "
+        "of, or done by somebody else, such as `should` and `hope`."
+    ))
+    supposing_words: list[Text] = Field(min_length=1, description=(
+        "Words that say that something is done in an encounter only on a condition, at another "
+        "time or to nobody, such as `if`. Such a line does nothing now."
+    ))
+    sayings: list[Text] = Field(min_length=1, description=(
+        "Phrases that sound like something done in an encounter and are not, such as `here we "
+        "go`; the rest of the line is read without them."
+    ))
+    taking_back: list[Text] = Field(min_length=1, description=(
+        "Words that take back what a line in an encounter has said so far, such as `no wait`."
+    ))
+    or_words: list[Text] = Field(
+        min_length=1, description="Words between two things that a player has not chosen between.",
+    )
+    with_words: list[Text] = Field(
+        min_length=1, description="Words before what something is done with, such as `with`.",
+    )
+    from_words: list[Text] = Field(
+        min_length=1, description="Words before what somebody goes away from, such as `from`.",
+    )
     pronouns: list[Text] = Field(min_length=1, description=(
         "Words that point back to whoever a player last aimed at in an encounter, such as `him` "
         "and `again`."

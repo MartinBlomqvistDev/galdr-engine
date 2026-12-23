@@ -131,6 +131,8 @@ def _read(line: str, *args, memory: Memory | None = None, **kwargs) -> str:
 
 
 ON_BLADE = Memory("blade", "hammer")
+IN_THE_PIT = {"pit": ("kestrel", "suit")}
+WITH_GEL = {"speaker": "ana", "items": ("hammer", "gel")}
 
 
 @pytest.mark.parametrize(("line", "expected", "place"), [
@@ -194,11 +196,25 @@ def test_the_same_holds_in_english(line, expected, place):
     "Jag slår dräkten med hammaren utan att döda den",
     "Jag vill inte döda dräkten, jag slår den medvetslös",
     "Jag golvar dräkten",
+    "Jag slår dräkten så den tuppar av",
+    "Jag slår dräkten. Döda den inte",
+    "Jag slår dräkten men jag vill ha den levande",
+    "Jag slår dräkten, och slår den medvetslös",
 ])
 def test_a_blow_not_meant_to_kill_never_is(line):
     assert _read(line) == "subdue/hammer/suit"
     # Where the ruleset has no such blow, or the weapon cannot give one, nobody is struck.
     assert _read(line, subdue=False) == "impossible"
+
+
+@pytest.mark.parametrize(("line", "locale"), [
+    ("Jag slår dräkten, den ska inte överleva", "sv-SE"),
+    ("Jag slår dräkten så den inte överlever", "sv-SE"),
+    ("Jag vill inte ha den levande, jag slår dräkten", "sv-SE"),
+    ("I hit the suit, don't leave it alive", "en-GB"),
+])
+def test_a_blow_that_is_to_kill_does(line, locale):
+    assert _read(line, locale) == "attack/hammer/suit"
 
 
 def test_a_bow_does_not_spare_anyone():
@@ -213,9 +229,69 @@ def test_a_bow_does_not_spare_anyone():
     "Lina slår dräkten", "Lina springer fram och slår dräkten", "Hon slår dräkten",
     "Hej på dig", "Dräkten", "Jag ropar åt dräkten att lägga av", "Jag går bärsärk",
     "Jag slår näven i bordet", "Jag sticker härifrån", "",
+    # What somebody else does, or is told to do.
+    "Jag tycker att Lina ska slå dräkten", "Jag ber Lina slå dräkten", "Du slår väl dräkten",
+    "Då springer du ner i gropen", "Dräkten slår Lina", "Slå dräkten, Lina", "Lina, slå dräkten",
+    # What is only thought of, or was done.
+    "Jag borde slå dräkten", "Jag kan slå dräkten", "Går det att slå dräkten",
+    "Jag låtsas slå dräkten", "Jag slog dräkten",
+    # What only happens if something else does, or later.
+    "Om den rör sig slår jag dräkten", "Jag slår dräkten om den rör sig",
+    "Jag slår dräkten när den kommer hit", "Jag slår dräkten nästa runda",
+    "Jag slår dräkten eller duckar",
+    # What only sounds like it.
+    "Det går bra", "Så fort jag kan", "Jag slår vad om att dräkten är trasig",
 ])
 def test_what_is_no_declaration_of_the_speakers_is_none(line):
-    assert _read(line) == "nothing"
+    assert _read(line, memory=ON_BLADE) == "nothing"
+
+
+@pytest.mark.parametrize("line", [
+    "I think Lina should hit the suit", "Lina, hit the suit", "It hits me", "I'm hit",
+    "You go down into the pit", "Can I hit the suit", "Maybe I hit the suit",
+    "If it moves I hit the suit", "I hit the suit if it moves", "I hit the suit next turn",
+    "I hit the suit or I dodge", "I pretend to hit the suit", "Here we go", "Way to go",
+])
+def test_what_is_no_declaration_in_english(line):
+    assert _read(line, "en-GB", memory=ON_BLADE) == "nothing"
+
+
+@pytest.mark.parametrize(("line", "expected", "place"), [
+    ("Honom slår jag", "attack/hammer/blade", {"memory": ON_BLADE}),
+    ("Lina, jag slår dräkten", "attack/hammer/suit", {}),
+    ("Dräkten, slå den", "attack/hammer/suit", {}),
+    ("Jag ger Lina medgel så hon kan slå dräkten", "gel/inject/lina", WITH_GEL),
+    ("Jag går ner i gropen medan Lina skjuter klingan", "move/pit", {}),
+    ("Jag går ner i gropen och nästa runda slår jag dräkten", "move/pit", {}),
+    ("Istället för att slå dräkten duckar jag", "dodge", {}),
+    ("Jag väntar tills Lina slår dräkten", "pass_turn", {}),
+    ("Jag väntar till nästa runda", "pass_turn", {}),
+    ("Jag gör ingenting", "pass_turn", {}),
+])
+def test_what_the_speaker_does_is_told_from_what_stands_beside_it(line, expected, place):
+    assert _read(line, **place) == expected
+
+
+@pytest.mark.parametrize(("line", "expected"), [
+    ("Jag slår klingan, nej, dräkten", "attack/hammer/suit"),
+    ("Jag slår klingan. Nej, jag duckar", "dodge"),
+    ("Jag slår klingan, nej, jag slår dräkten", "attack/hammer/suit"),
+    ("Jag slår klingan, inte dräkten", "attack/hammer/blade"),
+    ("Jag slår dräkten eller klingan", "which target"),
+])
+def test_a_line_that_changes_its_mind_means_the_last_it_says(line, expected):
+    assert _read(line) == expected
+
+
+def test_the_other_one_is_not_whom_one_last_aimed_at():
+    assert _read("Jag slår den andra", memory=ON_BLADE) == "attack/hammer/suit"
+    assert _read("Jag slår den andra") == "which target"
+
+
+def test_a_way_from_somebody_is_not_a_way_to_them():
+    assert _read("Jag springer ifrån dräkten", **IN_THE_PIT) == "move/gangway"
+    assert _read("Jag backar från dräkten", **IN_THE_PIT) == "withdraw/gangway"
+    assert _read("I back away from the suit", "en-GB", **IN_THE_PIT) == "withdraw/gangway"
 
 
 @pytest.mark.parametrize("line", ["Jag slår dräkten, okej?", "Jag slår dräkten. Kan jag backa sen?",
@@ -229,6 +305,8 @@ def test_a_question_beside_a_declaration_does_not_undo_it(line):
     ("Jag slår Lina", {}),  # one of their own
     ("Jag slår dräkten med armborstet", {}),  # not carried
     ("Jag skjuter dräkten", {}),  # not with a hammer
+    ("Jag slår dräkten med yxan", {}),  # there is none
+    ("Jag slår dräkten med näven", {}),
 ])
 def test_what_cannot_be_chosen_never_becomes_something_else(line, place):
     assert read(line, _fight(**place), _words(), Memory()).outcome == IMPOSSIBLE.outcome
@@ -298,6 +376,43 @@ def test_a_question_is_answered_with_what_tells_them_apart():
         assert answer(line, fight, words, memory, asked) is None
 
 
+@pytest.mark.parametrize(("line", "expected"), [
+    ("nej, klingan", "attack/hammer/blade"),
+    ("inte dräkten", "attack/hammer/blade"),
+    ("klingan, inte dräkten", "attack/hammer/blade"),
+    ("ta klingan", "attack/hammer/blade"),
+    ("klingan, men inte för att döda", "subdue/hammer/blade"),
+    ("klingan, och slå den medvetslös", "subdue/hammer/blade"),
+    # What asks something back, or tells of another, is no answer.
+    ("Vilken är mest skadad?", None),
+    ("hur mår klingan", None),
+    ("är klingan farlig", None),
+    ("Lina tar klingan", None),
+    ("den som slog Lina", None),
+    ("båda", None),
+    ("nej", None),
+])
+def test_an_answer_says_which_and_can_say_how(line, expected):
+    fight, words = _fight(), _words()
+    asked = read("Jag anfaller", fight, words, Memory())
+    found = answer(line, fight, words, Memory(), asked)
+    assert (found and found.option) == expected
+
+
+def test_an_answer_can_go_on_with_something_else():
+    fight, words = _fight(), _words()
+    asked = read("Jag anfaller", fight, words, Memory())
+    found = answer("Klingan, och sen duckar jag", fight, words, Memory(), asked)
+    assert (found.option, found.rest) == ("attack/hammer/blade", "duckar jag")
+
+
+def test_an_answer_does_not_spare_anyone_a_weapon_cannot():
+    fight, words = _fight(items=("bow",)), _words()
+    asked = read("Jag anfaller", fight, words, Memory())
+    found = answer("klingan, utan att döda den", fight, words, Memory(), asked)
+    assert found.outcome == Outcome.IMPOSSIBLE
+
+
 def test_more_than_one_thing_can_be_asked_for():
     fight, words = _fight(items=("hammer", "bow")), _words()
     asked = read("Jag anfaller", fight, words, Memory())
@@ -342,6 +457,17 @@ def test_a_long_line_is_read_in_a_few_milliseconds():
     read(line, fight, words, Memory())
     best = min(_timed(line, fight, words) for _ in range(20))
     assert best < 0.010
+
+
+def test_a_heavy_pack_does_not_slow_it_down():
+    fight = _fight(items=("hammer", "bow", "gel"), pit=("suit",))
+    more = [f"thing_{at}" for at in range(40)]
+    fight, words = replace(
+        fight, things=(*fight.things, *(Thing(one, ITEM, (f"sak nummer {one}",)) for one in more)),
+        options=(*fight.options, *(Option(f"attack/{one}/{foe}", "attack", {
+            "weapon": one, "target": foe}) for one in more for foe in FOES))), _words()
+    line = "Jag springer fram till dräkten och slår den med hammaren, men inte för att döda"
+    assert min(_timed(line, fight, words) for _ in range(20)) < 0.010
 
 
 def _timed(line: str, fight: Fight, words: Words) -> float:
