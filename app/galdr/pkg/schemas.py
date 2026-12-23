@@ -1283,10 +1283,10 @@ class StatBlock(StrictModel):
     lines: dict[str, Annotated[list[Text], Field(min_length=1)]] | None = Field(
         default=None, description=(
             "What is said of it, by what the rules decide: `attack_hit`, `attack_missed`, `hurt`, "
-            "`condition_gained` and every other key of `announcer` that has the slot `name`, with "
-            "that key's slots. `condition_gained.<condition>` goes before `condition_gained`. "
-            "Several for one key are taken in turn. Read when `narration` in `game.yaml` has what "
-            "the others do told in written lines."
+            "`condition_gained` and every other key that `announcer` and `prompt.encounter` have in "
+            "common, with that key's slots. `condition_gained.<condition>` goes before "
+            "`condition_gained`. Several for one key are taken in turn. Read when `narration` in "
+            "`game.yaml` has what the others do told in written lines."
         ))
 
 

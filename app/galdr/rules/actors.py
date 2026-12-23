@@ -93,10 +93,15 @@ class Creatures:
 
     def block(self, state: GameState, ident: str) -> StatBlock | None:
         """A creature's stat block; None for anyone who has none now."""
+        ref = self.kind(state, ident)
+        return self.blocks[ref] if ref is not None else None
+
+    def kind(self, state: GameState, ident: str) -> str | None:
+        """The id of an actor's stat block; None for a player character, or for nobody."""
         ref = self.lasting.get(ident)
         if ref is None and state.mode is not None and ident in state.mode.combatants:
             ref = state.mode.combatants[ident].block
-        return self.blocks[ref] if ref is not None else None
+        return ref
 
     def name(self, state: GameState, ident: str) -> str | None:
         """A creature's name: a cast member's own, else the encounter's for it, else its block's."""

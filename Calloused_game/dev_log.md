@@ -2030,6 +2030,24 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: A fight in written lines leaves nothing out and says nothing twice
+
+**Why:** the review also went through how fights are told. With `combat: written` an action such as putting out a lantern, or passing, was carried out without a word. The blow that ended a fight in another scene was said by the announcer and then told again by the narrator.
+
+**Change, with `combat: written`:**
+
+- The announcer names an action that no other line came of, before anybody else acts.
+- When the fight ends in another scene, the narrator is asked for the arrival there. A scene with an opening has only its opening.
+- Several lines for one outcome are counted through the encounter. Two players who hurt the same guard in one round no longer hear the same line.
+
+**Change, with `combat: hybrid`:** a check in an encounter's own action is answered before the opponents act, also when it failed and nothing came of it. The forty fights in the guide's comparison still make 204 model calls: nobody takes such an action in them.
+
+**Change in the documents:** the package reference named line keys that `galdr validate` refuses, and the guide left out two places where `listen_line` is said.
+
+**Checks:** 12 new tests, in `test_fight_narration.py`. The six that cover what was wrong fail on the code before, and the other six hold what was right.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

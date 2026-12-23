@@ -183,8 +183,8 @@ def tell(ctx: LiveContext, key: str, *, of: str, which: str = "", **slots: Any) 
 def _written_line(ctx: LiveContext, keys: Sequence[str], of: str, slots: Mapping[str, Any]) -> None:
     """Say what a creature's stat block has written for the first of some outcomes it has lines for.
 
-    Several lines for one outcome are taken in turn, from one round to the
-    next and within a turn, so no die is drawn for them.
+    Several lines for one outcome are taken in turn as long as the encounter
+    lasts, by all who share the stat block, so no die is drawn for them.
     """
     told, fight = ctx.narration, ctx.state.mode
     if told is None or fight is None or of in ctx.state.party:
@@ -197,9 +197,10 @@ def _written_line(ctx: LiveContext, keys: Sequence[str], of: str, slots: Mapping
     key = next((key for key in keys if key in lines), None)
     if key is None:
         return
-    texts = lines[key]
-    said = sum(line.outcome == key and line.template in texts for line in ctx.output.said)
-    template = texts[(fight.round - 1 + said) % len(texts)]
+    texts, counted = lines[key], f"{ctx.book.creatures.kind(ctx.state, of)}.{key}"
+    said = fight.lines_said.get(counted, 0)
+    fight.lines_said[counted] = said + 1
+    template = texts[said % len(texts)]
     text = as_sentence(ctx.book.lang.fill(template, slots))
     ctx.output.come_of(key, ctx.scene.present[0], text, template)
 
@@ -407,10 +408,20 @@ def _say_band(ctx: LiveContext, band: str) -> None:
     say(ctx, "odds", odds=word[:1].lower() + word[1:])
 
 
-def action_over(ctx: LiveContext) -> None:
-    """What the player chose to do is done: what is rolled from here on, something else forces."""
-    if ctx.desk is not None:
-        ctx.desk.read = True
+def action_over(ctx: LiveContext, *, silent: bool = False) -> None:
+    """What the player chose to do is done: what is rolled from here on, something else forces.
+
+    Args:
+        ctx: The rules context.
+        silent: No line has come of it. In an encounter told in written lines,
+            where no narrator answers, it is then said as the menu says it.
+    """
+    if ctx.desk is None:
+        return
+    ctx.desk.read = True
+    if silent and ctx.desk.declared and ctx.narration is not None \
+            and ctx.narration.combat == "written":
+        say(ctx, "readback", action=ctx.desk.declared)
 
 
 def show_dice(ctx: LiveContext, by: str, result: CheckResult) -> None:

@@ -9,6 +9,7 @@ import pytest
 from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, InputKind, TurnResult
 from galdr.pkg.game import load_game
+from galdr.pkg.lang import REGISTRY, fact_slots
 from galdr.pkg.lint import lint
 from galdr.pkg.loader import PackageError
 from galdr.prove.table import ProofEngine
@@ -28,6 +29,23 @@ from tests.test_window import FALLS, ROCK, WAITS
 HYBRID = "narration: {combat: hybrid}\n"
 OTHERS = "narration: {combat: hybrid, npc_narration: written}\n"
 WRITTEN = "narration: {combat: written}\n"
+# An action of the encounter's own that changes nobody in it, and one that is a throw of the dice.
+OWN = """\
+extra_actions:
+  - id: slack
+    label: Släck lanternan
+    examples: [jag släcker lanternan]
+    narration: Rollpersonen släcker lanternan.
+    cost: {action: 1}
+    do: [{set: {flag.slut: true}}]
+  - id: ropa
+    label: Ropa på hjälp
+    examples: [jag ropar på hjälp]
+    narration: Rollpersonen ropar på hjälp.
+    cost: {action: 1}
+    check: {use: ability_check, ability: charisma, dc: 10}
+    outcomes: {success: [], failure: []}
+"""
 TWO = STRID.replace("  - {ref: vakt}\n", "  - {ref: vakt}\n  - {ref: vakt, id: vakt_2, name: Ek}\n")
 # Ada acts at 20, the guards at 15 and Bo at 10, so both of them act after her.
 FAST = GUARD.replace("initiative: {fixed: 5}", "initiative: {fixed: 15}")
@@ -112,6 +130,18 @@ def test_a_turn_with_something_decided_in_one_part_is_told_in_one_reply(tmp_path
     table, _ = _fight(_path(tmp_path, blocks=blocks), faces, bo=bo)
     turn = table.choose(action, seat="Ada")
     assert _said(turn).count("*") == 1
+
+
+def test_a_roll_that_leaves_no_fact_is_answered_before_the_others_act(tmp_path):
+    path = _path(tmp_path, encounter=TWO + OWN)
+    table, _ = _fight(path, [2, 19, 3, 1], bo=9)
+    table.ai.requests.clear()
+    said = _said(table.choose("ropa", seat="Ada"))
+    assert said.index("Det lyckas inte.") + 1 == said.index("*")
+    assert said.index("*") < said.index("Vakten anfaller Bo med värjan.") and said.count("*") == 2
+    own, others = _asked(table)
+    assert "Misslyckande" in own and "Vakten" not in own.split("\n\n")[-1]
+    assert "Misslyckande" not in others and "Vakten träffar Bo med värjan." in others
 
 
 def test_the_guard_against_a_false_hit_reads_each_part_by_itself(tmp_path):
@@ -222,6 +252,43 @@ def test_a_fight_in_written_lines_never_asks_the_narrator(tmp_path):
     assert "Vakten tar sig åt axeln." in [entry.text for entry in table.state.dialog_history]
 
 
+@pytest.mark.parametrize(("how", "action", "named"), [
+    (WRITTEN, "slack", ["Släck lanternan."]), (WRITTEN, "pass_turn", ["Avstå."]),
+    (WRITTEN, "dodge", []), (HYBRID, "slack", []), (OTHERS, "slack", []),
+])
+def test_an_action_nothing_else_is_said_of_is_named_in_a_written_fight(tmp_path, how, action, named):
+    path = _path(tmp_path, how, _with_lines(FAST), TWO + OWN)
+    table, _ = _fight(path, [19, 3, 1, 2], bo=9)
+    table.ai.requests.clear()
+    said = _said(table.choose(action, seat="Ada"))
+    labels = {"Släck lanternan.", "Avstå.", "Undvik."}
+    assert [line for line in said if line in labels] == named
+    assert not named or said[0] == named[0], "before anybody else acts"
+    assert (said.count("*") == 0) == (how == WRITTEN)
+
+
+@pytest.mark.parametrize("opening", [False, True])
+@pytest.mark.parametrize("direct", [False, True])
+def test_how_a_written_fight_ended_is_not_told_again_in_the_next_scene(tmp_path, opening, direct):
+    encounter = STRID if not direct else STRID.replace(
+        "[{set: {flag.slut: true}}]",
+        "[{set: {flag.slut: true}}, {direct: {text: Regnet tilltar.}}]")
+    path = _path(tmp_path, WRITTEN, _with_lines(GUARD), encounter)
+    if opening:
+        scene = path / "scenes/kvall1/efter.yaml"
+        scene.write_text(scene.read_text(encoding="utf-8")
+                         + "opening:\n  - narrator: Ljuset silar in.\n", encoding="utf-8")
+    table, turn = _strikes(path, [20, 8, 8])
+    told = "\n".join(_asked(table))
+    assert table.state.current_node_id == "efter"
+    assert "Vakten faller på rygg." in _said(turn)
+    assert "träffar vakten" not in told and "vakten är död" not in told.lower()
+    assert ("Regnet tilltar." in told) == direct
+    assert ("[Ankomst]" in told) != opening
+    assert len(_asked(table)) == (1 if direct or not opening else 0)
+    assert not opening or _said(turn)[-1] == "Ljuset silar in."
+
+
 def test_the_action_that_begins_a_written_fight_is_answered_and_what_follows_is_not(tmp_path):
     blocks = _with_lines(GUARD.replace("initiative: {fixed: 5}", "initiative: {fixed: 30}"))
     # The guard is drawn to Ada and hits her before she can do anything.
@@ -252,6 +319,23 @@ def test_the_lines_of_an_outcome_are_taken_in_turn(tmp_path):
     hits = {"Bo får klingan över armen.", "Den skär genom rocken."}
     assert [line for line in _said(turn) if line in hits] == [
         "Bo får klingan över armen.", "Den skär genom rocken."]
+
+
+def test_two_players_who_hurt_the_same_creature_do_not_hear_the_same_line(tmp_path):
+    blocks = _with_lines(GUARD.replace("hp: {fixed: 7}", "hp: {fixed: 80}")).replace(
+        "[\"{{ slot.name }} tar sig åt axeln.\"]", "[Han vacklar., Han biter ihop.]")
+    table, _ = _fight(_path(tmp_path, WRITTEN, blocks, STRID), [15, 2, 15, 2, 1] * 2, bo=9)
+    said = []
+    for who in ("Ada", "Bo", "Ada"):
+        said += _said(table.choose("attack/varja/vakt", seat=who))
+    assert [line for line in said if line.startswith("Han ")] == [
+        "Han vacklar.", "Han biter ihop.", "Han vacklar."]
+
+
+def test_a_stat_block_can_have_a_line_for_what_the_reference_says_it_can():
+    said, told = ({key.split(".")[-1] for key in REGISTRY if key.startswith(f"{section}.")}
+                  for section in ("announcer", "prompt.encounter"))
+    assert said & told == set(fact_slots())
 
 
 def test_a_condition_with_a_line_of_its_own_has_that_one(tmp_path):

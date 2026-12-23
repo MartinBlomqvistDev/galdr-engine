@@ -217,6 +217,9 @@ class EncounterState(BaseModel):
     # The triggers of the turn that began it, when a trigger did; None after an
     # action. The encounter is a part of that turn, so they do not fire again.
     fired: list[str] | None = None
+    # How many times a stat block's written lines for an outcome have been
+    # used, by ``<stat block>.<outcome>``: which of several comes next.
+    lines_said: dict[str, int] = Field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------

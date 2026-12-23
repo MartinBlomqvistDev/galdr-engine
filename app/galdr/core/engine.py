@@ -1837,7 +1837,9 @@ class GaldrEngine:
           holds, a generated outcome comes before the first opening. Without
           an opening to read, the first node told gets a generated reply to
           the action, or an arrival when no action matched, and the nodes
-          after it an arrival.
+          after it an arrival. A turn that ends an encounter told in written
+          lines gets an arrival there too, since those lines have said what
+          the action did.
         - What a hook or a trigger said in the node the turn started in comes
           before the nodes it entered after that.
         - When a trigger began an encounter, what the rules decided before a
@@ -1877,18 +1879,22 @@ class GaldrEngine:
         first = next(leg for leg in entered if not leg.passed)
         opens = self._opens(state, first.node)
         if ((resolution.dice is not None or resolution.facts) and opens
-                and self._narrate_outcome_on_entry(first.node)
-                and (resolution.directions or not here.written)):
+                and self._narrate_outcome_on_entry(first.node) and not here.written):
             beats.append(_Beat(node=first.node, kind="outcome"))
+        if here.written and opens and resolution.directions:
+            beats.append(_Beat(node=first.node, kind="fight", after=True,
+                               directions=resolution.directions))
         if opens:
             beats += closing
         beats += said_here
         for leg in entered:
             beat = self._leg_beat(state, leg)
             if leg is first and resolution.action is not None and beat.kind == "arrival":
+                answer: dict[str, Any] = {
+                    "directions": [*resolution.directions, *beat.directions]} if here.written \
+                    else {"kind": "reply", "arrived": leg.cause == _LegCause.TRIGGER}
                 beat = beat.model_copy(update={
-                    "kind": "reply", "arrived": leg.cause == _LegCause.TRIGGER,
-                    "lines": [*resolution.closing, *beat.lines]})
+                    **answer, "lines": [*resolution.closing, *beat.lines]})
             beats += [beat, *self._fight_beats(leg)]
         return beats
 
@@ -3063,7 +3069,8 @@ class GaldrEngine:
             state_changes.extend(changes)
             kept, facts = resolved.output.kept, resolved.output.facts
             directions = resolved.output.directions
-            parted = self._parted(waiting.desk, output, told, action_lines, closing, in_encounter)
+            parted = self._parted(waiting.desk, output, told, action_lines, closing, in_encounter,
+                                  rolled=dice_result is not None)
             how = waiting.desk.narration
             written = how is not None and how.combat == "written" and in_encounter
             dead += [] if resolved.output.dead is None else [resolved.output.dead]
@@ -3160,7 +3167,8 @@ class GaldrEngine:
         ), legs
 
     def _parted(self, desk: Desk, output: TurnOutput, told: list[str], lines: list[WrittenLine],
-                closing: list[WrittenLine], in_encounter: bool) -> _Parted | None:
+                closing: list[WrittenLine], in_encounter: bool, *,
+                rolled: bool) -> _Parted | None:
         """Where a turn in an encounter is told in two parts; None for one that is told in one.
 
         It is told in one when nothing was decided in one of the parts, unless
@@ -3174,12 +3182,15 @@ class GaldrEngine:
             lines: The turn's written lines.
             closing: The lines that close it.
             in_encounter: Whether the encounter was played before the turn.
+            rolled: The player's action had a check of its own, which leaves no fact.
         """
         how, own, facts = desk.narration, output.own, output.facts
         if how is None or own is None or len(facts) == own.facts \
                 or any(number >= own.line for number in desk.heard):
             return None
-        if how.combat == "written" and in_encounter or how.others == "batched" and not own.facts:
+        if how.combat == "written" and in_encounter:
+            return None
+        if how.others == "batched" and not own.facts and not rolled:
             return None
         split = sum(line.number < own.line for line in output.lines)
         ordered = [fact for first, end in output.ordered if first >= own.facts

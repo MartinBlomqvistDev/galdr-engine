@@ -391,8 +391,9 @@ def act(ctx: LiveContext, action_id: str) -> CheckResult | None:
     if choice is None:
         raise EffectError(f"the action {action_id} is not on offer in this encounter")
     _, state = _standing(ctx)
+    before = len(ctx.output.said)
     dice = _take(ctx, choice)
-    action_over(ctx)
+    action_over(ctx, silent=not any(line.text for line in ctx.output.said[before:]))
     _play(ctx, None if left_by_exit(ctx) else _onward(ctx, state))
     return dice
 

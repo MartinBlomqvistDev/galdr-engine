@@ -842,7 +842,7 @@ What the rules know of a creature that no player plays.
 | `multiattack` | list of id | empty | The weapons among its `items` it strikes with, one after the other, when it attacks several times in one action. A weapon named twice strikes twice. |
 | `tactics` | id | none | The table in `content/tactics.yaml` that says what it does on its turn; the ruleset's own when left out. |
 | `numbers` | map from id to whole number | none | What it begins with of the game's own `numbers` in `rules.yaml`; the number's `start` for one left out. |
-| `lines` | map from key to list of text | none | What is said of it, by what the rules decide: `attack_hit`, `attack_missed`, `hurt`, `condition_gained` and every other key of `announcer` that has the slot `name`, with that key's slots. `condition_gained.<condition>` goes before `condition_gained`. Several for one key are taken in turn. Read when `narration` in `game.yaml` has what the others do told in written lines. |
+| `lines` | map from key to list of text | none | What is said of it, by what the rules decide: `attack_hit`, `attack_missed`, `hurt`, `condition_gained` and every other key that `announcer` and `prompt.encounter` have in common, with that key's slots. `condition_gained.<condition>` goes before `condition_gained`. Several for one key are taken in turn. Read when `narration` in `game.yaml` has what the others do told in written lines. |
 
 ### StatBlockHp
 
