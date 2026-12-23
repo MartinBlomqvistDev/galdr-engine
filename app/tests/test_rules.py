@@ -27,9 +27,10 @@ from galdr.rules.store import UNSET, StateStore, StoreError
 from galdr.runtime.journal import TurnJournal, read_journal
 from galdr.services.mock_service import MockAIService
 
+from tests.small_game import package as small_package
+
 SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
 ROOT = Path(__file__).resolve().parents[2]
-CALLOUSED = ROOT / "packages" / "games" / "calloused"
 CALLOUSED_SCENARIO = ROOT / "app" / "scenarios" / "calloused_prologue.json"
 
 PARTY = """\
@@ -482,19 +483,17 @@ def _offered(engine: GaldrEngine, node: str) -> list[str]:
     return [a.id for a in engine.available_actions(state, engine.scenario.nodes[node])]
 
 
-def test_take_fragment_is_unchanged_under_legacy_unset_and_offered_with_start_values(tmp_path):
+def test_a_flag_that_was_never_set_is_neither_true_nor_false_under_legacy_unset(tmp_path):
+    """As in format 1, where an action that asks for a false flag waits until it is set."""
     ai = MockAIService()
     v1 = GaldrEngine(Scenario.load_from_file(CALLOUSED_SCENARIO), ai, ai)
-    legacy = _engine(load_game(CALLOUSED))
     assert "take_fragment" not in _offered(v1, "terminal_resistance")
-    assert _offered(legacy, "terminal_resistance") == _offered(v1, "terminal_resistance")
-    copy = tmp_path / "calloused"
-    shutil.copytree(CALLOUSED, copy, ignore=shutil.ignore_patterns("build"))
-    state = copy / "state.yaml"
-    text = state.read_text(encoding="utf-8")
-    assert text.count("flag_start: legacy_unset\n") == 1
-    state.write_text(text.replace("flag_start: legacy_unset\n", ""), encoding="utf-8")
-    assert "take_fragment" in _offered(_engine(load_game(copy)), "terminal_resistance")
+    scenes = {"start": "title: Hallen\nactions: [{id: ta, label: Ta, narration: Tar., "
+                       "available_when: not flag.tagen, do: [{set: {flag.tagen: true}}]}]\n"}
+    flags = "flags: {tagen: {type: bool, default: false}}\n"
+    for unset, offered in (("flag_start: legacy_unset\n", []), ("", ["ta"])):
+        path = small_package(tmp_path, scenes, state=unset + flags, game_id=f"g{len(offered)}")
+        assert _offered(_engine(load_game(path)), "start") == offered
 
 
 def test_an_older_save_keeps_its_counters_in_variables():

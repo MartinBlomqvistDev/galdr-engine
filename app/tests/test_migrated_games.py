@@ -34,7 +34,7 @@ from galdr.pkg.migrate_v1 import migrate, write_package
 from galdr.rules.store import WEIGHT_PREFIX
 from galdr.services.mock_service import MockAIService
 
-from tests.golden.capture import CALLOUSED_PACKAGE, CALLOUSED_SCENARIO, KVALL1_FILE, _snapshot
+from tests.golden.capture import FORMAT1_SCENARIO, KVALL1_FILE, _snapshot
 
 SEQUENCES = 1000
 MAX_TURNS = 60
@@ -134,9 +134,11 @@ def _compare(v1: Game, package: Game, monkeypatch: pytest.MonkeyPatch) -> tuple[
     return crystallized, differs
 
 
-def test_migrated_calloused_crystallizes_like_the_format_1_code(monkeypatch):
+def test_migrated_calloused_crystallizes_like_the_format_1_code(monkeypatch, tmp_path):
+    files = migrate(FORMAT1_SCENARIO, evening="prologue", keep_hints_as_comments=True)
+    write_package(files, tmp_path / "calloused")
     crystallized, differs = _compare(
-        load_game(CALLOUSED_SCENARIO), load_game(CALLOUSED_PACKAGE), monkeypatch
+        load_game(FORMAT1_SCENARIO), load_game(tmp_path / "calloused"), monkeypatch
     )
     assert crystallized > SEQUENCES // 2
     assert differs == []

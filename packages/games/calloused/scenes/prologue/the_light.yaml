@@ -1,0 +1,21 @@
+# Scene 7, last part. The evening ends here.
+schema: galdr/scene@2
+id: the_light
+title: The light
+end: true
+present: [narrator]
+voices: {narrator: narrator_15}
+direction: |-
+  The prologue ends here.
+opening:
+  - narrator: "You wake up because it's too quiet. Nobody's snoring. There's no one by the wall any more except the goats. Everybody's out at the edge with their blankets round them, looking down. It's pitch dark in the crater, except for one spot, out where you climbed up. There's a light down there, and it's too white to be a fire."
+on_enter:
+  - {if: counter.pressure < 4, then: [{set: {counter.pressure: 4}}]}
+  - {crystallize: {}}
+  - {if: flag.last_answer == 'warned', then: [{line: {cast: narrator, text: "\"You told us it won't hold,\" says the woman with the chisel. \"So who's that down there?\""}}]}
+  - {if: flag.last_answer == 'showed', then: [{line: {cast: narrator, text: "Two of the blankets are still lying there. \"They went the way you showed them,\" your father says."}}]}
+  - {if: flag.last_answer == 'believed', then: [{line: {cast: narrator, text: "\"Well, they've got light, at least,\" your father says."}}]}
+  - {if: flag.last_answer == 'not_believed', then: [{line: {cast: narrator, text: "Somebody turns round to look for you. It's the one who filled your bowl."}}]}
+  - {if: flag.last_answer == 'hole', then: [{line: {cast: narrator, text: "\"That's not just a hole,\" says the woman with the chisel."}}]}
+  - {if: flag.last_answer == 'lo', then: [{line: {cast: narrator, text: "Nobody's looking at you. They're looking at Lo."}}]}
+  - {if: flag.last_answer == 'none_given', then: [{line: {cast: narrator, text: "\"You never did answer me,\" says the woman with the chisel. \"Did you do that?\""}}]}

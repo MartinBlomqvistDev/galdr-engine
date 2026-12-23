@@ -1,76 +1,255 @@
-# Format 1 description, not read by the engine:
-#   Phase 1 conversation. Lo checks the player's carapace for injuries — eyes linger on the
-#   bruised shin. Lo asks what happened. Three paths (lo_trust ≥ 1): tell what you found
-#   (+1), say nothing (−1). One path (lo_trust = 0): stand alone. All → prologue_close.
+# Scene 6, second part: what Lo gets to know. Nothing here changes lo_trust.
 schema: galdr/scene@2
 id: lo_aftermath
-title: Prologue — Lo
-present: [narrator]
-voices: {narrator: narrator_12}
-max_words: 80
+title: Lo
+present: [narrator, lo]
+voices: {narrator: narrator_13, lo: narrator_13}
+max_words: 60
 direction: |-
-  Scene: Lo and the player on the obsidian. Reunion after the fall.
-  Directives:
-  - Lo runs over and scans the player's carapace immediately. It is survival knowledge, automatic.
-  - Check Narrative State flags for injury:
-    * bruised_by_unit: true -> Lo notices the leg immediately. The bruise is darkening through the leathery carapace. Lo says 'You're dragging your leg.' before asking what happened.
-    * No injury flag -> Lo's scan finds nothing beyond the landing. Lo does not invent a bruise or mention the leg.
-  - Lo speaks: 'You went under. The Breath stopped and the ground just took you. What happened down there? What did you find?'
-  - Lo does not know what is below. Ancestors. Terminal. Census count. None of it.
-  - Tell the truth: Lo receives it as data. When the player mentions hundreds of breathing figures, Lo's knuckles go white on the spear shaft. If bruised_by_unit is true and the player mentions the unit, a brief faint twitch of amusement then gone. Lo: 'Sleeping. Fifty thousand years. They've been waiting for a count.' Lo extends a steady hand.
-  - Say nothing: player brushes past. Lo does not press. Does not offer a hand. Turns back to the horizon.
-  - Stand alone (lo_trust = 0): player pulls away before Lo closes the distance. Lo steps back. Scout position, five paces behind.
-  - Do not resolve. Phase 1 begins here.
-legacy:
-  biome:
-    name: Glass Crater Basin
-    description: Obsidian. Lo. The horizon. The Cleft intact. The start of everything.
-    ambient_tags:
-    - Lo's attention
-    - obsidian
-    - open horizon
-    - The Cleft visible and intact
-    - the bruised shin
-    - what you know now
-    pressure_base: 1
-forbidden_topics: [sex, religion]
+  The player and Lo sit on the glass, close together. Lo's hands are cut from hacking at the glass, and shaking. Lo is relieved, tired and a bit angry, and wants to know what is down there, but won't nag.
+  Lo knows only what could be seen and heard from up here, and what the player has said out loud. Lo has no idea what any of it means and doesn't guess. One question at a time.
+  Everybody from the Cleft is up along the edge, too far away to hear.
+  What the player says is what Lo hears. Never let Lo find out anything the player hasn't said.
+opening:
+  - narrator: "Then they look at your knees, and your boots. \"You're clean,\" Lo says. \"How are you clean?\""
+forbidden_topics: [sex, religion, ancestor, operator]
 actions:
-- id: tell_lo_what_you_found
-  label: Tell Lo what you found
-  narration: Ancestors alive. System waiting. Census stuck at 479 of 480. The data card. The tiny ceramic
-    block that ruined your shin.
-  available_when: counter.lo_trust >= 1
-  do:
-  - set: {flag.told_lo_the_truth: true}
-  - add: {counter.lo_trust: 1}
-  - add: {counter.vikt_charisma: 20}
-  - {goto: prologue_close}
-- id: say_nothing
-  label: Say nothing
-  narration: Brush past. Keep your hands loose. Don't meet their gaze.
-  available_when: counter.lo_trust >= 1
-  do:
-  - set: {flag.lo_read_silence: true}
-  - add: {counter.lo_trust: -1}
-  - add: {counter.vikt_wisdom: 5}
-  - {goto: prologue_close}
-- id: stand_alone
-  label: Pull away
-  narration: Before Lo closes the distance. No exchange.
-  available_when: counter.lo_trust <= 0
-  do:
-  - set: {flag.stood_alone_after: true}
-  - add: {counter.vikt_constitution: 5}
-  - {goto: prologue_close}
-- id: watch_lo
-  label: Look at Lo's face before you answer
-  narration: Read what they already know before you decide what to say.
-  do:
-  - add: {counter.vikt_wisdom: 10}
-  - {goto: lo_face}
-- id: take_a_beat
-  label: Not yet — give yourself a moment
-  narration: Player is still processing. Needs a beat before deciding what to say. Not committing to telling
-    or withholding. Reacting, taking stock, looking at the horizon or their own hands.
-  do:
-  - add: {counter.vikt_wisdom: 3}
+  - id: ask_what_lo_heard
+    label: Ask Lo what they heard from up here
+    examples: ["what did you hear", "could you hear me", "what happened up here", "how long was i gone"]
+    narration: "The player asks Lo what could be heard from up here."
+    available_when: not flag.asked_what_lo_heard
+    do:
+      - {set: {flag.asked_what_lo_heard: true}}
+      - {add: {counter.vikt_wisdom: 15, counter.stil_listener: 1}}
+      - {if: flag.unit == 'running', then: [{line: {cast: narrator, text: "\"There was something whining down there,\" Lo says. \"It'd stop, and then it'd start again.\""}}]}
+      - {if: flag.unit == 'off', then: [{line: {cast: narrator, text: "\"There was something whining,\" Lo says. \"Then it stopped, and I couldn't hear you either.\""}}]}
+      - {if: flag.unit == 'smashed', then: [{line: {cast: narrator, text: "\"There was this crunch,\" Lo says. \"I thought that was you.\""}}]}
+      - line: {cast: narrator, text: "Lo nods up at the rim. \"They've been standing there the whole time.\""}
+  - id: tie_los_hands
+    label: Tie up Lo's hands
+    examples: ["i bandage lo's hands", "let me see your hands", "i tear up my coat and wrap their hands", "i help lo with the cuts"]
+    narration: "The player wraps Lo's hands in the lining of the coat."
+    available_when: not flag.tied_los_hands
+    do:
+      - {set: {flag.tied_los_hands: true}}
+      - {add: {counter.pressure: -1, counter.vikt_constitution: 20, counter.stil_anchor: 1}}
+      - line: {cast: narrator, text: "You tear the lining out of your coat and wrap Lo's hands in it. It takes a while. \"You're going to want that tonight,\" Lo says."}
+  - id: tell_about_the_sleepers
+    label: Tell Lo that there are people asleep down there
+    examples: ["there are people down there", "i found hundreds of people asleep", "they're alive, lo, they're sleeping in glass boxes", "you won't believe what's down there"]
+    narration: "The player tells Lo about the people asleep down there."
+    available_when: flag.told_lo != 'told'
+    do:
+      - {set: {flag.told_lo: told}}
+      - {set: {counter.turns_after_telling: 0}}
+      - {add: {counter.vikt_charisma: 20, counter.stil_anchor: 1}}
+      - line: {cast: narrator, text: "\"What, now?\" Lo says, and looks down at the glass. \"They're down there now?\""}
+  - id: hold_something_back
+    label: Keep something from Lo, or lie about what is down there
+    examples: ["there's nothing down there", "it's just an old tunnel", "i don't want to talk about it", "i didn't really see anything"]
+    narration: "The player keeps something from Lo."
+    available_when: flag.told_lo != 'told' and not flag.tried_to_hold_back
+    check: {use: skill_check, ability: charisma, dc: 12}
+    outcomes:
+      success:
+        - {set: {flag.tried_to_hold_back: true}}
+        - {set: {flag.told_lo: held_back}}
+        - {add: {counter.vikt_charisma: 20, counter.stil_flow: 1}}
+        - line: {cast: narrator, text: "\"All right,\" Lo says."}
+        - {goto: that_evening}
+      failure:
+        - {set: {flag.tried_to_hold_back: true}}
+        - {set: {flag.told_lo: caught}}
+        - {add: {counter.vikt_charisma: 20, counter.stil_flow: 1}}
+        - line: {cast: narrator, text: "\"And what else?\" Lo says."}
+  - id: hold_on_to_it
+    label: Keep it from Lo anyway
+    examples: ["nothing else", "that's all", "i told you, there's nothing", "never mind"]
+    narration: "The player still keeps it from Lo."
+    available_when: flag.told_lo == 'caught'
+    do:
+      - {set: {flag.told_lo: held_back}}
+      - line: {cast: narrator, text: "\"Fine,\" Lo says. \"Don't tell me, then.\""}
+      - {goto: that_evening}
+  - id: say_nothing
+    label: Say nothing
+    examples: ["i don't say anything", "i just look at lo", "i shake my head", "i keep quiet"]
+    narration: "The player says nothing."
+    available_when: not flag.was_silent and flag.told_lo != 'told'
+    do:
+      - {set: {flag.was_silent: true}}
+      - {set: {flag.told_lo: silent}}
+      - {set: {counter.turns_after_telling: 0}}
+      - {add: {counter.vikt_constitution: 20, counter.stil_listener: 1}}
+      - line: {cast: narrator, text: "You don't say anything. Lo looks at your knees again, and your boots. \"Somebody keeps it clean,\" Lo says. \"So there's people down there.\" Then Lo waits, in case you want to say something."}
+  - id: tell_about_the_hands
+    label: Tell Lo that the sleepers' hands are smooth
+    examples: ["their hands were smooth", "they didn't have any calluses", "they had hands like babies"]
+    narration: "The player tells Lo about the sleepers' hands."
+    available_when: flag.told_lo == 'told' and flag.saw_the_hands and not flag.lo_knows_hands
+    do:
+      - {set: {flag.lo_knows_hands: true}}
+      - line: {cast: narrator, text: "\"Not even the grown-ups?\" Lo says."}
+  - id: tell_about_the_machine
+    label: Tell Lo about the little machine
+    examples: ["there was a machine down there", "something was cleaning the floor", "a little thing hit me in the shin", "i broke some kind of machine"]
+    narration: "The player tells Lo about the little machine."
+    available_when: not flag.lo_knows_machine
+    do:
+      - {set: {flag.lo_knows_machine: true}}
+      - if: flag.unit == 'smashed'
+        then: [{line: {cast: narrator, text: "\"You broke it?\" Lo says. \"What had it done to you?\""}}]
+        else:
+          - if: flag.hurt_shin
+            then:
+              - {set: {flag.lo_asked_how_big: true}}
+              - line: {cast: narrator, text: "\"How big was it?\" Lo says."}
+            else: [{line: {cast: narrator, text: "\"A machine?\" Lo says. \"Doing what?\""}}]
+  - id: say_how_big
+    label: Tell Lo how big the machine was
+    examples: ["about as big as my boot", "this big", "it was tiny", "really small"]
+    narration: "The player tells Lo how big the machine was."
+    available_when: flag.lo_asked_how_big
+    do:
+      - {set: {flag.lo_asked_how_big: false}}
+      - line: {cast: narrator, text: "Lo looks at your shin, and tries really hard not to laugh."}
+  - id: tell_about_the_column
+    label: Tell Lo about the warm column
+    examples: ["there was something warm down there", "there's a warm pillar", "it's still warm down there"]
+    narration: "The player tells Lo about the warm column."
+    available_when: flag.found_the_column and not flag.lo_knows_column
+    do:
+      - {set: {flag.lo_knows_column: true}}
+      - line: {cast: narrator, text: "\"It's still warm?\" Lo says, and looks up at the Cleft."}
+  - id: tell_about_the_number
+    label: Tell Lo about the number on the screen
+    examples: ["it said four hundred and seventy-nine", "it was counting something", "479 out of 480"]
+    narration: "The player tells Lo about the number on the screen."
+    available_when: not flag.lo_knows_count
+    do:
+      - {set: {flag.lo_knows_count: true}}
+      - line: {cast: narrator, text: "\"Four hundred and seventy-nine what?\" Lo says."}
+  - id: tell_about_the_screen
+    label: Tell Lo that the screen found you
+    examples: ["it knew i was there", "it called me the closest descendant", "the screen said something about me"]
+    narration: "The player tells Lo that the screen found them."
+    available_when: not flag.lo_knows_screen
+    do:
+      - {set: {flag.lo_knows_screen: true}}
+      - line: {cast: narrator, text: "\"The closest one?\" Lo says, and looks up at the rim. \"So who are the others?\""}
+  - id: tell_about_the_card
+    label: Tell Lo what it says on the card
+    examples: ["it says do not give them the last key", "somebody wrote a warning", "there was a line scratched into a card"]
+    narration: "The player tells Lo what it says on the card."
+    available_when: flag.has_card and not flag.lo_knows_card
+    do:
+      - {set: {flag.lo_knows_card: true}}
+      - line: {cast: narrator, text: "\"Who's them?\" Lo says."}
+  - id: tell_about_the_startup
+    label: Tell Lo the words about the startup
+    examples: ["it said surface perimeter reset", "something about zone clearance", "it wants to start something"]
+    narration: "The player tells Lo the words about the startup."
+    available_when: flag.read_the_startup == 'words' and not flag.lo_knows_startup
+    do:
+      - {set: {flag.lo_knows_startup: true}}
+      - line: {cast: narrator, text: "Lo says the words back to you, slowly. \"No idea what that is,\" they say."}
+  - id: tell_about_the_button
+    label: Tell Lo what you did to the pod
+    examples: ["i pressed a button", "i hit one of the pods", "i think i did something stupid down there"]
+    narration: "The player tells Lo what they did to one of the pods."
+    available_when: flag.pod != 'untouched' and not flag.lo_knows_pod
+    do:
+      - {set: {flag.lo_knows_pod: true}}
+      - {set: {flag.lo_asked_what_happened: true}}
+      - if: flag.pod == 'pressed'
+        then: [{line: {cast: narrator, text: "\"You pressed it?\" Lo says. \"What happened?\""}}]
+        else: [{line: {cast: narrator, text: "\"You hit it?\" Lo says. \"What happened?\""}}]
+  - id: say_nothing_happened
+    label: Say that nothing happened
+    examples: ["nothing", "nothing happened", "nothing, really"]
+    narration: "The player says that nothing happened."
+    available_when: flag.lo_asked_what_happened
+    do:
+      - {set: {flag.lo_asked_what_happened: false}}
+      - line: {cast: narrator, text: "\"Nothing that you saw,\" Lo says."}
+  - id: show_the_disc
+    label: Show Lo the disc
+    examples: ["i show lo the disc", "look at this", "i took this off one of them"]
+    narration: "The player shows Lo the disc."
+    available_when: flag.has_disc and flag.shown_to_lo == 'nothing'
+    do:
+      - {set: {flag.shown_to_lo: disc}}
+      - {set: {flag.lo_keeps_it: asked}}
+      - line: {cast: narrator, text: "\"Can I hang on to this?\" Lo says. \"Somebody might want it back.\""}
+  - id: show_the_card
+    label: Show Lo the data card
+    examples: ["i show lo the card", "i found this down there", "i give lo the card to look at"]
+    narration: "The player shows Lo the data card."
+    available_when: flag.has_card and flag.shown_to_lo == 'nothing'
+    do:
+      - {set: {flag.shown_to_lo: card}}
+      - {set: {flag.lo_keeps_it: asked}}
+      - line: {cast: narrator, text: "\"Can I hang on to this?\" Lo says. \"Somebody might want it back.\""}
+  - id: show_the_piece
+    label: Show Lo the piece of the terminal
+    examples: ["i show lo the piece i broke off", "look what i got", "i broke this off something"]
+    narration: "The player shows Lo the piece of the terminal."
+    available_when: flag.has_piece and flag.shown_to_lo == 'nothing'
+    do:
+      - {set: {flag.shown_to_lo: piece}}
+      - {set: {flag.lo_keeps_it: asked}}
+      - line: {cast: narrator, text: "\"Can I hang on to this?\" Lo says. \"Somebody might want it back.\""}
+  - id: let_lo_keep_it
+    label: Let Lo keep it
+    examples: ["sure", "yes, you keep it", "take it", "go ahead"]
+    narration: "The player lets Lo keep it."
+    available_when: flag.lo_keeps_it == 'asked'
+    do:
+      - {set: {flag.lo_keeps_it: "yes"}}
+      - {if: flag.shown_to_lo == 'disc', then: [{set: {flag.has_disc: false}}]}
+      - {if: flag.shown_to_lo == 'card', then: [{set: {flag.has_card: false}}]}
+      - {if: flag.shown_to_lo == 'piece', then: [{set: {flag.has_piece: false}}]}
+  - id: keep_it_yourself
+    label: Keep it yourself
+    examples: ["no, i'm keeping it", "i'd rather hold on to it", "no"]
+    narration: "The player keeps it."
+    available_when: flag.lo_keeps_it == 'asked'
+    do:
+      - {set: {flag.lo_keeps_it: "no"}}
+  - id: go_back_down
+    label: Go back down the hole
+    examples: ["i want to go back down", "i'm going down again", "i climb back in"]
+    narration: "The player wants to go down again. Lo stops them."
+    do:
+      - line: {cast: narrator, text: "\"You only just got out,\" Lo says."}
+  - id: ask_lo_to_come_down
+    label: Ask Lo to come down with you
+    examples: ["come down with me", "let's go down together", "you have to see this, lo"]
+    narration: "The player asks Lo to come down with them. Lo can't."
+    do:
+      - line: {cast: narrator, text: "\"Not with my hands like this,\" Lo says."}
+  - id: go_home
+    label: Go home
+    examples: ["let's go home", "come on, let's go", "we should head back up", "i start walking"]
+    narration: "The player and Lo go home."
+    available_when: flag.told_lo == 'told' or flag.told_lo == 'silent'
+    do:
+      - {goto: that_evening}
+triggers:
+  - id: a_turn_later
+    when: flag.told_lo == 'told' or flag.told_lo == 'silent'
+    do:
+      - {add: {counter.turns_after_telling: 1}}
+  # The turn that told counts as one.
+  - id: lo_wants_to_go
+    when: (flag.told_lo == 'told' and counter.turns_after_telling >= 4) or (flag.told_lo == 'silent' and counter.turns_after_telling >= 2)
+    do:
+      - line: {cast: narrator, text: "\"Come on,\" Lo says, and helps you up. \"They've waited long enough.\""}
+      - {goto: that_evening}
+  - id: lo_has_waited_long_enough
+    when: scene.player_turns >= 8 and (flag.told_lo == 'not_yet' or flag.told_lo == 'caught')
+    do:
+      - {set: {flag.told_lo: silent}}
+      - line: {cast: narrator, text: "\"Come on,\" Lo says, and helps you up. \"They've waited long enough.\""}
+      - {goto: that_evening}

@@ -37,7 +37,7 @@ SCENARIO_PATH=scenarios/calloused_prologue.json RUNTIME_PROFILE=mock uvicorn gal
 # Latency and usage from the [TURN] lines of a voice loop log.
 python parse_benchmark.py voice.log
 
-# Tests: 2309 pass and 7 are skipped without GALDR_EXTRA_PACKAGES.
+# Tests: 2313 pass and 7 are skipped without GALDR_EXTRA_PACKAGES.
 python -m pytest tests
 ```
 
@@ -48,8 +48,8 @@ python -m pytest tests
 | Path | Holds |
 |------|-------|
 | `galdr/` | The engine package; the root README lists its modules |
-| `scenarios/calloused_prologue.json` | CALLOUSED prologue, 19 nodes, format 1 |
+| `scenarios/calloused_prologue.json` | CALLOUSED's earlier prologue, 19 nodes, format 1; the prologue as it is now is `../packages/games/calloused` |
 | `static/index.html` | Browser client for the server |
 | `benchmark_01.log` to `benchmark_09.log` | Voice loop logs from May 2026, the player's spoken turns redacted |
-| `tests/` | 2316 tests in 87 modules; goldens in `tests/golden`, package fixtures in `tests/fixtures` |
+| `tests/` | 2320 tests in 87 modules; goldens in `tests/golden`, package fixtures in `tests/fixtures` |
 | `.env.example` | The keys and server settings, generated from `galdr/config.py` by `python -m galdr.config --write`; copy it to `.env` |

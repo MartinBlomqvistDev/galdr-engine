@@ -1,0 +1,34 @@
+# Listens and waits. The words shouted in the dark come back from Lo.
+schema: galdr/playthrough@2
+seed: 3
+steps:
+  - {say: "why did it stop", expect: {action: ask_about_the_breath, scene: prologue/crater_investigation}}
+  - {say: "i sit down next to lo", expect: {action: sit_down_beside_lo, scene: prologue/the_dark}}
+  - {say: "there's something down here!", expect: {action: shout_words_to_lo, set: {flag.the_shout: "there's something down here!"}}}
+  - {say: "i stand still and listen", force: {tier: solid}, expect: {action: go_still, scene: prologue/cryo_room, set: {flag.got_past: understood}}}
+  - {say: "i go up to one of them", expect: {action: examine_one_pod, set: {flag.saw_the_hands: true}}}
+  - {say: "i touch the glass", expect: {action: feel_the_glass}}
+  - {say: "i leave it alone", expect: {action: leave_it}}
+  - {say: "i go to the door", expect: {scene: prologue/console_chamber}}
+  - {say: "who are they", expect: {action: ask_who_they_are, lines: [{cast: narrator, text: "NO MATCH IN MAINTENANCE CENSUS."}]}}
+  - {say: "i head for the door", expect: {action: turn_to_go}}
+  - {say: "i get out of here", expect: {scene: prologue/the_ascent}}
+  - {say: "i look down", expect: {action: look_down, set: {flag.looked_back_down: true}}}
+  - {say: "i shout for lo", expect: {action: call_lo, scene: prologue/the_ascent}}
+  - say: "i stay where i am"
+    expect:
+      action: stay_at_the_top
+      scene: prologue/lo_aftermath
+      set: {counter.lo_trust: 4, flag.crossed: pulled_out, counter.pressure: 4}
+      lines:
+        - {cast: narrator}
+        - {cast: narrator}
+        - {cast: narrator}
+        - {cast: narrator, text: "\"You shouted, 'there's something down here!' and then I couldn't hear you any more.\""}
+        - {cast: narrator, text: "\"There's not a scratch on you,\" Lo says. \"I don't get it.\""}
+  - {say: "what did you hear", expect: {action: ask_what_lo_heard}}
+  - {say: "i don't say anything", expect: {action: say_nothing, scene: prologue/lo_aftermath, set: {flag.told_lo: silent}}}
+  - {say: "the sky is brown today", expect: {scene: prologue/prologue_close}}
+  - {say: "lo, you tell them", expect: {action: let_lo_answer, set: {flag.last_answer: lo}}}
+  - {say: "i go to bed", expect: {scene: prologue/the_wall}}
+  - {say: "i'm fine here", expect: {action: give_it_back, ended: true, set: {counter.pressure: 4}}}

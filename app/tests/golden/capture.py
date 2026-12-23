@@ -5,10 +5,10 @@ shown to change nothing:
 
 * ``prompts/<node_id>.txt``: the narrator's system message for every node of
   a scenario, rendered against a fresh session by the scenario's composer:
-  ``build_system_prompt`` of the legacy composer for CALLOUSED, the stable
-  and scene slots of ``galdr.regi.composer`` for ``narrator_input: outcome``.
-* ``prompts_state/<node_id>__<variant>.txt``: the same prompt for a few
-  CALLOUSED nodes against hand-built states, so the pressure directives, every
+  the stable and scene slots of ``galdr.regi.composer``, or
+  ``build_system_prompt`` of the legacy composer for CALLOUSED's format 1 file.
+* ``prompts_state/<node_id>__<variant>.txt``: the same prompt for a few nodes
+  of that file against hand-built states, so the pressure directives, every
   Lo status, a lowered HP, a carried item and the Narrative State section are
   stored as text. The seeded walks only reach pressure 1 to 4 and lo_trust 2
   to 4 and never change HP.
@@ -47,11 +47,12 @@ Run from ``app/``::
     python -m tests.golden.capture
     python -m tests.golden.capture --extra C:/GALDR/docs/spel
 
-The first form writes the CALLOUSED goldens into ``tests/golden/calloused``,
-rendered from ``scenarios/calloused_prologue.json``. The same game as a
-package, ``packages/games/calloused``, written from that file by
-``galdr migrate``, renders the same bytes, which ``test_golden.py`` checks.
-The second also writes the goldens for Fröväktarna evening 1 into
+The first form writes two sets. ``tests/golden/calloused`` is CALLOUSED as it is
+played, from ``packages/games/calloused``; its text changes when the game's text
+does. ``tests/golden/calloused_format1`` is the earlier prologue, from
+``scenarios/calloused_prologue.json``, which the voice loop and the server still
+load; ``galdr migrate`` writes that file as a package that renders the same
+bytes, which ``test_golden.py`` checks. The second also writes the goldens for Fröväktarna evening 1 into
 ``golden_kvall1`` next to ``frovaktarna_kvall1.json``, outside the repository.
 
 The evening 1 goldens have no version control of their own, so the repository
@@ -86,21 +87,27 @@ from galdr.services.mock_service import MockAIService
 APP_DIR = Path(__file__).resolve().parents[2]
 GOLDEN_DIR = Path(__file__).resolve().parent
 
-CALLOUSED_SCENARIO = APP_DIR / "scenarios" / "calloused_prologue.json"
-# The same game as a package, written from the scenario by galdr migrate; its
-# goldens are the scenario's, byte for byte.
 CALLOUSED_PACKAGE = APP_DIR.parent / "packages" / "games" / "calloused"
 CALLOUSED_GOLDEN = GOLDEN_DIR / "calloused"
+# Chosen so that together the walks take every action and see both outcomes of
+# every skill check.
+CALLOUSED_SEEDS: tuple[int, ...] = (3, 7, 9, 14, 19, 44, 50, 64, 72, 80, 85, 86, 94)
+# The walks whose requests to the narrator are stored word for word.
+CALLOUSED_LOGGED: tuple[int, ...] = (9, 86)
+
+# The earlier prologue, in format 1.
+FORMAT1_SCENARIO = APP_DIR / "scenarios" / "calloused_prologue.json"
+FORMAT1_GOLDEN = GOLDEN_DIR / "calloused_format1"
 # Chosen so that together the walks take every reachable action and see both
 # outcomes of every skill check. Two actions are unreachable today and stay
 # uncovered: take_fragment (its flag condition expects False from a flag that
 # is never set) and stand_alone (lo_trust never reaches 0 in the prologue).
-CALLOUSED_SEEDS: tuple[int, ...] = (5, 6, 8, 15, 28, 44, 58, 70, 80, 163)
+FORMAT1_SEEDS: tuple[int, ...] = (5, 6, 8, 15, 28, 44, 58, 70, 80, 163)
 # Player context the seeded walks never reach. lo_aftermath gates its actions
 # on lo_trust, so lo_trust 0 also stores the stand_alone action text. The
 # terminal_resistance variant sets the flag take_fragment expects, which the
 # prologue itself never does.
-CALLOUSED_STATE_VARIANTS: tuple[tuple[str, str, dict[str, Any]], ...] = (
+FORMAT1_STATE_VARIANTS: tuple[tuple[str, str, dict[str, Any]], ...] = (
     ("lo_aftermath", "lo_trust_0", {"lo_trust": 0}),
     ("lo_aftermath", "lo_trust_1", {"lo_trust": 1}),
     ("lo_aftermath", "lo_trust_5", {"lo_trust": 5}),
@@ -288,6 +295,9 @@ def _snapshot(state: GameState) -> dict[str, Any]:
         flat[f"flags.{key}"] = value
     for loc_id, loc in state.world.locations.items():
         flat[f"locations.{loc_id}"] = loc.visit_count
+    for path, value in state.variables.items():
+        if path not in ("counter.pressure", "counter.lo_trust"):
+            flat[path] = value
     return flat
 
 
@@ -550,12 +560,15 @@ def render_node_messages(game: Game) -> dict[str, str]:
         }
 
 
-def render_journals(game: Game, seeds: tuple[int, ...]) -> dict[str, str]:
+def render_journals(
+    game: Game, seeds: tuple[int, ...], logged: tuple[int, ...] | None = None
+) -> dict[str, str]:
     """Play one seeded walk per seed and serialise its journal and message log.
 
     Args:
         game: The loaded game.
         seeds: The seeds to play.
+        logged: The seeds that also get a message log; None for all of them.
 
     Returns:
         Relative golden path to file content.
@@ -565,7 +578,8 @@ def render_journals(game: Game, seeds: tuple[int, ...]) -> dict[str, str]:
         with frozen_clock():
             journal, messages = asyncio.run(run_walk(game, seed))
         files[f"journals/seed_{seed:02d}.json"] = _dump_json(journal)
-        files[f"messages/journals/seed_{seed:02d}.json"] = _dump_json(messages)
+        if logged is None or seed in logged:
+            files[f"messages/journals/seed_{seed:02d}.json"] = _dump_json(messages)
     return files
 
 
@@ -573,6 +587,7 @@ def render_goldens(
     scenario_path: Path,
     seeds: tuple[int, ...],
     variants: tuple[tuple[str, str, dict[str, Any]], ...] = (),
+    logged: tuple[int, ...] | None = None,
 ) -> dict[str, str]:
     """Render the full golden set for one scenario file or game package.
 
@@ -582,6 +597,7 @@ def render_goldens(
         seeds: The seeds to play.
         variants: Hand-built states to render prompts against, see
             ``render_state_prompts``.
+        logged: The seeds that also get a message log; None for all of them.
 
     Returns:
         Relative golden path to file content, prompts first.
@@ -590,7 +606,7 @@ def render_goldens(
     files = render_prompts(game)
     files.update(render_state_prompts(game, variants))
     files.update(render_node_messages(game))
-    files.update(render_journals(game, seeds))
+    files.update(render_journals(game, seeds, logged))
     return files
 
 
@@ -647,8 +663,8 @@ def main() -> None:
     parser.add_argument(
         "--out",
         type=Path,
-        default=CALLOUSED_GOLDEN,
-        help="Directory for the CALLOUSED goldens (default: tests/golden/calloused).",
+        default=GOLDEN_DIR,
+        help="Directory for the two CALLOUSED sets (default: tests/golden).",
     )
     parser.add_argument(
         "--extra",
@@ -677,11 +693,14 @@ def main() -> None:
         except FileExistsError as exc:
             parser.error(str(exc))
 
-    write_goldens(
-        render_goldens(CALLOUSED_SCENARIO, CALLOUSED_SEEDS, CALLOUSED_STATE_VARIANTS),
-        args.out,
-    )
-    print(f"CALLOUSED goldens written to {args.out}")
+    for name, files in (
+        (CALLOUSED_GOLDEN.name,
+         render_goldens(CALLOUSED_PACKAGE, CALLOUSED_SEEDS, logged=CALLOUSED_LOGGED)),
+        (FORMAT1_GOLDEN.name,
+         render_goldens(FORMAT1_SCENARIO, FORMAT1_SEEDS, FORMAT1_STATE_VARIANTS)),
+    ):
+        write_goldens(files, args.out / name)
+        print(f"CALLOUSED goldens written to {args.out / name}")
 
     if kvall1_out is not None:
         files = render_goldens(args.extra / KVALL1_FILE, KVALL1_SEEDS)

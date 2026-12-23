@@ -1,0 +1,12 @@
+# Only passed through: the first sentence of scene 3 depends on scene 2.
+schema: galdr/scene@2
+id: out_of_the_dark
+title: The end of the corridor
+present: [narrator]
+voices: {narrator: narrator_6}
+on_enter:
+  - if: flag.hurt_shin
+    then: [{line: {cast: narrator, text: "Your shin's throbbing."}}]
+    else: [{line: {cast: narrator, text: "You're shaking all over."}}]
+triggers:
+  - {id: into_the_light, when: "true", do: [{goto: cryo_room}]}

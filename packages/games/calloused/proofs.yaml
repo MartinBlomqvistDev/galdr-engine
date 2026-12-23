@@ -1,0 +1,12 @@
+# What must hold in every way the prologue can go; galdr prove checks it.
+schema: galdr/proofs@2
+reachable: [prologue/the_light]
+no_dead_actions: true
+never:
+  # The ceiling of the prologue.
+  - counter.pressure > 6
+  # Resting makes the player sleepy, and the screen wakes them up.
+  - flag.sleepy and visited('prologue/the_ascent')
+at:
+  # The prologue ends at 4 to 6.
+  prologue/the_light: counter.pressure >= 4 and counter.pressure <= 6

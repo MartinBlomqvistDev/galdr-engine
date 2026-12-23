@@ -40,11 +40,12 @@ INTENT_LINES = [
     {"id": "t2", "node": "the_dark", "text": "I throw my whole weight at the noise and charge",
      "label": "charge_at_it", "uncertain": True},
     {"id": "t3", "node": "the_dark", "text": "where am I", "label": "none"},
-    {"id": "t4", "node": "proximity_auth", "text": "1", "label": "leave", "note": "ignored"},
+    {"id": "t4", "node": "crater_investigation", "text": "stamp_on_the_glass",
+     "label": "stamp_on_the_glass", "note": "ignored"},
 ]
 TURNS = [
-    {"id": "g1", "node": "the_dark", "text": "go_still"},
-    {"id": "g2", "node": "proximity_auth", "text": "where am I"},
+    {"id": "g1", "node": "the_dark", "text": "make_a_sound"},
+    {"id": "g2", "node": "crater_investigation", "text": "where am I"},
 ]
 
 
@@ -145,7 +146,7 @@ def test_the_mock_profile_matches_the_lines_and_plays_the_turns_without_cost():
     rows = {row.id: row for row in result.intent}
     assert (rows["t1"].method, rows["t1"].correct) == ("exact", True)
     assert (rows["t3"].predicted, rows["t3"].correct) == ("none", True)
-    assert (rows["t4"].predicted, rows["t4"].method) == ("leave", "exact")
+    assert (rows["t4"].predicted, rows["t4"].method) == ("stamp_on_the_glass", "exact")
     assert all(row.intent_calls == 0 for row in result.intent)
     summary = result.summary
     assert (summary.intent_lines, summary.sure_lines, summary.intent_model_calls) == (4, 3, 0)

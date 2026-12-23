@@ -17,6 +17,7 @@ from galdr.edit.reading import Link, Reader, SceneCard, Way, draw, look, stamps
 GAMES = Path(__file__).parents[2] / "packages" / "games"
 HERE = "http://127.0.0.1:8790"
 DARK = "prologue/the_dark"
+PAST_IT = "prologue/out_of_the_dark"
 CRYO = "prologue/cryo_room"
 
 BETWEEN = """\
@@ -27,7 +28,7 @@ present: [narrator]
 max_words: 40
 direction: |-
   The player crushed the cleaning machine. One or two sentences.
-route: {goto: cryo_room}
+route: {goto: out_of_the_dark}
 """
 SPOKEN = """\
 schema: galdr/scene@2
@@ -42,9 +43,8 @@ triggers:
   - {id: silent, when: "true", do: [{goto: cryo_room}]}
 """
 CHARGED = """\
-    - set: {flag.destroyed_the_unit: true}
-    - add: {counter.vikt_strength: 25}
-    - {goto: cryo_room}"""
+Then it's dark again, and quiet."}
+        - {goto: out_of_the_dark}"""
 
 
 @pytest.fixture
@@ -60,6 +60,11 @@ def asker() -> Asker:
     return Asker(GAMES / "calloused")
 
 
+def _written(game: Path) -> set[str]:
+    """The scenes that have a file."""
+    return {f"prologue/{path.stem}" for path in (game / "scenes" / "prologue").glob("*.yaml")}
+
+
 def _scene(game: Path, name: str) -> Path:
     return game / "scenes" / "prologue" / f"{name}.yaml"
 
@@ -71,7 +76,7 @@ def _swap(path: Path, old: str, new: str) -> None:
 
 
 def _lead_to_between(game: Path) -> None:
-    _swap(_scene(game, "the_dark"), CHARGED, CHARGED.replace("cryo_room", "way_crushed"))
+    _swap(_scene(game, "the_dark"), CHARGED, CHARGED.replace("out_of_the_dark", "way_crushed"))
 
 
 def _client(game: Path) -> TestClient:
@@ -95,10 +100,13 @@ def _ways(links: list[Link], source: str, target: str) -> list[Way]:
 def test_the_map_has_every_scene_and_every_way_of_calloused():
     package = GAMES / "calloused"
     scenes, links = draw(Reader(package).read(stamps(package)))
-    assert len(scenes) == 19
-    assert sum(len(link.ways) for link in links) == 43
-    assert [(way.id, way.outcome) for way in _ways(links, DARK, "prologue/dark_wounded")] == [
-        ("charge_at_it", "failure"), ("find_the_panel", "failure")]
+    assert {scene.ref for scene in scenes} == _written(package)
+    assert sum(len(link.ways) for link in links) == sum(
+        path.read_text(encoding="utf-8").count("goto: ")
+        for path in (package / "scenes" / "prologue").iterdir())
+    assert [(way.id, way.outcome) for way in _ways(links, DARK, PAST_IT)][-4:] == [
+        ("charge_at_it", "success"), ("charge_at_it", "failure"),
+        ("find_the_panel", "success"), ("find_the_panel", "failure")]
 
 
 def test_a_scene_that_only_speaks_when_somebody_comes_in_is_not_empty(game):
@@ -133,13 +141,13 @@ def test_a_scene_of_direction_alone_is_drawn_on_the_way(game):
     _scene(game, "way_crushed").write_text(BETWEEN, encoding="utf-8")
     scenes, links = draw(Reader(game).read(stamps(game)))
     assert [scene.ref for scene in scenes if scene.folded] == ["prologue/way_crushed"]
-    assert [way.id for way in _ways(links, DARK, CRYO) if way.via == "prologue/way_crushed"] == [
+    assert [way.id for way in _ways(links, DARK, PAST_IT) if way.via == "prologue/way_crushed"] == [
         "charge_at_it"]
 
 
 def test_a_detour_back_to_where_it_came_from_stays_a_scene(game):
     _lead_to_between(game)
-    _scene(game, "way_crushed").write_text(BETWEEN.replace("cryo_room", "the_dark"),
+    _scene(game, "way_crushed").write_text(BETWEEN.replace("out_of_the_dark", "the_dark"),
                                            encoding="utf-8")
     scenes, _ = draw(Reader(game).read(stamps(game)))
     assert not any(scene.folded for scene in scenes)
@@ -148,73 +156,77 @@ def test_a_detour_back_to_where_it_came_from_stays_a_scene(game):
 def test_a_half_written_file_keeps_what_it_last_held(game):
     reader = Reader(game)
     reader.read(stamps(game))
-    lo = _scene(game, "lo_face")
-    lo.write_text(lo.read_text(encoding="utf-8")[:900], encoding="utf-8")
+    room = _scene(game, "cryo_room")
+    text = room.read_text(encoding="utf-8")
+    room.write_text(text[:text.index("actions:") + 20], encoding="utf-8")
     sources = reader.read(stamps(game))
-    assert sources.stale == {"scenes/prologue/lo_face.yaml"}
-    card = next(scene for scene in draw(sources)[0] if scene.id == "lo_face")
+    assert sources.stale == {"scenes/prologue/cryo_room.yaml"}
+    card = next(scene for scene in draw(sources)[0] if scene.ref == CRYO)
     assert card.stale and card.actions
 
 
 def test_a_removed_scene_leaves_the_map(game):
     reader = Reader(game)
     reader.read(stamps(game))
-    _scene(game, "lo_face").unlink()
-    assert "prologue/lo_face" not in reader.read(stamps(game)).scenes
+    _scene(game, "cryo_room").unlink()
+    assert CRYO not in reader.read(stamps(game)).scenes
 
 
 def test_scenes_nothing_leads_to_or_from_are_found(game):
-    _swap(_scene(game, "the_fall"), "route: {goto: facility_scan", "route: {goto: the_dark")
-    _swap(_scene(game, "dark_wounded"), "route:", "# route:")
+    _swap(_scene(game, "out_of_the_dark"), "goto: cryo_room", "goto: console_chamber")
+    _swap(_scene(game, "the_fall"), "goto: the_dark", "goto: the_fall")
     sources = Reader(game).read(stamps(game))
     found = {(finding.code, finding.scene) for finding in look(sources, *draw(sources))}
-    assert {("no_way_in", "prologue/facility_scan"),
-            ("no_way_on", "prologue/dark_wounded")} <= found
+    assert {("no_way_in", DARK), ("no_way_in", CRYO), ("no_way_on", "prologue/the_fall")} <= found
 
 
 # ---- what the narrator reads ----
 
 
-def test_a_charge_that_succeeds_reads_the_direction_of_the_scene_it_leads_to(asker):
+def test_a_turn_is_shown_with_what_is_written_and_what_the_narrator_is_asked(asker):
+    turn = asker.turn(DARK, "make_a_sound")
+    assert [(heard.source, heard.scene) for heard in turn.heard] == [
+        ("written", DARK), ("narrator", DARK)]
+    direction = asker.package.scenes[DARK].direction
+    assert direction.splitlines()[0] in turn.heard[-1].messages[0]["content"]
+
+
+def test_a_charge_that_succeeds_is_written_all_the_way_into_the_next_room(asker):
     turn = asker.turn(DARK, "charge_at_it", "success")
-    assert turn.ends_in == CRYO
-    assert turn.reads() == {CRYO}
-    asked = json.dumps(turn.heard[-1].messages)
-    assert "THE PREVIOUS SCENE IS OVER" in asked
-    assert "CRITICAL SUCCESS" not in asked  # an ordinary success, not the rare one
+    assert turn.ends_in == CRYO and turn.reads() == set()
+    assert [heard.scene for heard in turn.heard][:3] == [DARK, PAST_IT, CRYO]
 
 
 def test_direction_on_the_way_reaches_the_narrator(game):
     _lead_to_between(game)
     _scene(game, "way_crushed").write_text(BETWEEN, encoding="utf-8")
     turn = Asker(game).turn(DARK, "charge_at_it", "success")
-    assert turn.heard[0].scene == "prologue/way_crushed"
-    assert "crushed the cleaning machine" in json.dumps(turn.heard[0].messages)
+    asked = next(heard for heard in turn.heard if heard.source == "narrator")
+    assert asked.scene == "prologue/way_crushed"
+    assert "crushed the cleaning machine" in json.dumps(asked.messages)
 
 
-def test_a_line_the_scene_has_no_action_for_gets_the_listen_line(asker):
-    turn = asker.turn(DARK)
-    assert [(heard.source, heard.text) for heard in turn.heard] == [("written", "What do you do?")]
+def test_a_line_the_scene_has_no_action_for_is_answered_from_its_direction(asker):
+    assert asker.turn(DARK).reads() == {DARK}
 
 
 def test_an_action_that_needs_something_first_is_not_offered(asker):
-    assert not asker.turn("prologue/lo_aftermath", "stand_alone").offered
+    assert not asker.turn(DARK, "walk_past_it").offered
 
 
-def test_direction_that_misses_its_turn_is_found(asker):
-    found = {(f.code, f.scene.partition("/")[2]) for f in asker.look()}
-    assert {scene for code, scene in found if code == "wrong_turn"} == {
-        "the_dark", "console_chamber", "lo_aftermath"}
-    assert {scene for code, scene in found if code == "never_read"} == {
-        "the_fall", "facility_scan", "dark_wounded"}
+def test_direction_that_misses_its_turn_is_found(game):
+    _swap(_scene(game, "the_dark"), "direction: |-\n",
+          "direction: |-\n  Attack it: say how it breaks.\n")
+    found = {(f.code, f.scene) for f in Asker(game).look()}
+    assert ("wrong_turn", DARK) in found and ("never_read", "prologue/the_light") in found
 
 
 def test_a_turn_that_fails_is_named_and_the_map_is_still_drawn(game):
-    _swap(_scene(game, "the_dark"), "- id: charge_at_it\n",
-          "- id: charge_at_it\n  available_when: 1 // counter.vikt_strength == 1\n")
+    _swap(_scene(game, "the_dark"), "  - id: charge_at_it\n",
+          "  - id: charge_at_it\n    available_when: 1 // counter.vikt_strength == 1\n")
     client = _client(game)
     drawn = _drawn(client)
-    assert drawn["plays"] and len(drawn["scenes"]) == 19
+    assert drawn["plays"] and {scene["ref"] for scene in drawn["scenes"]} == _written(game)
     failed = [finding for finding in drawn["findings"] if finding["code"] == "turn_fails"]
     assert DARK in {finding["scene"] for finding in failed}
     assert all("by zero" in finding["detail"] for finding in failed)
@@ -290,7 +302,7 @@ def test_a_scene_somebody_moved_stays_there_when_its_way_is_written(tmp_path):
 def test_the_map_is_sent_once_until_a_file_changes(game):
     client = _client(game)
     first = _drawn(client)
-    assert first["plays"] and len(first["scenes"]) == 19
+    assert first["plays"] and {scene["ref"] for scene in first["scenes"]} == _written(game)
     seen = first["revision"]
     assert client.get("/api/map", params={"seen": seen}).json() == {"revision": seen}
     _swap(_scene(game, "the_fall"), "title: ", "title: New ")
@@ -311,7 +323,7 @@ def test_a_change_is_drawn_before_it_is_checked(game):
 def test_a_new_scene_shows_up_where_its_way_already_pointed(game):
     client = _client(game)
     before = _drawn(client)["places"]
-    _swap(_scene(game, "the_dark"), CHARGED, CHARGED.replace("cryo_room", "new_room"))
+    _swap(_scene(game, "the_dark"), CHARGED, CHARGED.replace("out_of_the_dark", "new_room"))
     waiting = _drawn(client)
     assert not waiting["plays"]
     assert waiting["issues"][0]["scene"] == DARK and waiting["issues"][0]["line"]
@@ -327,17 +339,18 @@ def test_a_new_scene_shows_up_where_its_way_already_pointed(game):
 def test_a_broken_file_is_named_and_the_map_stays(game):
     client = _client(game)
     client.get("/api/map")
-    _scene(game, "lo_face").write_text("schema: galdr/scene@2\nid: [", encoding="utf-8")
+    _scene(game, "cryo_room").write_text("schema: galdr/scene@2\nid: [", encoding="utf-8")
     drawn = _drawn(client)
-    assert not drawn["plays"] and len(drawn["scenes"]) == 19
-    assert {issue["file"] for issue in drawn["issues"]} == {"scenes/prologue/lo_face.yaml"}
+    assert not drawn["plays"] and {scene["ref"] for scene in drawn["scenes"]} == _written(game)
+    assert {issue["file"] for issue in drawn["issues"]} == {"scenes/prologue/cryo_room.yaml"}
     assert client.get("/api/turn", params={"scene": DARK}).status_code == 409
 
 
 def test_a_package_that_never_could_be_read_still_gives_a_map(game):
     (game / "game.yaml").write_text("schema: [", encoding="utf-8")
     drawn = _drawn(_client(game))
-    assert drawn["title"] == "calloused" and len(drawn["scenes"]) == 19
+    assert drawn["title"] == "calloused"
+    assert {scene["ref"] for scene in drawn["scenes"]} == _written(game)
     assert drawn["issues"][0]["file"] == "game.yaml"
 
 

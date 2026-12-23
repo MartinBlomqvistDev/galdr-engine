@@ -1,85 +1,146 @@
-# Format 1 description, not read by the engine:
-#   Opening. Player and Lo are on the Glass Crater floor together, investigating the stopped
-#   Eternal Breath. Three days of wrong silence. Lo crouches five meters ahead, pressing a
-#   palm to the obsidian. Both actions lead inevitably to the_fall — the fall is the
-#   inciting incident, not a failure state.
-# lore_hints, kept as a comment and never read:
-#   The Eternal Breath was a geothermal thermal vent system. Its stopping means something
-#   changed below.
-# lore_hints, kept as a comment and never read:
-#   The Cleft sent two people to investigate. Lo is one. The player is the other.
+# Scene 1. Talking to Lo is free, gives no trust and never ends the scene.
 schema: galdr/scene@2
 id: crater_investigation
-title: Prologue — The Crater
-present: [narrator]
-voices: {narrator: narrator_2}
-max_words: 80
+title: The crater floor
+present: [narrator, lo]
+voices: {narrator: narrator_2, lo: narrator_2}
+max_words: 60
 direction: |-
-  Scene: Glass Crater floor. Three days since the Eternal Breath stopped. Player and Lo came together to investigate.
-  Directives:
-  — Player and Lo are here as a pair. Equal standing. Joint decision to come.
-  — The obsidian is hot from below but the thermal movement is wrong. Where the Breath moved, nothing moves. Directionless heat.
-  — Lo is five meters ahead, crouching, pressing a palm flat to the obsidian. Reading it. Lo does not look up.
-  — Scale: forty kilometers of obsidian in every direction. Crater walls 300m on all sides.
-  — Build the wrongness: the silence where the Breath was, the heat without direction, the ground that does not behave like it should.
-  — Both actions lead to the fall. Do not signal this. End on the player's attention on the ground between their feet.
-legacy:
-  tone: Opening. Weight without melodrama. The wrongness of the stopped Breath. Both actions lead to the
-    fall.
-  biome:
-    name: Glass Crater Basin
-    description: 40km of obsidian floor. Crater walls 300m. The Eternal Breath has been silent for three
-      days. Heat still present but directionless.
-    ambient_tags:
-    - obsidian
-    - residual heat from below
-    - wrong silence
-    - scale
-    - the Breath is gone
-    - Lo reading the ground
-    pressure_base: 1
+  The player and Lo are on the crater floor, close to the cliff, by the nearest of several vents. They are the first people ever to stand here. The Cleft is high up behind them, and people are out on the edge, watching.
+  It is quiet. The glass is warm through the boots. Lo is on one knee with a hand flat on the glass, and has a spear.
+  Lo is nervous and tries not to show it. Lo knows no more than the player about why the Breath stopped.
+  The player carries a coat and a water skin that is about half full. Nothing else.
+  The glass is about to break, and nobody knows it. Never hint at it. Small talk with Lo is fine.
 opening:
-- narrator: It's been three days since the Eternal Breath stopped. You and Lo came to investigate. Forty
-    kilometers of obsidian in every direction — the crater walls rise three hundred meters on all sides.
-    The heat comes up through your boots but it is directionless now. Where the Breath used to burst forth,
-    nothing moves. Five meters ahead, Lo crouches, pressing a palm flat to the obsidian. Reading something
-    in the glassy earth. You watch the ground between your feet.
-forbidden_topics: [sex, religion]
-unmatched_input: listen
+  - narrator: "It's been three days since the Eternal Breath stopped. All your life it came roaring up out of the vents down here, so hot that it melted the crater floor to glass, and nobody could get near it. You and Lo are the first people who've ever stood down here. If you look back you can see the Cleft, dug into the cliff up by the rim, and pretty much everyone you know is out on the edge, watching. The glass is still warm through your boots. A few steps ahead of you Lo's down on one knee, with a spear on the ground beside them and one hand flat on the glass."
+  - narrator: "\"It's so quiet,\" Lo says, without looking up. \"I keep thinking it'll start again. And the walls are getting cold already, up there.\" They shift over a bit to make room for you. \"Everybody's watching. Try to look like you know what you're doing.\""
+forbidden_topics: [sex, religion, ancestor, operator]
 actions:
-- id: read_the_ground
-  label: Crouch. Press your hand to the obsidian.
-  narration: Player physically crouches or presses a hand to the obsidian to read what is below — mirroring
-    what Lo is already doing. Requires physical contact with the ground surface. Verbal or observational
-    input does not match this.
-  check: {use: skill_check, ability: wisdom, dc: 8}
-  outcomes:
-    success:
-    - set: {flag.felt_the_void: true}
-    - add: {counter.pressure: -1}
-    - add: {counter.vikt_wisdom: 20}
-    - {goto: the_fall}
-    failure:
-    - set: {flag.no_warning: true}
-    - add: {counter.vikt_wisdom: 20}
-    - {goto: the_fall}
-- id: call_to_lo
-  label: Call to Lo. The ground feels wrong.
-  narration: Player speaks to Lo, addresses Lo by name, or directs any communication toward Lo — asking
-    Lo a question, calling Lo over, saying something to Lo, trying to get Lo's attention. Any speech or
-    gesture directed at Lo matches this, regardless of content.
-  do:
-  - set: {flag.lo_heard_you_go: true}
-  - add: {counter.vikt_charisma: 15}
-  - {goto: the_fall}
-- id: survey_the_crater
-  label: Look around — read what the crater tells you
-  narration: Player looks around, observes, takes in the scale, examines the obsidian or the crater walls,
-    or reacts silently to the atmosphere. Internal thought or environmental observation only. Does NOT
-    match if the player speaks to or addresses Lo in any way, or physically touches the ground.
-  do:
-  - add: {counter.vikt_wisdom: 3}
-on_enter:
-- set: {flag.prologue_begun: true}
-- set: {flag.time_of_day: dawn}
-- add: {counter.besok_crater_investigation: 1}
+  - id: ask_about_the_breath
+    label: Ask Lo about the Eternal Breath
+    examples: ["what do you think happened to the breath", "why did it stop", "has it ever stopped before", "what was the breath"]
+    narration: "The player asks Lo about the Eternal Breath."
+    available_when: not flag.asked_breath and not flag.lo_is_up
+    do:
+      - {if: counter.questions_to_lo == 0, then: [{add: {counter.vikt_charisma: 15, counter.stil_listener: 1}}]}
+      - {set: {flag.asked_breath: true}}
+      - {add: {counter.questions_to_lo: 1}}
+      - line: {cast: narrator, text: "\"When I first got here I couldn't sleep for the noise,\" Lo says. \"You lot didn't even hear it.\" They glance up at the rim. \"It kept the animals off as well. I don't know what's going to do that now.\""}
+  - id: ask_about_the_cleft
+    label: Ask Lo about the people in the Cleft
+    examples: ["how are they doing up there", "how's everyone at home", "are people scared", "how cold is it getting in the cleft"]
+    narration: "The player asks Lo how things are in the Cleft."
+    available_when: not flag.asked_cleft and not flag.lo_is_up
+    do:
+      - {if: counter.questions_to_lo == 0, then: [{add: {counter.vikt_charisma: 15, counter.stil_listener: 1}}]}
+      - {set: {flag.asked_cleft: true}}
+      - {add: {counter.questions_to_lo: 1}}
+      - line: {cast: narrator, text: "\"They're taking turns sleeping by the warmest wall,\" Lo says. \"And everybody lies a bit closer to it every night. Nobody says anything, but you can tell.\""}
+  - id: ask_about_the_choke
+    label: Ask Lo about the Choke, where they come from
+    examples: ["what's the choke like", "where are you from", "tell me about your home", "isn't it all on fire there"]
+    narration: "The player asks Lo about the Choke."
+    available_when: not flag.asked_choke and not flag.lo_is_up
+    do:
+      - {if: counter.questions_to_lo == 0, then: [{add: {counter.vikt_charisma: 15, counter.stil_listener: 1}}]}
+      - {set: {flag.asked_choke: true}}
+      - {add: {counter.questions_to_lo: 1}}
+      - line: {cast: narrator, text: "\"It burns,\" Lo says. \"That's all anybody ever asks about. There's something they tell all the kids there. The fire is not wrong. You're standing in the wrong place.\""}
+  - id: ask_why_lo_left
+    label: Ask Lo why they left the Choke
+    examples: ["why did you leave", "why did you come here", "how did you end up in the cleft", "do you miss it"]
+    narration: "The player asks Lo why they left the Choke."
+    available_when: not flag.asked_why_lo_left and not flag.lo_is_up
+    do:
+      - {if: counter.questions_to_lo == 0, then: [{add: {counter.vikt_charisma: 15, counter.stil_listener: 1}}]}
+      - {set: {flag.asked_why_lo_left: true}}
+      - {add: {counter.questions_to_lo: 1}}
+      - line: {cast: narrator, text: "\"I came part of the way with some people trading char,\" Lo says. \"They went home, and I kept going.\""}
+  - id: ask_why_us
+    label: Ask Lo why the two of you were sent
+    examples: ["why us", "why did they pick me", "why are we the ones down here", "whose idea was this"]
+    narration: "The player asks Lo why the two of them were sent."
+    available_when: not flag.asked_why_us and not flag.lo_is_up
+    do:
+      - {if: counter.questions_to_lo == 0, then: [{add: {counter.vikt_charisma: 15, counter.stil_listener: 1}}]}
+      - {set: {flag.asked_why_us: true}}
+      - {add: {counter.questions_to_lo: 1}}
+      - line: {cast: narrator, text: "\"I said I'd go,\" Lo says. \"They wanted somebody from here to come along, so they asked you.\""}
+  - id: see_what_you_carry
+    label: Check what you have with you
+    examples: ["what am i carrying", "what do i have on me", "i check my pockets", "do i have a weapon"]
+    narration: "The player checks what they carry."
+    available_when: not flag.checked_belongings
+    do:
+      - {set: {flag.checked_belongings: true}}
+      - line: {cast: narrator, text: "You've got your coat, and a water skin that's about half full. That's it."}
+  - id: read_the_ground
+    label: Put a hand on the glass and feel it
+    examples: ["i put my hand on the glass", "i kneel down and touch the ground", "i feel the glass like lo does", "i press my palm against it"]
+    narration: "The player puts a hand on the glass to feel what is under it."
+    available_when: not flag.felt_the_void and not flag.no_warning
+    check: {use: skill_check, ability: wisdom, dc: 8}
+    outcomes:
+      success:
+        - {set: {flag.felt_the_void: true}}
+        - {add: {counter.vikt_wisdom: 20, counter.stil_anchor: 1}}
+        - line: {cast: narrator, text: "Your palm says it's solid. Then you turn your hand over and put the inside of your wrist against it, where the skin's thin. There's nothing under there. It's hollow, right under Lo."}
+      failure:
+        - {set: {flag.no_warning: true}}
+        - {add: {counter.vikt_wisdom: 20, counter.stil_anchor: 1}}
+        - line: {cast: narrator, text: "You put your hand flat on the glass and lean on it. It's warm, and it feels solid."}
+  - id: pull_lo_away
+    label: Pull Lo away from there
+    examples: ["i grab lo and pull them back", "i drag lo away", "lo, get off there", "i pull lo off the hollow part"]
+    narration: "The player pulls Lo away from the hollow glass."
+    available_when: flag.felt_the_void
+    do:
+      - {set: {flag.pulled_lo_away: true}}
+      - {add: {counter.lo_trust: 1, counter.vikt_strength: 20, counter.stil_anchor: 1}}
+      - line: {cast: narrator, text: "You get hold of Lo's coat and pull. Lo goes over backwards, and you end up standing right where they were. Then it cracks."}
+      - {goto: the_fall}
+  - id: stamp_on_the_glass
+    label: Stamp on the glass
+    examples: ["i stamp on it", "i kick the glass", "i jump on it to see if it holds", "i hit the glass with my heel"]
+    narration: "The player stamps on the glass."
+    do:
+      - {set: {flag.stamped_the_glass: true}}
+      - {add: {counter.vikt_strength: 20, counter.stil_flow: 1}}
+      - line: {cast: narrator, text: "You bring your heel down as hard as you can. \"What are you doing?\" Lo says. Then it cracks."}
+      - {goto: the_fall}
+  - id: walk_out_to_the_vent
+    label: Walk out to the vent
+    examples: ["i walk over to the vent", "let's go", "i go and look down the vent", "come on, let's look at the hole it came out of", "i keep walking"]
+    narration: "The player walks out to the vent the Breath came out of."
+    check: {use: skill_check, ability: constitution, dc: 10}
+    outcomes:
+      success:
+        - {if: not flag.lo_is_up, then: [{set: {flag.walked_ahead: true}}]}
+        - {set: {flag.heard_the_hum: true}}
+        - {add: {counter.vikt_constitution: 20, counter.stil_flow: 1}}
+        - line: {cast: narrator, text: "There's still heat coming up out of the vent, and you feel it most in your face, but you can stand it. You lean in and listen. There's a hum, a long way down. The Breath must have been drowning it out all this time. Then the glass cracks under your boots."}
+        - {goto: the_fall}
+      failure:
+        - {if: not flag.lo_is_up, then: [{set: {flag.walked_ahead: true}}]}
+        - {set: {flag.burned_face: true}}
+        - {set: {counter.pressure: "min(counter.pressure + 1, 6)"}}
+        - {add: {counter.vikt_constitution: 20, counter.stil_flow: 1}}
+        - line: {cast: narrator, text: "There's still heat coming up out of the vent, and it gets you right in the face. You back off with your cheeks stinging. Then the glass cracks under your boots."}
+        - {goto: the_fall}
+  - id: sit_down_beside_lo
+    label: Sit down beside Lo and wait for what they find
+    examples: ["i sit down next to lo", "i wait for lo", "i let lo finish", "what do you feel, lo", "i crouch beside lo and wait"]
+    narration: "The player sits down beside Lo and waits."
+    available_when: not flag.lo_is_up
+    do:
+      - {set: {flag.lo_heard_you_go: true}}
+      - {add: {counter.vikt_charisma: 20, counter.stil_listener: 1}}
+      - line: {cast: narrator, text: "You sit down next to Lo and wait. They move their hand along the glass a bit at a time, and then they stop. \"It's hollow under here,\" Lo says, and then it cracks. Lo grabs for your arm."}
+      - {goto: the_fall}
+triggers:
+  - id: lo_gets_up
+    when: (counter.questions_to_lo >= 3 or scene.player_turns >= 6) and not flag.lo_is_up
+    once: true
+    do:
+      - {set: {flag.lo_is_up: true}}
+      - line: {cast: narrator, text: "\"Come on,\" Lo says, and gets up. \"Let's get it over with.\""}

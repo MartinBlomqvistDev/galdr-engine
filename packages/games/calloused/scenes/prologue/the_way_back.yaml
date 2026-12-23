@@ -1,0 +1,19 @@
+# Only passed through: the way back, as the player left it.
+schema: galdr/scene@2
+id: the_way_back
+title: The way back
+present: [narrator]
+voices: {narrator: narrator_11}
+on_enter:
+  - {if: flag.pod == 'untouched', then: [{line: {cast: narrator, text: "You go back through the room with the pods. They're all still breathing."}}]}
+  - {if: flag.pod == 'pressed', then: [{line: {cast: narrator, text: "You go back through the room with the pods. They're all still breathing. One of them has a different light now, the one where you pressed the button."}}]}
+  - {if: flag.pod == 'hit', then: [{line: {cast: narrator, text: "You go back through the room with the pods. They're all still breathing. One of them has a different light now, the one you hit."}}]}
+  - if: flag.unit == 'running'
+    then:
+      - if: flag.got_past == 'understood' or flag.got_past == 'slipped'
+        then: [{line: {cast: narrator, text: "You head back along the corridor. That thing's still whirring up and down, but by now you know when it stops, so you just walk past it."}}]
+        else: [{line: {cast: narrator, text: "You head back along the corridor, and this time there's light behind you. That thing's still whirring up and down. You just step over it."}}]
+  - {if: flag.unit == 'off', then: [{line: {cast: narrator, text: "You head back along the corridor, and it's quiet. The little machine's standing where it stopped."}}]}
+  - {if: flag.unit == 'smashed', then: [{line: {cast: narrator, text: "You head back along the corridor, and it's quiet. There are bits of that machine all over the floor."}}]}
+triggers:
+  - {id: up, when: "true", do: [{goto: the_ascent}]}

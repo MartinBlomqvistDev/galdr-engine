@@ -20,9 +20,11 @@ This is a steward story, not a hero story. The player becomes the system.
 
 ## Status
 
-**Prologue complete** (v3.2.0): 19 nodes, full RPG mechanics, diegetic stat emergence, voice-only playback.
+**Prologue** (v4.0.0): a game package, `packages/games/calloused`, with 15 scenes. The text runner plays it.
 
-The engine's test suite covers the prologue's graph, intent matching, pressure budget, the diegetic stat system and byte-for-byte goldens of the narrator's prompts and messages. The prologue is also a game package, `packages/games/calloused`, which `galdr migrate` wrote from the scenario file. The narrator gets the same prompts, byte for byte, from the package as from the scenario file. Both use the engine's original prompt, frozen in `app/galdr/regi/legacy_calloused.py` (`narrator_input: legacy` in the package), until CALLOUSED moves to the prompt composer.
+**Earlier prologue** (v3.2.0): 19 nodes in format 1, `app/scenarios/calloused_prologue.json`. The voice loop and the server load scenario files only, so they still play this one.
+
+The engine's test suite checks what the package's `proofs.yaml` demands of every way through the prologue, plays its five written evenings and compares the narrator's prompts and messages with goldens byte for byte. The earlier prologue's graph, intent matching, pressure budget and ability scores have tests of their own.
 
 Act 1 (overland travel to The Cleft, Lo as guide) is in design.
 
@@ -33,10 +35,10 @@ Act 1 (overland travel to The Cleft, Lo as guide) is in design.
 From the repository root:
 
 ```bash
-# Voice: the azure runtime profile, its keys in app/.env, and a microphone.
+# Voice, the earlier prologue: the azure runtime profile, its keys in app/.env, and a microphone.
 python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
 
-# Text, without keys or audio, on the mock narrator: from the package or the scenario file.
+# Text, without keys or audio, on the mock narrator: the prologue, and the earlier one.
 galdr play packages/games/calloused --seed 7
 galdr play app/scenarios/calloused_prologue.json --seed 7
 ```
@@ -48,11 +50,11 @@ See the root `README.md` for installation.
 ## Mechanics
 
 - D&D 5e-flavoured skill checks decide an action's consequences before the LLM generates
-- Pressure (0-10): tracks psychological state; changes the narrator's register at 4, 7 and 10
-- Lo trust (0-5): companion relationship; Lo leaves at 0
-- Inventory: the narrator gets the list of items the player holds and is told never to invent another; no output guard checks it
-- Diegetic stat emergence: every action carries `stat_weights`; weights accumulate across the prologue; D&D 5e standard array (15/14/13/12/10/8) assigned at prologue close by rank
-- Checkpoint: `prologue_close`, the prologue's end, is its one checkpoint. The voice loop saves the session there and says "Biometrics stabilizing. Neural backup synchronized."
+- Pressure (0-10): how hard it has been on the player's body. The narrator is told in words from 3 and from 5. It never passes 6 in the prologue and ends at 4 to 6
+- Lo trust (0-5): starts at 3, and only what Lo sees the player do changes it
+- What the player carries and what they have seen reach the narrator as sentences written in `state.yaml`
+- Abilities come from play: what the player does adds weight to an ability, and at the end of the prologue the D&D 5e standard array (15/14/13/12/10/8) is dealt out by rank
+- Checkpoint: the package has none. In the earlier prologue `prologue_close` is the one checkpoint, where the voice loop saves the session and says "Biometrics stabilizing. Neural backup synchronized."
 
 ---
 
@@ -60,7 +62,7 @@ See the root `README.md` for installation.
 
 Narrator: `en-GB-RyanNeural` (Azure Speech). Speech recognition: `en-US`.
 
-Each node has authored `VoiceParams`: emotion, tempo, reverb. Two-layer tonality: the authored voice sets the acoustic delivery (TTS); game state (pressure, lo_trust, flags) shapes the LLM's narrative register.
+Each scene has an authored voice with tempo, reverb and, where it matters, pitch and emotion, which sets how the speech sounds. What the narrator says is steered by the scene's direction and by what the state tells it in words.
 
 ---
 
@@ -82,5 +84,5 @@ There is no villain. The math is right. The conclusion is monstrous.
 | `dev_log.md` | Development log from April to May 2026: design decisions and benchmark results |
 | `SCENARIO_AUTHORING_GUIDE.md` | How to author nodes, actions, conditions, consequences, and game packages |
 | `PACKAGE_REFERENCE.md` | Every field of every game package file, generated from the schemas |
-| `app/scenarios/calloused_prologue.json` | Canonical prologue scenario, format 1 |
-| `packages/games/calloused` | The prologue as a game package, written from the scenario by `galdr migrate` |
+| `packages/games/calloused` | The prologue, a game package |
+| `app/scenarios/calloused_prologue.json` | The earlier prologue, format 1, which the voice loop and the server play |

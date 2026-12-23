@@ -1,92 +1,182 @@
-# Format 1 description, not read by the engine:
-#   The operations terminal. Blocked. AUTHENTICATION REQUIRED. CENSUS DISCREPANCY: 479/480.
-#   STARTUP AUTHORIZATION SUSPENDED. Worker data card on the console surface. Three paths:
-#   study terminal (INT DC 13), take data card (free, item), turn to leave (free). All →
-#   proximity_auth.
-# lore_hints, kept as a comment and never read:
-#   CONCURRENT OPERATORS DETECTED: 0 ACTIVE — others have been here. None could satisfy the
-#   authentication requirement.
-# lore_hints, kept as a comment and never read:
-#   The startup sequence requires all 480 registered surface inhabitants (MC descendants)
-#   accounted for. The count has read 479 for 50,000 years. The sleeping figures in the cryo
-#   room are Ancestors — not 'registered units'. These are two distinct populations.
+# Scene 4. The screen's words are read out exactly as written. The count is the
+# Maintenance Caste's, never the sleepers'.
 schema: galdr/scene@2
 id: console_chamber
-title: Prologue — The Terminal
+title: The room with the screen
 present: [narrator]
-voices: {narrator: narrator_7}
-max_words: 80
+voices: {narrator: narrator_10}
+max_words: 60
 direction: |-
-  Scene: the operations terminal.
-  Directives:
-  — Terminal active but blocked: MAINTENANCE INTERFACE ACTIVE. OPERATOR AUTHENTICATION REQUIRED. CENSUS DISCREPANCY: 479/480 REGISTERED UNITS. STARTUP AUTHORIZATION SUSPENDED.
-  — The player cannot get through. The system is waiting for a condition not yet satisfiable.
-  — Not hostile. It has been waiting 50,000 years. It can wait longer.
-  — Study success (INT): secondary screens show startup sequence labels. SURFACE PERIMETER RESET. ZONE CLEARANCE. INITIALIZATION PROTOCOL. Player sees them, cannot fully parse what they mean.
-  — On the console surface: a worker data card. Maintenance Caste. Old. Whoever left it was not supposed to leave anything.
-  — The room is patient.
-legacy:
-  biome:
-    name: Ancestor Facility
-    description: Underground. The console chamber. The terminal that has been waiting 50,000 years.
-    ambient_tags:
-    - structural hum
-    - active terminal
-    - blocked authentication
-    - 50,000-year patience
-    pressure_base: 2
+  A smaller room. The hum is so low that it is felt in the heels. Three terminals stand in a half circle, and one of them is lit. A data card lies on the console, unless the player has taken it.
+  The screen answers with written lines only, and they are read out as they stand. Never make up a line for the screen. The place has no voice.
+  The player can read the words but doesn't know what they mean, and neither do you. Never explain the count, the key or the startup.
+  Lo isn't here and can't hear anything.
 opening:
-- narrator: 'The hum changes when you enter. Structural — in every surface. The console: three terminals
-    in an arc, one active. MAINTENANCE INTERFACE ACTIVE. OPERATOR AUTHENTICATION REQUIRED. CENSUS DISCREPANCY:
-    479 / 480 REGISTERED UNITS. STARTUP AUTHORIZATION SUSPENDED. The system cannot proceed. On the console
-    surface: a data card. Old. Maintenance Caste.'
-forbidden_topics: [sex, religion]
-unmatched_input: listen
+  - narrator: "In the next room the hum's so low you can feel it in your heels. There are three terminals in a half circle, and only one of them is still lit."
+  - narrator: "MAINTENANCE INTERFACE ACTIVE. AUTHENTICATION REQUIRED. CENSUS DISCREPANCY: 479 / 480 MAINTENANCE CASTE. STARTUP AUTHORIZATION SUSPENDED."
+  - narrator: "There's a data card on the console. Somebody must have put it down there and never come back for it."
+forbidden_topics: [sex, religion, ancestor, operator]
 actions:
-- id: study_the_terminal
-  label: Read deeper — what would startup actually do
-  narration: Secondary screens. Startup sequence labels. Player sees but cannot yet parse.
-  check: {use: skill_check, ability: intelligence, dc: 13}
-  outcomes:
-    success:
-    - set: {flag.saw_startup_sequence: true}
-    - add: {counter.vikt_intelligence: 20}
-    - {goto: proximity_auth}
-    failure:
-    - set: {flag.could_not_parse_terminal: true}
-    - add: {counter.vikt_intelligence: 20}
-    - {goto: proximity_auth}
-- id: take_the_data_card
-  label: Take the data card
-  narration: Maintenance Caste record. Whoever left this was not supposed to leave anything.
-  do:
-  - set: {flag.found_worker_log: true}
-  - grant:
-      name: Worker Log Fragment
-      description: A Maintenance Caste data card, 50,000 years old. Still readable. Someone left this
-        near the operations terminal. They were not supposed to.
-  - add: {counter.vikt_wisdom: 5}
-  - add: {counter.vikt_constitution: 5}
-  - {goto: proximity_auth}
-- id: turn_to_leave
-  label: There is nothing you can do here. Leave.
-  narration: The system cannot be accessed without satisfying a condition the player does not yet know
-    how to satisfy.
-  do:
-  - add: {counter.vikt_constitution: 15}
-  - {goto: proximity_auth}
-- id: speak_to_the_system
-  label: Speak to it — ask it something directly
-  narration: The terminal is active and has been waiting. Say something to it.
-  do:
-  - add: {counter.vikt_charisma: 15}
-  - {goto: terminal_query}
-- id: look_around_the_chamber
-  label: Look at the room — what else is here
-  narration: 'Player looks around the chamber in general: the secondary screens, the arc of consoles,
-    the walls, the room''s layout. Not specifically studying the primary terminal display, not speaking
-    to it, not taking the card.'
-  do:
-  - add: {counter.vikt_intelligence: 3}
-on_enter:
-- add: {counter.besok_console_chamber: 1}
+  - id: read_the_startup
+    label: Read what it says about the startup
+    examples: ["i read about the startup", "what does the startup do", "i look through the screen", "i try to find out what it starts"]
+    narration: "The player looks for what the startup does."
+    available_when: flag.read_the_startup == 'not_tried' and not flag.sleepy
+    check: {use: skill_check, ability: intelligence, dc: 13}
+    outcomes:
+      success:
+        - {set: {flag.read_the_startup: words}}
+        - {add: {counter.vikt_intelligence: 20, counter.stil_anchor: 1}}
+        - line: {cast: narrator, text: "You go through it till you get to the part about the startup."}
+        - line: {cast: narrator, text: "SURFACE PERIMETER RESET. ZONE CLEARANCE. INITIALIZATION PROTOCOL."}
+      failure:
+        - {set: {flag.read_the_startup: only_reset}}
+        - {add: {counter.vikt_intelligence: 20, counter.stil_anchor: 1}}
+        - line: {cast: narrator, text: "It goes past too fast. The only word you catch is RESET."}
+  - id: read_the_startup_sleepy
+    label: Read what it says about the startup, half asleep
+    examples: ["i read about the startup", "what does the startup do", "i look through the screen", "i try to find out what it starts"]
+    narration: "The player looks for what the startup does, half asleep."
+    available_when: flag.read_the_startup == 'not_tried' and flag.sleepy
+    check: {use: skill_check, ability: intelligence, dc: 17}
+    outcomes:
+      success:
+        - {set: {flag.read_the_startup: words}}
+        - {set: {flag.sleepy: false}}
+        - {add: {counter.vikt_intelligence: 20, counter.stil_anchor: 1}}
+        - line: {cast: narrator, text: "You go through it till you get to the part about the startup."}
+        - line: {cast: narrator, text: "SURFACE PERIMETER RESET. ZONE CLEARANCE. INITIALIZATION PROTOCOL."}
+      failure:
+        - {set: {flag.read_the_startup: only_reset}}
+        - {set: {flag.sleepy: false}}
+        - {add: {counter.vikt_intelligence: 20, counter.stil_anchor: 1}}
+        - line: {cast: narrator, text: "It goes past too fast. The only word you catch is RESET."}
+  - id: compare_the_number
+    label: Compare the number with the people in the room behind
+    examples: ["is that the people in the pods", "how many were there in the other room", "that can't be them", "four hundred and eighty what"]
+    narration: "The player compares the number on the screen with the room behind."
+    available_when: not flag.saw_479_terminal
+    do:
+      - {set: {flag.saw_479_terminal: true}}
+      - {add: {counter.vikt_wisdom: 20, counter.stil_anchor: 1}}
+      - line: {cast: narrator, text: "There's a lot more than four hundred and eighty people in that room. So it can't be them it's counting."}
+  - id: ask_who_they_are
+    label: Ask the screen who the people in the pods are
+    examples: ["who are they", "who's in the pods", "who are those people"]
+    narration: "The player asks the screen who the people in the pods are. It answers in text."
+    do:
+      - {if: not flag.spoke_to_the_screen, then: [{add: {counter.vikt_charisma: 20, counter.stil_listener: 1}}]}
+      - {set: {flag.spoke_to_the_screen: true}}
+      - line: {cast: narrator, text: "NO MATCH IN MAINTENANCE CENSUS."}
+  - id: ask_who_is_missing
+    label: Ask the screen who is missing
+    examples: ["who's missing", "who is number 480", "where's the last one"]
+    narration: "The player asks the screen who is missing. It answers in text."
+    do:
+      - {if: not flag.spoke_to_the_screen, then: [{add: {counter.vikt_charisma: 20, counter.stil_listener: 1}}]}
+      - {set: {flag.spoke_to_the_screen: true}}
+      - line: {cast: narrator, text: "UNIT 480: NO RECORD."}
+  - id: ask_what_happens_at_480
+    label: Ask the screen what happens when the count is full
+    examples: ["what happens at 480", "what happens when you find the last one", "what are you waiting for"]
+    narration: "The player asks the screen what happens when the count is full. It answers in text."
+    do:
+      - {if: not flag.spoke_to_the_screen, then: [{add: {counter.vikt_charisma: 20, counter.stil_listener: 1}}]}
+      - {set: {flag.spoke_to_the_screen: true}}
+      - line: {cast: narrator, text: "STARTUP AUTHORIZATION RELEASED AT 480 / 480."}
+  - id: ask_to_be_registered
+    label: Ask the screen to register you
+    examples: ["register me", "i'm the last one", "count me", "i'm 480"]
+    narration: "The player asks the screen to register them. It answers in text."
+    do:
+      - {if: not flag.spoke_to_the_screen, then: [{add: {counter.vikt_charisma: 20, counter.stil_listener: 1}}]}
+      - {set: {flag.spoke_to_the_screen: true}}
+      - line: {cast: narrator, text: "REGISTRATION REQUEST RECEIVED. AUTHENTICATION PENDING."}
+  - id: give_an_order
+    label: Give the screen an order
+    examples: ["wake them up", "shut it down", "start the breath again", "turn yourself off", "open the pods"]
+    narration: "The player gives the screen an order. It answers in text."
+    do:
+      - {if: not flag.spoke_to_the_screen, then: [{add: {counter.vikt_charisma: 20, counter.stil_listener: 1}}]}
+      - {set: {flag.spoke_to_the_screen: true}}
+      - line: {cast: narrator, text: "COMMAND NOT ACCEPTED. AUTHENTICATION REQUIRED."}
+  - id: say_something_else_to_the_screen
+    label: Say something else to the screen
+    examples: ["hello?", "who are you", "what is this place", "can you hear me"]
+    narration: "The player talks to the screen. It answers in text."
+    do:
+      - {if: not flag.spoke_to_the_screen, then: [{add: {counter.vikt_charisma: 20, counter.stil_listener: 1}}]}
+      - {set: {flag.spoke_to_the_screen: true}}
+      - line: {cast: narrator, text: "AUTHENTICATION REQUIRED."}
+  - id: take_the_data_card
+    label: Take the data card
+    examples: ["i take the card", "i pick up the card", "what's on the card", "i look at the card"]
+    narration: "The player takes the data card."
+    available_when: not flag.has_card
+    do:
+      - {set: {flag.has_card: true}}
+      - {add: {counter.vikt_dexterity: 15, counter.stil_flow: 1}}
+      - line: {cast: narrator, text: "Somebody's scratched a line into it by hand."}
+      - line: {cast: narrator, text: "479 units, not 480. Do not give them the last key."}
+  - id: put_the_card_in
+    label: Put the data card in the terminal
+    examples: ["i put the card in", "i try the card", "i stick the card in the slot"]
+    narration: "The player puts the card in the terminal. It isn't accepted."
+    available_when: flag.has_card
+    do:
+      - {if: not flag.tried_the_card, then: [{add: {counter.vikt_intelligence: 20, counter.stil_anchor: 1}}]}
+      - {set: {flag.tried_the_card: true}}
+      - line: {cast: narrator, text: "CARD NOT ACCEPTED. AUTHENTICATION REQUIRED."}
+  - id: hit_the_casing
+    label: Hit the terminal
+    examples: ["i hit it", "i punch the screen", "i kick the terminal", "i smash it"]
+    narration: "The player hits the terminal and leaves a dent."
+    available_when: not flag.hit_the_casing
+    do:
+      - {set: {flag.hit_the_casing: true}}
+      - {add: {counter.vikt_strength: 20, counter.stil_flow: 1}}
+      - line: {cast: narrator, text: "You hit it, and now there's a dent in it."}
+      - line: {cast: narrator, text: "MAINTENANCE REQUIRED."}
+  - id: pry_a_piece_loose
+    label: Pry a piece off the terminal
+    examples: ["i pry a piece loose", "i break a bit off", "i take a part of it with me"]
+    narration: "The player pries a piece off the terminal."
+    available_when: not flag.has_piece
+    do:
+      - {set: {flag.has_piece: true}}
+      - {add: {counter.vikt_dexterity: 20, counter.stil_flow: 1}}
+      - line: {cast: narrator, text: "You get your fingers in behind the edge and pull till a piece comes off."}
+      - line: {cast: narrator, text: "MAINTENANCE REQUIRED."}
+  - id: try_again
+    label: Try once more at something already tried here, such as reading about the startup or hitting the terminal
+    examples: ["i read it again", "i try again", "i hit it again"]
+    narration: "The player tries again and gets nothing more."
+    available_when: flag.read_the_startup != 'not_tried' or flag.hit_the_casing or flag.has_piece
+    do:
+      - line: {cast: narrator, text: "You try it again, but you don't get any further."}
+  - id: turn_to_go
+    label: Leave the room
+    examples: ["i leave", "i go back", "i've seen enough", "i head for the door", "i want to get out of here"]
+    narration: "The player turns to leave, and the screen finds them."
+    available_when: not flag.system_detected_player
+    do:
+      - {set: {flag.system_detected_player: true}}
+      - {set: {flag.sleepy: false}}
+      - {set: {counter.pressure: "min(counter.pressure + 1, 6)"}}
+      - line: {cast: narrator, text: "You're nearly at the door when the light changes behind you."}
+      - line: {cast: narrator, text: "CLOSEST MAINTENANCE CASTE DESCENDANT DETECTED. AUTHENTICATION PENDING. CENSUS DISCREPANCY: 479 / 480. STARTUP AUTHORIZATION SUSPENDED."}
+      - line: {cast: narrator, text: "Your mouth's gone dry."}
+  - id: leave_the_room
+    label: Leave the room
+    examples: ["i leave", "i go", "i run", "i go back the way i came", "i get out of here"]
+    narration: "The player leaves the room."
+    available_when: flag.system_detected_player
+    do:
+      - {goto: the_way_back}
+triggers:
+  # A nudge for a player who hasn't moved on.
+  - id: the_door_behind
+    when: scene.player_turns >= 8 and not flag.system_detected_player
+    once: true
+    do:
+      - line: {cast: narrator, text: "The door behind you is still open."}

@@ -1,43 +1,148 @@
-# Format 1 description, not read by the engine:
-#   Terminal checkpoint. Phase 1 begins. Ancestors sleeping. System waiting. Census 479/480.
-#   Player in the database. Cleft intact. The question forms but is not named.
+# Scene 7, first part: what the player answers. The last answer decides the last
+# line of the prologue.
 schema: galdr/scene@2
 id: prologue_close
-title: Prologue — End
-end: true
-present: [narrator]
-voices: {narrator: narrator_15}
+title: The ledge
+present: [narrator, lo, father, woman_with_chisel]
+voices: {narrator: narrator_14, lo: narrator_14, father: narrator_14, woman_with_chisel: narrator_14}
 max_words: 60
 direction: |-
-  Scene: the crater. After whatever was said.
-  Directives:
-  — The Cleft is still on the horizon.
-  — If told_lo_the_truth: Lo is beside the player. Two people who know something the surface world does not. Lo processing — silently.
-  — If lo_read_silence: Lo turned back to the horizon. Still here. The silence was an answer Lo filed.
-  — If stood_alone: obsidian, empty. The scale of carrying this alone.
-  — End open. The question forming but not named: the Ancestors are alive. The system is waiting. The count is 479 of 480. What is the 480th? What would completing it do?
-  — Do not answer. Two sentences. Stop.
-legacy:
-  biome:
-    name: Glass Crater Basin
-    description: 40km of obsidian. The end of the prologue. Phase 1 beginning.
-    ambient_tags:
-    - obsidian
-    - open sky
-    - The Cleft on the horizon
-    - the weight of what you know
-    - Phase 1 beginning
-    pressure_base: 1
+  Evening on the ledge in the Cleft. People sit close together with bowls in their laps, because it is getting cold. There are goats. The player's father sits next to them, and Lo sits a bit further off, eating.
+  The woman with the chisel wants to know if the glass holds.
+  People here disagree about what to do: move down to the glass, pack and leave, or wait for the Breath. All of them have a point. Never take sides, and never say that the player's answer changed anything.
+  People tease each other. Some of them have never quite taken to Lo, who comes from the Choke.
+  Nobody but the player has seen what is down there. Lo knows only what the player has told them.
 opening:
-- narrator: The crater is the same. The obsidian is the same. The Cleft is on the horizon where it has
-    always been. The Eternal Breath is still silent. The Ancestors are sleeping in the dark below your
-    boots. The system has been waiting for 50,000 years. The count reads 479 of 480. Whatever comes next
-    starts from this.
-forbidden_topics: [sex, religion]
-unmatched_input: listen
-on_enter:
-- set: {flag.prologue_complete: true}
-- crystallize: {}
-- save:
-    slot: checkpoint
-    line: Biometrics stabilizing. Neural backup synchronized.
+  - narrator: "\"So does it hold or not?\""
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: warn_them
+    label: Warn them about the glass
+    examples: ["it won't hold", "stay off the glass", "don't go down there", "it's not safe"]
+    narration: "The player warns them about the glass."
+    available_when: not flag.asked_who_they_are and not flag.warned
+    do:
+      - {set: {flag.warned: true}}
+      - {set: {flag.last_answer: warned}}
+      - {add: {counter.vikt_wisdom: 20, counter.stil_anchor: 1}}
+      - line: {cast: narrator, text: "\"You could have told me that before I cut all those steps,\" she says. Somebody behind her starts laughing, and then most of them do."}
+  - id: show_where_it_holds
+    label: Show them where the glass holds
+    examples: ["it holds in some places", "i'll show you where to walk", "you can go down if you go round that way", "i point out the way"]
+    narration: "The player shows them where the glass holds."
+    available_when: not flag.asked_who_they_are and flag.showed_the_way == 'not_yet' and flag.crossed != 'marks'
+    check: {use: skill_check, ability: intelligence, dc: 12}
+    outcomes:
+      success:
+        - {set: {flag.showed_the_way: right}}
+        - {set: {flag.last_answer: showed}}
+        - {add: {counter.vikt_intelligence: 20, counter.stil_flow: 1}}
+        - line: {cast: narrator, text: "You point out the way, and she says it back to you to make sure she's got it. The two behind her are listening as well."}
+      failure:
+        - {set: {flag.showed_the_way: wrong}}
+        - {set: {flag.last_answer: showed}}
+        - {add: {counter.vikt_intelligence: 20, counter.stil_flow: 1}}
+        - line: {cast: narrator, text: "You point out the way, and she says it back to you to make sure she's got it. The two behind her are listening as well. You're pretty sure you got the second turn right."}
+  - id: show_los_way
+    label: Show them the way Lo marked
+    examples: ["it holds in some places", "i'll show you where to walk", "lo marked a way across", "i point out the way"]
+    narration: "The player shows them the way Lo marked."
+    available_when: not flag.asked_who_they_are and flag.showed_the_way == 'not_yet' and flag.crossed == 'marks'
+    do:
+      - {set: {flag.showed_the_way: right}}
+      - {set: {flag.last_answer: showed}}
+      - {add: {counter.vikt_intelligence: 20, counter.stil_flow: 1}}
+      - line: {cast: narrator, text: "You point out the way, and she says it back to you to make sure she's got it. The two behind her are listening as well."}
+  - id: tell_them
+    label: Tell them what is down there
+    examples: ["there are people down there", "there's hundreds of people asleep under the glass", "i have to tell you what i saw"]
+    narration: "The player tells them about the people under the glass."
+    available_when: not flag.asked_who_they_are and flag.told_the_cleft == 'not_yet' and flag.told_lo != 'told' and not flag.has_disc and not flag.has_card and not flag.has_piece and flag.lo_keeps_it != 'yes'
+    check: {use: skill_check, ability: charisma, dc: 12}
+    outcomes:
+      success:
+        - {set: {flag.told_the_cleft: believed}}
+        - {set: {flag.last_answer: believed}}
+        - {set: {flag.asked_who_they_are: true}}
+        - {add: {counter.vikt_charisma: 20, counter.stil_anchor: 1}}
+        - line: {cast: narrator, text: "Lo turns round and stares at you. You never mentioned that part."}
+        - line: {cast: narrator, text: "Nobody says anything at first. Then your father says, \"Are they cold?\" One of the kids has crawled in under his arm, and looks up at you. \"Who are they?\""}
+      failure:
+        - {set: {flag.told_the_cleft: not_believed}}
+        - {set: {flag.last_answer: not_believed}}
+        - {add: {counter.vikt_charisma: 20, counter.stil_anchor: 1}}
+        - line: {cast: narrator, text: "\"That was a long way to fall,\" somebody says, and fills your bowl up again."}
+        - line: {cast: narrator, text: "Lo turns round and stares at you. You never mentioned that part."}
+  - id: tell_them_with_proof
+    label: Tell them what is down there, with something to show for it or with Lo to back you up
+    examples: ["there are people down there", "there's hundreds of people asleep under the glass", "i have to tell you what i saw", "i show them what i brought up"]
+    narration: "The player tells them about the people under the glass, and they believe it."
+    available_when: not flag.asked_who_they_are and flag.told_the_cleft == 'not_yet' and (flag.told_lo == 'told' or flag.has_disc or flag.has_card or flag.has_piece or flag.lo_keeps_it == 'yes')
+    do:
+      - {set: {flag.told_the_cleft: believed}}
+      - {set: {flag.last_answer: believed}}
+      - {set: {flag.asked_who_they_are: true}}
+      - {add: {counter.vikt_charisma: 20, counter.stil_anchor: 1}}
+      - {if: flag.told_lo != 'told', then: [{line: {cast: narrator, text: "Lo turns round and stares at you. You never mentioned that part."}}]}
+      - line: {cast: narrator, text: "Nobody says anything at first. Then your father says, \"Are they cold?\" One of the kids has crawled in under his arm, and looks up at you. \"Who are they?\""}
+  - id: name_the_sleepers
+    label: Answer the kid with a name for them, and nothing but the name
+    examples: ["the glass people", "the neighbours", "cold ones", "the breathers"]
+    narration: "The player gives the people down there a name."
+    available_when: flag.asked_who_they_are
+    do:
+      - keep_line: {text: flag.sleepers_name, speaker: flag.who_named_them}
+      - {set: {flag.named_the_sleepers: true}}
+      - {set: {flag.asked_who_they_are: false}}
+      - line:
+          cast: narrator
+          text: "By the time everyone's finished eating they're all saying it: {{ flag.sleepers_name }} this, {{ flag.sleepers_name }} that."
+          fallback: "By the time everyone's finished eating they're all saying it: the sleepers this, the sleepers that."
+      - {goto: the_wall}
+  - id: answer_without_a_name
+    label: Answer the kid in a whole sentence, or say that you don't know
+    examples: ["i don't know", "nobody knows", "they're just people, like us", "i don't know, they were asleep", "i shrug"]
+    narration: "The player answers the kid without giving them a name."
+    available_when: flag.asked_who_they_are
+    do:
+      - {set: {flag.asked_who_they_are: false}}
+      - line: {cast: narrator, text: "\"I'm calling them the sleepers,\" says the kid."}
+      - line: {cast: narrator, text: "By the time everyone's finished eating they're all saying it: the sleepers this, the sleepers that."}
+      - {goto: the_wall}
+  - id: say_it_is_just_a_hole
+    label: Say that it's only a hole
+    examples: ["it's just a hole", "there's nothing down there", "it's nothing, i fell in a hole"]
+    narration: "The player says that it's only a hole."
+    available_when: not flag.asked_who_they_are and not flag.said_only_a_hole
+    do:
+      - {set: {flag.said_only_a_hole: true}}
+      - {set: {flag.last_answer: hole}}
+      - {add: {counter.vikt_charisma: 20, counter.stil_flow: 1}}
+      - if: flag.told_lo == 'told'
+        then: [{line: {cast: narrator, text: "\"Just a hole,\" she says. \"Well, we've got plenty of those.\" Lo doesn't look up from their bowl."}}]
+        else: [{line: {cast: narrator, text: "\"Just a hole,\" she says. \"Well, we've got plenty of those.\""}}]
+  - id: let_lo_answer
+    label: Let Lo answer
+    examples: ["i look at lo", "ask lo", "lo, you tell them", "i let lo talk"]
+    narration: "The player lets Lo answer."
+    available_when: not flag.asked_who_they_are and not flag.let_lo_answer
+    do:
+      - {set: {flag.let_lo_answer: true}}
+      - {set: {flag.last_answer: lo}}
+      - {add: {counter.vikt_wisdom: 20, counter.stil_listener: 1}}
+      - if: flag.told_lo == 'told'
+        then: [{line: {cast: narrator, text: "\"There's people asleep down there,\" Lo says. \"Hundreds of them. I didn't see it myself, but have you looked at those boots?\" \"Says Lo,\" somebody says at the back, and two or three of them laugh. The woman with the chisel doesn't."}}]
+        else: [{line: {cast: narrator, text: "\"It breaks,\" Lo says. \"That's all I know. I wasn't the one down there.\" And they look at you."}}]
+  - id: turn_in
+    label: Go in and lie down for the night
+    examples: ["i go to bed", "i'm tired, i go in", "i go and lie down", "good night"]
+    narration: "The player goes in for the night."
+    available_when: not flag.asked_who_they_are
+    do:
+      - {goto: the_wall}
+triggers:
+  - id: it_gets_late
+    when: scene.player_turns >= 6
+    do:
+      - line: {cast: narrator, text: "It gets late, and people start going in."}
+      - {goto: the_wall}

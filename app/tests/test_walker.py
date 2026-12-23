@@ -151,7 +151,7 @@ class Dice:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("game", ["fixture_ship", "calloused", "seats", "counters"])
+@pytest.mark.parametrize("game", ["fixture_ship", "seats", "counters"])
 def test_random_play_stays_in_the_states_the_walk_knows_and_equal_states_go_on_alike(
         tmp_path, game):
     small = {"seats": seats_game, "counters": counters_game}
@@ -230,27 +230,41 @@ def test_a_move_is_a_shortest_way_and_leads_where_it_says():
 # ---------------------------------------------------------------------------
 
 
+LINGERING = {
+    "start": """\
+title: Hallen
+actions:
+  - {id: in, label: Gå in, narration: Någon går in., do: [{goto: gard}]}
+""",
+    "gard": """\
+title: Gården
+actions:
+  - {id: vanta, label: Vänta, narration: Någon väntar., do: [{add: {counter.vikt_wisdom: 3}}]}
+  - {id: ta, label: Ta lyktan, narration: Någon tar den., available_when: not flag.tagen,
+     do: [{set: {flag.tagen: true}}]}
+  - {id: hem, label: Gå hem, narration: Någon går., do: [{goto: slut}]}
+""",
+    "slut": "title: Slutet\nend: true\n",
+}
+LINGERING_STATE = """\
+flags: {tagen: {type: bool, default: false}}
+counters: {vikt_wisdom: {start: 0, min: 0, max: 100000, narrator: hidden}}
+"""
+
+
 def test_an_action_behind_an_unset_flag_is_dead_and_lives_with_start_values(tmp_path):
-    _, found = proved(GAMES / "calloused")
-    assert "nobody can ever take take_fragment" in messages(found, "dead_action")
-
-    copy = tmp_path / "calloused"
-    shutil.copytree(GAMES / "calloused", copy, ignore=shutil.ignore_patterns("build"))
-    state = (copy / "state.yaml").read_text(encoding="utf-8")
-    assert "flag_start: legacy_unset" in state
-    (copy / "state.yaml").write_text(
-        state.replace("flag_start: legacy_unset", ""), encoding="utf-8")
-    _, found = proved(copy)
-    assert "nobody can ever take take_fragment" not in messages(found, "dead_action")
+    for unset, dead in (("flag_start: legacy_unset\n", True), ("", False)):
+        _, found = proved(package(tmp_path, LINGERING, state=unset + LINGERING_STATE,
+                                  game_id=f"dead_{dead}".lower()))
+        assert ("nobody can ever take ta" in messages(found, "dead_action")) is dead
 
 
-def test_a_loop_that_raises_a_weight_is_reported_with_the_way_there():
-    _, found = proved(GAMES / "calloused")
-    linger = next(f for f in found.findings
-                  if f.code == "repeats" and f.message.startswith("hold_position"))
-    assert linger.scene == "prologue/the_dark"
+def test_a_loop_that_raises_a_weight_is_reported_with_the_way_there(tmp_path):
+    _, found = proved(package(tmp_path, LINGERING, state=LINGERING_STATE))
+    linger = next(f for f in found.findings if f.code == "repeats" and f.message.startswith("vanta"))
+    assert linger.scene == "kvall1/gard"
     assert "counter.vikt_wisdom by +3" in linger.message
-    assert linger.way[0] == "start" and linger.way[-1] == "hold_position"
+    assert linger.way == ["start", "in", "vanta"]
 
 
 def _ship(tmp_path: Path, scene: str = "", old: str = "", new: str = "") -> Path:

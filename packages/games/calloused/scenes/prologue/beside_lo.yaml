@@ -1,0 +1,60 @@
+# Only passed through: what Lo says first. Of the lines in each group the first
+# that fits is said.
+schema: galdr/scene@2
+id: beside_lo
+title: Beside Lo
+present: [narrator]
+voices: {narrator: narrator_13}
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - if: flag.lo_broke_the_glass
+    then:
+      - line: {cast: narrator, text: "The glass caves in, and a hand comes down through the hole. You grab it, and it's wet. Then you're out, flat on your back in the heat, and Lo's sitting next to you trying to get their breath back. Everybody's still standing up there along the edge. Thirty steps away there's the crack you fell through, with chips of glass lying all round it."}
+  - line: {cast: narrator, text: "Lo grabs your arm and doesn't let go. Both their hands are cut up. \"I was trying to get down to you,\" Lo says."}
+  - if: flag.kept_the_shout
+    then:
+      - line:
+          cast: narrator
+          text: "\"You shouted, '{{ flag.the_shout }}' and then I couldn't hear you any more.\""
+          fallback: "\"I could hear you shouting, and then it just stopped.\""
+    else:
+      - if: flag.shouted_to_lo
+        then: [{line: {cast: narrator, text: "\"I could hear you shouting, and then it just stopped.\""}}]
+        else:
+          - if: flag.climbed_to_lo
+            then: [{line: {cast: narrator, text: "\"When I said another way up, I didn't mean through the floor.\""}}]
+            else:
+              - if: flag.lo_heard_you_go
+                then: [{line: {cast: narrator, text: "\"I almost got hold of you.\""}}]
+                else:
+                  - if: flag.pulled_lo_away
+                    then: [{line: {cast: narrator, text: "\"You pulled me off it, and then you went in yourself.\""}}]
+                    else:
+                      - if: flag.felt_the_void
+                        then: [{line: {cast: narrator, text: "\"You knew it was going to go, I saw it on your face. Say something next time.\""}}]
+                        else:
+                          - if: flag.no_warning
+                            then: [{line: {cast: narrator, text: "\"I had my hand on it too, you know. I thought it was fine.\""}}]
+                            else:
+                              - if: flag.stamped_the_glass
+                                then: [{line: {cast: narrator, text: "\"What did you have to go and stamp on it for?\""}}]
+                                else: [{line: {cast: narrator, text: "\"You can't just walk off like that.\""}}]
+  - if: flag.glass_in_face
+    then: [{line: {cast: narrator, text: "\"Close your eyes,\" Lo says, and starts picking glass out of your eyebrow."}}]
+    else:
+      - if: flag.cut_forearm
+        then: [{line: {cast: narrator, text: "\"You're bleeding,\" Lo says. Then they look at their own hands. \"Well, so am I.\""}}]
+        else:
+          - if: flag.hurt_shin
+            then: [{line: {cast: narrator, text: "They look you over. \"You're limping.\""}}]
+            else:
+              - if: flag.got_past == 'brushed'
+                then: [{line: {cast: narrator, text: "\"One of your boots is all shiny,\" Lo says."}}]
+                else:
+                  - if: flag.burned_face
+                    then: [{line: {cast: narrator, text: "\"Your face,\" Lo says, and almost touches it."}}]
+                    else:
+                      - if: flag.crossed != 'leg_through' and flag.crossed != 'edge_broke'
+                        then: [{line: {cast: narrator, text: "\"There's not a scratch on you,\" Lo says. \"I don't get it.\""}}]
+triggers:
+  - {id: talk, when: "true", do: [{goto: lo_aftermath}]}

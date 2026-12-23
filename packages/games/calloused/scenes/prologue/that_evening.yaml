@@ -1,0 +1,10 @@
+# Only passed through: what they saw from the edge depends on scene 6.
+schema: galdr/scene@2
+id: that_evening
+title: Home
+present: [narrator]
+voices: {narrator: narrator_14}
+on_enter:
+  - line: {cast: narrator, text: "By evening you're back home, sitting out on the ledge with your father's bowl in your lap. It smells of goat, like it always does. Nobody can agree on anything. Some of them want to move down to the glass, where it's still warm, and they've already started cutting steps. Others are packing. The rest just want to wait for the Breath to come back. Then the hammering stops, and a woman climbs up to you with the chisel still in her hand. \"We saw it break under you,\" she says. \"{{ if flag.crossed == 'marks' then 'And then Lo walked you over it.' else if flag.crossed == 'ran' then 'And then we saw you running on it.' else if flag.crossed == 'leg_through' then 'And then your leg went through.' else if flag.crossed == 'pulled_out' then 'And then Lo had to dig you out.' else 'And then you came crawling over it.' }}\""}
+triggers:
+  - {id: the_question, when: "true", do: [{goto: prologue_close}]}

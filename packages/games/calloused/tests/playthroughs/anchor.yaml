@@ -1,0 +1,30 @@
+# Careful all the way: the wrist on the glass, the switch, the column, the card,
+# Lo's marks, the truth and a name for the sleepers.
+schema: galdr/playthrough@2
+seed: 1
+steps:
+  - {say: "i put my hand on the glass", force: {tier: solid}, expect: {action: read_the_ground, scene: prologue/crater_investigation, set: {flag.felt_the_void: true}}}
+  - {say: "i grab lo and pull them back", expect: {action: pull_lo_away, scene: prologue/the_dark, set: {counter.lo_trust: 4, counter.pressure: 1, flag.fell_through: true}}}
+  - {say: "i look for a switch", force: {tier: narrow}, expect: {action: find_the_panel, scene: prologue/cryo_room, set: {flag.unit: "off"}}}
+  - {say: "i follow the hum", force: {tier: solid}, expect: {action: follow_the_hum, set: {flag.knows_the_pipes: true}}}
+  - {say: "i sit down against it", expect: {action: rest_against_the_column, set: {counter.pressure: 0, flag.sleepy: true}}}
+  - {say: "i count them", force: {tier: solid}, expect: {action: catalog_the_pods_sleepy, set: {flag.counted_the_pods: many, flag.sleepy: false}}}
+  - {say: "i count them again", expect: {action: try_again}}
+  - {say: "i turn it back on", expect: {action: switch_the_unit_on, set: {flag.unit: running}}}
+  - {say: "i go to the door", expect: {action: move_to_the_far_door, scene: prologue/console_chamber}}
+  - {say: "that can't be them", expect: {action: compare_the_number, set: {flag.saw_479_terminal: true}}}
+  - {say: "i read about the startup", force: {tier: solid}, expect: {action: read_the_startup, set: {flag.read_the_startup: words}}}
+  - {say: "i take the card", expect: {action: take_the_data_card, set: {flag.has_card: true}}}
+  - {say: "i put the card in", expect: {action: put_the_card_in}}
+  - {say: "i head for the door", expect: {action: turn_to_go, scene: prologue/console_chamber, set: {flag.system_detected_player: true, counter.pressure: 1}}}
+  - {say: "who's missing", expect: {action: ask_who_is_missing}}
+  - {say: "i go back the way i came", expect: {action: leave_the_room, scene: prologue/the_ascent, set: {counter.pressure: 2}}}
+  - {say: "i tap on it to find a thin spot", force: {tier: solid}, expect: {action: tap_the_glass, scene: prologue/across_the_glass}}
+  - {say: "i walk on the marks", expect: {action: walk_on_los_marks, scene: prologue/lo_aftermath, set: {counter.lo_trust: 5}}}
+  - {say: "i bandage lo's hands", expect: {action: tie_los_hands, set: {counter.pressure: 1}}}
+  - {say: "there are people down there", expect: {action: tell_about_the_sleepers, scene: prologue/lo_aftermath, set: {flag.told_lo: told}}}
+  - {say: "it's still warm down there", expect: {action: tell_about_the_column}}
+  - {say: "let's go home", expect: {action: go_home, scene: prologue/prologue_close}}
+  - {say: "there are people down there", expect: {action: tell_them_with_proof, set: {flag.told_the_cleft: believed}}}
+  - {say: "the glass people", expect: {action: name_the_sleepers, scene: prologue/the_wall, set: {flag.sleepers_name: "the glass people"}}}
+  - {say: "no, you keep it", expect: {action: give_it_back, scene: prologue/the_light, ended: true, set: {counter.pressure: 4, flag.last_answer: believed, flag.warm_place: given_back}}}

@@ -53,9 +53,11 @@ def test_the_runner_plays_on_the_mock_and_reports_the_roll():
     assert result.node_id == "the_dark"
 
 
-def test_the_runner_plays_calloused_from_its_package_as_from_its_scenario():
-    lines = ["read_the_ground", "go_still", "quit"]
-    assert _play(lines, CALLOUSED_PACKAGE)[0] == _play(lines)[0]
+def test_the_runner_plays_calloused_from_its_package():
+    text, result = _play(["read_the_ground", "stamp_on_the_glass", "quit"], CALLOUSED_PACKAGE)
+    assert text.startswith("CALLOUSED")
+    assert "[action: Put a hand on the glass and feel it; wisdom check:" in text
+    assert "to the_fall > the_dark" in text and result.node_id == "the_dark"
 
 
 def test_show_direction_prints_the_full_request():

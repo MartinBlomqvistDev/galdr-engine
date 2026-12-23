@@ -1,55 +1,112 @@
 schema: galdr/state@2
 counters:
-  pressure: {start: 0, min: 0, max: 10}
+  # Never above 6 in the prologue: every rise is written with the ceiling.
+  pressure:
+    start: 0
+    min: 0
+    max: 10
+    narrator:
+      bands:
+        - {when: counter.pressure >= 5, text: "The player's body is worn out: shaky arms, dry mouth, a heart that won't slow down."}
+        - {when: counter.pressure >= 3, text: "The player is tense and a bit out of breath."}
+  # Counted in steps. Only what Lo sees the player do changes it.
   lo_trust: {start: 3, min: 0, max: 5}
+  vikt_strength: {start: 0, min: 0, max: 100000}
+  vikt_dexterity: {start: 0, min: 0, max: 100000}
+  vikt_constitution: {start: 0, min: 0, max: 100000}
+  vikt_intelligence: {start: 0, min: 0, max: 100000}
   vikt_wisdom: {start: 0, min: 0, max: 100000}
   vikt_charisma: {start: 0, min: 0, max: 100000}
-  vikt_dexterity: {start: 0, min: 0, max: 100000}
-  vikt_strength: {start: 0, min: 0, max: 100000}
-  vikt_intelligence: {start: 0, min: 0, max: 100000}
-  vikt_constitution: {start: 0, min: 0, max: 100000}
-  besok_crater_investigation: {start: 0, min: 0, max: 100000, label: "Glass Crater Basin"}
-  besok_facility: {start: 0, min: 0, max: 100000, label: "Ancestor Facility"}
-  besok_console_chamber: {start: 0, min: 0, max: 100000, label: "Ancestor Facility — Console Chamber"}
-  besok_crater_surface: {start: 0, min: 0, max: 100000, label: "Glass Crater — Surface"}
+  stil_anchor: {start: 0, min: 0, max: 100000}
+  stil_flow: {start: 0, min: 0, max: 100000}
+  stil_listener: {start: 0, min: 0, max: 100000}
+  questions_to_lo: {start: 0, min: 0, max: 10}
+  turns_after_telling: {start: 0, min: 0, max: 10}
 flags:
-  felt_the_void: {type: bool, default: false}
-  no_warning: {type: bool, default: false}
-  lo_heard_you_go: {type: bool, default: false}
-  prologue_begun: {type: bool, default: false}
+  # 1. The crater
+  asked_breath: {type: bool, default: false}
+  asked_cleft: {type: bool, default: false}
+  asked_choke: {type: bool, default: false}
+  asked_why_us: {type: bool, default: false}
+  asked_why_lo_left: {type: bool, default: false}
+  checked_belongings: {type: bool, default: false}
+  lo_is_up: {type: bool, default: false}
+  felt_the_void: {type: bool, default: false, narrator: {"true": "The player felt with the inner wrist that the glass was hollow before it broke."}}
+  no_warning: {type: bool, default: false, narrator: {"true": "The player trusted the palm, which said the glass was solid."}}
+  pulled_lo_away: {type: bool, default: false, narrator: {"true": "The player pulled Lo away just before the glass broke."}}
+  stamped_the_glass: {type: bool, default: false, narrator: {"true": "The player broke the glass by stamping on it."}}
+  walked_ahead: {type: bool, default: false, narrator: {"true": "The player walked out to the vent and fell there, away from Lo."}}
+  heard_the_hum: {type: bool, default: false, narrator: {"true": "At the vent the player heard a faint hum from far below."}}
+  burned_face: {type: bool, default: false, narrator: {"true": "The player's face is burnt from the heat at the vent."}}
+  lo_heard_you_go: {type: bool, default: false, narrator: {"true": "The player sat beside Lo when the glass broke, and Lo reached for them."}}
   fell_through: {type: bool, default: false}
-  slipped_past_the_unit: {type: bool, default: false}
-  clipped_the_edge: {type: bool, default: false}
-  understood_the_pattern: {type: bool, default: false}
-  pattern_unclear: {type: bool, default: false}
-  destroyed_the_unit: {type: bool, default: false}
-  overshot_the_unit: {type: bool, default: false}
-  shut_down_the_unit: {type: bool, default: false}
-  panel_not_found: {type: bool, default: false}
-  bruised_by_unit: {type: bool, default: false}
-  cataloged_the_room: {type: bool, default: false}
-  saw_479_terminal: {type: bool, default: false}
+  # 2. The dark
+  shouted_to_lo: {type: bool, default: false}
+  the_shout: {type: text, default: '', player_text: true, max_words: 10}
+  kept_the_shout: {type: bool, default: false}
+  who_shouted: {type: actor, default: none}
+  climbed_to_lo: {type: bool, default: false}
+  tried_the_way_back: {type: bool, default: false}
+  used_acoustic_nav: {type: bool, default: false, narrator: {"true": "The player made a sound in the dark and heard how small the machine is."}}
+  unit: {type: enum, values: [running, off, smashed], default: running, narrator: {running: "The small cleaning machine is still going up and down the corridor.", "off": "The small cleaning machine stands switched off in the corridor.", smashed: "The player smashed the small cleaning machine. Its pieces lie in the corridor."}}
+  got_past: {type: enum, values: [not_yet, slipped, slipped_badly, understood, brushed, crunched, switched, shin, echo], default: not_yet}
+  # 3. The sleepers
+  counted_the_pods: {type: enum, values: [not_tried, many, lost_count], default: not_tried}
   spiraled_in_crash: {type: bool, default: false}
-  saw_startup_sequence: {type: bool, default: false}
-  could_not_parse_terminal: {type: bool, default: false}
-  found_worker_log: {type: bool, default: false}
-  tried_to_force_terminal: {type: bool, default: false}
-  system_detected_player: {type: bool, default: false}
-  took_console_fragment: {type: bool, default: false}
-  used_acoustic_nav: {type: bool, default: false}
-  took_registration_disc: {type: bool, default: false}
-  saw_an_ancestor: {type: bool, default: false}
-  found_maintenance_shaft: {type: bool, default: false}
-  faced_lo: {type: bool, default: false}
-  saw_the_ancestors: {type: bool, default: false}
-  told_lo_the_truth: {type: bool, default: false}
-  lo_read_silence: {type: bool, default: false}
-  stood_alone_after: {type: bool, default: false}
-  walked_the_cryo_row: {type: bool, default: false}
+  found_the_column: {type: bool, default: false, narrator: {"true": "The player found the warm column the hum comes from."}}
+  knows_the_pipes: {type: bool, default: false, narrator: {"true": "The player saw that pipes go from the warm column to every pod and that it keeps the people in them alive."}}
+  rested: {type: bool, default: false}
+  sleepy: {type: bool, default: false, narrator: {"true": "The player is sleepy after resting against the warm column."}}
+  picked_up_the_unit: {type: bool, default: false}
+  saw_the_hands: {type: bool, default: false, narrator: {"true": "The player has seen that the sleepers' hands are smooth, without one callus."}}
+  felt_the_breathing: {type: bool, default: false}
+  left_the_pod_alone: {type: bool, default: false}
+  pod: {type: enum, values: [untouched, pressed, hit], default: untouched, narrator: {pressed: "The player pressed the button on one of the pods. Its light changed.", hit: "The player hit one of the pods. The glass cracked and held. Its light changed."}}
+  has_disc: {type: bool, default: false, narrator: {"true": "The player carries a disc with a number cut into it, from one of the pods."}}
+  # 4. The screen
+  read_the_startup: {type: enum, values: [not_tried, words, only_reset], default: not_tried, narrator: {words: "The player read on the screen: SURFACE PERIMETER RESET. ZONE CLEARANCE. INITIALIZATION PROTOCOL.", only_reset: "The player caught one word on the screen: RESET."}}
+  saw_479_terminal: {type: bool, default: false}
+  spoke_to_the_screen: {type: bool, default: false}
+  has_card: {type: bool, default: false, narrator: {"true": "The player carries a data card with a line scratched into it by hand: 479 units, not 480. Do not give them the last key."}}
+  tried_the_card: {type: bool, default: false}
+  hit_the_casing: {type: bool, default: false}
+  has_piece: {type: bool, default: false, narrator: {"true": "The player carries a small piece they pried off the terminal."}}
+  system_detected_player: {type: bool, default: false, narrator: {"true": "The screen found the player and called them the closest descendant of the Maintenance Caste."}}
+  # 5. The way up
   looked_back_down: {type: bool, default: false}
-  read_lo_face: {type: bool, default: false}
-  prologue_complete: {type: bool, default: false}
-  time_of_day: {type: enum, values: [morning, dawn], default: morning}
-# The flags start unset, as in format 1, until the dramatist approves their
-# defaults (decision 18).
-flag_start: legacy_unset
+  lo_is_above: {type: bool, default: false, narrator: {"true": "Lo is right above the player and is breaking the glass from the top."}}
+  cut_forearm: {type: bool, default: false, narrator: {"true": "The player's forearm is cut and bleeding."}}
+  glass_in_face: {type: bool, default: false, narrator: {"true": "The player has bits of glass in the face, at the eyebrow."}}
+  lo_broke_the_glass: {type: bool, default: false, narrator: {"true": "Lo broke the glass from above and pulled the player out."}}
+  hurt_shin: {type: bool, default: false, narrator: {"true": "The player's shin hurts, and they limp."}}
+  # 6. Lo
+  crossed: {type: enum, values: [not_yet, marks, ran, leg_through, wrist, edge_broke, pulled_out], default: not_yet}
+  asked_what_lo_heard: {type: bool, default: false}
+  tied_los_hands: {type: bool, default: false, narrator: {"true": "Lo's hands are wrapped in the lining of the player's coat. The coat has no lining any more."}}
+  told_lo: {type: enum, values: [not_yet, told, held_back, caught, silent], default: not_yet, narrator: {told: "The player has told Lo that people are asleep down there.", held_back: "The player kept something from Lo, and Lo left it at that.", silent: "The player said nothing to Lo about what is down there."}}
+  tried_to_hold_back: {type: bool, default: false}
+  was_silent: {type: bool, default: false}
+  lo_knows_hands: {type: bool, default: false}
+  lo_knows_machine: {type: bool, default: false}
+  lo_asked_how_big: {type: bool, default: false}
+  lo_knows_column: {type: bool, default: false}
+  lo_knows_count: {type: bool, default: false}
+  lo_knows_screen: {type: bool, default: false}
+  lo_knows_card: {type: bool, default: false}
+  lo_knows_startup: {type: bool, default: false}
+  lo_knows_pod: {type: bool, default: false}
+  lo_asked_what_happened: {type: bool, default: false}
+  shown_to_lo: {type: enum, values: [nothing, disc, card, piece], default: nothing}
+  lo_keeps_it: {type: enum, values: [not_asked, asked, "yes", "no"], default: not_asked, narrator: {"yes": "Lo is looking after what the player brought up."}}
+  # 7. The Cleft
+  asked_who_they_are: {type: bool, default: false, narrator: {"true": "One of the kids has asked the player who the people down there are."}}
+  who_named_them: {type: actor, default: none}
+  warned: {type: bool, default: false}
+  showed_the_way: {type: enum, values: [not_yet, right, wrong], default: not_yet}
+  told_the_cleft: {type: enum, values: [not_yet, believed, not_believed], default: not_yet}
+  said_only_a_hole: {type: bool, default: false}
+  let_lo_answer: {type: bool, default: false}
+  last_answer: {type: enum, values: [none_given, warned, showed, believed, not_believed, hole, lo], default: none_given}
+  sleepers_name: {type: text, default: '', player_text: true, max_words: 4}
+  named_the_sleepers: {type: bool, default: false}
+  warm_place: {type: enum, values: [not_yet, taken, given_back], default: not_yet}

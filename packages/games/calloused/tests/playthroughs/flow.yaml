@@ -1,0 +1,21 @@
+# Straight at everything, and every check fails: the pressure stops at 6.
+schema: galdr/playthrough@2
+seed: 2
+steps:
+  - {say: "i stamp on it", expect: {action: stamp_on_the_glass, scene: prologue/the_dark, set: {counter.pressure: 1}}}
+  - {say: "i attack it", force: {tier: failure}, expect: {action: charge_at_it, scene: prologue/cryo_room, set: {counter.pressure: 2, flag.hurt_shin: true}}}
+  - {say: "i pick it up", expect: {action: pick_up_the_unit}}
+  - {say: "i hit the glass", expect: {action: hit_the_glass, set: {counter.pressure: 3, flag.pod: hit}}}
+  - {say: "i go to the door", expect: {scene: prologue/console_chamber}}
+  - {say: "i kick the terminal", expect: {action: hit_the_casing}}
+  - {say: "i pry a piece loose", expect: {action: pry_a_piece_loose, set: {flag.has_piece: true}}}
+  - {say: "i head for the door", expect: {action: turn_to_go, set: {counter.pressure: 4}}}
+  - {say: "i get out of here", expect: {action: leave_the_room, scene: prologue/the_ascent, set: {counter.pressure: 5}}}
+  - {say: "i push it with my shoulder", force: {tier: failure}, expect: {action: push_the_glass, scene: prologue/across_the_glass, set: {counter.pressure: 6, flag.cut_forearm: true}}}
+  - {say: "i just run for it", force: {tier: disaster}, expect: {action: run_across, scene: prologue/lo_aftermath, set: {counter.pressure: 6, flag.crossed: leg_through}}}
+  - {say: "it's just an old tunnel", force: {tier: failure}, expect: {action: hold_something_back, scene: prologue/lo_aftermath, set: {flag.told_lo: caught}}}
+  - {say: "that's all", expect: {action: hold_on_to_it, scene: prologue/prologue_close, set: {flag.told_lo: held_back}}}
+  - {say: "it's just a hole", expect: {action: say_it_is_just_a_hole, set: {flag.last_answer: hole}}}
+  - {say: "i go to bed", expect: {action: turn_in, scene: prologue/the_wall}}
+  - {say: "we can share", expect: {action: offer_to_share, scene: prologue/the_wall}}
+  - {say: "thank you", expect: {action: take_the_warm_place, scene: prologue/the_light, ended: true, set: {counter.pressure: 5}}}

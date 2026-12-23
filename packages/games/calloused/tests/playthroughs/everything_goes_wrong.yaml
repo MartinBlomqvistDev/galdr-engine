@@ -1,0 +1,25 @@
+# The other half of the failures, and the way shown wrong.
+schema: galdr/playthrough@2
+seed: 4
+steps:
+  - {say: "i put my hand on the glass", force: {tier: failure}, expect: {action: read_the_ground, set: {flag.no_warning: true}}}
+  - {say: "i walk over to the vent", force: {tier: failure}, expect: {action: walk_out_to_the_vent, scene: prologue/the_dark, set: {counter.pressure: 2, flag.burned_face: true, flag.walked_ahead: true}}}
+  - {say: "i climb back up", expect: {action: climb_towards_lo, set: {counter.pressure: 3}}}
+  - {say: "i go the other way", expect: {action: feel_the_way_back, scene: prologue/the_dark}}
+  - {say: "i sneak past when it stops", force: {tier: failure}, expect: {action: slip_through, scene: prologue/cryo_room, set: {counter.pressure: 4}}}
+  - {say: "i count them", force: {tier: failure}, expect: {action: catalog_the_pods, set: {counter.pressure: 5, flag.spiraled_in_crash: true}}}
+  - {say: "i go up to one of them", expect: {action: examine_one_pod}}
+  - {say: "i press the button", expect: {action: press_the_button, set: {counter.pressure: 6}}}
+  - {say: "i go to the door", expect: {scene: prologue/console_chamber}}
+  - {say: "i read about the startup", force: {tier: failure}, expect: {action: read_the_startup, set: {flag.read_the_startup: only_reset}}}
+  - {say: "i head for the door", expect: {action: turn_to_go}}
+  - {say: "i get out of here", expect: {scene: prologue/the_ascent}}
+  - {say: "i knock along the glass", force: {tier: failure}, expect: {action: tap_the_glass, scene: prologue/across_the_glass, set: {flag.glass_in_face: true}}}
+  - {say: "i feel my way", force: {tier: failure}, expect: {action: feel_the_way, scene: prologue/lo_aftermath, set: {flag.crossed: edge_broke, counter.pressure: 6}}}
+  - {say: "i pressed a button", expect: {action: tell_about_the_button}}
+  - {say: "nothing happened", expect: {action: say_nothing_happened}}
+  - {say: "it's just an old tunnel", force: {tier: solid}, expect: {action: hold_something_back, scene: prologue/prologue_close, set: {flag.told_lo: held_back}}}
+  - {say: "i'll show you where to walk", force: {tier: failure}, expect: {action: show_where_it_holds, set: {flag.showed_the_way: wrong}}}
+  - {say: "there are people down there", force: {tier: failure}, expect: {action: tell_them, set: {flag.last_answer: not_believed}}}
+  - {say: "i go to bed", expect: {scene: prologue/the_wall}}
+  - {say: "i take it", expect: {action: take_the_warm_place, ended: true, set: {counter.pressure: 5}}}

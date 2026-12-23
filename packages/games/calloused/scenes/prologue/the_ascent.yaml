@@ -1,56 +1,98 @@
-# Format 1 description, not read by the engine:
-#   Player navigates back through the dark — knows the cleaning unit's timing now — finds
-#   the maintenance shaft behind a recessed panel. Rungs. Cold metal. Up. Emerges near the
-#   original crack.
+# Scene 5. Every way gets the player out.
 schema: galdr/scene@2
 id: the_ascent
-title: Prologue — The Ascent
-present: [narrator]
-voices: {narrator: narrator_11}
-max_words: 50
+title: The shaft
+present: [narrator, lo]
+voices: {narrator: narrator_11, lo: narrator_11}
+max_words: 60
 direction: |-
-  Scene: player is leaving the facility.
-  Never end narration with a question to the player. Never prompt the player for their next action.
-  Directives:
-  - Check Narrative State flags for the corridor:
-    * destroyed_the_unit: true -> the corridor is quiet. The unit is not on its circuit. Something cracked underfoot back there and did not resume. The player navigates without listening.
-    * shut_down_the_unit: true -> quiet. The service panel is still tripped. The player moves freely.
-    * Neither flag: the unit is somewhere on its circuit in the dark. The player knows the timing now. Navigate in the gap.
-  - The entry crack above is sealed or too far. Along the wall: a recessed panel. Behind it: a vertical shaft. Rungs. Cold metal.
-  - The Ancestors still breathing below.
-  - Brief. Purposeful. End at the moment of climbing.
-legacy:
-  biome:
-    name: Ancestor Facility
-    description: Underground. Moving out. The facility continues its work behind you.
-    ambient_tags:
-    - mechanical rhythm in the dark
-    - ceramic floor
-    - shaft rungs
-    - climbing out
-    pressure_base: 2
-forbidden_topics: [sex, religion]
-actions:
-- id: surface
-  label: Surface
-  narration: 'Player commits to surfacing: climbing, going up, heading out, leaving, going home, pushing
-    through, any expression of upward movement or departure from the facility. Matches even indirect phrasing
-    like ''I run for home'' or ''I climb none the wiser''.'
-  do:
-  - add: {counter.vikt_constitution: 10}
-  - {goto: crater_surface}
-- id: look_back_down
-  label: Pause — look back down before you close the panel
-  narration: The facility is still down there. The Ancestors are still breathing.
-  do:
-  - add: {counter.vikt_wisdom: 10}
-  - {goto: shaft_look_down}
-- id: pause_at_the_shaft
-  label: Pause — not ready to surface yet
-  narration: Player explicitly pauses, lingers, hesitates, or processes before climbing. Must express
-    stillness, waiting, or emotional processing — NOT movement. Does NOT match any input expressing climbing,
-    going up, going home, leaving, or departing.
-  do:
-  - add: {counter.vikt_wisdom: 3}
+  The player hangs on the rungs at the top of a narrow shaft, a long way up. The hatch is open. Right above it is the glass of the crater floor, thin just here, with brown daylight coming through. It has to be broken to get out.
+  Lo is somewhere up there on the glass. Lo can't see the player, but can hear them if they shout.
+  The player's arms are tired. Never let the player fall.
+opening:
+  - narrator: "Further on there's a cover in the wall, and behind it there are rungs going up. It's a long climb. By the time you're at the top your arms are shaking, and you can't hear the hum any more. There's a hatch, and it slides open. Above that it's glass, with a bit of brown daylight coming through."
+forbidden_topics: [sex, religion, ancestor, operator]
 on_enter:
-- set: {flag.found_maintenance_shaft: true}
+  - {set: {counter.pressure: "min(counter.pressure + 1, 6)"}}
+actions:
+  - id: look_down
+    label: Look down one last time
+    examples: ["i look down", "i look back down the shaft", "can i still see them"]
+    narration: "The player looks down the shaft."
+    available_when: not flag.looked_back_down and not flag.lo_is_above
+    do:
+      - {set: {flag.looked_back_down: true}}
+      - {add: {counter.vikt_wisdom: 15, counter.stil_listener: 1}}
+      - line: {cast: narrator, text: "It's a long way down. You can see the light from the corridor on the floor, and that's about it. You can't hear them breathing from up here."}
+  - id: push_the_glass
+    label: Push the glass up with your shoulder
+    examples: ["i push it with my shoulder", "i break the glass", "i shove it", "i force my way through"]
+    narration: "The player pushes the glass with their shoulder until it breaks."
+    available_when: not flag.lo_is_above
+    check: {use: skill_check, ability: strength, dc: 12}
+    outcomes:
+      success:
+        - {add: {counter.vikt_strength: 20, counter.stil_flow: 1}}
+        - line: {cast: narrator, text: "You get your shoulder up against it and push with your legs, and it breaks."}
+        - {goto: across_the_glass}
+      failure:
+        - {set: {flag.cut_forearm: true}}
+        - {set: {counter.pressure: "min(counter.pressure + 1, 6)"}}
+        - {add: {counter.vikt_strength: 20, counter.stil_flow: 1}}
+        - line: {cast: narrator, text: "You get your shoulder up against it and push. It breaks before you're ready, and you put your arm up. When you take it down again there's a long cut in it, and it's bleeding."}
+        - {goto: across_the_glass}
+  - id: tap_the_glass
+    label: Tap the glass to find where it is thinnest
+    examples: ["i tap on it to find a thin spot", "i knock along the glass", "where's it thinnest", "i listen for the weak part"]
+    narration: "The player taps along the glass and breaks it."
+    available_when: not flag.lo_is_above
+    check: {use: skill_check, ability: intelligence, dc: 12}
+    outcomes:
+      success:
+        - {add: {counter.vikt_intelligence: 20, counter.stil_anchor: 1}}
+        - line: {cast: narrator, text: "You knock your way along it till it sounds different, and then you hit it there. It breaks right where you wanted it to, off to one side."}
+        - {goto: across_the_glass}
+      failure:
+        - {set: {flag.glass_in_face: true}}
+        - {set: {counter.pressure: "min(counter.pressure + 1, 6)"}}
+        - {add: {counter.vikt_intelligence: 20, counter.stil_anchor: 1}}
+        - line: {cast: narrator, text: "You knock your way along it, and you think you've found the spot. Then the whole thing comes down in your face. You've got glass in your eyebrow, and one eye won't stop watering."}
+        - {goto: across_the_glass}
+  - id: call_lo
+    label: Shout for Lo
+    examples: ["lo!", "i shout for lo", "lo, i'm down here", "i call out to lo for help"]
+    narration: "The player shouts for Lo, and Lo finds them."
+    available_when: not flag.lo_is_above
+    do:
+      - {set: {flag.lo_is_above: true}}
+      - {add: {counter.vikt_charisma: 20, counter.stil_listener: 1}}
+      - line: {cast: narrator, text: "You shout for Lo. It takes a while, and then there's a shadow on the glass, right on top of you. \"Get out of the way!\" Lo shouts. \"I'm breaking it!\" There's a bang, and the first bits come down past you."}
+  - id: stay_at_the_top
+    label: Stay at the top while the glass comes down
+    examples: ["i stay where i am", "i hold on", "i cover my face and stay", "keep going, i'm here", "i reach up for lo"]
+    narration: "The player stays at the top while Lo breaks the glass."
+    available_when: flag.lo_is_above
+    do:
+      - {set: {flag.lo_broke_the_glass: true}}
+      - {set: {flag.crossed: pulled_out}}
+      - {set: {counter.pressure: "min(counter.pressure + 1, 6)"}}
+      - {add: {counter.lo_trust: 1}}
+      - line: {cast: narrator, text: "You stay where you are, with one arm over your face, and keep shouting so Lo knows where to hit. It's coming down all over you."}
+      - {goto: beside_lo}
+  - id: climb_out_of_the_way
+    label: Climb down out of the way
+    examples: ["i climb down a bit", "i get out of the way", "i move away from the glass", "i duck"]
+    narration: "The player climbs down out of the way while Lo breaks the glass, and then up again."
+    available_when: flag.lo_is_above
+    do:
+      - {set: {flag.lo_broke_the_glass: true}}
+      - {set: {flag.crossed: pulled_out}}
+      - line: {cast: narrator, text: "You climb down a bit and stay close to the wall while it all comes past you. When it stops you climb back up."}
+      - {goto: beside_lo}
+triggers:
+  # A nudge for a player who hasn't moved on.
+  - id: lo_can_be_heard
+    when: scene.player_turns >= 4 and not flag.lo_is_above
+    once: true
+    do:
+      - line: {cast: narrator, text: "You can hear somebody hacking at the glass, not far off. It has to be Lo."}

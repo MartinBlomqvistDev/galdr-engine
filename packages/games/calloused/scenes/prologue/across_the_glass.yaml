@@ -1,0 +1,77 @@
+# Scene 6, first part. Skipped when Lo broke the glass from above.
+schema: galdr/scene@2
+id: across_the_glass
+title: The cracked glass
+present: [narrator, lo]
+voices: {narrator: narrator_12, lo: narrator_12}
+max_words: 60
+direction: |-
+  The player lies on the glass by the hole they came up through. It is hot and very bright. Lo stands about halfway between the player and the crack, and won't let the player move without thinking. The glass between them is cracked all over and ticks as it cools down. It holds in some places and not in others.
+  Lo has scratched white marks in the glass where it holds, and tells the player to walk on them.
+  Everybody from the Cleft is up along the edge, too far away to hear.
+  Never let the player get across or fall through on your own.
+opening:
+  - narrator: "You drag yourself out onto the glass and just lie there for a bit. It's hot, and so bright that it takes a second before you can see anything. Everybody's still standing up there along the edge. Lo's about thirty steps away, kneeling by the crack you fell through, hacking at it with the wrong end of the spear. Then Lo looks up and sees you, comes running, and stops dead about halfway. \"Don't move,\" Lo says. The glass between you has cracked all over. It's cooling down, and you can hear it ticking."
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: walk_on_los_marks
+    label: Do what Lo says and walk on Lo's marks
+    examples: ["i wait for lo to tell me what to do", "which way, lo?", "i don't move", "i go where lo points", "i walk on the marks"]
+    narration: "The player walks on Lo's marks and gets across."
+    do:
+      - {set: {flag.crossed: marks}}
+      - {add: {counter.lo_trust: 1, counter.vikt_wisdom: 20, counter.stil_listener: 1}}
+      - line: {cast: narrator, text: "\"See the scratches? Walk on those,\" Lo says. There are little white marks in the glass, about a step apart. Lo's been all the way round that hole looking for a way down, and they've marked the places that'll take your weight. You put your feet where they tell you, and it holds."}
+      - {goto: beside_lo}
+  - id: run_across
+    label: Run straight across to Lo
+    examples: ["i run", "i just run for it", "i sprint over to lo", "i go as fast as i can"]
+    narration: "The player runs straight across."
+    check: {use: skill_check, ability: dexterity, dc: 12}
+    outcomes:
+      success:
+        - {set: {flag.crossed: ran}}
+        - {add: {counter.vikt_dexterity: 20, counter.stil_flow: 1}}
+        - line: {cast: narrator, text: "You just run, and you don't stop till you've got hold of Lo's sleeve. You can hear it cracking behind you the whole way."}
+        - {goto: beside_lo}
+      failure:
+        - {set: {flag.crossed: leg_through}}
+        - {set: {counter.pressure: "min(counter.pressure + 1, 6)"}}
+        - {add: {counter.vikt_dexterity: 20, counter.stil_flow: 1}}
+        - line: {cast: narrator, text: "You get about three steps before your leg goes through, right up to the knee. Lo's down flat in a second, grabs you by the collar and pulls. \"I said don't move,\" Lo says, once you're out."}
+        - {goto: beside_lo}
+  - id: feel_the_way
+    label: Feel your way across
+    examples: ["i crawl and feel the glass", "i use my wrist to feel where it's solid", "i go slowly and test every step", "i feel my way"]
+    narration: "The player feels the way across."
+    available_when: not flag.felt_the_void
+    check: {use: skill_check, ability: wisdom, dc: 10}
+    outcomes:
+      success:
+        - {set: {flag.crossed: wrist}}
+        - {add: {counter.vikt_wisdom: 20, counter.stil_anchor: 1}}
+        - line: {cast: narrator, text: "Your palm says the glass is fine, but it says that everywhere. So you turn your hand over and use the inside of your wrist, where the skin's thin, and now you can tell. You crawl the whole way like that, feeling ahead of you, with Lo watching how you do it."}
+        - {goto: beside_lo}
+      failure:
+        - {set: {flag.crossed: edge_broke}}
+        - {set: {counter.pressure: "min(counter.pressure + 1, 6)"}}
+        - {add: {counter.vikt_wisdom: 20, counter.stil_anchor: 1}}
+        - line: {cast: narrator, text: "It feels solid under your palm, so you put your weight on it, and the edge snaps off. You end up on your elbows. \"Left,\" Lo shouts. \"Go left!\""}
+        - {goto: beside_lo}
+  - id: feel_the_way_again
+    label: Feel your way across with the wrist, as you did before
+    examples: ["i crawl and feel the glass", "i use my wrist to feel where it's solid", "i go slowly and test every step", "i do the wrist thing again"]
+    narration: "The player feels the way across with the wrist, as they did before the fall."
+    available_when: flag.felt_the_void
+    do:
+      - {set: {flag.crossed: wrist}}
+      - {add: {counter.vikt_wisdom: 20, counter.stil_anchor: 1}}
+      - line: {cast: narrator, text: "Your palm says the glass is fine, but it says that everywhere. So you turn your hand over and use the inside of your wrist, where the skin's thin, and now you can tell. You crawl the whole way like that, feeling ahead of you, with Lo watching how you do it."}
+      - {goto: beside_lo}
+triggers:
+  # A nudge for a player who hasn't moved on.
+  - id: the_white_marks
+    when: scene.player_turns >= 3
+    once: true
+    do:
+      - line: {cast: narrator, text: "\"See the white marks?\" Lo says. \"Put your feet on those.\""}

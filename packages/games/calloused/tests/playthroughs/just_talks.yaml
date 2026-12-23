@@ -1,0 +1,22 @@
+# Somebody who mostly talks is moved along and never gets stuck, and the woman
+# with the chisel never gets her answer.
+schema: galdr/playthrough@2
+seed: 5
+steps:
+  - {say: "why did it stop", expect: {action: ask_about_the_breath}}
+  - {say: "are people scared", expect: {action: ask_about_the_cleft}}
+  - {say: "where are you from", expect: {action: ask_about_the_choke, set: {flag.lo_is_up: true, counter.vikt_charisma: 15}}}
+  - {say: "i stamp on it", expect: {scene: prologue/the_dark}}
+  - {say: "i clap my hands", expect: {action: make_a_sound, scene: prologue/the_dark, set: {flag.used_acoustic_nav: true}}}
+  - {say: "i step over it", expect: {action: walk_past_it, scene: prologue/cryo_room, set: {counter.pressure: 1}}}
+  - {say: "i go to the door", expect: {scene: prologue/console_chamber}}
+  - {say: "i head for the door", expect: {action: turn_to_go}}
+  - {say: "i get out of here", expect: {scene: prologue/the_ascent}}
+  - {say: "i shout for lo", expect: {action: call_lo}}
+  - {say: "i climb down a bit", expect: {action: climb_out_of_the_way, scene: prologue/lo_aftermath, set: {counter.lo_trust: 3, counter.pressure: 3}}}
+  - {say: "there are people down there", expect: {action: tell_about_the_sleepers}}
+  - {say: "the sky is brown today", expect: {action: none}}
+  - {say: "it's getting late", expect: {action: none}}
+  - {say: "my feet hurt", expect: {scene: prologue/prologue_close}}
+  - {say: "i go to bed", expect: {scene: prologue/the_wall}}
+  - {say: "i'm fine here", expect: {ended: true, set: {counter.pressure: 4, flag.last_answer: none_given}}}

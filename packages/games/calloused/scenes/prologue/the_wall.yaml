@@ -1,0 +1,45 @@
+# Scene 7, second part: the warm place by the rock.
+schema: galdr/scene@2
+id: the_wall
+title: The warm place
+present: [narrator, father]
+voices: {narrator: narrator_15, father: narrator_15}
+max_words: 50
+direction: |-
+  Night in the Cleft. Everybody lies close together along the rock, asleep. It is dark, and people whisper. The player's father offers his place further in, where the wall is still a bit warm. There is a goat.
+  Never say what will happen to him.
+opening:
+  - narrator: "Your spot's out by the edge, and the wall's gone cold there. You're lying awake when your father gets up, further in, where it's still a bit warm. The goat has to get up too, and isn't happy about it. \"You can have mine,\" he says. He's already rolling up his blanket. \"I was getting up anyway.\" It's the middle of the night."
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: take_the_warm_place
+    label: Take your father's place
+    examples: ["thank you", "i take it", "i lie down there", "okay"]
+    narration: "The player takes the warm place."
+    do:
+      - {set: {flag.warm_place: taken}}
+      - {add: {counter.pressure: -1, counter.vikt_constitution: 20, counter.stil_flow: 1}}
+      - line: {cast: narrator, text: "It's not that much warmer in there, but you fall asleep. The last thing you hear is your father coughing, out by the edge."}
+      - {goto: the_light}
+  - id: give_it_back
+    label: Tell him to keep it
+    examples: ["no, you keep it", "lie down, dad", "i'm fine here", "i don't need it"]
+    narration: "The player gives the warm place back."
+    do:
+      - {set: {flag.warm_place: given_back}}
+      - {add: {counter.vikt_charisma: 20, counter.stil_anchor: 1}}
+      - line: {cast: narrator, text: "He argues for a bit, and then he lies down again. You go back out to the edge, where the cold comes in. After a while the goat comes over and lies down on your feet."}
+      - {goto: the_light}
+  - id: offer_to_share
+    label: Offer to share it
+    examples: ["we can share", "there's room for both of us", "move over"]
+    narration: "The player offers to share the place."
+    do:
+      - line: {cast: narrator, text: "\"There's room for one and a goat,\" your father says."}
+triggers:
+  - id: he_gives_up
+    when: scene.player_turns >= 4
+    do:
+      - {set: {flag.warm_place: given_back}}
+      - line: {cast: narrator, text: "In the end he lies down again, and you both pretend to be asleep."}
+      - {goto: the_light}

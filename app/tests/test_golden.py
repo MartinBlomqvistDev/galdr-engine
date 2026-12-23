@@ -4,7 +4,9 @@ The goldens are captured with ``python -m tests.golden.capture`` (see that
 module). Each test recomputes the files in memory and compares them with the
 stored bytes, and checks that the stored set has no stale files.
 
-The CALLOUSED goldens live in ``tests/golden/calloused``. Fröväktarna evening 1
+The goldens of CALLOUSED as it is played live in ``tests/golden/calloused``, and
+those of its earlier prologue, the format 1 file, in
+``tests/golden/calloused_format1``. Fröväktarna evening 1
 lives outside the repository: ``GALDR_EXTRA_PACKAGES`` names the folder (or an
 ``os.pathsep``-separated list of folders) holding ``frovaktarna_kvall1.json``,
 and its goldens are read from ``golden_kvall1`` in the same folder. The
@@ -19,16 +21,21 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
+from galdr.pkg.game import load_game
 
 from tests.golden.capture import (
     CALLOUSED_GOLDEN,
+    CALLOUSED_LOGGED,
     CALLOUSED_PACKAGE,
-    CALLOUSED_SCENARIO,
     CALLOUSED_SEEDS,
-    CALLOUSED_STATE_VARIANTS,
+    FORMAT1_GOLDEN,
+    FORMAT1_SCENARIO,
+    FORMAT1_SEEDS,
+    FORMAT1_STATE_VARIANTS,
     KVALL1_FILE,
     KVALL1_GOLDEN_DIRNAME,
     KVALL1_MANIFEST,
@@ -107,43 +114,74 @@ def _extra_package_dir() -> Path | None:
 
 
 def _render_calloused() -> dict[str, str]:
-    return render_goldens(CALLOUSED_SCENARIO, CALLOUSED_SEEDS, CALLOUSED_STATE_VARIANTS)
+    return render_goldens(CALLOUSED_PACKAGE, CALLOUSED_SEEDS, logged=CALLOUSED_LOGGED)
+
+
+def _render_format1() -> dict[str, str]:
+    return render_goldens(FORMAT1_SCENARIO, FORMAT1_SEEDS, FORMAT1_STATE_VARIANTS)
 
 
 def test_calloused_goldens_match():
     _assert_matches(_render_calloused(), CALLOUSED_GOLDEN)
 
 
-def test_calloused_goldens_match_when_played_from_its_package():
-    """CALLOUSED played from packages/games/calloused gives goldens (a) and (b) byte for byte."""
-    rendered = render_goldens(CALLOUSED_PACKAGE, CALLOUSED_SEEDS, CALLOUSED_STATE_VARIANTS)
-    _assert_matches(rendered, CALLOUSED_GOLDEN)
+def test_calloused_walks_take_every_action_and_see_both_outcomes_of_every_check():
+    taken = {
+        (turn["from"], turn["action"], turn["dice"] and turn["dice"]["success"])
+        for seed in CALLOUSED_SEEDS
+        for turn in _stored_journal(seed)["turns"][1:]
+    }
+    written = {
+        (scene.id, action.id, outcome)
+        for scene in load_game(CALLOUSED_PACKAGE).package.compiled.scenes.values()
+        for action in scene.actions
+        for outcome in ((True, False) if action.check else (None,))
+    }
+    assert taken == written
 
 
-def test_the_calloused_package_is_the_migrated_scenario(tmp_path):
-    """The package in the repository is what galdr migrate writes, comments aside."""
-    from galdr.pkg.compiler import compile_package
+def test_what_calloused_asks_the_narrator_holds_the_line_once_and_no_roll_or_hour():
+    """A request has the player's line once, no numbers of a roll and no line about the hour."""
+    asked = 0
+    for seed in CALLOUSED_LOGGED:
+        log = json.loads(
+            (CALLOUSED_GOLDEN / f"messages/journals/seed_{seed:02d}.json").read_text("utf-8"))
+        for said, turn in zip(_stored_journal(seed)["turns"], log["turns"], strict=True):
+            for call in turn["calls"]:
+                system, *before, now = [message["content"] for message in call["messages"]]
+                assert now.count(said["action"]) == 1 and said["action"] not in system
+                if said["dice"]:
+                    assert not re.search(rf"\b(DC|{said['dice']['total']})\b", now), now
+                for text in (system, *before, now):
+                    assert not re.search(r"Time:|Ambient|Environmental|[åäöÅÄÖ]", text), text
+                asked += 1
+    assert asked > 20
+
+
+def _stored_journal(seed: int) -> dict:
+    return json.loads((CALLOUSED_GOLDEN / f"journals/seed_{seed:02d}.json").read_text("utf-8"))
+
+
+def test_the_earlier_prologue_matches_its_goldens():
+    _assert_matches(_render_format1(), FORMAT1_GOLDEN)
+
+
+def test_the_earlier_prologue_matches_its_goldens_when_played_from_its_migrated_package(tmp_path):
     from galdr.pkg.migrate_v1 import migrate, write_package
 
-    files = migrate(CALLOUSED_SCENARIO, evening="prologue", keep_hints_as_comments=True)
+    files = migrate(FORMAT1_SCENARIO, evening="prologue", keep_hints_as_comments=True)
     write_package(files, tmp_path / "calloused")
-    stored = {
-        p.relative_to(CALLOUSED_PACKAGE).as_posix()
-        for p in CALLOUSED_PACKAGE.rglob("*.yaml")
-        if "build" not in p.relative_to(CALLOUSED_PACKAGE).parts
-    }
-    assert stored == set(files)
-    migrated = compile_package(tmp_path / "calloused")
-    assert compile_package(CALLOUSED_PACKAGE).content_hash == migrated.content_hash
+    rendered = render_goldens(tmp_path / "calloused", FORMAT1_SEEDS, FORMAT1_STATE_VARIANTS)
+    _assert_matches(rendered, FORMAT1_GOLDEN)
 
 
 def test_calloused_goldens_render_identically_twice():
     assert _render_calloused() == _render_calloused()
 
 
-def test_calloused_state_prompts_reach_every_player_context_branch():
+def test_format1_state_prompts_reach_every_player_context_branch():
     texts = [
-        content for rel, content in _render_calloused().items()
+        content for rel, content in _render_format1().items()
         if rel.startswith("prompts_state/")
     ]
     joined = "\n".join(texts)
@@ -161,16 +199,22 @@ def test_calloused_state_prompts_reach_every_player_context_branch():
         assert needle in joined, needle
 
 
-def test_calloused_prompts_cover_every_node():
-    rendered = render_goldens(CALLOUSED_SCENARIO, ())
-    assert len([rel for rel in rendered if rel.startswith("prompts/")]) == 19
-    assert len([rel for rel in rendered if rel.startswith("messages/nodes/")]) == 19
+@pytest.mark.parametrize("source", [CALLOUSED_PACKAGE, FORMAT1_SCENARIO], ids=lambda p: p.stem)
+def test_prompts_cover_every_node(source):
+    rendered = render_goldens(source, ())
+    nodes = set(load_game(source).scenario.nodes)
+    assert {rel for rel in rendered if rel.startswith("prompts/")} == {
+        f"prompts/{node}.txt" for node in nodes}
+    assert {rel for rel in rendered if rel.startswith("messages/nodes/")} == {
+        f"messages/nodes/{node}.json" for node in nodes}
 
 
-def test_calloused_message_goldens_cover_every_turn():
-    rendered = _render_calloused()
+@pytest.mark.parametrize(("render", "seeds"), [
+    (_render_calloused, CALLOUSED_LOGGED), (_render_format1, FORMAT1_SEEDS)])
+def test_message_goldens_cover_every_turn(render, seeds):
+    rendered = render()
     kinds: set[str] = set()
-    for seed in CALLOUSED_SEEDS:
+    for seed in seeds:
         journal = json.loads(rendered[f"journals/seed_{seed:02d}.json"])
         log = json.loads(rendered[f"messages/journals/seed_{seed:02d}.json"])
         assert [t["turn"] for t in log["turns"]] == [t["turn"] for t in journal["turns"]]
