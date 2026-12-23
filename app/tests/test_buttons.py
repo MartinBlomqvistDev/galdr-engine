@@ -59,11 +59,13 @@ class Table(Buttons):
 
 
 def _play(path: Path, steps: list[tuple[str | None, str]], speaker: Speaker | None = None,
-          journal: Path | None = None, ai: MockAIService | None = None) -> tuple[Speaker, Table]:
+          journal: Path | None = None, ai: MockAIService | None = None,
+          **options: Any) -> tuple[Speaker, Table]:
     table, speaker, ai = Table(steps), speaker or Speaker(), ai or MockAIService()
     speaker.table = table
     asyncio.run(voice_play.voice_loop(
-        path, ai, table, speaker, journal_path=journal, rng_seed=7, buttons=table))
+        path, ai, table, speaker, journal_path=journal, rng_seed=7, buttons=table,
+        **options))
     return speaker, table
 
 

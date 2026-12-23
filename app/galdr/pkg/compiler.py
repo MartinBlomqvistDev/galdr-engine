@@ -165,6 +165,7 @@ from galdr.pkg.schemas import (
     VoicesFile,
     nested,
 )
+from galdr.pkg.sounds import SOUNDS_DIR, fault_in, sound_files
 from galdr.rules.rulesets import GAME_RULES, Ruleset, load_ruleset
 from galdr.rules.spatial import reached
 
@@ -409,7 +410,7 @@ def _collect(package_dir: Path) -> tuple[dict[str, Path], list[PackageIssue]]:
             continue
         rel = path.relative_to(package_dir).as_posix()
         if any(part.startswith(".") for part in rel.split("/")) or rel.startswith(f"{BUILD_DIR}/") \
-                or rel == ATTRIBUTION:
+                or rel == ATTRIBUTION or rel.startswith(f"{SOUNDS_DIR}/") and rel.endswith(".wav"):
             continue
         if _classify(rel) is not None:
             files[rel] = path
@@ -426,7 +427,7 @@ def _collect(package_dir: Path) -> tuple[dict[str, Path], list[PackageIssue]]:
                 PackageIssue(
                     code="err.unknown_file",
                     file=rel,
-                    message="not a package file; a package holds only the YAML files it declares.",
+                    message="not a package file; a package holds only the files of the format.",
                 )
             )
     for name in _REQUIRED:
@@ -503,9 +504,26 @@ def _load(package_dir: Path) -> _Loaded:
             issues.extend(exc.issues)
     if loaded.game is not None:
         issues.extend(_load_reads(package_dir, loaded))
+    if loaded.voices is not None:
+        issues.extend(_sound_issues(package_dir, loaded.voices))
     if issues:
         raise PackageError(issues)
     return loaded
+
+
+def _sound_issues(package_dir: Path, voices: VoicesFile) -> list[PackageIssue]:
+    """Every sound file that belongs to no sound of the game, or that cannot be played."""
+    names = set((voices.system.cues if voices.system is not None else None) or ())
+    issues: list[PackageIssue] = []
+    for name, path in sound_files(package_dir).items():
+        rel = f"{SOUNDS_DIR}/{path.name}"
+        if name not in names:
+            issues.append(PackageIssue(
+                code="err.unknown_ref", file=rel, suggestion=suggest(name, names),
+                message=f"voices.yaml has no sound '{name}' under system.cues."))
+        elif fault := fault_in(path):
+            issues.append(_file_issue("err.invalid_sound", rel, fault))
+    return issues
 
 
 def _load_reads(package_dir: Path, loaded: _Loaded) -> list[PackageIssue]:

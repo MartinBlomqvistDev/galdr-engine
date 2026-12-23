@@ -45,7 +45,7 @@ def spoken(monkeypatch) -> list[str]:
     async def fake_speak(tts: Any, text: str, voice: Any) -> None:
         said.append(text)
 
-    async def fake_narrate_sentences(tts: Any, text: str, voice: Any) -> str:
+    async def fake_narrate_sentences(tts: Any, text: str, voice: Any, **kwargs: Any) -> str:
         said.append(text)
         return ""
 
@@ -418,7 +418,8 @@ def test_the_voice_loop_builds_its_services_from_the_profile(tmp_path, monkeypat
 
     async def fake_loop(path, llm, stt, tts, intent_llm=None, journal_path=None,
                         engine_options=None, chunk_min_chars=None, metering=None,
-                        rng_seed=None, saves=True, group=None, buttons=None, written=None):
+                        rng_seed=None, saves=True, group=None, buttons=None, written=None,
+                        sounds=None):
         played.update(llm=llm, stt=stt, tts=tts, intent=intent_llm, options=engine_options,
                       chunk=chunk_min_chars, metering=metering)
 

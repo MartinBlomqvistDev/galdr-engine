@@ -1778,7 +1778,8 @@ class SystemVoices(StrictModel):
     announcer: Voice | None = Field(default=None, description="The announcer's voice.")
     cues: dict[Id, Text] | None = Field(default=None, description=(
         "The game's sounds that are nobody's words, each by its name with what it sounds like. A "
-        "sound the ruleset asks for and the game leaves out is not heard."
+        "sound the ruleset asks for and the game leaves out is not heard. The audio is the file "
+        "`sounds/<name>.wav`."
     ))
 
 

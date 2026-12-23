@@ -54,6 +54,7 @@ from galdr.core.turn import (
     Interrupted,
     Meant,
     NamedRoll,
+    PlaysSounds,
     Segment,
     SegmentKind,
     SegmentSink,
@@ -2115,7 +2116,8 @@ class GaldrEngine:
         goes into the dialog history with the marker ``prompt.player_text``
         in place of each player's words it inserts. What the announcer says
         stays out of it: the narrator has the same facts in words of its own,
-        and never a number. A sound among the lines is noted with its place.
+        and never a number. A sound among the lines is noted with its place,
+        and begun by a sink that plays sounds.
 
         Args are those of ``_narrate_own``.
         """
@@ -2124,6 +2126,8 @@ class GaldrEngine:
         for line in beat.lines:
             if line.cue:
                 result.cues.append(Cue(id=line.cue, before=len(result.segments)))
+                if isinstance(sink, PlaysSounds):
+                    sink.sound(line.cue)
                 continue
             segment = Segment(
                 source=SegmentSource.AUTHORED, node_id=line.node_id,

@@ -605,7 +605,7 @@ The voices that belong to nobody in the cast.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `announcer` | [Voice] | none | The announcer's voice. |
-| `cues` | map from id to text | none | The game's sounds that are nobody's words, each by its name with what it sounds like. A sound the ruleset asks for and the game leaves out is not heard. |
+| `cues` | map from id to text | none | The game's sounds that are nobody's words, each by its name with what it sounds like. A sound the ruleset asks for and the game leaves out is not heard. The audio is the file `sounds/<name>.wav`. |
 
 ### Voice
 

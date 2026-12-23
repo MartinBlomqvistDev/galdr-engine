@@ -49,6 +49,7 @@ from pydantic import BaseModel, ConfigDict
 
 from galdr.core.nodes import NarrativeNode, NodeAction, Scenario, VoiceParams
 from galdr.pkg.compiler import (
+    BUILD_DIR,
     COMPILED_FORMAT,
     CompiledPackage,
     compile_package,
@@ -405,6 +406,12 @@ def scene_view(compiled: CompiledPackage) -> Game:
             cannot play yet, each with its file.
     """
     return _View(compiled).run()
+
+
+def package_folder(path: Path) -> Path:
+    """The folder of a package named by its folder or by its ``compiled.json``."""
+    folder = path if path.is_dir() else path.parent
+    return folder.parent if folder != path and folder.name == BUILD_DIR else folder
 
 
 def load_game(path: Path) -> Game:

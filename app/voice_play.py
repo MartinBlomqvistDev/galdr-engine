@@ -62,7 +62,7 @@ import re
 import sys
 import threading
 import time
-from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,15 +82,24 @@ from galdr.config import SettingsError
 from galdr.core.engine import GaldrEngine
 from galdr.core.saves import names_a_group
 from galdr.core.state import GameState
-from galdr.core.turn import Expected, InputEvent, Interrupted, Segment, SegmentKind
-from galdr.pkg.game import Game, load_game
+from galdr.core.turn import (
+    Expected,
+    InputEvent,
+    Interrupted,
+    Segment,
+    SegmentKind,
+    SegmentSink,
+)
+from galdr.pkg.game import Game, load_game, package_folder
 from galdr.pkg.loader import PackageError
+from galdr.pkg.sounds import sound_files
 from galdr.runtime.buttons import Buttons, keyboard
 from galdr.runtime.evening import Evening, GroupSave, Save, ScenarioSave, take_up
 from galdr.runtime.journal import TurnJournal, read_journal
 from galdr.runtime.metering import Metering, TurnClock, hold, mark, spare
 from galdr.runtime.profiles import RuntimeProfile, load_profile
 from galdr.runtime.providers import MicrophoneSTT, MissingKeyError, build_services, turn_options
+from galdr.runtime.sounds import Sounds
 from galdr.runtime.speech_cache import KeptSpeech
 from galdr.runtime.voices import speech_languages, unbound_voices
 from galdr.services.interfaces import (
@@ -202,6 +211,7 @@ async def narrate_stream(
     voice: VoiceParams,
     min_chars: int = DEFAULT_CHUNK_MIN_CHARS,
     play: Player | None = None,
+    after: Callable[[], Awaitable[None]] | None = None,
 ) -> str:
     """Speak a generated reply as it streams, sentence by sentence.
 
@@ -226,6 +236,8 @@ async def narrate_stream(
         play: Blocking playback of one chunk's audio pieces, which it gets
             as they arrive; None plays on the speaker. It runs off the
             event loop.
+        after: Awaited before the first audio plays, while the synthesis is
+            already under way: what the players are hearing now.
 
     Returns:
         '' always.
@@ -235,6 +247,8 @@ async def narrate_stream(
         # Fallback for TTS services without synthesize()
         async for chunk in _chunked_stream(token_stream, min_chars):
             spoken.append(chunk)
+            if after is not None:
+                await after()
             await speak(tts, chunk, voice)
         if spoken:
             logger.info("[NARRATOR] %s", " ".join(spoken))
@@ -276,6 +290,8 @@ async def narrate_stream(
         if not held:
             return
         mark("playback")
+        if after is not None:  # the speech is ready, and a sound is what the players hear first
+            await after()
         await hold(voice.min_delay_ms)
         feed: queue.SimpleQueue[bytes | None] = queue.SimpleQueue()
         feed.put(b"".join(held))
@@ -379,7 +395,8 @@ async def _chunked_stream(
         yield buf
 
 
-async def narrate_sentences(tts, text: str, voice: VoiceParams, play: Player | None = None) -> str:
+async def narrate_sentences(tts, text: str, voice: VoiceParams, play: Player | None = None,
+                            after: Callable[[], Awaitable[None]] | None = None) -> str:
     """Speak scripted text, known in full, as one chunk.
 
     One synthesis covers the whole block, since there is no model latency
@@ -393,6 +410,7 @@ async def narrate_sentences(tts, text: str, voice: VoiceParams, play: Player | N
         text: The scripted text.
         voice: The voice to speak in.
         play: As for ``narrate_stream``.
+        after: As for ``narrate_stream``.
 
     Returns:
         '' always.
@@ -400,7 +418,18 @@ async def narrate_sentences(tts, text: str, voice: VoiceParams, play: Player | N
     text = _clean_text(text)
     if not text:
         return ""
-    return await narrate_stream(tts, _one(text), voice, play=play)
+    return await narrate_stream(tts, _one(text), voice, play=play, after=after)
+
+
+@dataclass(frozen=True)
+class _Table:
+    """The voice loop as the engine's sink: what is said, and the sounds among it."""
+
+    speak: SegmentSink
+    sound: Callable[[str], None]
+
+    async def __call__(self, segment: Segment, stream: AsyncIterator[str] | None) -> None:
+        await self.speak(segment, stream)
 
 
 @dataclass
@@ -491,6 +520,7 @@ async def voice_loop(
     group: str | None = None,
     buttons: Buttons | None = None,
     written: TTSService | None = None,
+    sounds: Sounds | None = None,
 ) -> None:
     """Play a game by voice until its end, a quit word or Ctrl+C.
 
@@ -526,6 +556,7 @@ async def voice_loop(
             None listens all the time between the turns.
         written: The speech synthesizer for written lines without a player's
             words, which may keep them on disk; None uses ``tts``.
+        sounds: The game's sounds, played among the lines; None plays none.
     """
     game = source if isinstance(source, Game) else load_game(source)
     scenario = game.scenario
@@ -544,6 +575,7 @@ async def voice_loop(
         metering=metering,
         **(engine_options or {}),
     )
+    sounds = sounds or Sounds({}, {})
     live = _Live(tts=tts, written=written or tts, stt=stt, chunk_min_chars=chunk_min_chars)
 
     def switch(name: str, profile: RuntimeProfile) -> None:
@@ -572,12 +604,14 @@ async def voice_loop(
         if segment.delay_seconds:
             await asyncio.sleep(segment.delay_seconds)
         if stream is not None:
-            await narrate_stream(live.tts, stream, voice, min_chars=live.chunk_min_chars)
+            await narrate_stream(live.tts, stream, voice, min_chars=live.chunk_min_chars,
+                                 after=sounds.heard)
         elif segment.kind == SegmentKind.LISTEN and buttons is None:
+            await sounds.heard()
             await speak(live.written, segment.text, voice)
         else:
             tts = live.tts if segment.player_text else live.written
-            await narrate_sentences(tts, segment.text, voice)
+            await narrate_sentences(tts, segment.text, voice, after=sounds.heard)
 
     async def tell(segment: Segment, stream: AsyncIterator[str] | None = None) -> bool:
         """Speak one segment; False when a press on a button cut it short.
@@ -601,6 +635,7 @@ async def voice_loop(
         finally:
             press.cancel()
             if not speech.done():
+                sounds.cut()
                 speech.cancel()
                 await asyncio.wait({speech})
         logger.info("[CUT] A press stopped %s in %s", segment.speaker, segment.node_id)
@@ -611,6 +646,11 @@ async def voice_loop(
         await tell(segment, stream)
         if buttons is not None and buttons.waiting:
             raise Interrupted
+
+    def sound(cue: str) -> None:
+        """Begin one of the game's sounds, unless somebody has pressed a button."""
+        if buttons is None or not buttons.waiting:
+            sounds.begin(cue)
 
     def expected(seat: str = "") -> Expected | None:
         """What may well be said now; None before there is a session."""
@@ -679,11 +719,12 @@ async def voice_loop(
             if not await tell(segment):
                 break
 
-    evening = Evening(engine, state, sink, save)
+    evening = Evening(engine, state, _Table(sink, sound), save)
 
     async def take(event: InputEvent, clock: TurnClock | None = None) -> None:
         """Play one turn, and say the checkpoint line where the evening was saved."""
         result = await evening.take(event, clock)
+        await sounds.heard()  # nobody is listened to, or asked for a line, over a sound
         if result.error:
             logger.error("[TURN ERROR] %s", result.error)
         elif result.checkpoint and evening.saved and scenario.checkpoint_line:
@@ -839,6 +880,9 @@ async def _run(
     if hasattr(services.tts, "warmup"):
         logger.info("[TTS] Pre-warming synthesizer connections...")
         await asyncio.get_event_loop().run_in_executor(None, services.tts.warmup)
+    sounds = None
+    if game.package is not None and (system := game.package.compiled.voices.system) is not None:
+        sounds = Sounds(system.cues or {}, sound_files(package_folder(game_path)))
     buttons, give_back = None, None
     if with_buttons:
         read_key, give_back = keyboard()
@@ -857,6 +901,7 @@ async def _run(
             group=group,
             buttons=buttons,
             written=services.written,
+            sounds=sounds,
         )
     finally:
         if buttons is not None and give_back is not None:

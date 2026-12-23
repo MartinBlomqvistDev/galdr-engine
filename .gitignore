@@ -33,6 +33,7 @@ models/
 *.opus
 *.mp3
 *.wav
+!packages/games/*/sounds/*.wav
 scenarios/*.bak
 
 # Temporary files

@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from enum import Enum
-from typing import Literal
+from typing import Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -564,3 +564,12 @@ class Interrupted(Exception):
 
 
 SegmentSink = Callable[[Segment, AsyncIterator[str] | None], Awaitable[None]]
+
+
+@runtime_checkable
+class PlaysSounds(Protocol):
+    """A sink that can also play the game's sounds."""
+
+    def sound(self, cue: str) -> None:
+        """Begin the sound with this name, before the segment that follows."""
+        ...

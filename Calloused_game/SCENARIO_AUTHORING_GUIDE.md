@@ -32,6 +32,7 @@ The JSON scenario format described in the rest of this guide is format 1, which 
 | `encounters/<id>.yaml` | one encounter per file: the mode it is played in, who is in it, how many rounds it lasts at most, what happens as each round begins, what the players can do in it beside fighting and where each exit leads |
 | `rules.yaml` | optional: how the game's checks and encounters differ from the ruleset's, as outcome tiers, rules, actions, menus, conditions and modes that are added or put in place of the ruleset's |
 | `voices.yaml` | an abstract voice per id with its tempo, pitch, reverb, the speech service's `emotion` and `style`, and a binding per provider |
+| `sounds/<name>.wav` | optional: the audio of a sound that `voices.yaml` names |
 | `scenes/<evening>/<scene>.yaml` | one scene per file: title, present cast and a voice per member for this scene, direction, written opening, actions or a `route` onward, an entry condition, the scene's own turn policy, triggers, entry effects |
 | `lang/<locale>.yaml` | overrides of the language package's keys, and words for ids of the game's own, such as `reason_words.<id>`; the engine's invariants cannot be overridden |
 
@@ -718,7 +719,9 @@ system:
     turn: Ett slag på skeppsklockan.
 ```
 
-`srd521` asks for `dice` each time a check has been rolled and for `turn` when a player's turn begins. A sound the game does not list is not heard. The text says what it should sound like. The turn's result tells the client which sounds to play and between which lines. No client plays them yet.
+`srd521` asks for `dice` each time a check has been rolled and for `turn` when a player's turn begins. A sound the game does not list is not heard. The text says what it should sound like. The turn's result tells the client which sounds to play and between which lines.
+
+The audio lies in the package as `sounds/dice.wav` and `sounds/turn.wav`: WAV files with 16-bit samples in one or two channels, named after the sound. `galdr validate` stops at a file that belongs to no sound or cannot be played. The voice loop plays a sound as soon as the turn comes to it, so the die is heard while the narrator is still being asked for its reply, and what is said next waits until the sound has ended. Keep them short, a second or so. A sound without a file is printed with what it should sound like. The files are not part of the package's hash, so a sound can be exchanged between two evenings.
 
 ### How a fight is told
 

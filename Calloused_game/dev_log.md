@@ -1962,6 +1962,23 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: The game's sounds are heard among the lines
+
+**Why:** the engine has noted since step 9 where the die and the ship's bell belong in a turn, and no client played them.
+
+**Change:**
+
+- The audio is a file in the package, `sounds/<name>.wav`, named after the sound in `voices.yaml: system.cues`. `galdr validate` stops at a file that belongs to no sound, is empty or is not 16-bit PCM. The files are not part of the package's hash.
+- The engine tells a sink that plays sounds when the telling comes to one, and the voice loop begins it at once (`galdr.runtime.sounds`). The narrator is asked and the next line is synthesised meanwhile, and the next line waits until the sound has ended.
+- A press on a button stops the sound, and those that would have followed are left out. Nobody is listened to over a sound.
+- A sound without a file is printed with what it should sound like, so an evening on the console shows where the sounds stand.
+
+**Checks:** 11 new tests, one of them against the order the turns themselves say.
+
+**Not yet:** no game ships a sound file. Nothing tells the players that the microphone is open. The browser client plays no sounds.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)
