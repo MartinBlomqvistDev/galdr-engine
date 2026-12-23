@@ -11,6 +11,9 @@ tullare:
 # He is after the cargo. He leaves the deck only for someone who comes close.
 snokare:
   rows:
+    # One blow is enough to make him run for the deck again.
+    - when: current.hp < current.hp_max
+      do: [{action: move, toward: dack}, {action: dodge}]
     - target: {pick: nearest, among: "distance(current, target) <= 1"}
       do:
         - {action: move, toward: zone(target), when: "distance(current, target) > 0"}

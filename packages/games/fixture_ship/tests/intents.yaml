@@ -38,6 +38,8 @@ combat:
      note: He is up on deck and she is still on the quay.}
   - {encounter: snokaren, actor: hanna, text: "Jag slår honom", zones: {hanna: dack},
      expect: attack/batshake/snokare}
+  - {encounter: snokaren, actor: hanna, text: "Om han sticker slår jag honom med båtshaken",
+     expect: order/leaves/attack/batshake/snokare}
   - {encounter: snokaren, actor: hanna, text: "Märta, kom hit!", expect: ropa}
   - {encounter: dodlage, actor: hanna, text: "Jag slår tullaren", expect: clarify}
   - {encounter: dodlage, actor: hanna, text: "Jag slår Holm med båtshaken, men inte för att döda",

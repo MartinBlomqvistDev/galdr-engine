@@ -160,7 +160,7 @@ def test_every_expression_in_every_repo_package_checks_and_evaluates(package):
 
 def test_the_repo_packages_hold_the_expressions_they_are_known_to_hold():
     counts = {package.name: len(expression_sites(package)) for package in PACKAGES}
-    assert counts["fixture_ship"] == 27
+    assert counts["fixture_ship"] == 29
     for package in PACKAGES:
         written = sum(
             len(re.findall(r"\b(?:available_when|when|if): ", path.read_text(encoding="utf-8")))

@@ -1,0 +1,23 @@
+schema: galdr/playthrough@2
+# Hanna says in advance what she does if he runs, and he runs.
+seed: 7
+steps:
+  - say: Jag hejdar snokaren
+    force: {faces: [15]}
+    expect: {action: hejda_snokaren, scene: kvall1/kajen}
+  - say: Jag går till landgången
+    expect: {action: move/landgang}
+  - say: Jag avstår
+    force: {faces: [3]}
+    expect: {action: pass_turn}
+  - say: Om han springer slår jag honom igen
+    expect:
+      action: order/leaves/attack/batshake/snokare
+      spoken: ["[narrator] Okej. Om snokaren ger sig av slår du till med båtshaken."]
+  - say: Jag slår snokaren
+    # She hits him for one, he runs, and she hits him again as he goes.
+    force: {faces: [16, 1, 17, 6]}
+    expect:
+      action: attack/batshake/snokare
+      scene: kvall1/kajen
+      set: {flag.snokaren_har_gatt: true}

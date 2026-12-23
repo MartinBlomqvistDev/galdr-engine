@@ -1781,6 +1781,24 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: What a player decides in advance
+
+**Why:** opponents struck at whoever left a melee, and player characters could not. Asking a player in the middle of somebody else's turn would stop the fight every time an opponent moved.
+
+**Change:** a player says in their own turn what their character does if someone leaves: "Om han sticker slår jag honom." The engine answers "Okej. Om snokaren ger sig av slår du till med båtshaken." The turn goes on as if nothing was said. When the opponent leaves, the blow is struck before it is gone, and it takes the character's reaction. Nobody is asked anything then.
+
+- The order is about one opponent or about whoever leaves, and a character has one at a time. It stands until there is another, or the fight ends.
+- "Jag slår honom, och om han går slår jag igen" is a blow and an order. The order is taken first, since the blow can end the turn.
+- "Om han hostar slår jag honom" is refused, with a word on what can be decided. The blow is not struck now.
+- What cannot be done when the moment comes costs nothing: the character is down, blinded, in another zone or has no reaction left.
+- The moment, what it costs and which actions can be ordered are data in the ruleset (`orders` in `actions.yaml`, the effect `moment` in a rule). A game changes them in its `rules.yaml`, adds a moment of its own or leaves them out. The option `pc_reactions: off` turns them off.
+
+**Checks:** a man in the harbour of `fixture_ship` now runs for the deck when he has been hit, and a kept playthrough has Hanna order a blow and strike him as he goes. The random player of `galdr prove` gives an order one time in five when it can. 42 lines in Swedish and English are in the tests, those that must not be taken for an order among them.
+
+**Not yet:** there is one moment, somebody leaving. A condition with the verb first, "går han så slår jag honom", is read as a blow now. No order has been given aloud.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)
