@@ -6,21 +6,25 @@
     {"type": "text",   "text": "...", "seat": "...", "action_id": "...", "lat": 55.6, "lon": 13.0}
     {"type": "audio",  "data": "<base64 WAV>", "seat": "...", "lat": ..., "lon": ...}
     {"type": "speech", "number": 3}
-    {"type": "state"}
+    {"type": "state",  "after": 17}    the number of the last response it has, if any
 
   Server to client:
     {"type": "response", ...}   the fields of ``galdr.api.tables.Reply``
     {"type": "audio",    "number": 3, "format": "wav", "data": "<base64 WAV>"}
     {"type": "state", ...}      the fields of ``galdr.api.routes.SessionStateResponse``
-    {"type": "error",    "code": "...", "message": "..."}
+    {"type": "error",    "code": "...", "message": "..."}   with ``number`` for a line that has no speech
 
 Every client at a table gets every ``response``, whichever client it answers,
-and only the client that asked gets anything else. When a group opens its
-session anew from another screen, the connections to it are closed with code
-1012; a client then connects again. Audio in is a WAV file of
-16-bit mono samples at 16 kHz, a minute at most, and goes to the runtime
-profile's speech recognizer. Speech is sent when a client asks for a line of a
-response by its ``number``.
+and only the client that asked gets anything else. A client that comes to the
+table asks for the ``state`` first: a response that reaches it before the
+answer is in the answer too. The connections to a session that is no longer
+held are closed with code 1012. Audio in is a WAV file of 16-bit mono samples
+at 16 kHz, a minute at most, and goes to the runtime profile's speech
+recognizer. Speech is sent when a client asks for a line of a response by its
+``number``. A client that sends a line or a recording gets no more of the
+speech it has asked for. One that does not take what it is sent within
+``galdr.api.tables.LISTENER_WAIT_S`` is closed with 1012 too: it connects again
+and asks for the state.
 
 ``message`` is in the game's language and is there for the codes a player can
 do something about: ``transcription_failed`` and ``audio_failed``. A turn the
@@ -33,14 +37,17 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import io
 import json
 import logging
 import wave
+from collections.abc import Coroutine
 from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, StrictInt, ValidationError
+from starlette.websockets import WebSocketState
 
 from galdr.api.routes import PlayerInputRequest, SessionStateResponse
 from galdr.api.tables import Refused, Reply, Table
@@ -60,6 +67,14 @@ class _Bad(Exception):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+class _StateRequest(BaseModel):
+    after: int | None = None
+
+
+class _SpeechRequest(BaseModel):
+    number: StrictInt
 
 
 class _AudioRequest(BaseModel):
@@ -83,11 +98,10 @@ async def admitted(websocket: WebSocket) -> bool:
     if access == "open":
         return True
     try:
-        first = json.loads(await asyncio.wait_for(websocket.receive_text(), TOKEN_WAIT_S))
-        if isinstance(first, dict) and first.get("type") == "auth" \
-                and access(str(first.get("token", ""))):
+        first = _read(await asyncio.wait_for(_text(websocket), TOKEN_WAIT_S))
+        if first.get("type") == "auth" and access(str(first.get("token", ""))):
             return True
-    except (TimeoutError, json.JSONDecodeError):
+    except (TimeoutError, _Bad, UnicodeError):
         pass
     except WebSocketDisconnect:
         return False
@@ -102,74 +116,145 @@ async def handle_websocket(websocket: WebSocket, table: Table) -> None:
         websocket: The connection, accepted already.
         table: The session's table.
     """
-    async def told(reply: Reply | None) -> None:
-        if reply is None:
-            await websocket.close(code=1012, reason="The session has moved")
-        elif not reply.error:
-            await websocket.send_json({"type": "response", **reply.model_dump()})
-
-    table.listeners.add(told)
+    client = _Client(websocket, table)
+    table.listeners.add(client.told)
     try:
-        while True:
-            try:
-                answer = await _answer(table, await websocket.receive_text())
-            except _Bad as bad:
-                answer = _error(table, bad.code)
-            except Refused as refused:
-                answer = _error(table, refused.code)
-            if isinstance(answer, Reply):
-                # A turn has been sent to everybody at the table; this client alone hears the rest.
-                if answer.error:
-                    answer = {"type": "error", "code": answer.error}
-                elif not answer.told:
-                    answer = {"type": "response", **answer.model_dump()}
-                else:
-                    continue
-            await websocket.send_json(answer)
+        while websocket.application_state == WebSocketState.CONNECTED:
+            await client.take(await _text(websocket))
     except WebSocketDisconnect:
         pass
     finally:
-        table.listeners.discard(told)
+        table.listeners.discard(client.told)
+        client.hush()
 
 
-async def _answer(table: Table, raw: str) -> Reply | dict[str, Any]:
-    """What one message leads to."""
+class _Client:
+    """One connection to a table.
+
+    Speech is made beside the messages, so that a player who has read the line
+    already does not wait for it. An input gives up the speech that this
+    client has asked for and not got.
+    """
+
+    def __init__(self, websocket: WebSocket, table: Table) -> None:
+        self.websocket = websocket
+        self.table = table
+        self._sending = asyncio.Lock()
+        self._beside: set[asyncio.Task[None]] = set()
+
+    async def take(self, raw: str) -> None:
+        """Do what one message asks for."""
+        try:
+            answer = await self._answer(raw)
+        except _Bad as bad:
+            await self._send(_error(self.table, bad.code))
+            return
+        if isinstance(answer, dict):
+            await self._send(answer)
+        elif answer is not None and answer.error:
+            await self._send({"type": "error", "code": answer.error})
+        elif answer is not None and not answer.told:  # this client alone gets it
+            await self._send({"type": "response", **answer.model_dump()})
+
+    async def told(self, reply: Reply | None) -> None:
+        """Pass on what everybody at the table gets, or hang up when the table is gone."""
+        if reply is None:
+            await self.websocket.close(code=1012, reason="The session is closed")
+            return
+        try:
+            await self._send({"type": "response", **reply.model_dump()})
+        except BaseException:
+            # The table goes on without a client that is too slow. It is hung up on, so that it
+            # connects again and asks for what it has missed.
+            self._do_beside(self._hang_up())
+            raise
+
+    def hush(self) -> None:
+        """Give up the speech that is being made for this client."""
+        for task in self._beside:
+            task.cancel()
+
+    async def _send(self, message: dict[str, Any]) -> None:
+        async with self._sending:
+            if self.websocket.application_state == WebSocketState.CONNECTED:
+                await self.websocket.send_json(message)
+
+    async def _answer(self, raw: str) -> Reply | dict[str, Any] | None:
+        table, message = self.table, _read(raw)
+        kind = message.pop("type", "text")
+        try:
+            if kind == "enter_node":
+                return await table.enter()
+            if kind == "text":
+                said = PlayerInputRequest.model_validate(message)
+                self.hush()
+                return await table.hear(said.text, seat=said.seat, action_id=said.action_id,
+                                        lat=said.lat, lon=said.lon)
+            if kind == "audio":
+                audio = _AudioRequest.model_validate(message)
+                self.hush()
+                return await table.hear(await _heard(table, audio), seat=audio.seat,
+                                        lat=audio.lat, lon=audio.lon)
+            if kind == "state":
+                after = _StateRequest.model_validate(message).after
+                return {"type": "state", **SessionStateResponse.of(table, after).model_dump()}
+            if kind == "speech":
+                self._do_beside(self._speak(_SpeechRequest.model_validate(message).number))
+                return None
+        except ValidationError:
+            pass
+        raise _Bad("invalid_message")
+
+    async def _speak(self, number: int) -> None:
+        try:
+            spoken = base64.b64encode(await self.table.speech(number)).decode()
+        except Refused as refused:
+            await self._send({**_error(self.table, refused.code), "number": number})
+        else:
+            await self._send({"type": "audio", "number": number, "format": "wav", "data": spoken})
+
+    async def _hang_up(self) -> None:
+        await self.websocket.close(code=1012, reason="Too slow")
+
+    def _do_beside(self, work: Coroutine[Any, Any, None]) -> None:
+        async def quietly() -> None:
+            with contextlib.suppress(WebSocketDisconnect, RuntimeError):  # it has gone
+                await work
+
+        task = asyncio.create_task(quietly())
+        self._beside.add(task)
+        task.add_done_callback(self._beside.discard)
+
+
+async def _text(websocket: WebSocket) -> str:
+    """The next message; one that is not text is empty."""
+    message = await websocket.receive()
+    if message["type"] == "websocket.disconnect":
+        raise WebSocketDisconnect(message.get("code", 1000))
+    return message.get("text") or ""
+
+
+def _read(raw: str) -> dict[str, Any]:
+    """A message as the object it has to be."""
     try:
         message = json.loads(raw)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         raise _Bad("invalid_message") from None
     if not isinstance(message, dict):
         raise _Bad("invalid_message")
-    kind = message.pop("type", "text")
-    try:
-        if kind == "enter_node":
-            return await table.enter()
-        if kind == "text":
-            said = PlayerInputRequest.model_validate(message)
-            return await table.hear(said.text, seat=said.seat, action_id=said.action_id,
-                                    lat=said.lat, lon=said.lon)
-        if kind == "audio":
-            audio = _AudioRequest.model_validate(message)
-            return await table.hear(await _heard(table, audio.data), seat=audio.seat,
-                                    lat=audio.lat, lon=audio.lon)
-    except ValidationError:
-        raise _Bad("invalid_message") from None
-    if kind == "speech" and isinstance(number := message.get("number"), int):
-        wav = await table.speech(number)
-        return {"type": "audio", "number": number, "format": "wav",
-                "data": base64.b64encode(wav).decode()}
-    if kind == "state":
-        return {"type": "state", **SessionStateResponse.of(table).model_dump()}
-    raise _Bad("invalid_message")
+    return message
 
 
-async def _heard(table: Table, data: str) -> str:
+async def _heard(table: Table, audio: _AudioRequest) -> str:
     """The words in a client's recording, from the runtime profile's recognizer."""
     recognizer = table.recognizer
     if recognizer is None:
         raise _Bad("audio_failed")
     try:
-        text = await recognizer.transcribe(samples(base64.b64decode(data, validate=True)))
+        said = samples(base64.b64decode(audio.data, validate=True))
+        table.listened += len(said) / 2 / HEARD_RATE
+        likely = table.engine.expects(table.state, audio.seat).phrases
+        text = await recognizer.transcribe(said, likely)
     except (ValueError, binascii.Error) as exc:
         logger.warning("[STT] The recording cannot be used: %s", exc)
         raise _Bad("audio_failed") from exc
@@ -199,9 +284,9 @@ def samples(recording: bytes) -> bytes:
         raise ValueError(str(exc)) from exc
 
 
-def _error(table: Table, code: str) -> dict[str, str]:
+def _error(table: Table, code: str) -> dict[str, Any]:
     """An error message, with its text in the game's language where there is one."""
-    answer = {"type": "error", "code": code}
+    answer: dict[str, Any] = {"type": "error", "code": code}
     if code in ("transcription_failed", "audio_failed"):
         answer["message"] = table.engine.lang.text(f"errors.{code}")
     return answer

@@ -19,7 +19,7 @@ LONGEST_LINE = 2000
 
 # What each refusal is answered with; a question to the players is a conflict.
 _STATUS = {"group_name": 422, "server_full": 503, "no_such_line": 404, "no_speech": 404, "speech_failed": 502,
-           "missing_key": 422, "keys_need_eu": 422}
+           "missing_key": 422, "keys_need_eu": 422, "group_playing": 403}
 
 
 def get_tables(request: Request) -> Tables:
@@ -93,6 +93,7 @@ class CreateSessionRequest(BaseModel):
     Attributes:
         character_name: The character's name, in a scenario file.
         group: Whose evening it is, in a package: it is saved under this name.
+            A group that is playing already is joined at its table.
         answers: What the players answered to the questions the server has
             asked about their save, by the question's code.
         seed: The dice seed, or None to draw one.
@@ -142,7 +143,9 @@ class SessionStateResponse(BaseModel):
     Attributes:
         characters: The player characters.
         seats: The ones a client can choose between, by name; none for one alone.
-        latest: The last reply everybody got, or None before the first.
+        begun: The evening has begun at this table: ``enter`` need not be asked for.
+        replies: The replies since the one the client has, or the last one
+            alone for a client that has none.
     """
 
     session_id: str
@@ -151,12 +154,13 @@ class SessionStateResponse(BaseModel):
     characters: list[CharacterState]
     seats: list[str]
     flags: dict[str, Any]
-    latest: Reply | None
+    begun: bool
+    replies: list[Reply]
 
     @classmethod
-    def of(cls, table: Table) -> SessionStateResponse:
-        """The state of a table's session as it is now."""
-        state = table.state
+    def of(cls, table: Table, after: int | None = None) -> SessionStateResponse:
+        """The state of a table's session as it is now, for a client that has replies up to a number."""
+        state, replies = table.state, list(table.replies)
         return cls(
             session_id=state.session_id,
             current_node=state.current_node_id,
@@ -166,7 +170,8 @@ class SessionStateResponse(BaseModel):
                         for pc in state.party.values()],
             seats=table.seats,
             flags=state.narrative_flags.flags,
-            latest=table.latest,
+            begun=bool(replies),
+            replies=replies[-1:] if after is None else [one for one in replies if one.number > after],
         )
 
 
@@ -181,7 +186,7 @@ async def health() -> dict[str, str]:
 
 @router.post("/sessions", response_model=CreateSessionResponse)
 async def create_session(req: CreateSessionRequest, tables: TheTables) -> CreateSessionResponse:
-    """Create a session, or go on with the one a group has saved.
+    """Create a session, join the one a group is playing or go on with the one it has saved.
 
     409 carries a question for the players, with its ``code`` and its ``text``
     in the game's language: send the request again with the answer under that
@@ -222,9 +227,9 @@ async def speech(number: int, table: TheTable) -> Response:
 
 
 @router.get("/sessions/{session_id}/state", response_model=SessionStateResponse)
-async def get_session_state(table: TheTable) -> SessionStateResponse:
-    """Return a snapshot of the current session state."""
-    return SessionStateResponse.of(table)
+async def get_session_state(table: TheTable, after: int | None = None) -> SessionStateResponse:
+    """Where the session stands, with the replies after the one numbered ``after``."""
+    return SessionStateResponse.of(table, after)
 
 
 @router.get("/scenario")

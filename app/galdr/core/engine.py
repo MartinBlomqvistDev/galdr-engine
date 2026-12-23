@@ -1022,8 +1022,7 @@ class GaldrEngine:
             if clock.billed is not None:
                 result.usage.tts_characters = clock.billed
             result.timing = clock.timing()
-            ran = result.resolution is not None or bool(result.path) or result.heard is not None
-            if not result.error and ran:
+            if result.ran:
                 await self._record(result, state, from_node)
             return result
 

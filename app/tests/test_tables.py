@@ -4,20 +4,30 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import dataclasses
 import io
+import json
 import logging
+import os
 import re
 import struct
+import subprocess
+import sys
+import threading
+import time
 import wave
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from galdr import main
 from galdr.api import tables as tables_module
-from galdr.api.tables import LINES_KEPT, Tables
+from galdr.api import websocket as websocket_module
+from galdr.api.access import unlogged
+from galdr.api.tables import LAST_LINES_S, LINES_KEPT, SPEECH_KEPT, Table, Tables
+from galdr.api.websocket import handle_websocket
 from galdr.config import Settings
 from galdr.core import saves
 from galdr.core.turn import TurnResult
@@ -27,7 +37,7 @@ from galdr.runtime.profiles import RuntimeProfile, load_profile
 from galdr.runtime.text_runner import play
 from galdr.services.interfaces import VoiceParams
 from galdr.services.mock_service import MockAIService
-from starlette.websockets import WebSocketDisconnect
+from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 APP = Path(__file__).resolve().parents[1]
 SHIP = APP.parent / "packages" / "games" / "fixture_ship"
@@ -62,6 +72,19 @@ def begun(client: TestClient, **request) -> str:
     session = client.post(SESSIONS, json=request).json()["session_id"]
     assert client.post(f"{SESSIONS}/{session}/enter").status_code == 200
     return session
+
+
+def said(client: TestClient, session: str, line: str = "Lina: Vad hände här egentligen?", **more) -> dict:
+    """What came of a line."""
+    answer = client.post(f"{SESSIONS}/{session}/input", json={"text": line, **more})
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def last_line(client: TestClient, session: str) -> int:
+    """The number of the last line that was said."""
+    state = client.get(f"{SESSIONS}/{session}/state").json()
+    return state["replies"][-1]["segments"][-1]["number"]
 
 
 # ---------------------------------------------------------------------------
@@ -128,6 +151,42 @@ def test_a_button_runs_its_action_without_reading_it_back():
     assert reply["scene"] == "Kajen vid Vega 9"  # a line may be read wrong, so it is asked about
 
 
+def test_a_button_and_a_place_come_over_the_websocket_too():
+    client, tables = served(STATION)
+    session = begun(client, group="a")
+    with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
+        ws.send_json({"type": "text", "text": "Gå till luckan", "action_id": "ga_till_luckan"})
+        asked = ws.receive_json()
+        assert asked["ask"] and asked["asked_action"] == "ga_till_luckan"
+        taken: list = []
+        hear = tables.get(session).hear
+
+        async def listen(text: str, **more):
+            taken.append(more)
+            return await hear(text, **more)
+
+        tables.get(session).hear = listen
+        ws.send_json({"type": "text", "text": asked["asked"], "action_id": asked["asked_action"],
+                      "seat": "Lina", "lat": 55.5, "lon": 14.5})
+        assert ws.receive_json()["scene"] == "Den frusna luckan"
+    assert taken == [{"seat": "Lina", "action_id": "ga_till_luckan", "lat": 55.5, "lon": 14.5}]
+
+
+def test_the_group_is_told_first_how_a_misheard_roll_is_stopped():
+    client, tables = served(STATION)
+    session = client.post(SESSIONS, json={"group": "a"}).json()["session_id"]
+    table = tables.get(session)
+    call = table.engine.roll_call(table.state).text
+    assert client.post(f"{SESSIONS}/{session}/enter").json()["segments"][0]["text"] == call
+
+
+def test_a_line_that_is_too_long_is_refused():
+    client, _ = served(STATION)
+    session = begun(client, group="a")
+    refused = client.post(f"{SESSIONS}/{session}/input", json={"text": "a" * 2001})
+    assert refused.status_code == 422
+
+
 def test_a_line_from_nobody_known_is_asked_about_and_not_played():
     client, tables = served(STATION)
     session = begun(client, group="a")
@@ -189,7 +248,7 @@ def test_a_quit_phrase_saves_and_closes_the_session(over):
             reply = ws.receive_json()
     assert reply["closed"] and reply["text"] == tables.lang.text("engine_lines.quit")
     assert (saves._SAVES_DIR / "groups" / "fredag.json").exists()
-    assert client.get(f"{SESSIONS}/{session}/state").status_code == 404 and len(tables) == 0
+    assert tables.get(session).over
 
 
 def test_a_scenario_file_is_never_said_to_be_saved():
@@ -251,18 +310,37 @@ def test_a_name_that_cannot_be_a_file_is_refused():
     assert refused.status_code == 422 and refused.json()["detail"]["code"] == "group_name"
 
 
-def test_a_group_that_opens_its_session_anew_moves_from_the_old_table():
-    client, tables = served(STATION)
+def test_the_name_of_a_group_that_is_playing_leads_to_its_table():
+    client, tables = served(STATION, most=1)
+    session = begun(client, group="kväll")
+    with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
+        for name in ("kväll", "Kväll", "KVA\u0308LL"):
+            opened = client.post(SESSIONS, json={"group": name})
+            assert opened.status_code == 200 and opened.json()["session_id"] == session, name
+        said(client, session)
+        assert ws.receive_json()["type"] == "response"  # nobody was thrown out
+    assert len(tables) == 1 and len(list((saves._SAVES_DIR / "groups").iterdir())) == 1
+
+
+def test_a_group_that_has_quit_opens_a_new_table_and_the_old_one_is_let_go():
+    client, tables = served(STATION, most=1)
     session = begun(client, group="fredag")
     with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
-        ws.send_json({"type": "state"})
-        ws.receive_json()
+        assert said(client, session, "avsluta")["closed"]
+        assert ws.receive_json()["closed"]
+        old = tables.get(session)
+        assert said(client, session)["closed"] and old.turns == []  # nothing more is played there
         opened = client.post(SESSIONS, json={"group": "fredag", "answers": {"resume_question": "ja"}})
-        with pytest.raises(WebSocketDisconnect) as moved:
+        with pytest.raises(WebSocketDisconnect) as gone:
             ws.receive_json()
-    assert moved.value.code == 1012
-    assert opened.json()["session_id"] == session and len(tables) == 1
-    assert client.get(f"{SESSIONS}/{session}/state").status_code == 200
+    assert opened.json()["session_id"] == session and gone.value.code == 1012
+    assert tables.get(session) is not old and not tables.get(session).over
+
+
+def test_a_scenario_file_has_no_groups():
+    client, _ = served(CALLOUSED)
+    one, two = (client.post(SESSIONS, json={"group": "a"}).json()["session_id"] for _ in range(2))
+    assert one != two
 
 
 # ---------------------------------------------------------------------------
@@ -278,7 +356,8 @@ def test_every_screen_hears_a_turn_and_only_the_one_that_asked_hears_a_question(
             ws.send_json({"type": "state"})
             assert ws.receive_json()["type"] == "state"
         lina.send_json({"type": "text", "text": "Gå till luckan"})
-        assert lina.receive_json()["ask"]
+        asked = lina.receive_json()
+        assert (asked["ask"], asked["asked"], asked["number"]) == (["Kestrel", "Lina", "Ana"], "Gå till luckan", 0)
         lina.send_json({"type": "text", "text": "Vad hände här egentligen?", "seat": "Lina"})
         first, second = lina.receive_json(), ana.receive_json()
     assert first == second
@@ -289,8 +368,190 @@ def test_a_screen_that_comes_later_is_told_what_was_said_last():
     client, _ = served(STATION)
     session = begun(client, group="a")
     state = client.get(f"{SESSIONS}/{session}/state").json()
-    assert state["seats"] == ["Kestrel", "Lina", "Ana"]
-    assert state["latest"]["segments"] and state["latest"]["available_actions"]
+    assert state["seats"] == ["Kestrel", "Lina", "Ana"] and state["begun"]
+    (latest,) = state["replies"]
+    assert latest["segments"] and latest["available_actions"]
+    assert client.post(f"{SESSIONS}/{session}/enter").json() == latest  # and it begins nothing anew
+
+
+def test_a_screen_that_was_away_gets_every_reply_it_missed():
+    client, _ = served(STATION)
+    session = client.post(SESSIONS, json={"group": "a"}).json()["session_id"]
+    before = client.get(f"{SESSIONS}/{session}/state").json()
+    assert (before["begun"], before["replies"]) == (False, [])
+    first = client.post(f"{SESSIONS}/{session}/enter").json()
+    missed = [said(client, session), said(client, session, "Ana: Är du rädd?")]
+    where = f"{SESSIONS}/{session}/state?after="
+    assert client.get(f"{where}{first['number']}").json()["replies"] == missed
+    assert client.get(f"{where}{missed[-1]['number']}").json()["replies"] == []
+    with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
+        ws.send_json({"type": "state", "after": first["number"]})
+        assert ws.receive_json()["replies"] == missed
+
+
+def test_numbers_go_on_when_a_session_gets_a_new_table():
+    client, _ = served(STATION)
+    session = begun(client, group="a")
+    last = said(client, session)["number"]
+    time.sleep(0.1)  # they are counted from the clock's milliseconds
+    client, _ = served(STATION)
+    client.post(SESSIONS, json={"group": "a", "answers": {"resume_question": "ja"}})
+    client.post(f"{SESSIONS}/{session}/enter")
+    assert len(client.get(f"{SESSIONS}/{session}/state?after={last}").json()["replies"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# Several clients at the same moment
+# ---------------------------------------------------------------------------
+
+def _at_once(work, profile: str = "mock", slow: bool = True):
+    """Run ``work(tables, table)`` at a table that has begun, whose model answers after a while."""
+    class Slow(MockAIService):
+        async def generate_text_stream(self, messages, **kwargs):
+            await asyncio.sleep(0.02)
+            async for piece in super().generate_text_stream(messages, **kwargs):
+                yield piece
+
+    async def run():
+        _, tables = served(STATION, profile)
+        table = await tables.open(group="a", seed=5)
+        if slow:
+            table.engine.llm = Slow()
+        await table.enter()
+        return await work(tables, table)
+
+    return asyncio.run(run())
+
+
+def test_two_lines_at_once_are_played_one_after_the_other():
+    async def work(tables, table):
+        both = await asyncio.gather(table.hear("Är du rädd?", seat="Lina"),
+                                    table.hear("Vad hände här egentligen?", seat="Ana"))
+        return both, list(table.replies)
+
+    both, replies = _at_once(work)
+    assert [one.seat for one in both] == ["Lina", "Ana"] and all(one.segments for one in both)
+    assert replies[-2:] == [one.model_copy(update={"told": False}) for one in both]
+
+
+def test_a_line_that_two_ask_for_at_once_is_made_once(speaking):
+    client, session, voice, _ = speaking
+    table, synthesize = main.app.state.tables.get(session), voice.synthesize
+
+    async def slow(text: str, params: VoiceParams) -> bytes:
+        await asyncio.sleep(0.02)
+        return await synthesize(text, params)
+
+    voice.synthesize = slow
+
+    async def both(line: int) -> list[bytes]:
+        return await asyncio.gather(table.speech(line), table.speech(line))
+
+    one, two = asyncio.run(both(last_line(client, session)))
+    assert one == two and len(voice.made) == 1
+
+
+def test_a_table_is_let_go_when_its_turn_is_done():
+    async def work(tables, table):
+        turn = asyncio.create_task(table.hear("Är du rädd?", seat="Lina"))
+        await asyncio.sleep(0)
+        assert table.busy
+        table.used -= 24 * 3600
+        await tables.sweep()
+        assert len(tables) == 1  # nobody is thrown out in the middle of a turn
+        await asyncio.gather(turn, table.release())
+        late = await table.hear("Vad hände här egentligen?", seat="Ana")
+        return turn.result(), late, table
+
+    turn, late, table = _at_once(work)
+    assert turn.segments and not turn.closed
+    assert late.closed and not late.segments and table.replies[-1].number == turn.number
+
+
+def test_a_table_that_is_played_at_is_in_use():
+    async def work(tables, table):
+        table.used -= 24 * 3600
+        await table.hear("Är du rädd?", seat="Lina")
+        await tables.sweep()
+        return len(tables)
+
+    assert _at_once(work, slow=False) == 1
+
+
+def test_two_that_open_for_one_group_come_to_one_table():
+    async def run() -> tuple[Table, Table]:
+        _, tables = served(STATION)
+        return await asyncio.gather(tables.open(group="a"), tables.open(group="A"))
+
+    one, two = asyncio.run(run())
+    assert one is two
+
+
+def test_a_client_that_hangs_or_breaks_never_stops_the_table(monkeypatch):
+    monkeypatch.setattr(tables_module, "LISTENER_WAIT_S", 0.05)
+    heard = []
+
+    async def hangs(reply) -> None:
+        await asyncio.sleep(60)
+
+    async def breaks(reply) -> None:
+        raise ConnectionError("gone")
+
+    async def listens(reply) -> None:
+        heard.append(reply.number)
+
+    async def work(tables, table):
+        table.listeners |= {hangs, breaks, listens}
+        reply = await asyncio.wait_for(table.hear("Är du rädd?", seat="Lina"), 2)
+        return reply, table.listeners
+
+    reply, left = _at_once(work, slow=False)
+    assert heard == [reply.number] and left == {listens}
+
+
+# ---------------------------------------------------------------------------
+# What is asked, and what goes wrong, while a roll waits
+# ---------------------------------------------------------------------------
+
+def _a_roll_that_waits(client: TestClient) -> str:
+    session = begun(client, group="a", seed=5)
+    for line in ("Lina: Gå till luckan", "Lina: ja", "Kestrel: Jag bänder upp luckan med kofoten"):
+        reply = said(client, session, line)
+    assert reply["window"]
+    return session
+
+
+def test_a_line_from_nobody_said_while_a_roll_waits_is_asked_about_when_the_roll_is_told():
+    client, tables = served(STATION)
+    session = _a_roll_that_waits(client)
+    said(client, session, "Lian: Jag bänder upp luckan med kofoten")
+    with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
+        reply = said(client, session, "")
+        assert ws.receive_json() == {"type": "response", **reply}  # every screen hears how the roll went, and the question
+    assert reply["dice_result"] and not reply["window"] and len(tables.get(session).turns) == 1
+    assert reply["ask"] == ["Kestrel", "Lina", "Ana"]
+    assert reply["asked"] == "Jag bänder upp luckan med kofoten"
+    assert "Kestrel, Lina eller Ana" in reply["segments"][-1]["text"]
+    answered = said(client, session, reply["asked"], seat="Kestrel")
+    assert not answered["ask"] and answered["heard"] == reply["asked"]
+
+
+def test_a_turn_that_breaks_does_not_take_the_one_before_it_with_it(monkeypatch):
+    client, tables = served(STATION)
+    session = _a_roll_that_waits(client)
+    said(client, session, "Lina: Är du rädd?")
+    table, take = tables.get(session), Table._take
+
+    async def breaks(self, event):
+        if "rädd" in event.text:
+            raise RuntimeError("broken")
+        await take(self, event)
+
+    monkeypatch.setattr(Table, "_take", breaks)
+    before = table.replies[-1].number
+    with pytest.raises(RuntimeError, match="broken"):
+        client.post(f"{SESSIONS}/{session}/input", json={"text": ""})
+    assert table.replies[-1].number > before and table.replies[-1].dice_result
 
 
 def test_a_message_that_cannot_be_read_leaves_the_connection_open():
@@ -298,9 +559,11 @@ def test_a_message_that_cannot_be_read_leaves_the_connection_open():
     session = begun(client, group="a")
     with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
         for bad in ("x", "[]", '{"type": "dance"}', '{"type": "text", "text": 5}',
-                    '{"type": "speech", "number": "1"}', '{"type": "audio"}'):
+                    '{"type": "speech", "number": "1"}', '{"type": "audio"}', "[" * 100_000):
             ws.send_text(bad)
             assert ws.receive_json() == {"type": "error", "code": "invalid_message"}
+        ws.send_bytes(b"\x00")
+        assert ws.receive_json() == {"type": "error", "code": "invalid_message"}
         ws.send_json({"type": "state"})
         assert ws.receive_json()["type"] == "state"
 
@@ -328,8 +591,9 @@ class Ear:
         self.heard = heard
         self.given: list[bytes] = []
 
-    async def transcribe(self, audio_data: bytes) -> str:
+    async def transcribe(self, audio_data: bytes, phrases: Sequence[str] = ()) -> str:
         self.given.append(audio_data)
+        self.phrases = list(phrases)
         return self.heard
 
 
@@ -339,8 +603,9 @@ def speaking(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, str,
     voice, ear = Voice(), Ear()
     build = tables_module.build_services
     monkeypatch.setattr(tables_module, "build_services", lambda *args, **kwargs: dataclasses.replace(
-        build(*args, **kwargs), tts=voice, stt=ear))
-    client, _ = served(STATION)
+        build(*args, **kwargs), tts=voice, stt=ear, written=None))
+    spoken = load_profile("mock_voice").model_copy(update={"speech": load_profile("azure").speech})
+    client, _ = served(STATION, spoken, settings=Settings(_env_file=None, **KEYS))
     yield client, begun(client, group="a"), voice, ear
 
 
@@ -371,9 +636,10 @@ def test_nothing_is_spoken_until_a_client_asks(speaking):
 
 def test_a_line_is_spoken_once_however_many_screens_ask(speaking):
     client, session, voice, _ = speaking
-    over_rest = client.get(f"{SESSIONS}/{session}/speech/0").content
+    line = last_line(client, session)
+    over_rest = client.get(f"{SESSIONS}/{session}/speech/{line}").content
     with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
-        ws.send_json({"type": "speech", "number": 0})
+        ws.send_json({"type": "speech", "number": line})
         message = ws.receive_json()
     assert message["type"] == "audio" and message["format"] == "wav"
     assert base64.b64decode(message["data"]) == over_rest and len(voice.made) == 1
@@ -381,69 +647,154 @@ def test_a_line_is_spoken_once_however_many_screens_ask(speaking):
 
 def test_only_lines_that_were_said_lately_are_spoken(speaking):
     client, session, voice, _ = speaking
-    assert client.get(f"{SESSIONS}/{session}/speech/99").status_code == 404
-    while (reply := client.post(f"{SESSIONS}/{session}/input", json={
-            "text": "Lina: Vad hände här egentligen?"}).json())["segments"][-1]["number"] < LINES_KEPT + 3:
-        pass
-    assert client.get(f"{SESSIONS}/{session}/speech/0").status_code == 404
-    assert client.get(f"{SESSIONS}/{session}/speech/{reply['segments'][-1]['number']}").status_code == 200
-    assert len(voice.made) == 1
+    first, table = last_line(client, session), main.app.state.tables.get(session)
+    assert client.get(f"{SESSIONS}/{session}/speech/{first + 1}").status_code == 404
+    while first in table._said:
+        said(client, session)
+    assert len(table._said) == LINES_KEPT
+    assert client.get(f"{SESSIONS}/{session}/speech/{first}").status_code == 404
+    for number in list(table._said)[-SPEECH_KEPT - 1:]:
+        assert client.get(f"{SESSIONS}/{session}/speech/{number}").status_code == 200
+    assert len(voice.made) == SPEECH_KEPT + 1 and len(table._speech) == SPEECH_KEPT
+
+
+def test_the_goodbye_is_spoken_when_the_players_have_quit(speaking):
+    client, session, voice, _ = speaking
+    goodbye = said(client, session, "avsluta")["segments"][-1]
+    assert client.get(f"{SESSIONS}/{session}/speech/{goodbye['number']}").status_code == 200
+    assert voice.made == [goodbye["text"]]
 
 
 def test_speech_that_fails_is_answered_and_can_be_asked_for_again(speaking):
     client, session, voice, _ = speaking
-    voice.fails = True
+    voice.fails, line = True, last_line(client, session)
     with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
-        ws.send_json({"type": "speech", "number": 0})
-        assert ws.receive_json() == {"type": "error", "code": "speech_failed"}
+        ws.send_json({"type": "speech", "number": line})
+        assert ws.receive_json() == {"type": "error", "code": "speech_failed", "number": line}
         voice.fails = False
-        ws.send_json({"type": "speech", "number": 0})
+        ws.send_json({"type": "speech", "number": line})
         assert ws.receive_json()["type"] == "audio"
 
 
-def test_a_line_sounds_as_far_off_as_its_place_is(monkeypatch):
+def test_a_player_does_not_wait_for_speech_nobody_listens_to(speaking, monkeypatch):
+    client, session, voice, _ = speaking
+    given_up = threading.Event()
+
+    async def slow(text: str, params: VoiceParams) -> bytes:
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            given_up.set()
+            raise
+        return b""
+
+    monkeypatch.setattr(voice, "synthesize", slow)
+    line = last_line(client, session)
+    with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
+        ws.send_json({"type": "speech", "number": line})
+        ws.send_json({"type": "text", "text": "Vad hände här egentligen?", "seat": "Lina"})
+        assert ws.receive_json()["type"] == "response"
+        assert given_up.wait(5)
+
+
+@pytest.mark.parametrize("reverb", [True, False])
+def test_a_line_sounds_as_far_off_as_its_place_is(speaking, reverb):
     from galdr.core.nodes import Scenario
 
-    voices: list[VoiceParams] = []
+    click = struct.pack("<h", 20000) + bytes(2 * 2000)
 
-    class Far(Voice):
+    class Room(Voice):
         async def synthesize(self, text: str, params: VoiceParams) -> bytes:
-            voices.append(params)
-            return b"\x01\x00"
+            return click
 
-    build = tables_module.build_services
-    monkeypatch.setattr(tables_module, "build_services", lambda *args, **kwargs: dataclasses.replace(
-        build(*args, **kwargs), tts=Far()))
-    client, _ = served(Game(scenario=Scenario.model_validate({
+    room = Room()
+    room.reverb = reverb  # as the runtime profile's audio.reverb
+    game = Game(scenario=Scenario.model_validate({
         "id": "far", "title": "Far", "description": "", "start_node": "place",
         "sources": {"geo": True},
         "nodes": {"place": {"id": "place", "title": "Place", "description": "", "geo_lat": 55.0,
                             "geo_lon": 14.0, "geo_radius_meters": 50}},
-    })))
+    }))
+    client, tables = served(game, main.app.state.tables.profile, settings=main.app.state.tables.settings)
     session = begun(client)
+    tables.get(session).services.tts = room
+    echoes = []
     for lat in (55.0, 55.0 + 95 / 111_195):
-        reply = client.post(f"{SESSIONS}/{session}/input",
-                            json={"text": "Hmm.", "lat": lat, "lon": 14.0}).json()
-        client.get(f"{SESSIONS}/{session}/speech/{reply['segments'][-1]['number']}")
-    near, far = voices
-    assert near.reverb == 0.05 and far.reverb > 0.6
+        line = said(client, session, "Hmm.", lat=lat, lon=14.0)["segments"][-1]["number"]
+        with wave.open(io.BytesIO(client.get(f"{SESSIONS}/{session}/speech/{line}").content)) as file:
+            samples = struct.unpack("<2001h", file.readframes(2001))
+        echoes.append(sum(map(abs, samples[1:])))
+    near, far = echoes
+    assert far > 3 * near > 0 if reverb else near == far == 0
 
 
 def test_speech_is_counted_in_what_the_next_turn_costs(speaking):
     client, session, voice, _ = speaking
-    client.get(f"{SESSIONS}/{session}/speech/0")
+    client.get(f"{SESSIONS}/{session}/speech/{last_line(client, session)}")
     table = main.app.state.tables.get(session)
-    client.post(f"{SESSIONS}/{session}/input", json={"text": "Lina: Vad hände här egentligen?"})
+    said(client, session, "repetera")  # it is not counted, so it pays for nothing
+    said(client, session)
     assert table.evening.result.usage.tts_characters == len(voice.made[0])
-    client.post(f"{SESSIONS}/{session}/input", json={"text": "Lina: Vad hände här egentligen?"})
+    said(client, session)
     assert table.evening.result.usage.tts_characters == 0
+
+
+def test_the_next_turn_that_is_counted_pays_for_what_was_listened_to(speaking):
+    client, session, _, ear = speaking
+    table = main.app.state.tables.get(session)
+    with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
+        for heard, seconds in (("", 0.5), ("repetera", 1.0), ("Vad hände här egentligen?", 1.5)):
+            ear.heard = heard
+            ws.send_json({"type": "audio", "data": _recording(seconds=seconds)[0], "seat": "Lina"})
+            ws.receive_json()
+        assert table.evening.result.usage.stt_seconds == 3.0
+        ws.send_json({"type": "text", "text": "Vad hände här egentligen?", "seat": "Lina"})
+        ws.receive_json()
+    assert table.evening.result.usage.stt_seconds == 0
+
+
+def test_nobody_is_told_to_wait_in_a_reply_that_comes_whole(stand_ins):
+    client, tables = served(STATION, "azure", settings=Settings(_env_file=None))
+    assert tables.profile.narration.wait_line_after_seconds
+    engine = tables.get(begun(client, group="a")).engine
+    assert engine.wait_after_seconds is None
+    engine.metering.on_switch("lean", load_profile("azure_lean"))
+    assert engine.wait_after_seconds is None
+
+
+def test_only_written_lines_are_kept_on_disk(speaking):
+    client, session, voice, _ = speaking
+    table, kept = main.app.state.tables.get(session), Voice()
+    table.services.written = kept
+    client.get(f"{SESSIONS}/{session}/speech/{last_line(client, session)}")
+    generated = next(one for one in said(client, session)["segments"] if one["generated"])
+    client.get(f"{SESSIONS}/{session}/speech/{generated['number']}")
+    assert len(kept.made) == 1 and voice.made == [generated["text"]]
+    number, segment = next((number, one) for number, one in table._said.items() if one.text == kept.made[0])
+    table._said[number] = segment.model_copy(update={"player_text": True})  # with a player's own words
+    table._speech.clear()
+    client.get(f"{SESSIONS}/{session}/speech/{number}")
+    assert len(kept.made) == 1 and voice.made[-1] == kept.made[0]
+
+
+def test_no_group_waits_for_another_groups_voice():
+    client, tables = served(STATION, "mock_voice")
+    one, two = (tables.get(begun(client, group=group)).services for group in ("a", "b"))
+    assert one.tts is not two.tts and one.narrate is not two.narrate
+
+
+@pytest.mark.parametrize(("game", "speaks"), [(STATION, True), (SHIP, False)])
+def test_a_game_whose_voices_have_no_name_there_is_not_read_aloud(game, speaks, caplog):
+    client, tables = served(game, "azure", settings=Settings(_env_file=None, **KEYS))
+    assert client.get("/api/v1/scenario").json()["speaks"] is tables.speaks is speaks
+    assert ("Nothing is read aloud: " in caplog.text) is not speaks
 
 
 def test_a_recording_goes_to_the_recognizer_and_never_to_the_model(speaking, monkeypatch):
     client, session, _, ear = speaking
     table = main.app.state.tables.get(session)
 
-    async def refuse(audio_data: bytes) -> str:
+    async def refuse(audio_data: bytes, phrases: Sequence[str] = ()) -> str:
         raise AssertionError("the model was given a recording")
 
     monkeypatch.setattr(table.engine.llm, "transcribe", refuse, raising=False)
@@ -451,7 +802,7 @@ def test_a_recording_goes_to_the_recognizer_and_never_to_the_model(speaking, mon
     with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
         ws.send_json({"type": "audio", "data": recording, "seat": "Lina"})
         reply = ws.receive_json()
-    assert ear.given == [samples]
+    assert ear.given == [samples] and "Ana" in ear.phrases
     assert (reply["heard"], reply["seat"]) == (ear.heard, "Lina")
 
 
@@ -475,7 +826,8 @@ def test_a_server_without_a_recognizer_or_a_voice_says_so():
     about = client.get("/api/v1/scenario").json()
     assert not about["speaks"] and not about["listens"]
     session = begun(client, group="a")
-    assert client.get(f"{SESSIONS}/{session}/speech/0").json()["detail"]["code"] == "no_speech"
+    spoken = client.get(f"{SESSIONS}/{session}/speech/{last_line(client, session)}")
+    assert spoken.json()["detail"]["code"] == "no_speech"
     with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
         ws.send_json({"type": "audio", "data": _recording()[0]})
         assert ws.receive_json()["code"] == "audio_failed"
@@ -491,17 +843,138 @@ def test_a_session_over_the_limit_is_refused():
         begun(client, group=group)
     refused = client.post(SESSIONS, json={"group": "c"})
     assert refused.status_code == 503 and refused.json()["detail"]["code"] == "server_full"
-    assert client.post(SESSIONS, json={"group": "a", "answers": {"resume_question": "ja"}}).status_code == 200
+    assert client.post(SESSIONS, json={"group": "a"}).status_code == 200
 
 
 def test_a_session_nobody_plays_is_closed_and_makes_room():
     client, tables = served(STATION, most=1, idle_minutes=30)
     session = begun(client, group="a")
-    tables.get(session).used -= 29 * 60
-    assert tables.get(session) is not None
-    tables.get(session).used -= 2 * 60
-    begun(client, group="b")
+    with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
+        tables.get(session).used -= 29 * 60
+        assert client.post(SESSIONS, json={"group": "b"}).status_code == 503
+        tables.get(session).used -= 2 * 60
+        begun(client, group="b")
+        with pytest.raises(WebSocketDisconnect) as gone:
+            ws.receive_json()
+    assert gone.value.code == 1012
     assert client.get(f"{SESSIONS}/{session}/state").status_code == 404 and len(tables) == 1
+
+
+def test_an_evening_that_is_over_is_kept_for_its_last_lines_and_takes_no_room():
+    client, tables = served(STATION, most=1)
+    session = begun(client, group="a")
+    said(client, session, "avsluta")
+    begun(client, group="b")
+    assert tables.get(session) is not None
+    tables.get(session).used -= LAST_LINES_S + 1
+    asyncio.run(tables.sweep())
+    assert tables.get(session) is None and len(tables) == 1
+
+
+def test_the_server_sweeps_by_itself(monkeypatch):
+    client, tables = served(STATION)
+    session = begun(client, group="a")
+    tables.get(session).used -= 24 * 3600
+    monkeypatch.setattr(tables_module, "SWEEP_S", 0.01)
+
+    async def run() -> None:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(tables.keep_swept(), 0.2)
+
+    asyncio.run(run())
+    assert len(tables) == 0
+
+
+def test_a_group_that_comes_back_the_same_night_goes_on_with_what_it_has_cost():
+    client, tables = served(STATION)
+    session = begun(client, group="a")
+    said(client, session)
+    cost = tables.get(session).engine.metering
+    cost.spent_sek = 49.0
+    cost.profile = load_profile("mock").model_copy(update={"description": "the fallback"})
+    said(client, session, "avsluta")
+    client.post(SESSIONS, json={"group": "A", "answers": {"resume_question": "ja"}})
+    table = tables.get(session)
+    assert table.engine.metering is cost and table.services.profile is cost.profile
+    assert tables.get(begun(client, group="b")).engine.metering.spent_sek == 0
+    cost.started -= tables_module.EVENING
+    said(client, session, "avsluta")
+    client.post(SESSIONS, json={"group": "a", "answers": {"resume_question": "ja"}})
+    assert tables.get(session).engine.metering.spent_sek == 0
+
+
+# ---------------------------------------------------------------------------
+# Clients that are slow, or go
+# ---------------------------------------------------------------------------
+
+class _Wire:
+    """Stands in for a connection. What is sent waits while it is ``stuck``."""
+
+    def __init__(self, *messages: dict) -> None:
+        self.application_state = WebSocketState.CONNECTED
+        self.left = [json.dumps(one) for one in messages]
+        self.sent: list[dict] = []
+        self.stuck = False
+        self.closed = asyncio.Event()
+        self.code = 0
+
+    async def receive(self) -> dict:
+        if self.left:
+            return {"type": "websocket.receive", "text": self.left.pop(0)}
+        await self.closed.wait()
+        return {"type": "websocket.disconnect", "code": self.code}
+
+    async def send_json(self, message: dict) -> None:
+        if self.stuck:
+            await self.closed.wait()
+        self.sent.append(message)
+
+    async def close(self, code: int, reason: str) -> None:
+        self.application_state = WebSocketState.DISCONNECTED
+        self.code = code
+        self.closed.set()
+
+
+def test_a_client_that_is_too_slow_is_hung_up_on_and_the_table_goes_on(monkeypatch):
+    monkeypatch.setattr(tables_module, "LISTENER_WAIT_S", 0.05)
+
+    async def run() -> tuple[_Wire, _Wire, Table]:
+        _, tables = served(STATION)
+        table = await tables.open(group="a")
+        await table.enter()
+        slow, quick = _Wire(), _Wire()
+        both = [asyncio.create_task(handle_websocket(wire, table)) for wire in (slow, quick)]
+        await asyncio.sleep(0)
+        slow.stuck = True
+        await table.hear("Vad hände här egentligen?", seat="Lina")
+        await asyncio.wait_for(both[0], 2)
+        await table.hear("Är du rädd?", seat="Ana")
+        await quick.close(1000, "")
+        await both[1]
+        return slow, quick, table
+
+    slow, quick, table = asyncio.run(run())
+    assert slow.code == 1012 and len(quick.sent) == 2 and not table.listeners
+
+
+def test_a_client_that_goes_in_the_middle_of_a_turn_leaves_no_error():
+    async def run() -> Table:
+        _, tables = served(STATION)
+        table = await tables.open(group="a")
+        await table.enter()
+        wire = _Wire({"type": "text", "text": "Vad hände här egentligen?", "seat": "Lina"})
+        take = table._take
+
+        async def cut_off(event) -> None:
+            await take(event)
+            wire.application_state = WebSocketState.DISCONNECTED
+
+        table._take = cut_off
+        await asyncio.wait_for(handle_websocket(wire, table), 2)
+        return table
+
+    table = asyncio.run(run())
+    assert table.replies[-1].heard == "Vad hände här egentligen?" and not table.listeners
 
 
 def test_two_groups_share_no_engine_and_no_budget():
@@ -528,8 +1001,10 @@ def token(monkeypatch: pytest.MonkeyPatch) -> str:
 def test_without_a_token_only_this_computer_is_answered():
     served(STATION)
     assert a_client().post(SESSIONS, json={"group": "a"}).status_code == 200
-    others = [a_client("192.168.1.20"), a_client(host="evil.example"),
-              a_client(**{"X-Forwarded-For": "192.168.1.20"}), a_client(Origin="http://evil.example")]
+    others = [a_client("192.168.1.20"), a_client(host="evil.example"), a_client(Origin="http://evil.example"),
+              *(a_client(**{name: "x"}) for name in (
+                  "Forwarded", "Via", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto",
+                  "X-Real-IP", "CF-Connecting-IP"))]
     for other in others:
         refused = other.post(SESSIONS, json={"group": "b"})
         assert refused.status_code == 403 and refused.json() == {"detail": "only_this_computer"}
@@ -545,16 +1020,31 @@ def test_with_a_token_everybody_needs_it(token):
                                headers={"Authorization": wrong}).status_code == 401
         for page in ("/", "/static/client.js", "/api/v1/scenario"):
             assert client.get(page).status_code == 200, page
+        assert client.get(f"{SESSIONS}/x/state").status_code == 401
         opened = client.post(SESSIONS, json={"group": client.base_url.host.replace(".", "_")},
                              headers={"Authorization": f"Bearer {token}"})
         assert opened.status_code == 200
+
+
+def test_only_the_pages_own_files_are_open_and_all_have_its_policy(token):
+    served(STATION)
+    for path, kind in (("/", "text/html"), ("/static/client.css", "text/css"),
+                       ("/static/client.js", "text/javascript"), ("/static/recorder.js", "text/javascript")):
+        answer = a_client("192.168.1.20").get(path)
+        assert answer.headers["content-type"].startswith(kind)
+        assert "frame-ancestors 'none'" in answer.headers["content-security-policy"], path
+    for path in ("/static/index.html", "/static/", "/static/%5C%5Cevil.example%5Cshare%5Cx",
+                 "/static/..%2Fgaldr%2Fmain.py", "/docs", "/openapi.json"):
+        assert a_client("192.168.1.20").get(path).status_code == 401, path
+        assert a_client(Authorization=f"Bearer {token}").get("/static/%5C%5Cx%5Cy").status_code == 404
 
 
 def test_a_websocket_sends_the_token_first(token):
     client, _ = served(STATION)
     session = client.post(SESSIONS, json={"group": "a"},
                           headers={"Authorization": f"Bearer {token}"}).json()["session_id"]
-    for first in ({"type": "auth", "token": "x"}, {"type": "auth"}, {"type": "enter_node"}):
+    for first in ({"type": "auth", "token": "x"}, {"type": "auth"}, {"type": "enter_node"}, [],
+                  {"type": "auth", "token": "\ud800"}):
         with client.websocket_connect(f"/ws/{session}", headers=HERE) as ws:
             ws.send_json(first)
             with pytest.raises(WebSocketDisconnect) as refused:
@@ -564,6 +1054,36 @@ def test_a_websocket_sends_the_token_first(token):
         ws.send_json({"type": "auth", "token": token})
         ws.send_json({"type": "enter_node"})
         assert ws.receive_json()["type"] == "response"
+
+
+def test_a_websocket_that_sends_no_token_is_closed(token, monkeypatch):
+    monkeypatch.setattr(websocket_module, "TOKEN_WAIT_S", 0.05)
+    client, _ = served(STATION)
+    with client.websocket_connect("/ws/x", headers=HERE) as ws, pytest.raises(WebSocketDisconnect) as gone:
+        ws.receive_json()
+    assert gone.value.code == 1008
+
+
+def test_the_server_starts_from_its_settings(monkeypatch):
+    for name, value in {"scenario_path": STATION, "runtime_profile": "mock", "max_concurrent_sessions": 3,
+                        "session_idle_minutes": 7}.items():
+        monkeypatch.setattr(main.settings, name, value)
+    with TestClient(main.app):
+        tables = main.app.state.tables
+        assert (tables.game.scenario.title, tables.profile_name, tables.most, tables.idle_seconds) == (
+            "Fyrstationen", "mock", 3, 420)
+        assert tables.settings is main.settings
+
+
+def test_the_token_and_the_origins_come_from_the_settings():
+    shown = ("from galdr.main import Access, app; "
+             "print(next(one.kwargs for one in app.user_middleware if one.cls is Access))")
+    told = subprocess.run(
+        [sys.executable, "-c", shown],
+        cwd=APP, capture_output=True, text=True, check=True, stdin=subprocess.DEVNULL,
+        env={**os.environ, "PYTHONPATH": ".", "ACCESS_TOKEN": "from-the-settings",
+             "CORS_ORIGINS": '["http://a.example"]'})
+    assert told.stdout.strip() == "{'token': 'from-the-settings', 'origins': ['http://a.example']}"
 
 
 def test_a_websocket_from_elsewhere_is_never_opened_without_a_token():
@@ -633,10 +1153,106 @@ def test_a_key_is_forgotten_with_the_session(eu, caplog):
     session = begun(client, group="a", keys={**KEYS, "azure_speech_key": once})
     caplog.set_level(logging.INFO)
     logging.getLogger("x").info("during %s", once)
-    client.post(f"{SESSIONS}/{session}/input", json={"text": "avsluta"})
-    tables.sweep()
+    assert client.post(SESSIONS, json={"group": "a", "keys": {**KEYS, "azure_speech_key": once}}
+                       ).json()["session_id"] == session  # another screen, which hides nothing twice
+    said(client, session, "avsluta")
+    table = tables.get(session)
+    table.used -= LAST_LINES_S + 1
+    asyncio.run(tables.sweep())
     logging.getLogger("x").info("after %s", once)
-    assert "during [key]" in caplog.text and f"after {once}" in caplog.text
+    assert "during [key]" in caplog.text and f"after {once}" in caplog.text and table.keys is None
+
+
+def test_a_key_is_hidden_wherever_it_stands_in_the_log_as_long_as_somebody_uses_it():
+    key, made = "a-key-that-two-groups-share", []
+    log = logging.getLogger("one.library")
+    handler = logging.Handler()
+    handler.emit = lambda record: made.append(logging.Formatter().format(record))
+    log.addHandler(handler)
+    try:
+        unlogged.hide([key])
+        unlogged.hide([key])
+        unlogged.forget([key])  # the other group still plays on it
+        try:
+            raise ConnectionError(f"401 for {key}")
+        except ConnectionError:
+            log.exception("The call with %s failed", key)
+        unlogged.forget([key])
+        log.error("%s", key)
+    finally:
+        log.removeHandler(handler)
+    hidden, shown = made
+    assert key not in hidden and "ConnectionError: 401 for [key]" in hidden and shown == key
+
+
+# ---------------------------------------------------------------------------
+# The budget guard's switch
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def stand_ins(monkeypatch: pytest.MonkeyPatch) -> list[tuple[RuntimeProfile, Settings]]:
+    """Any profile on the mock's services, and what each was built from."""
+    built, build, mock = [], tables_module.build_services, load_profile("mock")
+
+    def on_the_mock(profile, settings, **kwargs):
+        built.append((profile, settings))
+        return dataclasses.replace(build(mock, None, **kwargs), profile=profile)
+
+    monkeypatch.setattr(tables_module, "build_services", on_the_mock)
+    return built
+
+
+def test_an_evening_that_grows_expensive_goes_on_with_the_fallback(stand_ins):
+    server = Settings(_env_file=None)
+    client, tables = served(STATION, "azure", profile_name="azure", settings=server)
+    table = tables.get(begun(client, group="a"))
+    metering, engine = table.engine.metering, table.engine
+    assert metering.ceiling_sek == 50  # the game's own, under the profile's 62.5
+    before = engine.llm, engine.intent_llm, engine.tts
+    metering.spent_sek = 49.0
+    said(client, table.state.session_id)
+    assert metering.switch is not None and not metering.switch.error
+    assert metering.profile_name == "azure_lean"
+    assert stand_ins[-1] == (metering.fallback, server)
+    after = engine.llm, engine.intent_llm, engine.tts
+    assert after == (table.services.narrate, table.services.intent, table.services.tts)
+    assert all(one is not other or one is None for one, other in zip(after, before, strict=True))
+
+
+@pytest.mark.parametrize("residency", ["eu", "any"])
+def test_a_groups_keys_never_leave_the_eu_with_the_switch(stand_ins, residency):
+    client, tables = served(STATION, "eu", profile_name="eu", settings=Settings(_env_file=None, **KEYS))
+    own = {**KEYS, "azure_speech_key": "the-groups-own-key-000"}
+    table = tables.get(begun(client, group="a", keys=own))
+    fallback = load_profile("azure_lean").model_copy(update={"residency": residency})
+    built, playing = len(stand_ins), table.engine.llm
+    if residency == "any":
+        with pytest.raises(tables_module.Refused, match="keys_need_eu"):
+            table.engine.metering.on_switch("lean", fallback)
+        assert len(stand_ins) == built and table.engine.llm is playing
+    else:
+        table.engine.metering.on_switch("lean", fallback)
+        assert stand_ins[-1][1].azure_speech_key == own["azure_speech_key"]
+        assert table.engine.llm is table.services.narrate is not playing
+
+
+def test_what_a_group_pays_itself_is_not_the_servers_cost(eu):
+    client, tables = served(STATION, "eu", settings=Settings(_env_file=None, **KEYS))
+    session = begun(client, group="a", keys=KEYS)
+    tables.get(session).engine.metering.spent_sek = 9.0
+    said(client, session, "avsluta")
+    client.post(SESSIONS, json={"group": "a", "answers": {"resume_question": "ja"}})
+    assert tables.get(session).engine.metering.spent_sek == 0
+
+
+def test_a_group_that_plays_on_its_own_keys_is_joined_with_them_alone(eu):
+    client, tables = served(STATION, "eu", settings=Settings(_env_file=None, **KEYS))
+    session = begun(client, group="a", keys=KEYS)
+    for keys in (None, {**KEYS, "azure_speech_key": "another-groups-key-000"}):
+        refused = client.post(SESSIONS, json={"group": "a", "keys": keys})
+        assert refused.status_code == 403 and refused.json()["detail"]["code"] == "group_playing"
+    assert client.post(SESSIONS, json={"group": "a", "keys": KEYS}).json()["session_id"] == session
+    assert not tables.get(session).over
 
 
 def test_own_keys_need_a_profile_that_stays_in_the_eu():
@@ -661,18 +1277,30 @@ def test_a_server_without_keys_only_starts_on_a_profile_a_group_can_bring_keys_t
 
     with pytest.raises(MissingKeyError):
         served(STATION, "azure", settings=Settings(_env_file=None))
+    claude = load_profile("claude")
+    in_eu = {name: getattr(claude.roles, name).model_copy(update={"region": "eu"})
+             for name in ("narrate", "intent")}
+    claude = claude.model_copy(update={"residency": "eu", "roles": claude.roles.model_copy(update=in_eu)})
+    with pytest.raises(MissingKeyError):  # it needs a project's name too, which no group can give
+        served(STATION, claude, settings=Settings(_env_file=None))
 
 
 @pytest.mark.parametrize("wrong", [
     {"azure_openai_endpoint": "https://evil.example"}, {"azure_openai_endpoint": "http://a.openai.azure.com"},
     {"azure_openai_endpoint": "https://evil.example/.openai.azure.com"}, {"azure_speech_key": "short"},
-    {"made_up": "invented-secret-value-1"},
+    {"made_up": "invented-secret-value-1"}, {"azure_speech_key": "invented-speech-with-a-line-end\n"},
 ])
 def test_a_request_with_keys_that_cannot_be_used_does_not_repeat_them(wrong):
     client, _ = served(STATION, "eu", settings=Settings(_env_file=None))
     refused = client.post(SESSIONS, json={"group": "a", "keys": {**KEYS, **wrong}})
     assert refused.status_code == 422
-    assert not any(value in refused.text for value in [*KEYS.values(), *wrong.values()])
+    assert not any(value.strip() in refused.text for value in [*KEYS.values(), *wrong.values()])
+
+
+def test_a_key_that_is_sent_as_a_name_is_not_repeated_either():
+    client, _ = served(STATION, "eu", settings=Settings(_env_file=None))
+    refused = client.post(SESSIONS, json={"group": "a", "keys": {KEYS["azure_speech_key"]: "x"}})
+    assert refused.status_code == 422 and KEYS["azure_speech_key"] not in refused.text
 
 
 # ---------------------------------------------------------------------------

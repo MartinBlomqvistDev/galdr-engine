@@ -114,9 +114,9 @@ class Settings(BaseSettings):
     )
     access_token: str = Field(
         default="",
-        description="What every request has to carry, since each can spend money on the model "
-        "and speech APIs. Without it the server answers this computer alone. Make one with: "
-        "python -c \"import secrets; print(secrets.token_urlsafe(24))\"",
+        description="What every request has to carry, since each can spend money on the APIs. "
+        "Without it, only this computer is answered. A server behind a proxy needs it too. "
+        "Make one with: python -c \"import secrets; print(secrets.token_hex())\"",
     )
     port: int = Field(default=8000, description="Server port for python -m galdr.main.")
     debug: bool = Field(

@@ -2070,6 +2070,29 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: Several phones share a table, and nobody is thrown out
+
+**Why:** a group that opened its evening on a second phone closed the first one's connection, and the two could throw each other out in turn. A review of the new server also found speech that was cut short, costs that were not counted and questions that hid what had happened.
+
+**Change in the server:**
+
+- Whoever types the name of a group that is playing comes to its table. The name is the same in small and capital letters. A group on its own keys is joined with the page's link, or with the name and the same keys.
+- Replies are numbered. A phone that has been away gets the replies it missed. One that does not take a reply within five seconds is disconnected, so that it comes back and asks.
+- A line said while a roll waited, by nobody the game knows, no longer hides how the roll went: the roll is told first, and then the question who spoke.
+- A recording is recognized to its end. The recognizer stopped at the first pause, and half the line was played. It also gets the phrases the engine expects, as in the voice loop.
+- Each group has a synthesizer of its own. A line a player says no longer waits for the speech that player's phone asked for. Lines get the reverb the voice loop gives them.
+- A package with a voice that has no name at the speech provider is not read aloud. Before, such a voice was read by the provider's default narrator.
+- The seconds a recognizer listens are counted in the evening's cost. A group that stops and comes back within twelve hours keeps its cost, and the fallback profile if the budget guard has switched.
+- The page's files are served by name and with a content security policy. A group's keys are gone five minutes after its evening has ended.
+
+**Change on the page:** it shows the line it asks about, keeps the question until somebody has answered, and forgets typed keys as soon as the evening is open. A link to another table works in a page that is already open.
+
+**Checks:** the tests of the server now play several clients at the same moment, switch the budget guard, and hang up in the middle of a turn. `test_page.py` runs the browser client in Node against the server: an evening on two screens where one loses its connection, reading aloud, the access token and a group's own keys. It is skipped where Node is missing. 37 faults were put into the server and the page, one at a time. The tests fail for 36 of them. The last one shows only when a reply arrives in the moment between connecting and catching up.
+
+**Not yet:** nothing has been tried against Azure or on a real phone.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

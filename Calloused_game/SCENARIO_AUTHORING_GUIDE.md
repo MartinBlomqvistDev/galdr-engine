@@ -927,15 +927,15 @@ SCENARIO_PATH=../packages/games/fyrstationen RUNTIME_PROFILE=mock uvicorn galdr.
 
 `SCENARIO_PATH` is a package folder, its `build/compiled.json` or a format 1 scenario file. The browser client is at `http://127.0.0.1:8000`. It holds no word of its own: the title and the language come from the game, and the buttons and hints come from the language package (`client`). A scenario file's `description` is never shown, since authors keep notes about the story there.
 
-**An evening.** In a package the group gives itself a name, and the evening is saved under it as in `galdr play --group`: at every turn, before the outcome is told. A group that comes back is asked whether to go on where it stopped. "Avsluta" and the other phrases in `meta.quit` save and end the evening. A scenario file is not saved by the server.
+**An evening.** In a package the group gives itself a name, and the evening is saved under it as in `galdr play --group`: at every turn, before the outcome is told. A group that comes back is asked whether to go on where it stopped. The name of a group that is playing leads to its table, whichever phone it is typed on and in small or capital letters. A group that stops and comes back within twelve hours goes on with the same budget. "Avsluta" and the other phrases in `meta.quit` save and end the evening. A scenario file is not saved by the server.
 
-**Who is speaking.** Several players can share one screen: when a line could be anyone's, the page asks who said it. They can also open the page's link on their own phones and choose their character there. Every phone at the table shows every turn. A button on the page runs its action at once, also one with `confirm`, which is read back when a player says it.
+**Who is speaking.** Several players can share one screen: when a line could be anyone's, the page asks who said it. They can also open the page's link on their own phones and choose their character there. Every phone at the table shows every turn, and one that has lost its connection gets what it missed. A button on the page runs its action at once, also one with `confirm`, which is read back when a player says it.
 
-**Speech.** On a runtime profile with speech, the page can read the lines aloud. It is off until a player turns it on, and nothing is synthesized or paid for before that. On a profile with a speech recognizer there is also a button to hold while speaking. A browser opens the microphone only on `localhost` or over `https`, so phones need a server behind `https` for that. The page does not play the game's own sounds.
+**Speech.** On a runtime profile with speech, the page can read the lines aloud. It is off until a player turns it on, and nothing is synthesized or paid for before that. A package can only be read aloud when every voice in it has a name at the profile's speech provider; the log says which are missing when the server starts. On a profile with a speech recognizer there is also a button to hold while speaking. A browser opens the microphone only on `localhost` or over `https`, so phones need a server behind `https` for that. The page does not play the game's own sounds.
 
-**Who can reach the server.** Without `ACCESS_TOKEN` in `app/.env` it answers only the computer it runs on, whatever address it listens on. With a token, every player types it in once. The token is the same for every group.
+**Who can reach the server.** Without `ACCESS_TOKEN` in `app/.env` it answers only the computer it runs on, whatever address it listens on. With a token, every player types it in once. The token is the same for every group. A server behind a proxy always needs one: it refuses requests that a proxy says it has passed on, but not every proxy says so.
 
-**A group's own keys.** When `app/.env` lacks the keys the profile needs, and the profile has `residency: eu`, the server starts without them and the page asks each group for its own. The keys are used by that group alone, kept in memory until the evening ends and never written to the journal, the save or the log. The Azure OpenAI endpoint has to be `https://<name>.openai.azure.com`.
+**A group's own keys.** When `app/.env` lacks the keys the profile needs, and the profile has `residency: eu`, the server starts without them and the page asks each group for its own. The keys are used by that group alone and never written to the journal, the save or the log. They are held in memory and gone five minutes after the evening has ended, or when nobody has played for `SESSION_IDLE_MINUTES`. Another phone joins such a group with the page's link. The Azure OpenAI endpoint has to be `https://<name>.openai.azure.com`.
 
 A client of your own can use REST or WebSocket:
 
@@ -944,9 +944,9 @@ A client of your own can use REST or WebSocket:
 | `GET /api/v1/scenario` | The game's title, language and page texts, and which keys a group must bring. Open to anyone. |
 | `POST /api/v1/sessions` | Opens a session: `group` for a package, `character_name` for a scenario file, `keys`, `seed`. A group with a save gets 409 with a question, and answers it in `answers` under the question's `code`. |
 | `POST /api/v1/sessions/{id}/enter` | Begins the evening, or says where the group stands. |
-| `POST /api/v1/sessions/{id}/input` | A line (`text`) or an action from `available_actions` (`action_id`), with the `seat` it comes from. |
+| `POST /api/v1/sessions/{id}/input` | A line (`text`) or an action from `available_actions` (`action_id`), with the `seat` it comes from. When the answer has names in `ask`, nobody knows who said the line in `asked`: send it again with a `seat`. |
 | `GET /api/v1/sessions/{id}/speech/{number}` | One line of a turn as a WAV file. |
-| `GET /api/v1/sessions/{id}/state` | The characters, the seats, the flags and the latest turn. |
+| `GET /api/v1/sessions/{id}/state` | The characters, the seats, the flags and the last replies, or with `?after=N` those after reply number N. |
 | `/ws/{id}` | The same as JSON messages, and recorded speech in. `app/galdr/api/websocket.py` lists them. |
 
 ## Scenario Top Level

@@ -1,7 +1,7 @@
 """An evening of turns, for a client that plays a whole game.
 
-The text runner and the voice loop differ in how a line reaches the engine
-and how what comes back is told. The order of the turns is the same and is
+The text runner, the voice loop and the server differ in how a line reaches the
+engine and how what comes back is told. The order of the turns is the same and is
 kept here: the start signal, one turn per line, what was said while a roll
 waited played once the roll is made, and the end. So is the save an evening
 goes on from, a group's in a package or a scenario file's own.

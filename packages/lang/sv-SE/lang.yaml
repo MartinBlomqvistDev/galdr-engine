@@ -539,6 +539,7 @@ client:
   group: "Gruppens namn"
   group_hint: "Kvällen sparas under namnet. Skriv samma namn nästa gång, så fortsätter ni där ni slutade."
   group_letters: "Namnet får bara ha bokstäver, siffror, bindestreck och understreck."
+  group_playing: "Den gruppen spelar redan. Öppna länken från en skärm som är med."
   name: "Ditt namn"
   keys: "Den här servern har inga egna nycklar. Skriv in era. De används i kväll och sparas aldrig."
   keys_wrong: "En nyckel saknas eller är fel skriven."

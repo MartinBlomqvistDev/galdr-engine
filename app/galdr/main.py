@@ -10,6 +10,7 @@ Or, with HOST, PORT and DEBUG from the settings:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -19,9 +20,8 @@ from fastapi import FastAPI, Request, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
 
-from galdr.api.access import Access
+from galdr.api.access import PAGE, Access
 from galdr.api.middleware import TelemetryMiddleware
 from galdr.api.routes import is_session_id, router
 from galdr.api.tables import Tables
@@ -40,9 +40,15 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# The page runs its own files alone and talks to this server alone.
-PAGE_POLICY = ("default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; "
-               "form-action 'self'; frame-ancestors 'none'")
+# The page runs its own files alone and talks to this server alone. A browser asks for it
+# anew each time, so that nobody plays on the client of an older server.
+PAGE_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; "
+                               "base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-cache",
+}
 
 
 def load_served_game() -> Game:
@@ -97,9 +103,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("Served to: %s", "whoever has the access token" if settings.access_token
                 else "this computer alone, without ACCESS_TOKEN")
     logger.info("API: http://%s:%s, docs at /docs", settings.host, settings.port)
+    sweeping = asyncio.create_task(app.state.tables.keep_swept())
 
     yield
 
+    sweeping.cancel()
     logger.info("=== GALDR Engine shutting down ===")
 
 
@@ -128,19 +136,22 @@ app.include_router(router)
 async def refuse_request(request: Request, error: RequestValidationError) -> JSONResponse:
     """Say what is wrong with a request without repeating it: it may hold a group's keys."""
     return JSONResponse({"detail": [
-        {"loc": one["loc"], "msg": one["msg"], "type": one["type"]} for one in error.errors()
+        {"loc": one["loc"][:-1] if one["type"] == "extra_forbidden" else one["loc"], "msg": one["msg"], "type": one["type"]} for one in error.errors()
     ]}, 422)
 
 
-# Serve the browser client from /static if the directory exists
+# The browser client's files are named one by one: a path from a request never reaches the disk.
 static_dir = Path(__file__).parent.parent / "static"
-if static_dir.exists():
-    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
-    @app.get("/")
-    async def serve_index() -> FileResponse:
-        return FileResponse(str(static_dir / "index.html"), headers={
-            "Content-Security-Policy": PAGE_POLICY, "Referrer-Policy": "no-referrer"})
+
+async def serve_page(request: Request) -> FileResponse:
+    """The browser client's page, or one of the files it loads."""
+    name, kind = PAGE[request.scope["path"]]
+    return FileResponse(static_dir / name, media_type=kind, headers=PAGE_HEADERS)
+
+
+for path in PAGE:
+    app.add_api_route(path, serve_page, methods=["GET", "HEAD"], include_in_schema=False)
 
 
 @app.websocket("/ws/{session_id}")

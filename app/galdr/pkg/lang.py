@@ -332,6 +332,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "client.group": _NONE,
     "client.group_hint": _NONE,
     "client.group_letters": _NONE,
+    "client.group_playing": _NONE,
     "client.name": _NONE,
     "client.keys": _NONE,
     "client.keys_wrong": _NONE,

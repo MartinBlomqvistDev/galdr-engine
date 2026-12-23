@@ -127,7 +127,7 @@ def test_rest_follows_auto_next_and_enters_the_first_scene_once_over_http():
     assert entered["text"] == "You stand at the start."
     assert hp() == 19
     again = client.post(f"/api/v1/sessions/{sid}/enter").json()
-    assert again["text"] == "" and again["state_changes"] == []
+    assert again == entered  # where it stands, and nothing is played
     assert hp() == 19
     moved = client.post(f"/api/v1/sessions/{sid}/input", json={"text": "go"}).json()
     assert moved["node_id"] == "end"

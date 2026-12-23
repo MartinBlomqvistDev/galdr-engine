@@ -1,6 +1,6 @@
 """Service contracts the engine depends on: narrator model, speech synthesis, speech recognition."""
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from enum import StrEnum
@@ -216,5 +216,14 @@ async def audio_pieces(tts: TTSService, text: str, voice: VoiceParams) -> AsyncI
 
 @runtime_checkable
 class STTService(Protocol):
-    async def transcribe(self, audio_data: bytes) -> str:
+    async def transcribe(self, audio_data: bytes, phrases: Sequence[str] = ()) -> str:
+        """The words in a recording, all of it: whoever made it said when it was over.
+
+        Args:
+            audio_data: 16-bit mono samples at 16 kHz, without a header.
+            phrases: Names and phrases that are likely to be said.
+
+        Returns:
+            What was said, or an empty string for silence.
+        """
         ...

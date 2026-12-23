@@ -529,6 +529,7 @@ client:
   group: "Your group's name"
   group_hint: "Your evening is saved under this name. Type it again next time to go on from where you stopped."
   group_letters: "The name can only have letters, digits, hyphens and underscores."
+  group_playing: "That group is already playing. Open the link from a screen that is in the game."
   name: "Your name"
   keys: "This server has no keys of its own. Type in yours. They are used this evening and never saved."
   keys_wrong: "A key is missing or mistyped."

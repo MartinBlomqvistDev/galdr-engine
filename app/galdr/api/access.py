@@ -3,7 +3,9 @@
 A server without an ``ACCESS_TOKEN`` answers this computer alone, and one with
 a token answers whoever has it: every request can spend money on the model and
 speech APIs. Only the browser client's files and what it needs to show its
-first page are open, since the token is typed in there.
+first page are open, since the token is typed in there. A server behind a
+proxy needs a token: one that does not say it is a proxy looks like this
+computer.
 
 A group's keys are held by its table and nowhere else. While they are, they
 are taken out of everything that is logged, whichever library logs it.
@@ -29,8 +31,18 @@ _HERE = ("127.0.0.1", "::1")
 _NAMES_OF_HERE = (*_HERE, "localhost")
 
 
-# What the browser client reads before anybody has given it a token.
-_OPEN = ("/", "/api/v1/scenario")
+# The browser client's page and the files it loads, by path, each with its file and what it is.
+PAGE = {
+    "/": ("index.html", "text/html"),
+    "/static/client.css": ("client.css", "text/css"),
+    "/static/client.js": ("client.js", "text/javascript"),
+    "/static/recorder.js": ("recorder.js", "text/javascript"),
+}
+# What it reads before anybody has given it a token.
+_OPEN = (*PAGE, "/api/v1/scenario")
+# What a proxy adds to a request it passes on.
+_PASSED_ON = ("forwarded", "via", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto",
+              "x-real-ip", "cf-connecting-ip")
 
 
 class Access:
@@ -56,7 +68,7 @@ class Access:
         if scope["type"] == "websocket":
             scope.setdefault("state", {})["access"] = "open" if self._admits(scope) \
                 else self.is_token if self.token else "closed"
-        elif scope["type"] == "http" and not _is_page(scope) and not self._admits(scope):
+        elif scope["type"] == "http" and not _is_open(scope) and not self._admits(scope):
             refusal = JSONResponse({"detail": "access_token"}, 401,
                                    {"WWW-Authenticate": "Bearer"}) if self.token \
                 else JSONResponse({"detail": "only_this_computer"}, 403)
@@ -82,10 +94,9 @@ class Access:
             or origin.partition("://")[2] == headers.get("host", "")
 
 
-def _is_page(scope: Scope) -> bool:
+def _is_open(scope: Scope) -> bool:
     """The browser client: its page, the files it loads and what the game is called."""
-    path = scope["path"]
-    return scope["method"] in ("GET", "HEAD") and (path in _OPEN or path.startswith("/static/"))
+    return scope["method"] in ("GET", "HEAD") and scope["path"] in _OPEN
 
 
 def _is_here(scope: Scope, headers: Headers) -> bool:
@@ -98,7 +109,7 @@ def _is_here(scope: Scope, headers: Headers) -> bool:
     client = scope.get("client")
     if client is None or client[0] not in _HERE:
         return False
-    if any(name in headers for name in ("forwarded", "x-forwarded-for", "x-real-ip")):
+    if any(name in headers for name in _PASSED_ON):
         return False
     host = headers.get("host", "")
     name = host[1:host.find("]")] if host.startswith("[") else host.partition(":")[0]
@@ -125,8 +136,9 @@ class GroupKeys(BaseModel):
     @model_validator(mode="after")
     def _look_like_keys(self) -> GroupKeys:
         # Each is taken out of the log wherever it stands, so it cannot be an ordinary word.
-        if any(len(secret) < SHORTEST_KEY for secret in self.secrets()):
-            raise ValueError(f"a key has at least {SHORTEST_KEY} characters")
+        if any(len(secret) < SHORTEST_KEY or not secret.isprintable() or " " in secret
+               for secret in self.secrets()):
+            raise ValueError(f"a key has at least {SHORTEST_KEY} characters and no spaces")
         return self
 
     def secrets(self) -> list[str]:

@@ -18,11 +18,11 @@ let game;                 // what the server says of the game
 let session = "";         // the session at whose table this screen is
 let socket;               // the connection to it
 let retry;                // the next try to connect again
-let entering = false;     // this screen begins the evening
-let lastHeard = -1;       // the number of the last line that was shown
+let last = null;          // the number of the last reply that was shown
+let caughtUp = false;     // it has got what was said before it came
 let scene = "";           // the scene whose title was shown last
 let speaker = "";         // who said it
-let sent = {};            // what this screen sent last
+let asking = "";          // whose question about who said it is open: "mine", or "ours" at every screen
 let ended = false;
 
 /* ---------- the server ---------- */
@@ -47,17 +47,17 @@ function connect() {
   clearTimeout(retry);
   const mine = new WebSocket(`${location.origin.replace(/^http/, "ws")}/ws/${session}`);
   socket = mine;
+  caughtUp = false;
   mine.onopen = () => {
+    if (socket !== mine) return;
     if (storage.get("token")) send({ type: "auth", token: storage.get("token") });
-    say("");
-    if (!entering) return catchUp();
-    entering = false;
-    play({ type: "enter_node" });
+    send({ type: "state", after: last });
   };
-  mine.onmessage = (event) => receive(JSON.parse(event.data));
-  mine.onclose = (event) => {
+  mine.onmessage = (event) => { if (socket === mine) receive(JSON.parse(event.data)); };
+  mine.onclose = () => {
     if (socket !== mine || ended) return;
-    if (event.code === 1012) lastHeard = -1;  // the group has opened the session anew
+    speech.interrupted();
+    microphone.drop();
     say(game.texts.lost);
     busy(true);
     retry = setTimeout(join, 2000);
@@ -67,8 +67,7 @@ function connect() {
 // Come to a session that has begun, here or on another screen.
 async function join() {
   try {
-    const state = await ask(`/sessions/${session}/state`);
-    seats(state.seats);
+    await ask(`/sessions/${encodeURIComponent(session)}/state`);
     show("story", "controls");
     connect();
   } catch (error) {
@@ -79,21 +78,27 @@ async function join() {
   }
 }
 
-async function catchUp() {
-  const state = await ask(`/sessions/${session}/state`).catch(() => null);
-  if (state?.latest && state.latest.segments.some((one) => one.number > lastHeard)) tell(state.latest);
-  else if (state?.latest) offer(state.latest);
+function catchUp(state) {
+  caughtUp = true;
+  say("");
+  seats(state.seats);
   busy(false);
+  state.replies.forEach(tell);
+  speech.next();
+  if (!state.begun) play({ type: "enter_node" });
 }
 
 function receive(message) {
-  if (message.type === "response") {
+  if (message.type === "state") {
+    catchUp(message);
+  } else if (message.type === "response") {
+    if (!caughtUp) return;  // it is in the state that is on its way
     busy(false);
     tell(message);
   } else if (message.type === "audio") {
     speech.arrived(message.number, message.data);
   } else if (message.type === "error") {
-    if (["no_such_line", "no_speech", "speech_failed"].includes(message.code)) return speech.missing();
+    if ("number" in message) return speech.missing(message.number);
     busy(false);
     status(message.message || game.texts.failed);
   }
@@ -143,9 +148,13 @@ function enter(title) {
 }
 
 function tell(reply) {
+  if (reply.number) {  // everybody at the table got it
+    if (last !== null && reply.number <= last) return offer(reply);
+    last = reply.number;
+  }
   const from = $("story").childElementCount;
   if (!scene) enter(reply.segments[0]?.scene || reply.scene);  // this screen is new at the table
-  if (reply.heard && !reply.ask.length) {
+  if (reply.heard) {
     add("player", reply.heard, reply.seat);
     speaker = "";
   }
@@ -154,7 +163,6 @@ function tell(reply) {
     enter(one.scene);
     add("said", one.text, one.speaker === speaker ? "" : one.speaker);
     speaker = one.speaker;
-    lastHeard = Math.max(lastHeard, one.number);
     speech.wants(one.number);
   }
   enter(reply.scene);
@@ -165,15 +173,19 @@ function tell(reply) {
 }
 
 function offer(reply) {
-  buttons($("ask-names"), reply.ask, (name) => name,
-          (name) => play({ type: "text", text: reply.heard, action_id: sent.action_id, seat: name }));
-  $("ask").hidden = !reply.ask.length;
-  $("choices").hidden = true;
-  if (reply.ask.length) return;
+  if (reply.ask.length) {
+    const asked = { type: "text", text: reply.asked, action_id: reply.asked_action };
+    $("asked").textContent = reply.asked;  // a recognizer can have heard something else
+    buttons($("ask-names"), reply.ask, (name) => name, (name) => play({ ...asked, seat: name }));
+    asking = reply.number ? "ours" : "mine";
+  } else if (asking === "ours" && reply.number) {
+    asking = "";  // another screen has answered, or gone on without
+  }
   buttons($("actions"), reply.available_actions, (one) => one.label,
           (one) => play({ type: "text", text: one.label, action_id: one.id, seat: seat() }));
-  $("choices").hidden = !reply.available_actions.length || Boolean(reply.window);
-  $("roll").hidden = !reply.window;
+  $("ask").hidden = !asking;
+  $("choices").hidden = Boolean(asking) || !reply.available_actions.length || Boolean(reply.window);
+  $("roll").hidden = reply.window?.phase !== "confirm";  // a die on the table is rolled there
   $("line").placeholder = reply.window?.phase === "dice" ? game.texts.die : game.texts.say;
   $("line").setAttribute("aria-label", $("line").placeholder);
   if (reply.ended || reply.closed) {
@@ -200,15 +212,18 @@ function seats(names) {
   $("seat").replaceChildren(...choices.map(([value, text]) => new Option(text, value)));
   $("seat").value = names.includes(chosen) ? chosen : "";
   $("seat").hidden = !names.length;
+  $("seat").setAttribute("aria-label", game.texts.seat);
 }
 
 const seat = () => $("seat").value;
 
 function play(message) {
-  if (!send(message)) return;
+  if (!send(message)) return false;
   speech.stop();
-  sent = message;
+  asking = "";
+  $("ask").hidden = true;
   busy(true);
+  return true;
 }
 
 /* ---------- beginning ---------- */
@@ -237,8 +252,12 @@ function leave(trouble = "") {
   old?.close();
   session = "";
   scene = speaker = "";
-  lastHeard = -1;
+  last = null;
+  asking = "";
   ended = false;
+  speech.stop();
+  microphone.drop();
+  forgetKeys();
   history.replaceState(null, "", location.pathname);
   $("story").replaceChildren();
   say(trouble);
@@ -247,9 +266,16 @@ function leave(trouble = "") {
 
 let answers = {};
 
+const forgetKeys = () => { for (const field of $("keys").querySelectorAll("input")) field.value = ""; };
+
+function opening(waits) {
+  for (const button of document.querySelectorAll("#begin-form button, #question button")) button.disabled = waits;
+}
+
 async function begin() {
   const keys = {};
   for (const field of $("keys").querySelectorAll("input")) keys[field.name] = field.value.trim();
+  opening(true);
   try {
     const opened = await ask("/sessions", {
       character_name: $("name").value.trim() || undefined,
@@ -257,22 +283,25 @@ async function begin() {
       answers, keys: game.needs_keys.length ? keys : undefined,
     });
     say("");
+    forgetKeys();
     session = opened.session_id;
     history.replaceState(null, "", `#${session}`);
-    seats(opened.seats);
-    entering = true;
     show("story", "controls");
+    busy(true);
     connect();
   } catch (error) {
+    opening(false);
     const { code, text } = error.detail || {};
     if (error.status === 401) return showToken(begin);
     if (text) return question(code, text);
     show("begin-form");
     if (code === "save_kept") return say("");
     say({ server_full: game.texts.full, group_name: game.texts.group_letters,
-          missing_key: game.texts.keys_wrong }[code]
+          group_playing: game.texts.group_playing, missing_key: game.texts.keys_wrong }[code]
         || (error.status === 422 && game.needs_keys.length ? game.texts.keys_wrong : game.texts.failed));
+    return;
   }
+  opening(false);
 }
 
 $("begin-form").onsubmit = (event) => {
@@ -305,8 +334,7 @@ $("line-form").onsubmit = (event) => {
   event.preventDefault();
   const text = $("line").value.trim();
   if (!text) return;
-  play({ type: "text", text, seat: seat() });
-  $("line").value = "";
+  if (play({ type: "text", text, seat: seat() })) $("line").value = "";
 };
 $("roll").onclick = () => play({ type: "text", text: "", seat: seat() });
 
@@ -324,23 +352,29 @@ const speech = {
     this.next();
   },
   next() {
-    if (this.now !== null || !this.waiting.length) return;
-    const number = this.waiting.shift();
-    if (send({ type: "speech", number })) this.now = number;
+    if (this.now !== null || !this.waiting.length || !caughtUp) return;
+    if (send({ type: "speech", number: this.waiting[0] })) this.now = this.waiting.shift();
   },
-  missing() {
+  missing(number) {
+    if (this.now !== number) return;
     this.now = null;
     this.next();
+  },
+  interrupted() {  // the connection was lost: what had not begun to sound is asked for again
+    caughtUp = false;
+    if (this.now === null || this.playing) return;
+    this.waiting.unshift(this.now);
+    this.now = null;
   },
   async arrived(number, data) {
     if (this.now !== number) return;  // it was stopped while it was on its way
     const bytes = Uint8Array.from(atob(data), (one) => one.charCodeAt(0));
     const sound = await this.context.decodeAudioData(bytes.buffer).catch(() => null);
     if (this.now !== number) return;
-    if (!sound) return this.missing();
+    if (!sound) return this.missing(number);
     this.playing = new AudioBufferSourceNode(this.context, { buffer: sound });
     this.playing.connect(this.context.destination);
-    this.playing.onended = () => { this.playing = null; this.missing(); };
+    this.playing.onended = () => { this.playing = null; this.missing(number); };
     this.playing.start();
   },
   stop() {
@@ -361,52 +395,62 @@ $("aloud").onchange = () => {
 /* ---------- speech in ---------- */
 
 const microphone = {
-  held: false,
-  blocks: [],
-  close: null,
+  press: null,  // the press of the button that is held, with a stream of its own
 
   async open() {
-    if (this.held || $("hold").disabled) return;
-    this.held = true;
-    this.blocks = [];
+    if (this.press || $("hold").disabled) return;
+    const press = { blocks: [], recording: false };
+    this.press = press;
     speech.stop();
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
-      const context = new AudioContext();
-      await context.audioWorklet.addModule("/static/recorder.js");
-      const recorder = new AudioWorkletNode(context, "recorder", { numberOfOutputs: 0 });
-      recorder.port.onmessage = (event) => this.blocks.push(event.data);
-      new MediaStreamAudioSourceNode(context, { mediaStream: stream }).connect(recorder);
-      this.rate = context.sampleRate;
-      this.close = () => { stream.getTracks().forEach((track) => track.stop()); context.close(); };
+      press.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+      press.context = new AudioContext();
+      await press.context.audioWorklet.addModule("/static/recorder.js");
+      if (this.press !== press) return this.close(press);  // let go before the browser had opened it
+      const recorder = new AudioWorkletNode(press.context, "recorder", { numberOfOutputs: 0 });
+      recorder.port.onmessage = (event) => press.blocks.push(event.data);
+      new MediaStreamAudioSourceNode(press.context, { mediaStream: press.stream }).connect(recorder);
     } catch {
-      this.held = false;
+      this.close(press);
+      if (this.press === press) this.press = null;
       status(game.texts.no_microphone);
       return;
     }
-    if (!this.held) {  // let go before the browser had opened it
-      this.close();
-      this.close = null;
-      return;
-    }
-    $("hold").setAttribute("aria-pressed", "true");
-    $("hold").textContent = game.texts.hearing;
-    this.limit = setTimeout(() => this.release(), LONGEST_HOLD_S * 1000);
+    press.recording = true;
+    press.limit = setTimeout(() => this.release(), LONGEST_HOLD_S * 1000);
+    this.shows(true);
+  },
+
+  // Let go of the button: the press that was held, or null.
+  drop() {
+    const press = this.press;
+    this.press = null;
+    if (!press?.recording) return null;  // open() closes one that has not begun
+    clearTimeout(press.limit);
+    this.close(press);
+    this.shows(false);
+    return press;
   },
 
   async release() {
-    if (!this.held) return;
-    this.held = false;
-    clearTimeout(this.limit);
-    $("hold").setAttribute("aria-pressed", "false");
-    $("hold").textContent = game.texts.hold;
-    if (!this.close) return;
-    this.close();
-    this.close = null;
-    const length = this.blocks.reduce((sum, block) => sum + block.length, 0);
-    if (length < SHORTEST_HOLD_S * this.rate) return;
-    const data = wav(await resampled(this.blocks, length, this.rate));
-    if (send({ type: "audio", data, seat: seat() })) busy(true);
+    const press = this.drop();
+    if (!press) return;
+    const rate = press.context.sampleRate;
+    const length = press.blocks.reduce((sum, block) => sum + block.length, 0);
+    if (length < SHORTEST_HOLD_S * rate) return;
+    busy(true);
+    const data = wav(await resampled(press.blocks, length, rate));
+    if (!play({ type: "audio", data, seat: seat() })) busy(false);
+  },
+
+  close(press) {
+    press.stream?.getTracks().forEach((track) => track.stop());
+    press.context?.close();
+  },
+
+  shows(held) {
+    $("hold").setAttribute("aria-pressed", held);
+    $("hold").textContent = held ? game.texts.hearing : game.texts.hold;
   },
 };
 
@@ -473,9 +517,20 @@ async function start() {
     return [label, field];
   }));
   $("hold").hidden = !(game.listens && navigator.mediaDevices);
+  $("aloud").checked = false;  // a browser can restore it, and speech needs a press to begin
   session = location.hash.slice(1);
   if (session) join();
   else show("begin-form");
 }
+
+// A link to a table that is opened in a page that is here already.
+window.onhashchange = () => {
+  const link = location.hash.slice(1);
+  if (!game || !link || link === session) return;
+  leave();
+  session = link;
+  history.replaceState(null, "", `#${session}`);
+  join();
+};
 
 start();

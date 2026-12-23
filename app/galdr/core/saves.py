@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import shutil
+import unicodedata
 from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path
@@ -104,13 +105,21 @@ def checkpoint_exists(scenario_id: str) -> bool:
 
 def names_a_group(group: str) -> bool:
     """Whether a group can have the name, which names its file: letters, digits, - and _."""
-    return re.fullmatch(r"[\w-]+", group) is not None
+    return re.fullmatch(r"[\w-]+", group_name(group)) is not None
+
+
+def group_name(group: str) -> str:
+    """The one form of a group's name: "Fredag" and "fredag" are the same group.
+
+    Windows and macOS would otherwise give two groups one file.
+    """
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", group).casefold())
 
 
 def _group_path(group: str) -> Path:
     if not names_a_group(group):
         raise ValueError(f"a group's name is letters, digits, - and _ only, not {group!r}")
-    return _SAVES_DIR / "groups" / f"{group}.json"
+    return _SAVES_DIR / "groups" / f"{group_name(group)}.json"
 
 
 def _read_group(group: str) -> dict[str, Any]:
@@ -184,7 +193,8 @@ def save_group(state: GameState, group: str, package: str,
 
 
 def _beside(group: str, why: str) -> Path:
-    return _group_path(group).with_name(f"{group}.{why}-{datetime.now():%Y%m%d-%H%M%S}.json")
+    path = _group_path(group)
+    return path.with_name(f"{path.stem}.{why}-{datetime.now():%Y%m%d-%H%M%S}.json")
 
 
 def keep_group_copy(group: str) -> None:

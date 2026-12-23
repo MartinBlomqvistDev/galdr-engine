@@ -22,6 +22,7 @@ from galdr.runtime.profiles import PROFILE_ROOT, Synthesis
 from galdr.runtime.providers import Services
 from galdr.runtime.sounds import Sounds
 from galdr.runtime.speech_cache import KeptSpeech
+from galdr.services import azure_service
 from galdr.services.azure_service import AzureSpeechSTTService, AzureSpeechTTSService
 from galdr.services.interfaces import RecognitionError, VoiceParams
 from galdr.services.mock_service import MockAIService
@@ -68,6 +69,75 @@ def _loop(path: Path, lines: list[Any], speaker: Any, **options: Any) -> Microph
     asyncio.run(voice_play.voice_loop(
         path, MockAIService(), microphone, speaker, rng_seed=7, **options))
     return microphone
+
+
+class _Azure:
+    """Azure's recognizer on a recording: it says what it hears between the pauses, and then why it stopped."""
+
+    def __init__(self, sdk: Any, heard: list[str], ends: Any, detail: str = "") -> None:
+        self.reasons = sdk.ResultReason
+        self.heard, self.ends, self.detail = heard, ends, detail
+        self.phrases: list[str] = []
+        self.stopped = False
+        self._told: dict[str, Any] = {}
+        for signal in ("recognized", "canceled", "session_stopped"):
+            setattr(self, signal, types.SimpleNamespace(
+                connect=lambda do, name=signal: self._told.__setitem__(name, do)))
+
+    def start_continuous_recognition_async(self) -> Any:
+        def work() -> None:
+            for text in self.heard:
+                self._told["recognized"](types.SimpleNamespace(result=types.SimpleNamespace(
+                    reason=self.reasons.RecognizedSpeech, text=text)))
+            if self.ends is not None:
+                self._told["canceled"](types.SimpleNamespace(cancellation_details=types.SimpleNamespace(
+                    reason=self.ends, error_details=self.detail)))
+                self._told["session_stopped"](None)
+
+        threading.Thread(target=work).start()
+        return types.SimpleNamespace(get=lambda: None)
+
+    def stop_continuous_recognition_async(self) -> Any:
+        self.stopped = True
+        return types.SimpleNamespace(get=lambda: None)
+
+
+@pytest.fixture
+def recording(monkeypatch) -> Callable[..., Any]:
+    """Transcribes a recording in which Azure hears what it is given."""
+    sdk = pytest.importorskip("azure.cognitiveservices.speech")
+
+    def transcribe(heard: list[str], ends: str | None, detail: str = "") -> tuple[_Azure, Callable[[], str]]:
+        azure = _Azure(sdk, heard, ends and getattr(sdk.CancellationReason, ends), detail)
+        monkeypatch.setattr(sdk, "SpeechRecognizer", lambda **_: azure)
+        monkeypatch.setattr(sdk, "PhraseListGrammar", types.SimpleNamespace(
+            from_recognizer=lambda one: types.SimpleNamespace(addPhrase=one.phrases.append)))
+        service = AzureSpeechSTTService(key="k", region="r", language="sv-SE")
+        return azure, lambda: asyncio.run(service.transcribe(bytes(3200), ["Kestrel"]))
+
+    return transcribe
+
+
+def test_a_recording_is_heard_past_its_pauses(recording):
+    azure, transcribe = recording(["Jag går till luckan,", "och bänder upp den."], "EndOfStream")
+    assert transcribe() == "Jag går till luckan, och bänder upp den."
+    assert azure.phrases == ["Kestrel"] and azure.stopped
+
+
+def test_silence_in_a_recording_is_no_words(recording):
+    assert recording([], "EndOfStream")[1]() == ""
+
+
+def test_half_a_recording_is_never_taken_for_the_whole(recording, monkeypatch):
+    azure, transcribe = recording(["Jag går"], "Error", "the connection was lost")
+    with pytest.raises(RecognitionError, match="the connection was lost"):
+        transcribe()
+    assert azure.stopped
+    monkeypatch.setattr(azure_service, "TRANSCRIBE_WAIT_S", 0.05)
+    azure, transcribe = recording(["Jag går"], None)
+    with pytest.raises(RecognitionError, match="no answer"):
+        transcribe()
+    assert azure.stopped
 
 
 @pytest.mark.parametrize(("path", "lines"), [

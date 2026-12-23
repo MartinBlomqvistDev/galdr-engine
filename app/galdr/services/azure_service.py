@@ -2,7 +2,7 @@
 
 LLM:   Azure OpenAI (AsyncAzureOpenAI)
 TTS:   Azure AI Speech (HD narrator voice, SSML, 24 kHz PCM, streamed in pieces)
-STT:   Azure AI Speech (recognize_once from the microphone, or from audio bytes)
+STT:   Azure AI Speech (one line from the microphone, or a whole recording)
 
 All three log per-call latency and token counts.
 """
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
@@ -28,6 +29,9 @@ from galdr.services.interfaces import (
 from galdr.services.openai_service import chat_answer, chat_request, stream_chat
 
 logger = logging.getLogger(__name__)
+
+# How long a recording of at most a minute may take to be recognized.
+TRANSCRIBE_WAIT_S = 60
 
 
 class AzureOpenAIService:
@@ -422,7 +426,7 @@ class AzureSpeechTTSService:
 class AzureSpeechSTTService:
     """STT via Azure AI Speech.
 
-    transcribe()      transcribes WAV bytes (Protocol contract).
+    transcribe()      the words in a recording, pauses and all (Protocol contract).
     listen_from_mic() one line from the microphone, until silence (voice loop).
     """
 
@@ -457,10 +461,10 @@ class AzureSpeechSTTService:
                 speechsdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, str(silence))
         return cfg
 
-    async def transcribe(self, audio_data: bytes) -> str:
+    async def transcribe(self, audio_data: bytes, phrases: Sequence[str] = ()) -> str:
         t0 = time.perf_counter()
         loop = asyncio.get_event_loop()
-        text = await loop.run_in_executor(None, self._from_bytes_sync, audio_data)
+        text = await loop.run_in_executor(None, self._from_bytes_sync, audio_data, phrases)
         logger.info("[STT] bytes=%d chars=%d latency_ms=%.0f", len(audio_data), len(text), (time.perf_counter() - t0) * 1000)
         return text
 
@@ -473,7 +477,8 @@ class AzureSpeechSTTService:
         logger.info("[STT<-mic] chars=%d latency_ms=%.0f", len(text), (time.perf_counter() - t0) * 1000)
         return text
 
-    def _from_bytes_sync(self, audio_data: bytes) -> str:
+    def _from_bytes_sync(self, audio_data: bytes, phrases: Sequence[str] = ()) -> str:
+        """Recognize until the recording ends. ``recognize_once`` would stop at the first pause."""
         import azure.cognitiveservices.speech as speechsdk
         stream = speechsdk.audio.PushAudioInputStream()
         stream.write(audio_data)
@@ -482,7 +487,38 @@ class AzureSpeechSTTService:
         recognizer = speechsdk.SpeechRecognizer(
             speech_config=self._make_speech_config(), audio_config=audio_config
         )
-        return self._get_result(recognizer)
+        self._listen_for(recognizer, phrases)
+        said: list[str] = []
+        errors: list[str] = []
+        over = threading.Event()
+
+        def recognized(event: Any) -> None:
+            if event.result.reason == speechsdk.ResultReason.RecognizedSpeech and event.result.text:
+                said.append(event.result.text)
+
+        def canceled(event: Any) -> None:  # the end of the recording comes here too
+            if event.cancellation_details.reason == speechsdk.CancellationReason.Error:
+                errors.append(event.cancellation_details.error_details or "recognition was canceled")
+            over.set()
+
+        recognizer.recognized.connect(recognized)
+        recognizer.canceled.connect(canceled)
+        recognizer.session_stopped.connect(lambda event: over.set())
+        recognizer.start_continuous_recognition_async().get()
+        in_time = over.wait(TRANSCRIBE_WAIT_S)
+        recognizer.stop_continuous_recognition_async().get()
+        if errors or not in_time:  # half a line is never played as if it were the whole one
+            raise RecognitionError(errors[0] if errors else f"no answer in {TRANSCRIBE_WAIT_S} s")
+        return " ".join(said)
+
+    @staticmethod
+    def _listen_for(recognizer: Any, phrases: Sequence[str]) -> None:
+        """Tell a recognizer which names and phrases are likely."""
+        import azure.cognitiveservices.speech as speechsdk
+        if phrases:
+            likely = speechsdk.PhraseListGrammar.from_recognizer(recognizer)
+            for phrase in phrases:
+                likely.addPhrase(phrase)
 
     def _from_mic_sync(self, within_ms: int = 0, phrases: Sequence[str] = (),
                        free_line: bool = False) -> str:
@@ -492,10 +528,7 @@ class AzureSpeechSTTService:
             speech_config=self._make_speech_config(within_ms, free_line),
             audio_config=audio_config,
         )
-        if phrases:
-            likely = speechsdk.PhraseListGrammar.from_recognizer(recognizer)
-            for phrase in phrases:
-                likely.addPhrase(phrase)
+        self._listen_for(recognizer, phrases)
         return self._get_result(recognizer)
 
     @staticmethod

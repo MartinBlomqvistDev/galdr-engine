@@ -529,6 +529,12 @@ class TurnResult(BaseModel):
     latency_ms: int = 0
 
     @property
+    def ran(self) -> bool:
+        """The turn did something, so it is counted and journalled; one that only read did not."""
+        return not self.error and (
+            self.resolution is not None or bool(self.path) or self.heard is not None)
+
+    @property
     def text(self) -> str:
         """All spoken words of the turn, segments separated by blank lines."""
         return "\n\n".join(s.text for s in self.segments if s.text)
