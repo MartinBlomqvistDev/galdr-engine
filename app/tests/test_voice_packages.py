@@ -266,11 +266,11 @@ def test_an_evening_that_breaks_off_goes_on_from_its_last_turn(tmp_path, saves_d
     class Unplugged(Microphone):
         async def listen_from_mic(self, *args: Any, **kwargs: Any) -> str:
             if not self.lines:
-                raise RuntimeError("the microphone is gone")
+                raise EOFError("the evening is broken off here")
             return await super().listen_from_mic(*args, **kwargs)
 
     ai = MockAIService()
-    with pytest.raises(RuntimeError, match="microphone"):
+    with pytest.raises(EOFError, match="broken off"):
         asyncio.run(voice_play.voice_loop(
             SHIP, ai, Unplugged(["Vi går till däcket"]), Speaker(), group="table"))
     assert _group_file(saves_dir)["packages"]["fixture_ship"]["current_node_id"] == "dacket"

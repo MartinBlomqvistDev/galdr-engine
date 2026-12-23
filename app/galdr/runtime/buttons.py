@@ -15,6 +15,8 @@ when the line is in.
 from __future__ import annotations
 
 import asyncio
+import os
+import re
 import sys
 import threading
 import time
@@ -26,6 +28,13 @@ from contextlib import contextmanager
 _LOOK_EVERY = 0.02
 
 ReadKey = Callable[[], str | None]
+
+_KEY = re.compile(r"\x1b(?:\[\[?[0-9;]*[@-~]|O.)|.", re.DOTALL)
+
+
+def split_keys(typed: str) -> list[str]:
+    """The keys in what a terminal sent; a function key is one, though it is several characters."""
+    return _KEY.findall(typed)
 
 
 def keyboard() -> tuple[ReadKey, Callable[[], None]]:
@@ -60,10 +69,13 @@ def keyboard() -> tuple[ReadKey, Callable[[], None]]:
     terminal = sys.stdin.fileno()
     before = termios.tcgetattr(terminal)
     tty.setcbreak(terminal)
+    keys: deque[str] = deque()
 
     def read_terminal() -> str | None:
-        ready, _, _ = select.select([sys.stdin], [], [], _LOOK_EVERY)
-        return sys.stdin.read(1) if ready else None
+        # Read past Python's own buffer, which select does not see.
+        if not keys and select.select([terminal], [], [], _LOOK_EVERY)[0]:
+            keys.extend(split_keys(os.read(terminal, 32).decode(errors="ignore")))
+        return keys.popleft() if keys else None
 
     return read_terminal, lambda: termios.tcsetattr(terminal, termios.TCSADRAIN, before)
 

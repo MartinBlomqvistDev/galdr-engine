@@ -21,8 +21,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Protocol
 
-from galdr.runtime.metering import spare
-from galdr.services.interfaces import TTSService, VoiceParams, audio_pieces
+from galdr.services.interfaces import TTSService, VoiceParams, audio_pieces, billed_characters
 
 logger = logging.getLogger(__name__)
 
@@ -71,14 +70,12 @@ class KeptSpeech:
         Yields:
             Raw PCM at ``sample_rate``, in order.
         """
-        name = hashlib.sha256(self._tts.recipe(text, params).encode()).hexdigest()
-        path = self._folder / f"{name}.pcm"
+        path = self._path(text, params)
         try:
             audio = path.read_bytes()
         except OSError:
             audio = b""
         if audio:
-            spare(len(text))
             logger.info("[TTS KEPT] chars=%d file=%s", len(text), path.name)
             yield audio
             return
@@ -87,6 +84,16 @@ class KeptSpeech:
             made.append(piece)
             yield piece
         self._keep(path, b"".join(made))
+
+    def billed_characters(self, text: str, params: VoiceParams) -> int:
+        """Nothing for a line that is on disk."""
+        if self._path(text, params).exists():
+            return 0
+        return billed_characters(self._tts, text, params)
+
+    def _path(self, text: str, params: VoiceParams) -> Path:
+        name = hashlib.sha256(self._tts.recipe(text, params).encode()).hexdigest()
+        return self._folder / f"{name}.pcm"
 
     def _keep(self, path: Path, audio: bytes) -> None:
         if not audio:

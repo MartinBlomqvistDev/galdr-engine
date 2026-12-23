@@ -198,8 +198,9 @@ class TurnUsage(BaseModel):
             the prompt cache.
         intent_cache_write_tokens: The intent model's input tokens written to
             the prompt cache.
-        tts_characters: Characters of all spoken segments, the unit speech
-            synthesis is billed in.
+        tts_characters: The characters speech synthesis is billed for: those
+            a client that speaks has sent to its synthesizer, else those of
+            every segment.
         stt_seconds: Seconds the speech recognizer listened for the turn's
             input, the unit recognition is billed in; 0 for typed input.
     """

@@ -1050,7 +1050,8 @@ class GaldrEngine:
             with running(clock):
                 result = await self._run_turn(state, event, sink)
             result.usage.stt_seconds = clock.heard_seconds
-            result.usage.tts_characters = max(0, result.usage.tts_characters - clock.spared)
+            if clock.billed is not None:
+                result.usage.tts_characters = clock.billed
             result.timing = clock.timing()
             ran = result.resolution is not None or bool(result.path) or result.heard is not None
             if not result.error and ran:

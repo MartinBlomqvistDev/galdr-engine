@@ -876,7 +876,7 @@ A game says what happens; a runtime profile says what it runs on. A profile is a
 | `speech.synthesis.region` | text | The Azure Speech region, such as `swedencentral`. Only and always for `azure_speech`. |
 | `speech.synthesis.model` | text | The ElevenLabs model, such as `eleven_multilingual_v2`. Only and always for `elevenlabs`. |
 | `speech.synthesis.voice` | text | The ElevenLabs voice id. Only and always for `elevenlabs`. |
-| `speech.synthesis.output_format` | text | The ElevenLabs output format, such as `pcm_16000`. Only and always for `elevenlabs`. |
+| `speech.synthesis.output_format` | text | The ElevenLabs output format, one of its PCM formats, such as `pcm_16000`. Only and always for `elevenlabs`. |
 | `speech.recognition` | mapping or `null` | The speech recognizer; `null` means none, and the voice loop then refuses the profile. |
 | `speech.recognition.provider` | `azure_speech` or `console` | `console` reads each line from the keyboard; it makes no call and has no price. |
 | `speech.recognition.region` | text | The Azure Speech region. Only and always for `azure_speech`. |
@@ -906,7 +906,7 @@ A game says what happens; a runtime profile says what it runs on. A profile is a
 | `prices.models.<name>.output` | number, 0 or more | Per million output tokens. |
 | `prices.models.<name>.cache_write` | number, 0 or more | Per million input tokens written to the prompt cache, where the provider bills them above `input` (Claude); left out they cost `input`. |
 | `prices.speech` | mapping | Prices per speech provider. |
-| `prices.speech.<name>.synthesis_per_million_chars` | number, 0 or more | Synthesis per million characters. |
+| `prices.speech.<name>.synthesis_per_million_chars` | number, 0 or more | Synthesis per million characters. Azure bills the markup for how a line is said as well as the text, and it is counted. |
 | `prices.speech.<name>.recognition_per_hour` | number, 0 or more | Recognition per hour of audio. |
 | `budget` | mapping or `null` | The budget guard (decision 27); left out or `null` means no guard. Every turn's cost is counted either way and stands in the journal through the turn's profile and usage; `galdr cost <journal>` prices a journal. After each turn the guard forecasts what the evening will cost in all, VAT included, and once the forecast reaches `switch_at` of the ceiling it switches to the `fallback` profile: it logs a warning, rebuilds the services from the fallback and writes the switch on that turn's journal line as `budget_switch`. It switches once. When the fallback's services cannot be built, the evening goes on as it was and the switch records the error. |
 | `budget.max_sek_per_evening` | number above 0 | The ceiling in kronor, VAT included. A game's `budget.max_sek_per_evening` takes its place; a scenario file has none and uses this one. `azure` and `claude` have 62.5: 50 kr before VAT. |

@@ -64,7 +64,7 @@ class TurnClock:
         self.input_done = datetime.now()
         self.heard_seconds = heard_seconds
         self.answers = answers
-        self.spared = 0
+        self.billed: int | None = None
         self._held = 0.0
         self._marks: dict[str, float] = {}
 
@@ -140,11 +140,15 @@ async def hold(floor_ms: int) -> None:
         await clock.hold(floor_ms)
 
 
-def spare(characters: int) -> None:
-    """Note characters of the running turn that no synthesizer was sent, so that none are paid."""
+def bill(characters: int) -> None:
+    """Note what a synthesizer was asked for in the running turn, in the characters it is paid for.
+
+    A client that speaks notes 0 for a line it leaves out, or has on disk: a
+    turn with nothing noted counts as if every word of it had been synthesised.
+    """
     clock = _CLOCK.get()
     if clock is not None:
-        clock.spared += characters
+        clock.billed = (clock.billed or 0) + characters
 
 
 class BudgetSwitch(BaseModel):

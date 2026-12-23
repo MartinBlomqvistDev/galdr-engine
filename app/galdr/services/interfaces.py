@@ -194,6 +194,16 @@ class SynthesisError(RuntimeError):
     """A synthesis that had begun to send its audio failed before the end of it."""
 
 
+class RecognitionError(RuntimeError):
+    """The recognizer could not listen, which is not the same as hearing nothing."""
+
+
+def billed_characters(tts: TTSService, text: str, voice: VoiceParams) -> int:
+    """What one synthesis is billed for: the text, unless the synthesizer counts in its own way."""
+    count = getattr(tts, "billed_characters", None)
+    return count(text, voice) if count is not None else len(text)
+
+
 async def audio_pieces(tts: TTSService, text: str, voice: VoiceParams) -> AsyncIterator[bytes]:
     """One synthesis's audio: in pieces from a synthesizer that streams, otherwise whole."""
     stream = getattr(tts, "synthesize_stream", None)

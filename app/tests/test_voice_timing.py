@@ -151,22 +151,24 @@ def test_the_turn_clock_gets_first_chunk_synthesis_and_playback_in_order():
     assert timing.first_synthesis_ms - timing.first_chunk_ms >= 20
 
 
-def test_a_failed_synthesis_stops_the_chunk_and_reaches_the_caller():
+def test_every_chunk_is_tried_when_the_synthesis_fails_and_none_is_played(caplog):
+    tried: list[str] = []
+    played: list[bytes] = []
+
     class Broken:
         async def synthesize(self, text: str, params: VoiceParams) -> bytes:
+            tried.append(text)
             raise RuntimeError("speech service down")
 
     async def run() -> None:
         await voice_play.narrate_stream(
-            Broken(), _sentences([FIRST, *LATER]), VOICE, min_chars=100, play=lambda pieces: None,
+            Broken(), _sentences([FIRST, *LATER]), VOICE, min_chars=100, play=played.extend,
         )
 
-    try:
-        asyncio.run(run())
-    except RuntimeError as exc:
-        assert str(exc) == "speech service down"
-    else:
-        raise AssertionError("the failure was swallowed")
+    asyncio.run(run())
+    assert " ".join(tried) == " ".join([FIRST, *LATER]) and len(tried) == 3
+    assert not played
+    assert caplog.text.count("speech service down") == 3
 
 
 class _StreamingTTS:

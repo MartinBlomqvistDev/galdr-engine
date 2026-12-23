@@ -89,6 +89,7 @@ from galdr.core.turn import (
     Segment,
     SegmentKind,
     SegmentSink,
+    SegmentSource,
 )
 from galdr.pkg.game import Game, load_game, package_folder
 from galdr.pkg.loader import PackageError
@@ -96,7 +97,7 @@ from galdr.pkg.sounds import sound_files
 from galdr.runtime.buttons import Buttons, keyboard
 from galdr.runtime.evening import Evening, GroupSave, Save, ScenarioSave, take_up
 from galdr.runtime.journal import TurnJournal, read_journal
-from galdr.runtime.metering import Metering, TurnClock, hold, mark, spare
+from galdr.runtime.metering import Metering, TurnClock, bill, hold, mark
 from galdr.runtime.profiles import RuntimeProfile, load_profile
 from galdr.runtime.providers import MicrophoneSTT, MissingKeyError, build_services, turn_options
 from galdr.runtime.sounds import Sounds
@@ -104,10 +105,10 @@ from galdr.runtime.speech_cache import KeptSpeech
 from galdr.runtime.voices import speech_languages, unbound_voices
 from galdr.services.interfaces import (
     LLMService,
-    SynthesisError,
     TTSService,
     VoiceParams,
     audio_pieces,
+    billed_characters,
 )
 
 logging.basicConfig(
@@ -139,7 +140,9 @@ async def speak(tts, text: str, voice: VoiceParams) -> None:
     mark("first_chunk")
     if isinstance(tts, KeptSpeech):
         await narrate_sentences(tts, text, voice)
-    elif hasattr(tts, "speak"):
+        return
+    bill(billed_characters(tts, text, voice))
+    if hasattr(tts, "speak"):
         await tts.speak(text, voice)
     else:
         audio = await tts.synthesize(text, voice)
@@ -250,8 +253,7 @@ async def narrate_stream(
             if after is not None:
                 await after()
             await speak(tts, chunk, voice)
-        if spoken:
-            logger.info("[NARRATOR] %s", " ".join(spoken))
+        _log_spoken(spoken)
         return ""
 
     play = play or _player(tts, voice)
@@ -267,13 +269,14 @@ async def narrate_stream(
     async def synthesize(text: str, first: bool, audio: Audio) -> None:
         try:
             async with one_at_a_time:
+                bill(billed_characters(tts, text, voice))
                 async for piece in audio_pieces(tts, text, voice):
                     if piece:
                         if first:
                             mark("first_synthesis")
                         audio.put_nowait(piece)
-        except SynthesisError as exc:  # what came of it is played, and the evening goes on
-            logger.error("%s", exc)
+        except Exception as exc:  # noqa: BLE001  what came is played, and the evening goes on
+            logger.error("[TTS] A line was not made to its end: %s", exc)
         else:
             if first:
                 mark("first_synthesis")
@@ -314,7 +317,7 @@ async def narrate_stream(
         while (item := await chunks.get()) is not None:
             task, audio = item
             await play_chunk(audio)
-            await task  # a failed synthesis reaches the caller here
+            await task
 
     player_task = asyncio.create_task(player())
     try:
@@ -336,9 +339,14 @@ async def narrate_stream(
         if unfinished:
             await asyncio.wait(unfinished)
 
-    if spoken:
-        logger.info("[NARRATOR] %s", " ".join(spoken))
+    _log_spoken(spoken)
     return ""
+
+
+def _log_spoken(chunks: list[str]) -> None:
+    """Log how much was said and never the words, which may be a player's own."""
+    if chunks:
+        logger.info("[NARRATOR] chunks=%d chars=%d", len(chunks), sum(map(len, chunks)))
 
 
 async def _one(text: str) -> AsyncIterator[str]:
@@ -495,14 +503,29 @@ class JournalSTT:
         return line
 
 
+# How long after a failure the recognizer is asked again.
+LISTEN_AGAIN_S = 1.0
+
+
 async def _listen(live: _Live, within_ms: int = 0,
                   expected: Expected | None = None) -> tuple[str, float]:
-    """Listen for one line, for ``within_ms`` when a roll waits; returns it and the seconds."""
-    started = time.perf_counter()
+    """Listen for one line, for ``within_ms`` when a roll waits; returns it and the seconds.
+
+    A recognizer that fails is asked again, for as long as it takes: silence
+    lets a waiting roll go, and a failure is not silence.
+    """
     how: dict[str, Any] = {"within_ms": within_ms} if within_ms else {}
     if expected is not None and expected.phrases:
         how |= {"phrases": expected.phrases, "free_line": expected.free_line}
-    return await live.stt.listen_from_mic(**how), time.perf_counter() - started
+    while True:
+        started = time.perf_counter()
+        try:
+            return await live.stt.listen_from_mic(**how), time.perf_counter() - started
+        except EOFError:  # typed or journal lines have come to their end
+            raise
+        except Exception as exc:  # noqa: BLE001  the evening goes on
+            logger.error("[LISTEN] Nobody could be heard, trying again: %s", exc)
+            await asyncio.sleep(LISTEN_AGAIN_S)
 
 
 async def voice_loop(
@@ -588,7 +611,9 @@ async def voice_loop(
         engine.llm = services.narrate
         engine.intent_llm = services.intent
         engine.set_turn_options(**turn_options(profile))
-        live.tts, live.stt = services.tts, services.stt
+        live.tts = services.tts
+        if not isinstance(live.stt, JournalSTT):  # a journal's lines are heard to their end
+            live.stt = services.stt
         live.written = services.written or services.tts
         live.chunk_min_chars = profile.audio.chunk_min_chars
         print(f"\n[budget: switched to the profile {name}]")
@@ -599,19 +624,34 @@ async def voice_loop(
     state: GameState | None = None
 
     async def say(segment: Segment, stream: AsyncIterator[str] | None) -> None:
-        """Speak one segment: a scripted block at once, generated text as it streams."""
+        """Speak one segment: a scripted block at once, generated text as it streams.
+
+        A speech service or a speaker that fails never stops the evening.
+        """
         voice = segment.voice or _NARRATOR_VOICE
         if segment.delay_seconds:
             await asyncio.sleep(segment.delay_seconds)
-        if stream is not None:
-            await narrate_stream(live.tts, stream, voice, min_chars=live.chunk_min_chars,
-                                 after=sounds.heard)
-        elif segment.kind == SegmentKind.LISTEN and buttons is None:
-            await sounds.heard()
-            await speak(live.written, segment.text, voice)
-        else:
-            tts = live.tts if segment.player_text else live.written
-            await narrate_sentences(tts, segment.text, voice, after=sounds.heard)
+        try:
+            if stream is not None:
+                await narrate_stream(live.tts, stream, voice, min_chars=live.chunk_min_chars,
+                                     after=sounds.heard)
+            elif segment.kind == SegmentKind.LISTEN and buttons is None:
+                await sounds.heard()
+                await speak(live.written, segment.text, voice)
+            else:
+                # The narrator's words come without a stream too, when they are repeated.
+                keeps = segment.source == SegmentSource.AUTHORED and not segment.player_text
+                await narrate_sentences(live.written if keeps else live.tts, segment.text, voice,
+                                        after=sounds.heard)
+        except Exception as exc:  # noqa: BLE001  the evening goes on
+            logger.error("[TTS] A line in %s could not be said: %s", segment.node_id, exc)
+
+    async def prompt(text: str, voice: VoiceParams) -> None:
+        """Say one of the loop's own lines, which is not a segment."""
+        try:
+            await speak(live.written, text, voice)
+        except Exception as exc:  # noqa: BLE001  the evening goes on
+            logger.error("[TTS] A line could not be said: %s", exc)
 
     async def tell(segment: Segment, stream: AsyncIterator[str] | None = None) -> bool:
         """Speak one segment; False when a press on a button cut it short.
@@ -623,7 +663,7 @@ async def voice_loop(
             await say(segment, stream)
             return True
         if buttons.waiting:
-            spare(len(segment.text))
+            bill(0)
             return False
         speech = asyncio.ensure_future(say(segment, stream))
         press = asyncio.ensure_future(buttons.pressed())
@@ -651,6 +691,19 @@ async def voice_loop(
         """Begin one of the game's sounds, unless somebody has pressed a button."""
         if buttons is None or not buttons.waiting:
             sounds.begin(cue)
+
+    async def quiet() -> None:
+        """Wait until the game's sounds have been heard, or a press has stopped them."""
+        heard = asyncio.ensure_future(sounds.heard())
+        press = asyncio.ensure_future(buttons.pressed()) if buttons is not None else None
+        try:
+            await asyncio.wait({heard, press} - {None}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            if press is not None:
+                press.cancel()
+        if not heard.done():
+            sounds.cut()
+        await heard
 
     def expected(seat: str = "") -> Expected | None:
         """What may well be said now; None before there is a session."""
@@ -690,10 +743,12 @@ async def voice_loop(
     async def ask(key: str) -> str:
         """Ask one of the engine's own questions and listen for the answer."""
         nonlocal carried
-        await speak(live.written, lang.text(f"engine_lines.{key}"), narrator)
+        await prompt(lang.text(f"engine_lines.{key}"), narrator)
         print("\n[Listening for an answer...]")
         answer, seconds, _ = await hear()
         carried += seconds
+        if buttons is not None:
+            buttons.forget()  # the question is answered, and what comes next is for everyone
         return answer
 
     # 3. Go on from the save, or start anew
@@ -714,7 +769,7 @@ async def voice_loop(
         names = lang.words.join([pc.name for pc in state.party.values()], lang.words.and_)
         logger.info("[RESUME] Continuing as %s at node %s, seed %s",
                     names, state.current_node_id, state.rng_seed)
-        await speak(live.written, lang.text("engine_lines.resume", name=names), narrator)
+        await prompt(lang.text("engine_lines.resume", name=names), narrator)
         for segment in engine.where(state):
             if not await tell(segment):
                 break
@@ -724,11 +779,11 @@ async def voice_loop(
     async def take(event: InputEvent, clock: TurnClock | None = None) -> None:
         """Play one turn, and say the checkpoint line where the evening was saved."""
         result = await evening.take(event, clock)
-        await sounds.heard()  # nobody is listened to, or asked for a line, over a sound
+        await quiet()  # nobody is listened to, or asked for a line, over a sound
         if result.error:
             logger.error("[TURN ERROR] %s", result.error)
         elif result.checkpoint and evening.saved and scenario.checkpoint_line:
-            await speak(live.written, scenario.checkpoint_line, narrator)
+            await prompt(scenario.checkpoint_line, narrator)
 
     async def who(names: list[str]) -> str | None:
         """Ask who spoke, twice at most: the seat, "" when nobody is named, None to quit."""
@@ -746,6 +801,8 @@ async def voice_loop(
 
     async def leave() -> None:
         """Stop for the night, and say so where the evening was saved."""
+        if buttons is not None:
+            buttons.forget()  # whoever else pressed hears that the game is saved
         if (goodbye := evening.leave()) is not None:
             await tell(goodbye)
 
@@ -779,6 +836,8 @@ async def voice_loop(
         await leave()
         return
     if not resumed:
+        if buttons is not None:
+            buttons.forget()  # pressed before there was anything to cut
         if (told := engine.roll_call(state)) is not None:
             await tell(told)
         await take(InputEvent.start())
@@ -797,7 +856,7 @@ async def voice_loop(
             print(f"\n[Listening, node: {result.node_id}]")
             cut = buttons is not None and buttons.waiting  # somebody has something to say
             if asks and not asked and not cut and result.available_actions and engine.listen_line:
-                await speak(live.written, engine.listen_line, listen_voice)
+                await prompt(engine.listen_line, listen_voice)
             # Only a roll that silence lets go is waited for a set time.
             closes = window is not None and window.phase == "confirm" and window.mode == "implicit"
             user_input, heard_seconds, seat = await hear(window.window_ms if closes else 0)
@@ -805,12 +864,13 @@ async def voice_loop(
             if not user_input and asks:
                 logger.info("[LISTEN] no input detected; re-prompting")
                 if engine.listen_line:
-                    await speak(live.written, engine.listen_line, listen_voice)
+                    await prompt(engine.listen_line, listen_voice)
                 user_input, again, seat = await hear()
                 heard_seconds += again
             if not user_input:
                 carried += heard_seconds
-                if closes:
+                # Somebody else who has pressed is heard before the roll goes.
+                if closes and not (buttons is not None and buttons.waiting):
                     await take(InputEvent.close_window())
                 else:
                     evening.result = engine.read_turn(state.session_id)
@@ -819,10 +879,10 @@ async def voice_loop(
             if lang.is_phrase(user_input, "meta.quit"):
                 await leave()
                 break
-            logger.info("[USER INPUT]: %s", user_input)
+            logger.info("[USER INPUT] chars=%d", len(user_input))
             event = InputEvent.say(user_input).model_copy(update={"seat": seat})
-            if buttons is not None and window is None:
-                buttons.forget()  # one line, one turn; in a window each press gets its line
+        if buttons is not None and result.window is None:
+            buttons.forget()  # one line, one turn; in a window each press gets its line
 
         if names := engine.who_speaks(state, event):
             carried += heard_seconds

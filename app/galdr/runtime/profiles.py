@@ -211,15 +211,15 @@ class Synthesis(StrictModel):
         region: The Azure Speech region. Required for ``azure_speech``.
         model: The ElevenLabs model. Required for ``elevenlabs``.
         voice: The ElevenLabs voice id. Required for ``elevenlabs``.
-        output_format: The ElevenLabs output format, such as ``pcm_16000``.
-            Required for ``elevenlabs``.
+        output_format: The ElevenLabs output format, one of its PCM formats,
+            such as ``pcm_16000``. Required for ``elevenlabs``.
     """
 
     provider: SynthesisProvider
     region: str | None = Field(default=None, min_length=1)
     model: str | None = Field(default=None, min_length=1)
     voice: str | None = Field(default=None, min_length=1)
-    output_format: str | None = Field(default=None, min_length=1)
+    output_format: str | None = Field(default=None, pattern=r"^pcm_\d+$")
 
     @model_validator(mode="after")
     def _fields_fit_the_provider(self) -> Synthesis:

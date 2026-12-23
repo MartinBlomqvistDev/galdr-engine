@@ -21,6 +21,7 @@ from galdr.services.interfaces import (
     LLMService,
     LLMStop,
     LLMUsage,
+    RecognitionError,
     SynthesisError,
     VoiceParams,
 )
@@ -266,8 +267,8 @@ class AzureSpeechTTSService:
         """The Azure voice: the one the package binds, or the narrator's of the voice's style."""
         return params.bind.get("azure") or self._VOICE_MAP.get(params.style, self._DEFAULT_VOICE)
 
-    def _ssml(self, text: str, params: VoiceParams) -> str:
-        """The request for a text in a voice.
+    def _said_how(self, text: str, params: VoiceParams) -> str:
+        """A text with the markup for how it is said.
 
         The pitch is asked for only in a voice the package binds: -1.0 to 1.0
         is half the pitch to one and a half, the span Azure recommends.
@@ -283,12 +284,20 @@ class AzureSpeechTTSService:
         inner = f'<prosody rate="{params.tempo:.2f}"{pitch}>{escaped}</prosody>'
         if style:
             inner = f'<mstts:express-as style="{style}">{inner}</mstts:express-as>'
+        return inner
+
+    def _ssml(self, text: str, params: VoiceParams) -> str:
+        """The request for a text in a voice."""
         return (
             '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
             f'xmlns:mstts="http://www.w3.org/2001/mstts" xml:lang="{self.language}">'
-            f'<voice name={quoteattr(self._voice(params))}>{inner}</voice>'
+            f'<voice name={quoteattr(self._voice(params))}>{self._said_how(text, params)}</voice>'
             '</speak>'
         )
+
+    def billed_characters(self, text: str, params: VoiceParams) -> int:
+        """Azure bills the markup too, all but the speak and voice tags."""
+        return len(self._said_how(text, params))
 
     def recipe(self, text: str, params: VoiceParams) -> str:
         """Everything that decides how a line sounds: the audio's format and the request."""
@@ -339,7 +348,9 @@ class AzureSpeechTTSService:
             t0 = time.perf_counter()
             first_ms = None
             sent = 0
-            done = loop.run_in_executor(None, lambda: synth.speak_ssml_async(ssml).get())
+            # The request is made here and only waited for on the thread: a stop that came
+            # before it would stop nothing, and this line would be heard in the next one.
+            done = loop.run_in_executor(None, synth.speak_ssml_async(ssml).get)
             done.add_done_callback(lambda _: pieces.put_nowait(None))
             try:
                 while (piece := await pieces.get()) is not None:
@@ -493,8 +504,8 @@ class AzureSpeechSTTService:
         result = recognizer.recognize_once()
         if result.reason == speechsdk.ResultReason.RecognizedSpeech:
             return result.text
-        if result.reason == speechsdk.ResultReason.NoMatch:
-            logger.warning("STT: no speech detected")
-        else:
-            logger.error("STT failed: %s", result.reason)
+        if result.reason != speechsdk.ResultReason.NoMatch:
+            details = getattr(result, "cancellation_details", None)
+            raise RecognitionError(getattr(details, "error_details", "") or str(result.reason))
+        logger.warning("STT: no speech detected")
         return ""

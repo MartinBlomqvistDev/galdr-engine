@@ -1999,6 +1999,37 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: The evening goes on when speech fails, and every press is answered
+
+**Why:** the same review found that an error from a speech service, the speaker or the microphone ended the evening with a traceback, that a lost connection counted as silence and let a waiting roll go, and that presses by two players could silence lines nobody had heard.
+
+**Change, when something fails:**
+
+- A line that cannot be made or played is logged and left out. One piece of a reply that fails no longer costs the rest of it.
+- A recognizer that fails is asked again a second later, with the same time to answer in, and a waiting roll goes on waiting.
+- In a run with `--lines-from` the budget guard's switch no longer opens the microphone. The journal's lines are heard to their end.
+- An ElevenLabs format that is not PCM is refused when the profile is read. It would have been played as noise.
+- A line that was cut short as its synthesis began could be heard at the start of the next one, and be kept on disk that way. Azure is now asked before anything can stop it.
+
+**Change, with buttons:**
+
+- When a second player presses while the first one is listened to, the roll waits for both.
+- A press that is left over from a question, from another turn or from before the game began no longer silences what comes after it.
+- A press stops a sound that ends a turn. A sound before an announcer's line is heard to its end, as the line is.
+- On Linux and macOS two keys pressed at once are both read, and a function key is one key.
+
+**Change, in what is written down:**
+
+- "Upprepa" had the narrator's words made as a written line and kept on disk. They no longer are.
+- The log holds how many characters were said and heard, and not the words. The turn journal is where they can be read.
+- `tts_characters` counts what was sent to the synthesizer, with the markup Azure bills. A reply that was cut short counted in full before.
+
+**Checks:** 28 new tests, in `test_speech_failures.py`; all but three of them fail on the code before. The stand-in for Azure's synthesizer stops only what it has been asked for, as the SDK does.
+
+**Not yet:** nothing tells the players that nobody can be heard. The loop does not look for a new speaker when the one it had is gone.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)
