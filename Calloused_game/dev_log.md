@@ -1760,6 +1760,27 @@ A game gives its own actions words with `verbs`, and creatures more than one nam
 
 ---
 
+## 2026-12-23: Fyrstationen, a whole game with a fight in it
+
+**Why:** encounters, zones, the announcer and the reading of lines in a fight had been tried one at a time, in packages made for the tests. No game had been played from its first scene to its last with all of them at once and nothing in the engine written for it.
+
+**Change:** `packages/games/fyrstationen` is a short Swedish game for three. A crew boards a navigation beacon that has gone dark, forces a hatch and meets the maintenance machines in the engine room. It has a quay, a hatch, a fight in two zones and an end that depends on how the fight went. The rules are the SRD's with five outcome tiers of the game's own. What it needed of the engine is there for every game:
+
+- A game says in `tiers` in its `rules.yaml` how a check can go.
+- The holes in a scene's written texts are filled in, `direct` gives the narrator an instruction from the rules, and `damage` and `heal` can be worked out.
+- A persona in `proofs.yaml` is a tactics table that plays a fight as often as the file says, and the file says how often the fight may be won, lost or cost a life.
+- `galdr prove` forgets what nothing ahead of a place can read, so it walks further on the same number of states.
+- A short sentence in another language is stopped by the words the language package lists as foreign.
+- Seats keep the order of `party.yaml` when a game is played from its compiled file.
+
+More is read of what players say in a fight. "I run up to the suit and hit it" hits the suit. The second half of a line is not played in place of a first half that cannot be told. When a blow comes with words the grammar does not know, the intent model says whether it is the gentle one.
+
+**Checks:** the fight was played 2,000 times by each of two personas. The one that plays as the fight is meant to be played, with somebody going for the emergency stop, wins 71 %, loses 23.7 % and runs out of time in 5.35 %; somebody is left dead in 12.1 %. The one that only strikes wins 3.3 %. Two seeded fights in `fixture_ship`, one to each way they can end, are kept line for line. 160 lines per language were written before the changes to the grammar were read. Without a model it does the right thing for 41 of 120 Swedish lines that ask for something, as many as before, and for 34 of 120 English ones, against 28. It does a wrong thing for 6 of the Swedish ones, against 7, and the rest are questions or do nothing. CALLOUSED plays the same as before in 320 seeded evenings, down to what the models are asked. 2,804 tests in 93 modules.
+
+**Not yet:** nobody has played Fyrstationen aloud. The voice loop and the server still load scenario files, so it is played with `galdr play`. The personas never spend Heroic Inspiration. A creature cannot be immune to a condition, as both machines are in the SRD.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)
