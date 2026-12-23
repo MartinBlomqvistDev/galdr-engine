@@ -140,7 +140,8 @@ class _Client:
         self.websocket = websocket
         self.table = table
         self._sending = asyncio.Lock()
-        self._beside: set[asyncio.Task[None]] = set()
+        self._speech: set[asyncio.Task[None]] = set()
+        self._hanging_up: asyncio.Task[None] | None = None
 
     async def take(self, raw: str) -> None:
         """Do what one message asks for."""
@@ -166,12 +167,13 @@ class _Client:
         except BaseException:
             # The table goes on without a client that is too slow. It is hung up on, so that it
             # connects again and asks for what it has missed.
-            self._do_beside(self._hang_up())
+            self._hanging_up = asyncio.create_task(_unless_gone(
+                self.websocket.close(code=1012, reason="Too slow")))
             raise
 
     def hush(self) -> None:
         """Give up the speech that is being made for this client."""
-        for task in self._beside:
+        for task in self._speech:
             task.cancel()
 
     async def _send(self, message: dict[str, Any]) -> None:
@@ -199,7 +201,10 @@ class _Client:
                 after = _StateRequest.model_validate(message).after
                 return {"type": "state", **SessionStateResponse.of(table, after).model_dump()}
             if kind == "speech":
-                self._do_beside(self._speak(_SpeechRequest.model_validate(message).number))
+                task = asyncio.create_task(_unless_gone(
+                    self._speak(_SpeechRequest.model_validate(message).number)))
+                self._speech.add(task)
+                task.add_done_callback(self._speech.discard)
                 return None
         except ValidationError:
             pass
@@ -213,17 +218,11 @@ class _Client:
         else:
             await self._send({"type": "audio", "number": number, "format": "wav", "data": spoken})
 
-    async def _hang_up(self) -> None:
-        await self.websocket.close(code=1012, reason="Too slow")
 
-    def _do_beside(self, work: Coroutine[Any, Any, None]) -> None:
-        async def quietly() -> None:
-            with contextlib.suppress(WebSocketDisconnect, RuntimeError):  # it has gone
-                await work
-
-        task = asyncio.create_task(quietly())
-        self._beside.add(task)
-        task.add_done_callback(self._beside.discard)
+async def _unless_gone(work: Coroutine[Any, Any, None]) -> None:
+    """Do something beside the messages, for a client that can go before it is done."""
+    with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+        await work
 
 
 async def _text(websocket: WebSocket) -> str:

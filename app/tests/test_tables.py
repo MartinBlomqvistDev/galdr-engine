@@ -957,6 +957,25 @@ def test_a_client_that_is_too_slow_is_hung_up_on_and_the_table_goes_on(monkeypat
     assert slow.code == 1012 and len(quick.sent) == 2 and not table.listeners
 
 
+def test_a_client_that_is_hung_up_on_is_not_let_off_by_its_own_next_line(monkeypatch):
+    monkeypatch.setattr(tables_module, "LISTENER_WAIT_S", 0.05)
+
+    async def run() -> _Wire:
+        _, tables = served(STATION)
+        table = await tables.open(group="a")
+        await table.enter()
+        slow = _Wire()
+        slow.stuck = True
+        client = websocket_module._Client(slow, table)
+        table.listeners.add(client.told)
+        await table.hear("Vad hände här egentligen?", seat="Lina")
+        client.hush()  # as its next line does
+        await asyncio.wait_for(slow.closed.wait(), 2)
+        return slow
+
+    assert asyncio.run(run()).code == 1012
+
+
 def test_a_client_that_goes_in_the_middle_of_a_turn_leaves_no_error():
     async def run() -> Table:
         _, tables = served(STATION)

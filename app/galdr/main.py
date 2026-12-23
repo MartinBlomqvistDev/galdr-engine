@@ -136,7 +136,8 @@ app.include_router(router)
 async def refuse_request(request: Request, error: RequestValidationError) -> JSONResponse:
     """Say what is wrong with a request without repeating it: it may hold a group's keys."""
     return JSONResponse({"detail": [
-        {"loc": one["loc"][:-1] if one["type"] == "extra_forbidden" else one["loc"], "msg": one["msg"], "type": one["type"]} for one in error.errors()
+        {"loc": one["loc"][:-1] if one["type"] == "extra_forbidden" else one["loc"],
+         "msg": one["msg"], "type": one["type"]} for one in error.errors()
     ]}, 422)
 
 

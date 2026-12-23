@@ -311,6 +311,7 @@ $("begin-form").onsubmit = (event) => {
 };
 
 function question(code, text) {
+  say("");
   $("question-text").textContent = text;
   show("question");
   $("question-text").focus();
