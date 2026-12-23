@@ -277,7 +277,8 @@ def _ship(tmp_path: Path, scene: str = "", old: str = "", new: str = "") -> Path
         encounter.pop("extra_actions", None)
         encounter["exits"].pop("bortskramd", None)
         file.write_text(yaml.safe_dump(encounter, allow_unicode=True), encoding="utf-8")
-    (copy / "tests" / "playthroughs" / "ropet_pa_marta.yaml").unlink()
+    for name in ("playthroughs/ropet_pa_marta.yaml", "intents.yaml"):  # they name what is gone
+        (copy / "tests" / name).unlink()
     if scene:
         file = copy / "scenes" / "kvall1" / f"{scene}.yaml"
         text = file.read_text(encoding="utf-8")

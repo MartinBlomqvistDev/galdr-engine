@@ -1,0 +1,17 @@
+# The combat encounter of the plan's test game, small enough to read the lines
+# said in it: three salvagers, a drone and a service suit in an engine room.
+schema: galdr/game@2
+engine_api: 1
+id: engine_room
+version: 0.1.0
+title: Maskinrummet
+ruleset:
+  use: srd521@1.0.0
+language: sv-SE
+players: {min: 3, max: 3}
+start: kvall1/luckan
+evenings:
+  - {id: kvall1, start: kvall1/luckan}
+direction:
+  identity: |
+    Du är berättare i ett kort äventyr där tre bärgare tar sig in i en mörk fyr.

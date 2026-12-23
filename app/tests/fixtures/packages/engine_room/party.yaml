@@ -1,0 +1,28 @@
+schema: galdr/party@2
+creation: standard_array
+roles:
+  vaktare: {proficiencies: {skills: [athletics], weapons: [simple, martial]}}
+  tekniker: {proficiencies: {skills: [investigation], weapons: [simple]}}
+  sjukvardare: {proficiencies: {skills: [medicine], weapons: [simple]}}
+pcs:
+  kestrel:
+    name: Kestrel
+    role: vaktare
+    abilities: {strength: 15, dexterity: 13, constitution: 14, intelligence: 8, wisdom: 12, charisma: 10}
+    hp_max: 12
+    ac: 16
+    items: [stridshammare]
+  lina:
+    name: Lina
+    role: tekniker
+    abilities: {strength: 10, dexterity: 14, constitution: 13, intelligence: 15, wisdom: 12, charisma: 8}
+    hp_max: 9
+    ac: 13
+    items: [armborst]
+  ana:
+    name: Ana
+    role: sjukvardare
+    abilities: {strength: 12, dexterity: 10, constitution: 14, intelligence: 13, wisdom: 15, charisma: 8}
+    hp_max: 10
+    ac: 14
+    items: [klubba, medgel_injektor]

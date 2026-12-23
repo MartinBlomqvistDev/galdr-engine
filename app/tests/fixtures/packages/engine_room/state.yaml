@@ -1,0 +1,4 @@
+schema: galdr/state@2
+flags:
+  larmat: {type: bool, default: false}
+  draktens_strom: {type: enum, values: [pa, av], default: pa}

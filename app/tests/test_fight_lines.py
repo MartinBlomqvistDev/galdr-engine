@@ -18,7 +18,7 @@ from galdr.runtime.journal import TurnJournal, read_journal, replay_journal
 from galdr.services.mock_service import MockAIService
 
 from tests.small_game import Table, spoken
-from tests.test_combat import _path
+from tests.test_combat import BLOCKS, _path
 from tests.test_encounters import _force
 from tests.test_intent_routing import ScriptedLLM
 from tests.test_zones import ALONE, TWO, YARD, ZONED, _asked, _fight, _mode
@@ -85,6 +85,20 @@ def test_a_blow_not_meant_to_kill_leaves_its_target_alive(tmp_path):
     table.say("jag slår Ek, men inte för att döda", seat="Ada")
     ek = _mode(table).combatants["ek"]
     assert ek.hp == 0 and "dead" not in {held.id for held in ek.conditions}
+
+
+def test_a_creature_answers_to_all_its_names(tmp_path):
+    named = BLOCKS.replace("{name: vakten,", "{name: vakten, spoken_aliases: [väktaren],")
+    encounter = CLOSE.replace("name: Ek,", "name: Ek, spoken_aliases: [den långe, sergeanten],")
+    path = _path(tmp_path, encounter=encounter, party=RAPIER, start=YARD, blocks=named)
+    for line, met in (("jag slår sergeanten", "ek"), ("jag slår den långe", "ek"),
+                      ("jag slår vakten", "vakt"), ("jag slår väktaren", "")):
+        table = Table(path)
+        _force(table.engine, [18, 2, 2, 2])
+        table.choose("anfall", seat="Ada")
+        result = table.say(line, seat="Ada")
+        # Both are of the kind that is called väktaren, so that has to be asked about.
+        assert _done(result) == f"attack/varja/{met}" if met else _asked(result) == ASKED
 
 
 def test_whom_one_last_aimed_at_is_him(tmp_path):

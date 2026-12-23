@@ -1,0 +1,19 @@
+schema: galdr/statblocks@2
+servicedrakten:
+  name: servicedräkten
+  spoken_aliases: [dräkten, rustningen]
+  hp: {fixed: 33}
+  ac: 18
+  initiative: {fixed: 12}
+  abilities: {strength: 14}
+  proficiencies: {weapons: [simple]}
+  items: [nave]
+skardronaren:
+  name: skärdrönaren
+  spoken_aliases: [klingan, drönaren, svärdet, skäraren]
+  hp: {fixed: 14}
+  ac: 17
+  initiative: {fixed: 14}
+  abilities: {dexterity: 15}
+  proficiencies: {weapons: [simple]}
+  items: [skarblad]

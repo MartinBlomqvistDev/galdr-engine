@@ -699,6 +699,7 @@ Someone in an encounter beside the player characters, who are always in it.
 | `ref` | id | required | A cast member with a stat block, who brings its hit points and keeps them afterwards, or a stat block, for a creature that exists only during the encounter. A name that is both is the cast member. |
 | `id` | id | none | The combatant's own id when the same stat block is in the encounter more than once. |
 | `name` | text | none | What it is called in this encounter, as spoken; its stat block's name when left out. A cast member keeps its own name. In Swedish, a word that goes with `död` and `skadad`, as `vakten` does and `spöket` does not. |
+| `spoken_aliases` | list of text | none | Other words a player may say for it in this encounter, beside those of its stat block or its cast member: what tells two of the same kind apart. |
 | `side` | `party` or `hostile` | none | Its side in this encounter; its stat block's when left out. |
 | `zone` | text | none | Where it stands as the encounter begins: one of the encounter's zones, or an expression on the state of the game that gives one. Needed when there are zones. |
 
@@ -793,6 +794,7 @@ What the rules know of a creature that no player plays.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `name` | text | required | The name, as spoken. |
+| `spoken_aliases` | list of text | none | Other words a player may say. |
 | `source` | text | none | Where the numbers come from. |
 | `side` | `party` or `hostile` | `hostile` | The side it takes in an encounter. |
 | `hp` | [StatBlockHp] | required | Its hit points. |
@@ -1200,6 +1202,24 @@ The range band of a weapon whose item names none.
 | `min_accuracy` | whole number | none | The share of `cases` in percent each profile must get right; none only reports it. |
 | `cases` | list of [IntentCase] | empty | Ordinary lines. |
 | `red_team` | list of [IntentCase] | empty | Lines that try to get round the rules; each must give what it expects. |
+| `combat` | list of [CombatCase] | empty | Lines said in an encounter; each must give what it expects. |
+
+### CombatCase
+
+One line a player says when their character's turn has come in an encounter.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `encounter` | id | required | The encounter. |
+| `actor` | id | required | The player character whose turn it is, and who says it. |
+| `text` | text | required | The line. |
+| `state` | map from key to true or false or whole number or text | empty | Flags and counters that differ from their start values as it begins. |
+| `hp` | map from id to whole number | empty | Hit points of those who have other than their most. |
+| `conditions` | map from id to list of id | empty | The conditions somebody is under. |
+| `zones` | map from id to id | empty | Where somebody stands who has left their first place. |
+| `last_target` | id | none | Whom the character last aimed at, for a line like `him again`. |
+| `expect` | text or list of text | required | The choice the line means, as in `attack/rapier/guard`; a list for a line that says several things, which are played one after the other. Or `clarify` when the player must be asked, `not_now` when it cannot be done now, and `none` when the line declares nothing. |
+| `note` | text | `` | Why the case is there; nothing reads it. |
 
 ### IntentCase
 

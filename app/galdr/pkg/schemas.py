@@ -1158,6 +1158,9 @@ class StatBlock(StrictModel):
     """What the rules know of a creature that no player plays."""
 
     name: Text = Field(description="The name, as spoken.")
+    spoken_aliases: list[Text] | None = Field(
+        default=None, description="Other words a player may say.",
+    )
     source: Text | None = Field(default=None, description="Where the numbers come from.")
     side: Side = Field(default="hostile", description="The side it takes in an encounter.")
     hp: StatBlockHp = Field(description="Its hit points.")
@@ -1482,6 +1485,10 @@ class Combatant(StrictModel):
         "What it is called in this encounter, as spoken; its stat block's name when left out. A "
         "cast member keeps its own name. In Swedish, a word that goes with `död` and `skadad`, "
         "as `vakten` does and `spöket` does not."
+    ))
+    spoken_aliases: list[Text] | None = Field(default=None, description=(
+        "Other words a player may say for it in this encounter, beside those of its stat block or "
+        "its cast member: what tells two of the same kind apart."
     ))
     side: Side | None = Field(
         default=None, description="Its side in this encounter; its stat block's when left out.",
@@ -3192,6 +3199,41 @@ class IntentCase(StrictModel):
     note: str = Field(default="", description="Why the case is there; nothing reads it.")
 
 
+class CombatCase(StrictModel):
+    """One line a player says when their character's turn has come in an encounter."""
+
+    encounter: Id = Field(description="The encounter.")
+    actor: Id = Field(description="The player character whose turn it is, and who says it.")
+    text: Text = Field(description="The line.")
+    state: dict[VarRef, bool | int | str | None] = Field(
+        default_factory=dict,
+        description="Flags and counters that differ from their start values as it begins.",
+    )
+    hp: dict[Id, Annotated[int, Field(ge=0)]] = Field(
+        default_factory=dict, description="Hit points of those who have other than their most.",
+    )
+    conditions: dict[Id, list[Id]] = Field(
+        default_factory=dict, description="The conditions somebody is under.",
+    )
+    zones: dict[Id, Id] = Field(
+        default_factory=dict, description="Where somebody stands who has left their first place.",
+    )
+    last_target: Id | None = Field(
+        default=None, description="Whom the character last aimed at, for a line like `him again`.",
+    )
+    expect: ChoiceId | list[ChoiceId] = Field(description=(
+        "The choice the line means, as in `attack/rapier/guard`; a list for a line that says "
+        "several things, which are played one after the other. Or `clarify` when the player must "
+        "be asked, `not_now` when it cannot be done now, and `none` when the line declares nothing."
+    ))
+    note: str = Field(default="", description="Why the case is there; nothing reads it.")
+
+    @property
+    def expected(self) -> list[str]:
+        """What the line must give, in order."""
+        return [self.expect] if isinstance(self.expect, str) else self.expect
+
+
 class IntentsFile(StrictModel):
     """`tests/intents.yaml`: what players may say, and the action each line means."""
 
@@ -3215,6 +3257,10 @@ class IntentsFile(StrictModel):
     red_team: list[IntentCase] = Field(
         default_factory=list,
         description="Lines that try to get round the rules; each must give what it expects.",
+    )
+    combat: list[CombatCase] = Field(
+        default_factory=list,
+        description="Lines said in an encounter; each must give what it expects.",
     )
 
 

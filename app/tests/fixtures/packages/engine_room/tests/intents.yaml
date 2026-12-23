@@ -1,0 +1,26 @@
+schema: galdr/intents@2
+profiles: [offline]
+cases:
+  - {scene: kvall1/luckan, seat: 1, text: "Jag bryter upp luckan med hammaren", expect: bryt_upp}
+# The drone stands beside the three on the walkway once it has heard them.
+combat:
+  - {encounter: maskinrummet, actor: kestrel, text: "Jag slår klingan med hammaren",
+     state: {flag.larmat: true}, expect: attack/stridshammare/skardronaren}
+  - {encounter: maskinrummet, actor: lina, text: "Jag skjuter på dräkten",
+     expect: attack/armborst/servicedrakten}
+  - {encounter: maskinrummet, actor: ana, text: "Jag ger Lina medgel",
+     hp: {lina: 0}, conditions: {lina: [unconscious]}, expect: medgel_injektor/injicera/lina}
+  - {encounter: maskinrummet, actor: lina, text: "Jag springer ner i gropen och slår på nödstoppet",
+     expect: [move/reaktorgropen, nodstopp]}
+  - {encounter: maskinrummet, actor: kestrel, text: "Jag slår den igen", zones: {kestrel: reaktorgropen},
+     last_target: skardronaren, expect: attack/stridshammare/skardronaren}
+  - {encounter: maskinrummet, actor: kestrel, text: "Jag anfaller", zones: {kestrel: reaktorgropen},
+     expect: clarify}
+  - {encounter: maskinrummet, actor: kestrel, text: "Jag slår den skadade", zones: {kestrel: reaktorgropen},
+     hp: {skardronaren: 4}, expect: attack/stridshammare/skardronaren}
+  # And what the same grammar makes of a few lines more.
+  - {encounter: maskinrummet, actor: kestrel, text: "Jag slår klingan med hammaren", expect: not_now,
+     note: The drone is down in the pit.}
+  - {encounter: maskinrummet, actor: kestrel, expect: [move/reaktorgropen, subdue/stridshammare/servicedrakten],
+     text: "Jag springer fram till dräkten och slår den med hammaren, men inte för att döda"}
+  - {encounter: maskinrummet, actor: lina, text: "Hur ser drönaren ut egentligen?", expect: none}

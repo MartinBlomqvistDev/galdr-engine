@@ -1,0 +1,54 @@
+schema: galdr/items@2
+stridshammare:
+  name: stridshammaren
+  spoken_aliases: [hammaren]
+  kind: weapon
+  category: martial
+  ability: strength
+  damage: 1d8
+  damage_type: bludgeoning
+armborst:
+  name: armborstet
+  kind: weapon
+  category: simple
+  ability: dexterity
+  ranged: true
+  damage: 1d8
+  damage_type: piercing
+klubba:
+  name: klubban
+  kind: weapon
+  category: simple
+  ability: strength
+  damage: 1d4
+  damage_type: bludgeoning
+nave:
+  name: näven
+  kind: weapon
+  category: simple
+  ability: strength
+  damage: 1d8
+  damage_type: bludgeoning
+skarblad:
+  name: skärbladet
+  kind: weapon
+  category: simple
+  ability: dexterity
+  damage: 1d6
+  damage_type: slashing
+medgel_injektor:
+  name: medgelinjektorn
+  spoken_aliases: [injektorn, sprutan]
+  kind: device
+  charges: {max: 2}
+  actions:
+    - id: injicera
+      label: "Ge {{ slot.target }} medgel"
+      examples: ["jag ger {{ slot.target }} medgel", "jag sprutar in medgel i {{ slot.target }}"]
+      narration: "Rollpersonen ger {{ slot.target }} medgel."
+      slots:
+        target: {from: party, where: "distance(target, current) == 0 and not has(target, 'dead')"}
+      cost: {action: 1, charges: 1}
+      do:
+        - roll: {name: medgel, dice: 2d4, plus: 2}
+        - call: {rule: restore_hp, with: {target: target, amount: medgel.total}}

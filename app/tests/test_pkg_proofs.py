@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from galdr.pkg.loader import PackageError
 
 from tests.small_game import package
 
+FIXTURES = Path(__file__).parent / "fixtures" / "packages"
 STATE = """\
 counters:
   forsok: {start: 0, min: 0, max: 3}
@@ -163,6 +165,34 @@ cases:
         ("err.unknown_ref", 3), ("err.unknown_ref", 4), ("err.type_mismatch", 5),
         ("err.type_mismatch", 6), ("err.type_mismatch", 7), ("err.type_mismatch", 8),
         ("err.unknown_ref", 9)]
+
+
+def test_a_line_in_a_fight_names_what_is_there(tmp_path):
+    path = Path(shutil.copytree(FIXTURES / "engine_room", tmp_path / "engine_room"))
+    case = "  - {encounter: maskinrummet, actor: lina, text: hej, expect: "
+    (path / "tests" / "intents.yaml").write_text(f"""\
+schema: galdr/intents@2
+combat:
+{case}[move/reaktorgropen, not_now]}}
+  - {{encounter: pannrummet, actor: lina, text: hej, expect: none}}
+{case}none, hp: {{olle: 3}}}}
+{case}none, conditions: {{lina: [prone, sleepy]}}}}
+{case}none, zones: {{lina: taket}}}}
+{case}none, last_target: olle}}
+{case}[clarify, attack/armborst/olle]}}
+  - {{encounter: maskinrummet, actor: olle, text: hej, expect: none}}
+{case}none, state: {{flag.larmat: kanske}}}}
+""", encoding="utf-8")
+    assert [(code, line, message.partition(" does")[0]) for code, _, line, message
+            in _issues(path)] == [
+        ("err.unknown_ref", 4, "the encounter 'pannrummet'"),
+        ("err.unknown_ref", 5, "in maskinrummet, the combatant 'olle'"),
+        ("err.unknown_ref", 6, "the condition 'sleepy'"),
+        ("err.unknown_ref", 7, "in maskinrummet, the zone 'taket'"),
+        ("err.unknown_ref", 8, "in maskinrummet, the combatant 'olle'"),
+        ("err.unknown_ref", 9, "the choice 'attack/armborst/olle'"),
+        ("err.unknown_ref", 10, "the player character 'olle'"),
+        ("err.type_mismatch", 11, "flag.larmat is true or false, not 'kanske'.")]
 
 
 def test_a_playthrough_names_what_exists(tmp_path):

@@ -668,6 +668,10 @@ class ProofEngine(GaldrEngine):
         """The action that waits for an answer in a session, if one does."""
         return self._pending.get(session_id)
 
+    def aims(self, state: GameState, seat: str, target: str) -> None:
+        """Let a seat have aimed at someone last in the encounter that is being played."""
+        self._aim(state, seat).target = target
+
     def fresh(self, chooser: Chooser | None, *, assumes: bool = False) -> None:
         """Forget what the last turn's rules did, and set who decides the next one's dice.
 

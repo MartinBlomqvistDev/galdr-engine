@@ -13,7 +13,9 @@
   walk and whom a line is said to count here too. The word matcher
   (``offline``) always runs when the file lists it; a runtime profile calls
   its intent model, which costs money, so it runs only when it is asked for by
-  name.
+  name. A line in an encounter (``combat``) is said when its player character's
+  turn has come, and played: what the rest of a line that says two things means
+  is known only when the first has been done.
 - **The ruleset's cases** resolve checks with fixed faces (its
   ``tests/checks.yaml``) and run its rules on made-up actors (its
   ``tests/rules.yaml``, ``galdr.prove.rule_cases``).
@@ -26,26 +28,28 @@ can change which action is taken but never what the action's check is.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel, Field
 
-from galdr.core.state import GameState
+from galdr.core.state import EncounterState, GameState, HeldCondition
 from galdr.core.turn import Cue, GuardEvent, InputEvent, Segment, SegmentSource, TurnResult
-from galdr.pkg.compiler import CheckedPackage
+from galdr.pkg.compiler import CheckedPackage, all_effects
 from galdr.pkg.game import PackageGame
-from galdr.pkg.proofs import NO_ACTION, literal_value, seat_actors
-from galdr.pkg.schemas import IntentCase, PlayStep, PlaythroughFile, StepExpect
+from galdr.pkg.proofs import CLARIFY, NO_ACTION, NOT_NOW, literal_value, seat_actors
+from galdr.pkg.schemas import CombatCase, IntentCase, PlayStep, PlaythroughFile, StepExpect
 from galdr.prove.rule_cases import check_rule_case
 from galdr.prove.table import ProofEngine, quiet
 from galdr.regi.guards import GuardKind
 from galdr.rules.checks import Roller, resolve_check
+from galdr.rules.conditions import give
 from galdr.rules.rng import ForcedRng, session_rng
 from galdr.rules.rulesets import Ruleset, load_ruleset, rule_cases, ruleset_cases
 from galdr.runtime.metering import turn_cost
 from galdr.runtime.profiles import RuntimeProfile
 from galdr.runtime.providers import Services
+from galdr.story import runner
 
 __all__ = ["OFFLINE", "LineResult", "MatcherResult", "PlayResult", "RulesetResult", "TestReport",
            "check_ruleset", "render", "run_tests"]
@@ -72,7 +76,7 @@ class LineResult(BaseModel):
     """A line that was read as something else than it means.
 
     Attributes:
-        scene: The scene it was said in.
+        scene: The scene it was said in, or the encounter.
         text: The line.
         expected: The action it means, or ``none``.
         got: The action the matcher took, or ``none``.
@@ -100,6 +104,8 @@ class MatcherResult(BaseModel):
         min_accuracy: The share that must be right, in percent, if any.
         red_team: The lines that try to get round the rules.
         red_team_right: Those that gave what they must.
+        combat: The lines said in an encounter.
+        combat_right: Those that gave what they must.
         errors: Model calls that failed; the word matcher answered instead,
             so the figures are not the model's.
         missed: Answers from the model that named no action on offer; the
@@ -118,6 +124,8 @@ class MatcherResult(BaseModel):
     min_accuracy: int | None = None
     red_team: int = 0
     red_team_right: int = 0
+    combat: int = 0
+    combat_right: int = 0
     errors: int = 0
     missed: int = 0
     problems: list[str] = Field(default_factory=list)
@@ -130,6 +138,7 @@ class MatcherResult(BaseModel):
         if self.errors or self.problems:
             return False
         return not self.listed or (self.red_team_right == self.red_team
+                                   and self.combat_right == self.combat
                                    and self.right * 100 >= (self.min_accuracy or 0) * self.cases)
 
 
@@ -393,33 +402,46 @@ async def _match(checked: CheckedPackage, engine: ProofEngine, result: MatcherRe
     intents, state_file = checked.checks.intents, checked.package.state
     assert intents is not None
     seats, store = seat_actors(checked.package.party), engine.rules.book.store
+    begun: dict[str, str] = {}  # the first scene that starts each encounter
+    for ref, effect in all_effects(checked.package):
+        if effect.start is not None and ref in engine.rules.node_ids:
+            begun.setdefault(effect.start.encounter, ref)
 
-    async def read(case: IntentCase) -> str:
+    async def said(case: IntentCase | CombatCase, scene: str, seat: str,
+                   stand: Callable[[GameState], None]) -> list[str]:
+        """What each thing a line says was read as, on a session of its own."""
         engine.fresh(None)
-        state = None
+        state, got = None, []
         try:
             state = engine.create_session(rng_seed=0)
-            state.current_node_id = engine.rules.node_ids[case.scene]
-            seat = seats[case.seat - 1]
+            state.current_node_id = engine.rules.node_ids[scene]
             for ref, literal in case.state.items():
                 store.write(state, ref, literal_value(state_file, list(store.actors), ref, literal),
                             engine.rules.speaker(seat))
-            event = InputEvent.say(case.text).model_copy(update={"seat": seat})
-            turn = TurnResult(session_id=state.session_id, event=event)
-            await engine.resolve_input(state, event, turn)
+            stand(state)
+            heard = [InputEvent.say(case.text).model_copy(update={"seat": seat})]
+            while heard:
+                turn = TurnResult(session_id=state.session_id, event=heard.pop(0))
+                await engine.resolve_input(state, turn.event, turn)
+                heard = turn.next
+                result.errors += turn.usage.intent_errors
+                result.missed += sum(
+                    event.kind == GuardKind.INTENT_MISS for event in turn.guard_events)
+                if profile is not None:
+                    result.cost_sek += turn_cost(turn.usage, profile).intent \
+                        * (1 + profile.prices.vat_rate)
+                got.append(_took(engine, state, turn))
         except Exception as exc:  # noqa: BLE001  the report names the line
-            result.problems.append(
-                f"{case.scene}: \"{case.text}\" stopped: {type(exc).__name__}: {exc}")
-            return "an error"
+            where = scene if isinstance(case, IntentCase) else case.encounter
+            result.problems.append(f"{where}: \"{case.text}\" stopped: {type(exc).__name__}: {exc}")
+            return ["an error"]
         finally:
             if state is not None:
                 engine.forget(state.session_id)
-        result.errors += turn.usage.intent_errors
-        result.missed += sum(event.kind == GuardKind.INTENT_MISS for event in turn.guard_events)
-        if profile is not None:
-            result.cost_sek += turn_cost(turn.usage, profile).intent * (1 + profile.prices.vat_rate)
-        took = turn.resolution.action if turn.resolution is not None else None
-        return took.id if took is not None else NO_ACTION
+        return got
+
+    async def read(case: IntentCase) -> str:
+        return (await said(case, case.scene, seats[case.seat - 1], lambda state: None))[0]
 
     for case in intents.cases:
         got = await read(case)
@@ -437,6 +459,49 @@ async def _match(checked: CheckedPackage, engine: ProofEngine, result: MatcherRe
         if got != case.expect:
             result.wrong.append(LineResult(scene=case.scene, text=case.text, expected=case.expect,
                                            got=got, red_team=True))
+    for case in intents.combat:
+        first = checked.package.game.start
+        told = await said(case, begun.get(case.encounter, first), case.actor,
+                          lambda state, case=case: _at_their_turn(engine, state, case))
+        result.combat += 1
+        result.combat_right += told == case.expected
+        if told != case.expected:
+            result.wrong.append(LineResult(scene=case.encounter, text=case.text,
+                                           expected=" and ".join(case.expected),
+                                           got=" and ".join(told)))
+
+
+def _took(engine: ProofEngine, state: GameState, turn: TurnResult) -> str:
+    """The action a line was read as, or what it gave in its place.
+
+    An action in a scene that waits for a yes has been read as that action. In
+    an encounter a question is ``clarify``, and what cannot be done ``not_now``.
+    """
+    resolution = turn.resolution
+    if resolution is None:
+        return NO_ACTION
+    waiting = engine.waiting(state.session_id)
+    if state.mode is not None and resolution.asked and (waiting is None or waiting.which):
+        return NOT_NOW if waiting is None else CLARIFY
+    return resolution.action.id if resolution.action is not None else NO_ACTION
+
+
+def _at_their_turn(engine: ProofEngine, state: GameState, case: CombatCase) -> None:
+    """Put the encounter of a line up as the case gives it, at the turn of the one who says it."""
+    def placed(fight: EncounterState) -> None:
+        for ident, hp in case.hp.items():
+            (state.party.get(ident) or fight.combatants[ident]).hp = hp
+        for ident, zone in case.zones.items():
+            fight.combatants[ident].zone = zone
+        for ident, conditions in case.conditions.items():
+            for one in conditions:
+                give(engine.ruleset, engine.rules.book.creatures, state, ident,
+                     HeldCondition(id=one))
+
+    ctx = engine.rules.context(state, state.current_node_id, speaker=case.actor)
+    runner.turn_of(ctx, case.encounter, case.actor, placed)
+    if case.last_target is not None:
+        engine.aims(state, case.actor, case.last_target)
 
 
 # The ruleset
@@ -558,6 +623,8 @@ def render(found: TestReport) -> str:
                      f"({share}{demand}), {one.misread} taken for another action, {one.none} "
                      f"read as none; {one.red_team_right} of {one.red_team} lines against the "
                      "rules gave what they must"
+                     + (f"; {one.combat_right} of {one.combat} lines in encounters right"
+                        if one.combat else "")
                      + (f"; {one.cost_sek:.2f} kr with VAT" if one.cost_sek else ""))
         lines += [f"          {problem}" for problem in one.problems]
         lines += [f"          {wrong.scene}: \"{wrong.text}\" gave {wrong.got}, not "

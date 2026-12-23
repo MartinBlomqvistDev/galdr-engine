@@ -24,6 +24,7 @@ from galdr.expr.typecheck import Declarations
 from galdr.pkg.expressions import Site, check_conditions
 from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc, suggest
 from galdr.pkg.schemas import (
+    CombatCase,
     EncounterFile,
     IntentCase,
     IntentsFile,
@@ -37,10 +38,13 @@ from galdr.pkg.schemas import (
 )
 from galdr.rules.rulesets import Ruleset
 
-__all__ = ["NO_ACTION", "CheckFiles", "check_files", "literal_value", "seat_actors"]
+__all__ = ["CLARIFY", "NOT_NOW", "NO_ACTION", "CheckFiles", "check_files", "literal_value",
+           "seat_actors"]
 
 # What a case or a step expects when the line means none of the actions.
 NO_ACTION = "none"
+# What a line in an encounter may give besides: a question, and a no.
+CLARIFY, NOT_NOW = "clarify", "not_now"
 
 
 @dataclass
@@ -127,8 +131,9 @@ class _Checker:
         self.cast = cast
         self.players = players
         self.ruleset = ruleset
-        self.combatants = [one.id or one.ref for encounter in encounters.values()
-                           for one in encounter.combatants]
+        self.encounters = encounters
+        self.combatants = [ident for encounter in encounters.values()
+                           for ident in _combatants(encounter)]
         self.in_encounters = self._choices(ruleset, encounters, items) \
             if ruleset is not None and encounters else []
         self.issues: list[PackageIssue] = []
@@ -202,6 +207,32 @@ class _Checker:
             actions = [action.id for action in self.scenes[case.scene].actions]
             self.known(doc, (*path, "expect"), f"in {case.scene}, the action", case.expect, actions)
 
+    def combat(self, doc: SourceDoc, path: DataPath, case: CombatCase) -> None:
+        self.values(doc, (*path, "state"), case.state)
+        self.known(doc, (*path, "actor"), "the player character", case.actor, self.actors)
+        if not self.known(doc, (*path, "encounter"), "the encounter", case.encounter,
+                          list(self.encounters)):
+            return
+        encounter = self.encounters[case.encounter]
+        there = [*self.actors, *_combatants(encounter)]
+        what = f"in {case.encounter}, the combatant"
+        for name, held in (("hp", case.hp), ("conditions", case.conditions), ("zones", case.zones)):
+            for ident in held:
+                self.known(doc, (*path, name, ident), what, ident, there)
+        if case.last_target is not None:
+            self.known(doc, (*path, "last_target"), what, case.last_target, there)
+        for ident, zone in case.zones.items():
+            self.known(doc, (*path, "zones", ident), f"in {case.encounter}, the zone", zone,
+                       list(encounter.zones or ()))
+        for ident, conditions in case.conditions.items() if self.ruleset is not None else ():
+            for number, condition in enumerate(conditions):
+                self.known(doc, (*path, "conditions", ident, number), "the condition", condition,
+                           list(self.ruleset.conditions))
+        choices = [CLARIFY, NOT_NOW, NO_ACTION, *self.in_encounters]
+        for number, one in enumerate(case.expected if self.ruleset is not None else ()):
+            at = (*path, "expect") if isinstance(case.expect, str) else (*path, "expect", number)
+            self.known(doc, at, "the choice", one, choices)
+
     def intents(self, doc: SourceDoc, intents: IntentsFile) -> None:
         from galdr.runtime.profiles import profile_names  # the profiles read the providers
 
@@ -211,6 +242,8 @@ class _Checker:
         for name in ("cases", "red_team"):
             for index, case in enumerate(getattr(intents, name)):
                 self.case(doc, (name, index), case)
+        for index, case in enumerate(intents.combat):
+            self.combat(doc, ("combat", index), case)
 
     def playthrough(self, doc: SourceDoc, play: PlaythroughFile) -> None:
         from galdr.regi.guards import GuardKind  # the guards read the compiled package
@@ -256,6 +289,11 @@ class _Checker:
                            self.cast)
 
 
+def _combatants(encounter: EncounterFile) -> list[str]:
+    """The ids of an encounter's own combatants."""
+    return [one.id or one.ref for one in encounter.combatants]
+
+
 def check_files(files: CheckFiles, docs: Mapping[str, SourceDoc], decls: Declarations,
                 scenes: Mapping[str, SceneFile], state: StateFile, party: PartyFile | None,
                 cast: list[str], players: tuple[int, int],
@@ -273,8 +311,8 @@ def check_files(files: CheckFiles, docs: Mapping[str, SourceDoc], decls: Declara
         cast: Its cast members' ids.
         players: The fewest and the most players.
         ruleset: Its ruleset, or None when it does not load.
-        encounters: Its encounters by id; with any, a playthrough may expect
-            what a player can choose in one.
+        encounters: Its encounters by id; with any, a playthrough and a line
+            in one may expect what a player can choose there.
         items: Its items by id, whose actions can be chosen in an encounter.
 
     Returns:

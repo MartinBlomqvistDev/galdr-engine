@@ -1,0 +1,30 @@
+schema: galdr/encounter@2
+id: maskinrummet
+mode: combat
+zones:
+  gangbanan: {name: gångbanan, spoken_aliases: [gallret, uppe], adjacent: [reaktorgropen]}
+  reaktorgropen: {name: reaktorgropen, spoken_aliases: [gropen, nere, ner, konsolen], adjacent: [gangbanan]}
+combatants:
+  - {ref: servicedrakten, zone: reaktorgropen}
+  # The drone waits up on the walkway when it has heard them come.
+  - {ref: skardronaren, zone: "if flag.larmat then 'gangbanan' else 'reaktorgropen'"}
+start_positions: {party: gangbanan}
+max_rounds: 8
+extra_actions:
+  - id: nodstopp
+    label: Slå på nödstoppet vid konsolen
+    examples: [jag slår av strömmen, nödstopp, jag stänger av dräkten vid konsolen, jag drar i spaken]
+    narration: Rollpersonen försöker slå på nödstoppet vid konsolen.
+    available_when: flag.draktens_strom == 'pa'
+    legal_when: {out_of_range: "zone(current) == 'reaktorgropen'"}
+    cost: {action: 1}
+    check: {use: ability_check, ability: intelligence, skill: investigation, dc: 13}
+    outcomes:
+      success:
+        - {set: {flag.draktens_strom: av}}
+        - {apply: {target: servicedrakten, condition: unconscious}}
+      failure: []
+exits:
+  victory: {goto: kvall1/fyren}
+  defeat: {goto: kvall1/isen}
+  timeout: {goto: kvall1/isen}

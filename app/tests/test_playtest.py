@@ -309,6 +309,53 @@ def test_a_model_call_that_fails_gives_no_figures(tmp_path):
     assert "3 model calls failed" in render(found)
 
 
+# Lines in an encounter
+# ---------------------------------------------------------------------------
+
+ENGINE_ROOM = Path(__file__).parent / "fixtures" / "packages" / "engine_room"
+
+
+def _engine_room(tmp_path: Path, combat: str) -> Path:
+    path = Path(shutil.copytree(ENGINE_ROOM, tmp_path / "engine_room",
+                                ignore=shutil.ignore_patterns("build")))
+    (path / "tests" / "intents.yaml").write_text(
+        f"schema: galdr/intents@2\ncombat:\n{combat}", encoding="utf-8")
+    return path
+
+
+def test_the_lines_of_a_fight_are_read_without_a_model():
+    services = _services(_answer("bryt_upp"), json.dumps({"action": "none"}))
+    found = _run(ENGINE_ROOM, {"haiku": services})
+    for one in found.matchers:
+        assert (one.combat, one.combat_right, one.missed, one.wrong) == (10, 10, 0, [])
+    assert "; 10 of 10 lines in encounters right" in render(found)
+    # The model was asked about the line in the scene and about the question, and nothing else.
+    asked = [request[0]["content"] for request in services.intent.requests]
+    assert ["bryter upp" in text for text in asked] == [True, False]
+    assert ["Hur ser" in text for text in asked] == [False, True]
+
+
+def test_a_line_in_a_fight_that_gives_something_else_is_named(tmp_path):
+    path = _engine_room(tmp_path, """\
+  - {encounter: maskinrummet, actor: lina, text: Jag skjuter på dräkten, expect: clarify}
+  - {encounter: maskinrummet, actor: lina, text: Jag skjuter på dräkten och går ner i gropen,
+     expect: [attack/armborst/servicedrakten, move/reaktorgropen]}
+  - {encounter: maskinrummet, actor: ana, text: Jag väntar, expect: pass_turn, hp: {ana: 0},
+     conditions: {ana: [unconscious, stable]}}
+""")
+    found = _run(path)
+    offline = found.matchers[0]
+    assert not found.ok and (offline.combat, offline.combat_right) == (3, 0)
+    # A blow ends the turn in these rules, so what follows it is never tried.
+    assert [(w.expected, w.got) for w in offline.wrong] == [
+        ("clarify", "attack/armborst/servicedrakten"),
+        ("attack/armborst/servicedrakten and move/reaktorgropen", "attack/armborst/servicedrakten"),
+        ("pass_turn", "an error")]
+    assert offline.problems == [
+        ('maskinrummet: "Jag väntar" stopped: EffectError: the encounter maskinrummet does not '
+         'wait for ana at their turn')]
+
+
 # The ruleset, and the command
 # ---------------------------------------------------------------------------
 

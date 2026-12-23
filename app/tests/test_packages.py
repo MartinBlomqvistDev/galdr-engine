@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = [
     *sorted(path.parent for path in (ROOT / "packages" / "games").glob("*/game.yaml")),
     ROOT / "app" / "tests" / "fixtures" / "packages" / "lighthouse_en",
+    ROOT / "app" / "tests" / "fixtures" / "packages" / "engine_room",
 ]
 
 

@@ -1,0 +1,13 @@
+schema: galdr/scene@2
+id: luckan
+title: Luckan
+actions:
+  - id: bryt_upp
+    label: Bryt upp luckan
+    examples: [jag bryter upp luckan]
+    check: {use: ability_check, ability: strength, skill: athletics, dc: 13}
+    outcomes:
+      success: [{start: {encounter: maskinrummet}}]
+      failure:
+        - {set: {flag.larmat: true}}
+        - {start: {encounter: maskinrummet}}

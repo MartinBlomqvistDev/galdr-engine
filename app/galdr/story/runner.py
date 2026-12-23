@@ -55,7 +55,7 @@ leads to as a ``goto`` does.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import groupby
@@ -117,7 +117,7 @@ from galdr.story.combat_grammar import (
 )
 
 __all__ = ["CHARGES", "CHOICE", "TIMEOUT", "TURN_ORDER", "Choice", "act", "barred", "begin",
-           "leave", "left_by_exit", "lost", "menu", "spoken", "stand", "worded"]
+           "leave", "left_by_exit", "lost", "menu", "spoken", "stand", "turn_of", "worded"]
 
 # The exit an encounter leaves by when its rounds are spent; every mode has it.
 TIMEOUT = "timeout"
@@ -187,6 +187,33 @@ def stand(ctx: LiveContext, encounter_id: str) -> None:
         zone = ctx.evaluate(where, Frame(STATE), PARAM_TYPES["zone"])
         assert isinstance(zone, str)
         state.mode.combatants[ident].zone = zone
+
+
+def turn_of(ctx: LiveContext, encounter_id: str, actor: str,
+            placed: Callable[[EncounterState], None]) -> None:
+    """Put an encounter up at the first turn of a player character, whoever would act before them.
+
+    For a package's tests of what is said there (``galdr.prove.playtest``).
+
+    Args:
+        ctx: A rules context of the session.
+        encounter_id: The encounter.
+        actor: The player character.
+        placed: Changes how those in it stand, before the turn begins.
+
+    Raises:
+        EffectError: The encounter does not wait for them then.
+    """
+    stand(ctx, encounter_id)
+    fight = ctx.state.mode
+    assert fight is not None
+    start = _mode(ctx, fight).states[START]
+    ctx.apply(start.do, Frame(RULE))
+    fight.order = [actor, *(ident for ident in fight.combatants if ident != actor)]
+    placed(fight)
+    _play(ctx, _onward(ctx, start))
+    if ctx.state.mode is None or fight.seat != actor:
+        raise EffectError(f"the encounter {encounter_id} does not wait for {actor} at their turn")
 
 
 def menu(ctx: LiveContext) -> list[Choice]:
@@ -282,9 +309,15 @@ def _things(ctx: LiveContext, fight: EncounterState) -> Iterator[Thing]:
 
 def _called(ctx: LiveContext, ident: str) -> list[str]:
     """What else a player may call someone."""
-    party, cast = ctx.book.compiled.party, ctx.book.compiled.cast.members
-    listed = party.pcs.get(ident) if party is not None else None
-    return (listed or cast[ident]).spoken_aliases if listed is not None or ident in cast else []
+    book, fight = ctx.book, ctx.state.mode
+    assert fight is not None
+    party, cast = book.compiled.party, book.compiled.cast.members
+    if party is not None and ident in party.pcs:
+        return party.pcs[ident].spoken_aliases
+    listed = next(one for one in book.encounter(fight.id).combatants
+                  if (one.id or one.ref) == ident)
+    known = cast.get(listed.ref) or book.creatures.blocks[listed.ref]
+    return [*(known.spoken_aliases or ()), *(listed.spoken_aliases or ())]
 
 
 def _slot_words(ctx: LiveContext, choice: Choice) -> tuple[dict[str, Value], dict[str, list[str]]]:
