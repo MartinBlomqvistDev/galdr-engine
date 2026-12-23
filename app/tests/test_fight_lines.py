@@ -206,6 +206,22 @@ def test_a_line_that_fits_two_is_asked_about_and_not_guessed_at(tmp_path):
     assert _player(table)[-2:] == ["jag anfaller", "Ek"]
 
 
+def test_a_line_that_fits_two_actions_is_asked_which(tmp_path):
+    levers = "".join(f"""\
+  - id: {ident}
+    label: {label}
+    examples: [jag drar i spaken]
+    narration: {told}
+    do: [{{apply: {{target: current, condition: prone}}}}]
+""" for ident, label, told in (("stang", "Stäng porten", "Porten slår igen."),
+                               ("oppna", "Öppna luckan", "Luckan faller upp.")))
+    table = _alone(tmp_path, [2, 2, 2],
+                   CLOSE.replace("exits:", f"extra_actions:\n{levers}exits:"))
+    asked = _asked(table.say("jag drar i spaken", seat="Ada"))
+    assert asked == "Vad vill du göra: Stäng porten eller Öppna luckan?"
+    assert _done(table.say("öppna luckan", seat="Ada")) == "oppna"
+
+
 @pytest.mark.parametrize(("line", "done"), [
     ("nej, Ek", "attack/varja/ek"),
     ("inte vakten, Ek", "attack/varja/ek"),
@@ -457,6 +473,18 @@ def test_the_model_is_asked_for_one_part_at_a_time(tmp_path):
     assert "- target: vakt (vakten); ek (Ek)" in prompt
     # The line is there once, as data.
     assert prompt.count(ODD) == 1 and f'"{ODD}"' in prompt
+
+
+@pytest.mark.parametrize(("own", "more"), [(40, True), (900, False)])
+def test_the_model_has_room_for_the_whole_answer(tmp_path, own, more):
+    # A profile's limit is set for the one id a scene's answer holds.
+    table = _alone(tmp_path, [2, 2, 2])
+    model = _model(table, "subdue", target="vakt", weapon="varja", to="dack")
+    model.max_tokens = own
+    answer = model.answers[0]
+    table.say(ODD, seat="Ada")
+    given = model.options[0]["max_tokens"]
+    assert given >= len(answer) and (given > own) == more
 
 
 def test_what_the_model_leaves_open_is_asked_and_not_guessed(tmp_path):

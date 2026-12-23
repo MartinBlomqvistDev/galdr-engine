@@ -37,6 +37,7 @@ from galdr.core.intent import (
     IntentResult,
     fight_schema,
     intent_schema,
+    longest_answer,
     match_exact,
     parse_fight_answer,
     parse_intent_answer,
@@ -3196,9 +3197,9 @@ class GaldrEngine:
             for name, ident in option.slots.items():
                 thing = fight.thing(known[option.action].slots[name], ident)
                 slots.setdefault(name, {})[ident] = ", ".join(thing.names) if thing else ident
+        schema = fight_schema(list(actions), {name: list(held) for name, held in slots.items()})
         raw = await self._ask_intent(
-            "matcher.fight_prompt", player_input, state, seat,
-            fight_schema(list(actions), {name: list(held) for name, held in slots.items()}),
+            "matcher.fight_prompt", player_input, state, seat, schema, longest_answer(schema),
             menu="\n".join(f"- {name}: {action.label}" for name, action in actions.items()),
             slots="\n".join(f"- {name}: " + "; ".join(
                 f"{ident} ({said})" for ident, said in held.items())
@@ -3207,7 +3208,7 @@ class GaldrEngine:
             raw, {name: action.slots for name, action in actions.items()}, slots)
 
     async def _ask_intent(self, key: str, player_input: str, state: GameState, seat: str,
-                          schema: dict[str, Any], **slots: str) -> str | None:
+                          schema: dict[str, Any], room: int = 0, **slots: str) -> str | None:
         """The intent model's answer to a prompt, or None when the call failed.
 
         Args:
@@ -3216,6 +3217,7 @@ class GaldrEngine:
             state: The session state, for the speaker and the dialog history.
             seat: Who spoke.
             schema: What the answer must follow.
+            room: The tokens the answer needs, when the role's own limit may be too low for it.
             **slots: What else the prompt holds.
         """
         assert self.intent_llm is not None
@@ -3241,9 +3243,11 @@ class GaldrEngine:
             text=_as_data(player_input),
             **slots,
         )
+        limit = {"max_tokens": max(room, getattr(self.intent_llm, "max_tokens", 0))} \
+            if room else {}
         try:
             return await self.intent_llm.generate_text(
-                messages=[{"role": "user", "content": prompt}], response_schema=schema)
+                messages=[{"role": "user", "content": prompt}], response_schema=schema, **limit)
         except Exception as e:
             logger.error(f"Intent recognition failed: {e}")
             return None

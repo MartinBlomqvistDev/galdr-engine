@@ -173,6 +173,19 @@ def fight_schema(actions: list[str], slots: dict[str, list[str]]) -> dict[str, A
     }
 
 
+def longest_answer(schema: dict[str, Any]) -> int:
+    """The characters in the longest answer that follows a schema of ids and a confidence.
+
+    A token is as a rule several characters, so a limit of this many leaves room to spare.
+    """
+    def longest(part: dict[str, Any]) -> Any:
+        if "properties" in part:
+            return {name: longest(one) for name, one in part["properties"].items()}
+        return max(part["enum"], key=len) if "enum" in part else 0.95
+
+    return len(json.dumps(longest(schema)))
+
+
 def parse_fight_answer(raw: str, actions: Mapping[str, Collection[str]],
                        slots: Mapping[str, Collection[str]]) -> IntentResult:
     """Read the intent model's answer to a line in an encounter.

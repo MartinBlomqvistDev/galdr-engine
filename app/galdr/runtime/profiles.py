@@ -66,7 +66,8 @@ class Sampling(StrictModel):
             sampling parameters.
         max_tokens: The most tokens an answer may have when the engine does
             not set a limit itself. The narrator's limit follows the scene's
-            word cap; the intent answer uses this one.
+            word cap. The intent answer uses this one, and in an encounter
+            what its longest answer there can take, when that is more.
         reasoning_effort: For ``azure_openai`` and ``openai``, a reasoning
             model's effort, such as ``none`` or ``low``. A reasoning model
             takes its token limit as ``max_completion_tokens``, so the
