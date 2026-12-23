@@ -915,8 +915,8 @@ One thing a row of a tactics table does, when it can be done.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `action` | id | required | An action on the ruleset's menu for those no player plays, such as `attack` or `move`. |
-| `item` | id | none | The weapon it is done with; a draw decides between those that can be used when left out. |
+| `action` | id | required | An action on the ruleset's menu for those no player plays, such as `attack` or `move`. In a persona of `proofs.yaml`, what a player can choose instead: an action on the players' menu, one of a device's or one of the encounter's own. |
+| `item` | id | none | The weapon it is done with; a draw decides between those that can be used when left out. For a device's action, the device. |
 | `toward` | text | none | For an action that goes to a zone: the zone it is on its way to, such as `zone(target)`. It goes one step along a shortest way. |
 | `when` | text | none | The step is skipped unless this holds; it reads the row's target as `target`. |
 
@@ -930,12 +930,13 @@ What someone no player plays does on its turn: the first row that can be done.
 
 ### TacticTarget
 
-Whom a row of a tactics table is aimed at: one on the other side.
+Whom a row of a tactics table is aimed at: one on the other side, or one of ``from``.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `from` | text | none | Those it picks from, a list such as `party` or `combatants`; its enemies that are still in the fight when left out. |
 | `pick` | `nearest` or `lowest_hp` or `highest_hp` or `any` | required | Which of those that fit. When several are equal, and always with `any`, a draw decides. |
-| `among` | text | none | Which of its enemies fit; it reads each as `target`. All that are still in the fight when left out. |
+| `among` | text | none | Which of them fit; it reads each as `target`. All of them when left out. |
 
 ## `rules.yaml` in a game
 
@@ -1187,6 +1188,20 @@ The range band of a weapon whose item names none.
 | `never` | list of text | empty | Conditions that never hold: not when a scene has been entered and not after a turn. |
 | `at` | map from key to text | empty | A condition per scene that holds there each time: when the scene has been entered, also one the group only passes through, and after every turn that ends in it. |
 | `prompt_independent_of` | list of text | empty | Flags and counters the narrator's prompt never depends on, in any state the prover reaches; a written line that says one breaks this, since what is said stays in the narrator's history. Every `secret` variable is checked without being named here. |
+| `personas` | map from id to [TacticTable] | empty | How someone plays the player characters in an encounter, by id: a tactics table, tried anew by each of them on their turn. Whoever has no step left passes the turn on. |
+| `encounters` | map from id to list of [Trial] | empty | The encounters that are played many times, by id, and how they may end. |
+
+### Trial
+
+An encounter played many times on real dice, and how often it may end in which way. Everyone no player plays acts as in play, and the player characters by a persona. A share may fall outside by chance, so it is broken only when chance would put it that far out less than one time in a thousand.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `persona` | id | required | Who plays the player characters, from `personas`. |
+| `runs` | whole number | `1000` | How many times it is played. |
+| `state` | map from key to any value | empty | The flags and counters it begins with, where they are not what the game begins with. |
+| `exits` | map from id to list of whole number | empty | How many percent of the runs end by an exit, as the least and the most: `victory: [55, 90]`. |
+| `left_with` | map from id to list of whole number | empty | How many percent of the runs leave some player character with a condition, such as `dead`, as the least and the most. |
 
 ## `tests/lines.yaml`
 

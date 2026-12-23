@@ -304,6 +304,8 @@ class EncounterHits(BaseModel):
         encounter: The encounter's id.
         begun: How many times it was begun.
         exits: How many times it ended by each of its exits, those never met too.
+        left_with: How many times it left some player character with each
+            condition that bars healing, such as death.
         rounds: The highest round it came to.
         actions: How many times each of its own actions was taken, those
             nobody took too.
@@ -316,6 +318,7 @@ class EncounterHits(BaseModel):
     encounter: str
     begun: int = 0
     exits: dict[str, int]
+    left_with: dict[str, int] = Field(default_factory=dict)
     rounds: int = 0
     actions: dict[str, int] = Field(default_factory=dict)
     stood: list[str] = Field(default_factory=list)
@@ -612,7 +615,10 @@ class _Runner:
             if ctx.output.left is None:
                 continue
             ident, exit_ = ctx.output.left
-            stood = self.encounters[ident].stood
+            stood, left_with = self.encounters[ident].stood, self.encounters[ident].left_with
+            for name in {name for _, held in ctx.output.stood.values() for name in held}:
+                if conditions[name].bars_healing:
+                    left_with[name] = left_with.get(name, 0) + 1
             asked = self.standing.after(ident, exit_) if self.standing is not None else None
             if asked is not None:
                 how = asked.name(rules.book.ruleset, state, ctx.output.stood)

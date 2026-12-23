@@ -54,7 +54,7 @@ if TYPE_CHECKING:
     from galdr.expr.templates import TemplateWords
     from galdr.rules.rulesets import Ruleset
 
-__all__ = ["START", "rule_issues"]
+__all__ = ["START", "always_there", "rule_issues"]
 
 START = "start"
 
@@ -318,7 +318,7 @@ class _Check:
         self.known(doc, path, "the menu", name, self.ruleset.menus)
         listed = [action for action in self.ruleset.menus.get(name, [])
                   if action in self.ruleset.actions]
-        always = [action for action in listed if _always(self.ruleset.actions[action])]
+        always = [action for action in listed if always_there(self.ruleset.actions[action])]
         if awaited and listed and not always:
             self.issue(doc, path, "err.dead_end", (
                 f"every action in {name} has an available_when, slots, a legal_when, a cost or "
@@ -356,7 +356,7 @@ class _Check:
                            "round passes and the encounter would never time out.")
 
 
-def _always(action: RuleAction) -> bool:
+def always_there(action: RuleAction) -> bool:
     """Whether an action is on offer whatever has happened, and does something."""
     return action.available_when is None and action.expand is None \
         and not action.slots and not action.cost and not action.legal_when and bool(action.do)

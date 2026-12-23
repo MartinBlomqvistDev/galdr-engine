@@ -7,10 +7,10 @@ cannot hold and an expression that does not type-check stop it with file and
 line. They are not part of the compiled package: a changed test never changes
 the game's content hash.
 
-An expression in ``proofs.yaml`` reads what a trigger's ``when`` reads: the
+A condition in ``proofs.yaml`` reads what a trigger's ``when`` reads: the
 flags, the counters, ``scene.`` and ``party``, but no speaker, since a proof
 holds between the turns too. It may read a secret, for its value goes to the
-report and never to a model.
+report and never to a model. A persona reads what a tactics table does.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from itertools import product
 from typing import Any
 
 from galdr.expr.typecheck import Declarations
-from galdr.pkg.expressions import Site, check_conditions
+from galdr.pkg.expressions import Site, check_conditions, check_personas
 from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc, suggest
 from galdr.pkg.schemas import (
     CombatCase,
@@ -196,6 +196,36 @@ class _Checker:
             **{("at", ref): source for ref, source in proofs.at.items()},
         }
         sites, issues = check_conditions(doc, conditions, decls)
+        self.issues.extend(issues)
+        return [*sites, *self.trials(doc, proofs, decls)]
+
+    def trials(self, doc: SourceDoc, proofs: ProofsFile, decls: Declarations) -> list[Site]:
+        """The encounters that are played many times, and the personas that play them."""
+        tried: dict[str, list[str]] = {name: [] for name in proofs.personas}
+        for ident, trials in proofs.encounters.items():
+            if not self.known(doc, ("encounters", ident), "the encounter", ident,
+                              list(self.encounters)):
+                continue
+            for index, trial in enumerate(trials):
+                here = ("encounters", ident, index)
+                if self.known(doc, (*here, "persona"), "the persona", trial.persona,
+                              list(proofs.personas)) and ident not in tried[trial.persona]:
+                    tried[trial.persona].append(ident)
+                self.values(doc, (*here, "state"), trial.state)
+                for name in trial.exits:
+                    self.known(doc, (*here, "exits", name), f"in {ident}, the exit", name,
+                               list(self.encounters[ident].exits))
+                for name in trial.left_with if self.ruleset is not None else ():
+                    self.known(doc, (*here, "left_with", name), "the condition", name,
+                               list(self.ruleset.conditions))
+        for name, played in tried.items():
+            if not played:
+                self.issue(doc, ("personas", name), "err.unknown_ref",
+                           f"no encounter in proofs.yaml is played by the persona '{name}'.")
+        if self.ruleset is None:
+            return []
+        sites, issues = check_personas(doc, proofs.personas, tried, self.encounters, self.items,
+                                       decls, self.ruleset)
         self.issues.extend(issues)
         return sites
 

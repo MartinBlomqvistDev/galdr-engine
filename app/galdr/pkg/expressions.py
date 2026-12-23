@@ -607,6 +607,8 @@ SELF = Param("self", Decl(type=PARAM_TYPES["actor"]))
 # A name bound inside a rule: a roll's name, which reads as a roll result, or
 # a name with its own declaration, such as the item a ``for_each`` names.
 Local = str | tuple[str, Decl] | Param
+# What someone can do on their turn: the ruleset's, a device's or the encounter's own.
+Deed = RuleAction | ItemAction | EncounterAction
 
 
 def local_scope(decls: Declarations, place: str, locals_: tuple[Local, ...] = ()) -> Scope:
@@ -1202,46 +1204,92 @@ class RuleWalker(_Walker):
                 self.legal(doc, (*here, "legal_when"), action.legal_when, slots)
                 self.effects(doc, action.do, (*here, "do"), MODE, slots)
 
-    def tactics(self, doc: SourceDoc, tables: Mapping[str, TacticTable]) -> None:
-        """The rows of tactics tables: what is on the menu, with what its action asks for."""
+    def tactics(self, doc: SourceDoc, tables: Mapping[str, TacticTable], path: DataPath = (),
+                played: Mapping[str, Mapping[str, Deed]] | None = None) -> None:
+        """The rows of tactics tables: what is on the menu, with what its action asks for.
+
+        Args:
+            doc: The file they stand in.
+            tables: The tables by id.
+            path: Where in the file the ids stand.
+            played: For the player characters' tables, what a player can
+                choose (``chosen_by_players``); None for everyone else's.
+        """
         for table_id, table in tables.items():
             for index, row in enumerate(table.rows):
-                here = (table_id, "rows", index)
+                here = (*path, table_id, "rows", index)
                 self.condition(doc, (*here, "when"), row.when, TURN)
                 aimed: tuple[Local, ...] = () if row.target is None else (AIMED,)
                 if row.target is not None:
+                    if row.target.from_ is not None:
+                        self.expression(doc, (*here, "target", "from"), row.target.from_, TURN,
+                                        list_of(PARAM_TYPES["actor"]), Sink.BRANCH)
                     self.condition(doc, (*here, "target", "among"), row.target.among, TURN,
                                    rolls=aimed)
                 for number, step in enumerate(row.do):
-                    self.tactic(doc, (*here, "do", number), step, aimed)
+                    self.tactic(doc, (*here, "do", number), step, aimed, played)
 
-    def tactic(self, doc: SourceDoc, path: DataPath, step: TacticStep,
-               aimed: tuple[Local, ...]) -> None:
+    def chosen_by_players(self, items: Mapping[str, Item],
+                          encounters: Iterable[EncounterFile]) -> dict[str, dict[str, Deed]]:
+        """What a player can choose in some encounters: by the action's id, then its device.
+
+        The device is empty for one of the ruleset's actions or the encounter's own.
+        """
+        ruleset = self.rules
+        listed = [name for mode in ruleset.modes.values() for state in mode.states.values()
+                  if state.await_ is not None for name in ruleset.menus.get(state.await_.menu, ())
+                  if name in ruleset.actions]
+        chosen: dict[str, dict[str, Deed]] = {}
+        for name in listed:
+            if ruleset.actions[name].expand is None:
+                chosen.setdefault(name, {})[""] = ruleset.actions[name]
+            else:
+                for device, item in items.items():
+                    for action in item.actions:
+                        chosen.setdefault(action.id, {})[device] = action
+        for encounter in encounters:
+            for own in encounter.extra_actions or ():
+                chosen.setdefault(own.id, {})[""] = own
+        return chosen
+
+    def tactic(self, doc: SourceDoc, path: DataPath, step: TacticStep, aimed: tuple[Local, ...],
+               played: Mapping[str, Mapping[str, Deed]] | None = None) -> None:
         """One step of a row in a tactics table."""
         ruleset = self.rules
-        menu = [action for mode in ruleset.modes.values() for state in mode.states.values()
-                if state.choose is not None for action in ruleset.menus.get(state.choose.menu, ())
-                if action not in ruleset.actions or ruleset.actions[action].expand is None]
+        menu = list(played) if played is not None else [
+            action for mode in ruleset.modes.values() for state in mode.states.values()
+            if state.choose is not None for action in ruleset.menus.get(state.choose.menu, ())
+            if action not in ruleset.actions or ruleset.actions[action].expand is None]
+        who = "a player" if played is not None else "someone no player plays"
         if step.action in ruleset.actions and step.action not in menu:
-            why = "stands for what its items can be used for, which a table cannot choose" \
+            why = "stands for what its items can be used for" + (
+                ", so the step names one of their actions" if played is not None
+                else ", which a table cannot choose") \
                 if ruleset.actions[step.action].expand is not None \
                 else "is not on the menu they choose from"
             self.issues.append(PackageIssue(
                 code="err.unknown_ref", file=doc.file, line=doc.line_of((*path, "action")),
-                message=f"someone no player plays cannot take the action '{step.action}': it "
-                        f"{why}."))
+                message=f"{who} cannot take the action '{step.action}': it {why}."))
         else:
-            self.known(doc, (*path, "action"), "the action for someone no player plays",
-                       step.action, menu)
+            self.known(doc, (*path, "action"), f"the action for {who}", step.action, menu)
         self.condition(doc, (*path, "when"), step.when, TURN, rolls=aimed)
         if step.toward is not None:
             self.expression(doc, (*path, "toward"), step.toward, TURN, PARAM_TYPES["zone"],
                             Sink.BRANCH, aimed)
         if step.item is not None:
             self.known(doc, (*path, "item"), "the item", step.item, self.decls.ids.get("item", ()))
-        if step.action not in menu or step.action not in ruleset.actions:
+        deeds = {"": ruleset.actions[step.action]} if step.action in ruleset.actions else {}
+        if step.action not in menu or not (deeds := (played or {}).get(step.action, deeds)):
             return
-        kinds = self.kinds(ruleset.actions[step.action])
+        deed = deeds.get(step.item or "", deeds.get(""))
+        if deed is None:
+            self.issue(doc, path, "err.missing_field",
+                       f"{step.action} is what a device is used for, so the step names it with "
+                       f"item: {' or '.join(deeds)}.")
+            return
+        if step.item in deeds:
+            step = step.model_copy(update={"item": None})  # the device, and not what a slot holds
+        kinds = self.kinds(deed)
         for key, kind, what in (("item", "item", "is done with no item"),
                                 ("toward", "zone", "goes to no zone")):
             if getattr(step, key) is not None and kind not in kinds:
@@ -1253,12 +1301,13 @@ class RuleWalker(_Walker):
             self.issue(doc, path, "err.missing_field",
                        f"{step.action} is aimed at someone, so the row needs a target.")
 
-    def kinds(self, action: RuleAction) -> set[str]:
+    def kinds(self, action: Deed) -> set[str]:
         """What an action's slots go over: ``actor``, ``item`` and ``zone``."""
+        place = TURN if isinstance(action, EncounterAction) else MODE
         bound: tuple[Local, ...] = ()
         for name, slot in action.slots.items():
             try:
-                over = check_expression(slot.from_, self.scope(MODE, bound), None, Sink.BRANCH)
+                over = check_expression(slot.from_, self.scope(place, bound), None, Sink.BRANCH)
             except ExprError:
                 continue  # its own file says so
             if over.type.of in CHOICE:
@@ -1621,6 +1670,41 @@ def check_expressions(
         read.tactics(docs["content/tactics.yaml"], {table_id: table})
         more_sites, more_issues = read.found()
         sites, issues = [*sites, *more_sites], [*issues, *more_issues]
+    return sites, issues
+
+
+def check_personas(doc: SourceDoc, personas: Mapping[str, TacticTable],
+                   tried: Mapping[str, Collection[str]], encounters: Mapping[str, EncounterFile],
+                   items: Mapping[str, Item], decls: Declarations,
+                   ruleset: Ruleset) -> tuple[list[Site], list[PackageIssue]]:
+    """Type-check the tables the player characters are played by in a package's trials.
+
+    Args:
+        doc: ``proofs.yaml``.
+        personas: The tables by id.
+        tried: The encounters each one plays, by its id.
+        encounters: The package's encounters by id.
+        items: Its items by id.
+        decls: What an expression in the package can read.
+        ruleset: The game's ruleset.
+
+    Returns:
+        Every checked expression with its place, and one issue for each thing
+        that could not be done in one of those encounters.
+    """
+    sites: list[Site] = []
+    issues: list[PackageIssue] = []
+    for name, table in personas.items():
+        for ident in tried.get(name, ()):
+            fight = encounters[ident]
+            read = RuleWalker(with_zones(with_combatants(
+                mode_declarations(decls, ruleset, items), [fight]), fight.zones or ()),
+                None, ruleset=ruleset)
+            read.tactics(doc, {name: table}, ("personas",),
+                         read.chosen_by_players(items, [fight]))
+            found, wrong = read.found()
+            sites += found
+            issues += [one for one in wrong if one not in issues]
     return sites, issues
 
 

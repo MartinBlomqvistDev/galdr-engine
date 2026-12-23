@@ -1239,14 +1239,17 @@ class StatBlocksFile(StrictModel):
 
 
 class TacticTarget(StrictModel):
-    """Whom a row of a tactics table is aimed at: one on the other side."""
+    """Whom a row of a tactics table is aimed at: one on the other side, or one of ``from``."""
 
+    from_: Expr | None = Field(default=None, alias="from", description=(
+        "Those it picks from, a list such as `party` or `combatants`; its enemies that are still "
+        "in the fight when left out."
+    ))
     pick: Literal["nearest", "lowest_hp", "highest_hp", "any"] = Field(description=(
         "Which of those that fit. When several are equal, and always with `any`, a draw decides."
     ))
     among: Expr | None = Field(default=None, description=(
-        "Which of its enemies fit; it reads each as `target`. All that are still in the fight "
-        "when left out."
+        "Which of them fit; it reads each as `target`. All of them when left out."
     ))
 
 
@@ -1254,10 +1257,13 @@ class TacticStep(StrictModel):
     """One thing a row of a tactics table does, when it can be done."""
 
     action: Id = Field(description=(
-        "An action on the ruleset's menu for those no player plays, such as `attack` or `move`."
+        "An action on the ruleset's menu for those no player plays, such as `attack` or `move`. "
+        "In a persona of `proofs.yaml`, what a player can choose instead: an action on the "
+        "players' menu, one of a device's or one of the encounter's own."
     ))
     item: Id | None = Field(default=None, description=(
-        "The weapon it is done with; a draw decides between those that can be used when left out."
+        "The weapon it is done with; a draw decides between those that can be used when left out. "
+        "For a device's action, the device."
     ))
     toward: Expr | None = Field(default=None, description=(
         "For an action that goes to a zone: the zone it is on its way to, such as "
@@ -3175,6 +3181,40 @@ class GameRulesFile(StrictModel):
 # ---------------------------------------------------------------------------
 
 
+# From how many percent of the runs to how many.
+Percent = Annotated[list[Annotated[int, Field(ge=0, le=100)]], Field(min_length=2, max_length=2)]
+
+
+class Trial(StrictModel):
+    """An encounter played many times on real dice, and how often it may end in which way.
+
+    Everyone no player plays acts as in play, and the player characters by a
+    persona. A share may fall outside by chance, so it is broken only when
+    chance would put it that far out less than one time in a thousand.
+    """
+
+    persona: Id = Field(description="Who plays the player characters, from `personas`.")
+    runs: int = Field(default=1000, ge=1, description="How many times it is played.")
+    state: dict[VarRef, JsonValue] = Field(default_factory=dict, description=(
+        "The flags and counters it begins with, where they are not what the game begins with."
+    ))
+    exits: dict[Id, Percent] = Field(default_factory=dict, description=(
+        "How many percent of the runs end by an exit, as the least and the most: "
+        "`victory: [55, 90]`."
+    ))
+    left_with: dict[Id, Percent] = Field(default_factory=dict, description=(
+        "How many percent of the runs leave some player character with a condition, such as "
+        "`dead`, as the least and the most."
+    ))
+
+    @model_validator(mode="after")
+    def _shares(self) -> Trial:
+        for name, (least, most) in [*self.exits.items(), *self.left_with.items()]:
+            if least > most:
+                raise ValueError(f"{name}: the least, {least}, is more than the most, {most}")
+        return self
+
+
 class ProofsFile(StrictModel):
     """`proofs.yaml`: what must hold in every way the game can be played.
 
@@ -3214,6 +3254,13 @@ class ProofsFile(StrictModel):
             "narrator's history. Every `secret` variable is checked without being named here."
         ),
     )
+    personas: dict[Id, TacticTable] = Field(default_factory=dict, description=(
+        "How someone plays the player characters in an encounter, by id: a tactics table, tried "
+        "anew by each of them on their turn. Whoever has no step left passes the turn on."
+    ))
+    encounters: dict[Id, list[Trial]] = Field(default_factory=dict, description=(
+        "The encounters that are played many times, by id, and how they may end."
+    ))
 
 
 class LinesFile(StrictModel):

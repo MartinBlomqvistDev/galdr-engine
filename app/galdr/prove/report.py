@@ -21,6 +21,7 @@ from galdr.prove.random_walker import PERSONAS, RandomPlay, Witness
 from galdr.prove.reads import Bounds
 from galdr.prove.slices import Slice
 from galdr.prove.table import Invariant, ProofEngine, quiet
+from galdr.prove.trials import TrialSeen
 from galdr.prove.walker import Walk
 
 __all__ = ["EncounterSeen", "Odds", "Range", "Report", "SceneSeen", "Way", "render", "report"]
@@ -149,6 +150,7 @@ class Report(BaseModel):
         encounters: What was assumed of each encounter.
         loops: The scenes the group can go round between, one list per round.
         random: What the personas met; None when they did not play.
+        trials: What came of the encounters that were played many times.
         limits: What the report does not say, one sentence each.
     """
 
@@ -164,11 +166,12 @@ class Report(BaseModel):
     encounters: list[EncounterSeen] = Field(default_factory=list)
     loops: list[list[str]]
     random: RandomPlay | None = None
+    trials: list[TrialSeen] = Field(default_factory=list)
     limits: list[str]
 
     @property
     def ok(self) -> bool:
-        """Whether every proof is proven and nothing went wrong.
+        """Whether every proof is proven, no trial is broken and nothing went wrong.
 
         A walk that was cut has to have proofs to show: without any, nothing
         says what it did not see.
@@ -176,12 +179,14 @@ class Report(BaseModel):
         return (not self.cut or bool(self.proofs)) \
             and all(proof.status == "proven" for proof in self.proofs) \
             and all(finding.level != "error" for finding in self.findings) \
-            and not (self.random is not None and self.random.failures)
+            and not (self.random is not None and self.random.failures) \
+            and all(trial.ok for trial in self.trials)
 
 
 def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
            random: RandomPlay | None = None,
-           sliced: Mapping[Invariant, Slice] | None = None) -> Report:
+           sliced: Mapping[Invariant, Slice] | None = None,
+           trials: Iterable[TrialSeen] = ()) -> Report:
     """Write down what a walk shows.
 
     Args:
@@ -191,6 +196,8 @@ def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
         random: What the personas met, if they played.
         sliced: What each ``never`` and ``at`` came to in a walk of its own
             (``galdr.prove.slices``), for those that had one.
+        trials: What came of the encounters that were played many times
+            (``galdr.prove.trials``).
 
     Returns:
         The report.
@@ -234,6 +241,7 @@ def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
         ) for ident, encounter in (checked.package.encounters or {}).items()],
         loops=_loops(engine, walk),
         random=random,
+        trials=list(trials),
         limits=list(_limits(checked, walk, proofs)),
     )
 
@@ -394,15 +402,19 @@ def render(found: Report) -> str:
             if one.begun else "the walk met no way to begin it"))
     if found.random is not None:
         lines += _random(found.random, found.cut)
+    if found.trials:
+        lines += ["", "Encounters played many times", *_tried(found.trials)]
     lines += ["", "Limits of this report", *(f"  {limit}" for limit in found.limits), ""]
     verdict = "OK" if found.ok else "NOT PROVED"
     warnings = sum(finding.level == "warning" for finding in found.findings)
     failures = len(found.random.failures) if found.random is not None else 0
+    broken = sum(not trial.ok for trial in found.trials)
     lines.append(f"{verdict}: {sum(p.status == 'proven' for p in found.proofs)} of "
                  f"{_count(len(found.proofs), 'proof')} proven, "
                  f"{_count(len(found.findings) - warnings, 'error')}, "
                  f"{_count(warnings, 'warning')}"
                  + (f", {_count(failures, 'failure')} in random play" if failures else "")
+                 + (f", {broken} of {_count(len(found.trials), 'trial')} broken" if broken else "")
                  + ("; not every way was walked" if found.cut else ""))
     return "\n".join(lines) + "\n"
 
@@ -442,14 +454,39 @@ def _random(play: RandomPlay, cut: bool) -> list[str]:
                          + (f" {hits.taken}" if hits.action else "")
                          + (f" ({tiers})" if tiers else "") + first(hits.first))
     for one in play.encounters:
-        met = [f"{name} {number}" for name, number in one.exits.items() if number]
+        ended = sum(one.exits.values())
+        met, left = ([f"{name} {number} ({_share(number, ended)} %)"
+                      for name, number in ways.items() if number]
+                     for ways in (one.exits, one.left_with))
         never = [name for name, number in one.exits.items() if not number]
         lines.append(f"  the encounter {one.encounter}: begun {_count(one.begun, 'time')}, ended by "
                      f"{', '.join(met) or 'no exit'}"
-                     + (f", never by {', '.join(never)}" if never else ""))
+                     + (f", never by {', '.join(never)}" if never else "")
+                     + (f"; someone left {', '.join(left)}" if left else ""))
         lines += [f"          {name} {number}{first(one.firsts.get(name))}"
                   for name, number in one.actions.items()]
     return lines
+
+
+def _tried(trials: Iterable[TrialSeen]) -> Iterable[str]:
+    """What came of each trial, as text."""
+    for one in trials:
+        begins = "".join(f", {ref} {value}" for ref, value in one.state.items())
+        ended = one.runs - one.failed
+        yield (f"  {one.encounter}, played by {one.persona}{begins}: {_count(one.runs, 'run')}"
+               + (f", over in round {one.rounds[0]} in the middle run and {one.rounds[1]} at most"
+                  if ended else ""))
+        for title, met in (("ended by", one.exits), ("someone left", one.left_with)):
+            if ended and met:
+                yield f"          {title} " + ", ".join(
+                    f"{name} {_share(number, ended)} %" for name, number in met.items())
+        for share in one.shares:
+            yield (f"  {share.verdict:7} {share.what} {_share(share.met, ended)} %, "
+                   f"may be {share.least} to {share.most} %"
+                   + ("; chance may have done it, more runs tell" if share.verdict == "unclear"
+                      else ""))
+        if one.failed:
+            yield f"  FAILED {_count(one.failed, 'run')}, first {one.failure}"
 
 
 def _share(number: int, of: int) -> str:

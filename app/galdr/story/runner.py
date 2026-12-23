@@ -538,7 +538,7 @@ def _by_table(ctx: LiveContext, how: ModeChoose) -> None:
     def possible() -> list[Choice]:
         return [one for one in _open(ctx, how.menu) if not one.reason]
 
-    with _facing(ctx, actor):
+    with facing(ctx, actor):
         planned = plan(ctx, actor, table, how.among, possible())
         for step in planned.row.do if planned is not None else ():
             if not ctx.holds(how.while_, Frame(MODE)):
@@ -549,7 +549,7 @@ def _by_table(ctx: LiveContext, how: ModeChoose) -> None:
 
 
 @contextmanager
-def _facing(ctx: LiveContext, actor: str) -> Iterator[None]:
+def facing(ctx: LiveContext, actor: str) -> Iterator[None]:
     """Read ``enemies`` from an actor's side while it acts by its table."""
     ctx.facing = actor
     try:

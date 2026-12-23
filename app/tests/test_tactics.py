@@ -381,6 +381,28 @@ def test_a_target_can_stand_in_any_of_an_actions_slots(tmp_path, own, foe):
     assert told == ["Bo är nu på marken"]
 
 
+def test_a_row_can_be_aimed_at_ones_own_side(tmp_path):
+    """With ``from`` a table picks among others than the enemies, here the one it can mend."""
+    rules = SWEEP.partition("    cost:")[0].replace("svep", "laga") + """\
+    slots: {vem: {from: combatants, where: vem.side == current.side}}
+    cost: {action: 1}
+    do: [{call: {rule: restore_hp, with: {target: vem, amount: 2}}}]
+"""
+    hurt = "among: target.side == current.side and target.hp < target.hp_max"
+    path = _ruled(_tabled(
+        tmp_path, f"target: {{from: combatants, pick: lowest_hp, {hurt}}}, do: [{{action: laga}}]",
+        encounter=BESIDE.replace("  - {ref: hesa}\n", "")), rules)
+    table = Table(path)
+    _force(table.engine, FACES)
+    table.choose("anfall", seat="Ada")
+    fight = _mode(table)
+    fight.combatants["ek"].hp = 3
+    table.choose("pass_turn", seat="Ada")
+    table.choose("pass_turn", seat="Bo")
+    # The one mends the other, who then mends itself.
+    assert fight.combatants["ek"].hp == 7 and fight.combatants["vakt"].hp == 7
+
+
 def test_a_device_is_nothing_a_table_can_take(tmp_path):
     path = _ruled(_tabled(tmp_path, "do: [{action: use_item}]"), SWEEP)
     with pytest.raises(PackageError, match="'use_item': it stands for what its items"):

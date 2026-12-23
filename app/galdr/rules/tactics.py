@@ -5,11 +5,13 @@ the ruleset's own. The rows are tried from the top, and the first that can be
 done is the turn (``plan``):
 
 - its ``when`` holds;
-- it is aimed at nobody, or at one of the enemies that fit ``among`` and that
-  at least one of its steps could be done to now, the one ``pick`` says;
+- it is aimed at nobody, or at one of the enemies, or of those ``from`` lists,
+  that fit ``among`` and that at least one of its steps could be done to now,
+  the one ``pick`` says;
 - at least one of its steps can be done now.
 
-A condition that has no value, or that divides by zero, does not hold.
+A condition that has no value, or that divides by zero, does not hold, and a
+list that cannot be worked out holds nobody.
 
 Then its steps are taken in order, each looked up anew (``fitting``), so that a
 step towards someone and a blow at them serve both far away and close by. One
@@ -22,7 +24,9 @@ several are equal a draw decides, which the journal keeps, and the same seed
 gives the same moves.
 
 ``enemies`` in a table are those on the other side from the one acting, so a
-table serves both sides. This module names no action, condition or zone.
+table serves both sides. A persona of ``proofs.yaml`` is such a table for the
+player characters (``galdr.prove.trials``). This module names no action,
+condition or zone.
 """
 
 from __future__ import annotations
@@ -73,7 +77,8 @@ def plan(ctx: LiveContext, actor: str, table: TacticTable, among: str | None,
         ctx: The rules context of the turn.
         actor: The one acting.
         table: Its table.
-        among: Whom any table may aim at at all, an expression that reads ``target``.
+        among: Which of the enemies any table may aim at at all, an expression
+            that reads ``target``.
         choices: What it can do now.
 
     Returns:
@@ -86,12 +91,16 @@ def plan(ctx: LiveContext, actor: str, table: TacticTable, among: str | None,
             if any(fitting(ctx, actor, step, Frame(TURN), choices) for step in row.do):
                 return Plan(row, None)
             continue
-        enemies = ctx.evaluate("enemies", Frame(TURN))
-        assert isinstance(enemies, tuple)
+        try:
+            listed = ctx.evaluate(row.target.from_ or "enemies", Frame(TURN))
+        except ExprError:
+            continue
+        assert isinstance(listed, tuple)
         fit = []
-        for one in map(str, enemies):
+        for one in dict.fromkeys(map(str, listed)):
             frame = _aimed(one)
-            if _holds(ctx, among, frame) and _holds(ctx, row.target.among, frame) \
+            if (row.target.from_ is not None or _holds(ctx, among, frame)) \
+                    and _holds(ctx, row.target.among, frame) \
                     and any(fitting(ctx, actor, step, frame, choices) for step in row.do):
                 fit.append(one)
         if fit:
@@ -130,9 +139,10 @@ def fitting(ctx: LiveContext, actor: str, step: TacticStep, frame: Frame,
         held: dict[str | None, list[str]] = {}
         for slot, value in choice.slots.items():
             held.setdefault(choice.frame.kind(slot), []).append(value)
-        if choice.name == step.action and not choice.item \
-                and ("actor" not in held or frame.names.get(TARGET) in held["actor"]) \
-                and (step.item is None or step.item in held.get("item", ())):
+        used = choice.item == step.item if choice.item else \
+            step.item is None or step.item in held.get("item", ())
+        if choice.name == step.action and used \
+                and ("actor" not in held or frame.names.get(TARGET) in held["actor"]):
             fit.append((held.get("zone", [""])[0], choice))
     if step.toward is None or not fit:
         return [choice for _, choice in fit]

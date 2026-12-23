@@ -331,7 +331,7 @@ snokare:
 
 The rows are tried from the top. A row is passed over when its `when` does not hold, or when none of its steps can be done, so nobody does what the rules would not let it. The target is picked among those that at least one of the steps can be done to right now. When two are equally good a draw decides, and the journal keeps it. `toward` names the zone someone is on its way to, and the move goes one zone along a shortest way there. When no row can be done, the turn passes without anything happening. A `when` reads the flags and counters of the game too, so an opponent can change its ways with the story. A condition in a table that has no value does not hold, for example the distance to someone who is not in the fight.
 
-A step names an action on the menu `npc_actions`, which holds what those no player plays can do. To let a table use an action the game has written in `rules.yaml`, put it on that menu there. A target is always someone on the other side, so a table cannot yet aim at a friend, for example to heal one.
+A step names an action on the menu `npc_actions`, which holds what those no player plays can do. To let a table use an action the game has written in `rules.yaml`, put it on that menu there. A row aims at the enemies who are still in the fight. `from` names somebody else to pick from: with `{from: combatants, pick: lowest_hp, among: "target.side == current.side and target.hp < target.hp_max"}` it sees to its own. Those `from` lists may be down or dead, so let `among` say what they have to be.
 
 Whoever has no `tactics` goes by the ruleset's table `default`: under `srd521` it attacks someone it reaches, by a draw, and otherwise goes one zone towards the nearest and attacks from there. A table called `default` in the game's own file takes its place. `multiattack: [svard, svard]` on a stat block lists the weapons of a Multiattack, and the action `multiattack` makes all of them at one target. The ruleset's `default` tries it before a single attack. A table of the game's own makes a Multiattack only where a step says so: `{action: multiattack}`.
 
@@ -368,7 +368,7 @@ exits:
     goto: kvall1/kajen
 ```
 
-`available_when` and `legal_when` can read where someone stands, as in `zone(current) == 'dack'`. The action can have `slots`, like a device's. In the clock and in these actions the effects are those of a device's `do`, with `add`, `line` and `exit` besides, and with two exceptions: `check` is not among them, since the action has its own `check`, and `set` and `add` change the game's flags and counters and nothing of a combatant, whose hit points the ruleset's rules change. `set`, `add`, `line` and `exit` cannot stand inside a `for_each`, so that `galdr prove` can follow them. `{exit: <name>}` ends the encounter when the effects beside it have run, by one of the mode's exits or by one with a name of its own. An exit that neither the mode nor an effect leads to stops the load. No player character can take these actions at 0 hit points, and nobody without a player takes them. Written lines and values cannot name a slot or a roll there yet.
+`available_when` and `legal_when` can read where someone stands, as in `zone(current) == 'dack'`. The action can have `slots`, like a device's. In the clock and in these actions the effects are those of a device's `do`, with `add`, `line`, `direct` and `exit` besides, and with two exceptions: `check` is not among them, since the action has its own `check`, and `set` and `add` change the game's flags and counters and nothing of a combatant, whose hit points the ruleset's rules change. `set`, `add`, `line` and `exit` cannot stand inside a `for_each`, so that `galdr prove` can follow them. `{exit: <name>}` ends the encounter when the effects beside it have run, by one of the mode's exits or by one with a name of its own. An exit that neither the mode nor an effect leads to stops the load. No player character can take these actions at 0 hit points, and nobody without a player takes them. Written lines and values cannot name a slot or a roll there yet.
 
 #### Rules of the game's own
 
@@ -612,7 +612,34 @@ A game with many flags and counters has more states than the walk can keep. The 
 
 The walk does not play an encounter. It takes it to end by each of its exits and goes on from there. When the encounter has a clock or actions of its own, the walk goes through it round by round: it runs the clock and takes each of those actions, with every outcome, wherever nothing outside the fight forbids it. What such a condition reads in the fight itself, such as where someone stands, may then be either way, and a check can go as it would with any condition someone can get there. In a game whose scenes read hit points or conditions, it takes each way out once for every way the player characters can come out of it, such as "defeat with hanna at 0 hit points". A `never` or an `at` that reads them is judged between the fights and not during one. Which exits it can really end by depends on how it began, for example on how hurt a cast member was, and only the random evenings below play it for real. What the walk met only on a way through an encounter therefore proves or breaks nothing until a random evening has met it too. The proof is open until then, and its note names the exits, the rounds and the encounter's own actions: "if dodlage can end by victory, which no random run met". If the game is right, more runs (`--runs`) may settle it. When an end can be reached only by an exit no random evening met, that is an error. The report lists for each encounter where it begins, the exits that were met and those that were only assumed.
 
-The report also lists every check with its exact odds per tier and the word the odds are read as (twice when its player can have inspiration to spend, without it and with it), the lowest and highest value of each counter in each scene, and how much is said on the way to each end. Before the walk four personas play whole evenings at random: the wanderer takes anything on offer, the explorer what it has tried least, the talker says something that means nothing at least every other turn and the lingerer does the same thing again at least three times out of four while it can. The report gives how often each of them reached each end, how long the middle and the longest evening were, how many times each action was taken and how each encounter ended. These figures hold for that persona and prove nothing beyond what the evenings met. A run that fails is written to `build/failed/`, and `galdr prove <package> --replay <journal>` plays it again up to the turn that fails. The folder holds the failures of the last call only. `--runs` sets how many evenings each persona plays and `--seed` which ones.
+The report also lists every check with its exact odds per tier and the word the odds are read as (twice when its player can have inspiration to spend, without it and with it), the lowest and highest value of each counter in each scene from which something can still read it, and how much is said on the way to each end. Before the walk four personas play whole evenings at random: the wanderer takes anything on offer, the explorer what it has tried least, the talker says something that means nothing at least every other turn and the lingerer does the same thing again at least three times out of four while it can. The report gives how often each of them reached each end, how long the middle and the longest evening were, how many times each action was taken, how large a share of the fights ended in each way and how many left somebody dead. These figures hold for that persona and prove nothing beyond what the evenings met. A run that fails is written to `build/failed/`, and `galdr prove <package> --replay <journal>` plays it again up to the turn that fails. The folder holds the failures of the last call only. `--runs` sets how many evenings each persona plays and `--seed` which ones.
+
+How hard a fight is shows only when it is played many times. `encounters` in `proofs.yaml` says which fights are, who plays the player characters and how often each fight may end in which way:
+
+```yaml
+# proofs.yaml
+encounters:
+  strid_maskinrummet:
+    - persona: tekniker_forst
+      runs: 2000                        # 1000 when left out
+      exits: {victory: [55, 90]}        # won in 55 to 90 % of the runs
+      left_with: {dead: [0, 20]}        # somebody left dead in at most 20 %
+      state: {flag.larmat: true}        # where it differs from how the game begins
+personas:
+  tekniker_forst:
+    rows:
+      - when: current == 'ana'
+        target: {from: party, pick: nearest, among: "has(target, 'unconscious') and not has(target, 'dead')"}
+        do:
+          - {action: move, toward: zone(target), when: "distance(current, target) > 0"}
+          - {action: injicera, item: medgel_injektor}
+      - target: {pick: lowest_hp}
+        do: [{action: attack}]
+```
+
+A persona is a tactics table (Tactics tables above) for the player characters. It chooses from the menu a player has, and can also take a device's action, with the device as `item`, and the encounter's own actions. A player character that has no step left passes the turn on. Nobody plays quite like a table, so write one persona for how the fight is meant to be won and one that only strikes, and see how much it matters.
+
+`exits` and `left_with` name the exits of the encounter and the conditions of the ruleset. A share outside its limits is `broken` when chance would put it that far out less than one time in a thousand. Otherwise it is `unclear`, which stops nothing, and more runs tell. A run that stops with an error or never ends always breaks the proof. `--fights` sets the most times each fight is played; `--fights 100` gives a first idea in some seconds.
 
 `tests/` holds three kinds of files, and `galdr test` runs the last two:
 

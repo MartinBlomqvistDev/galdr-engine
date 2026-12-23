@@ -73,6 +73,7 @@ from galdr.prove.random_walker import replay as replay_run
 from galdr.prove.report import render, report
 from galdr.prove.slices import slices
 from galdr.prove.table import ProofEngine, open_table
+from galdr.prove.trials import try_encounters
 from galdr.prove.walker import Limits, walk
 from galdr.runtime.evaluation import (
     EvalError,
@@ -167,7 +168,8 @@ def _prove(args: argparse.Namespace) -> int:
         _write(sys.stderr, f"cut at {len(seen.places)} states; each never and at that is still "
                            "open gets a walk of its own\n")
     alone = slices(checked, engine, seen, played.broke if played is not None else None)
-    found = report(checked, engine, seen, played, alone)
+    tried = try_encounters(checked, engine, args.seed, args.fights)
+    found = report(checked, engine, seen, played, alone, tried)
     _write(sys.stdout, render(found))
     return 0 if found.ok else 1
 
@@ -565,7 +567,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="how many evenings each persona plays at random; 0 plays none (default: 100)",
     )
     prove_.add_argument(
-        "--seed", type=int, default=0, help="the seed of the random evenings (default: 0)"
+        "--fights", type=_count, default=None,
+        help="the most times each encounter in proofs.yaml is played by one of its personas; 0 "
+             "plays none (default: as many as the file says)",
+    )
+    prove_.add_argument(
+        "--seed", type=int, default=0,
+        help="the seed of the random evenings and of the first such encounter (default: 0)",
     )
     prove_.add_argument(
         "--replay", type=Path, default=None, metavar="JOURNAL",
