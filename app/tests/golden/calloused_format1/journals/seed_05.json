@@ -39,7 +39,7 @@
         "flags.prologue_begun": true,
         "locations.crater_investigation": 2
       },
-      "prompt_sha256": "fc4cc14259f9ab4b4d13b124a4176282d475a9d3f0318972c6f25f5e3cc74ad8"
+      "prompt_sha256": "ea4062bd40662e8e6f6eab27c660ef2ce861578712a8cd3e38c11a63671e45e5"
     },
     {
       "turn": 1,
@@ -74,7 +74,7 @@
         "locations.facility_scan": 1,
         "locations.the_dark": 1
       },
-      "prompt_sha256": "655024f1a9a79e1f5f3ff29ed2f1df7e6ad776b74e761478cb3d50550babccc7"
+      "prompt_sha256": "19aea25ae9af6a1b6e0c1e979afce410a14551ea3da25e873b762cbbd30cf326"
     },
     {
       "turn": 2,
@@ -116,7 +116,7 @@
         "flags.slipped_past_the_unit": true,
         "locations.cryo_room": 1
       },
-      "prompt_sha256": "1d9fb98f2373e05a6301710c72b24a818e4c5c005e16e916b25c1ada684c93ab"
+      "prompt_sha256": "894e6a68958b69cad731167c136def6012a477eab46bf0c61d91c09420548092"
     },
     {
       "turn": 3,
@@ -139,7 +139,7 @@
       "changes": {
         "stat_accumulator.wisdom": 0.5
       },
-      "prompt_sha256": "1d9fb98f2373e05a6301710c72b24a818e4c5c005e16e916b25c1ada684c93ab"
+      "prompt_sha256": "894e6a68958b69cad731167c136def6012a477eab46bf0c61d91c09420548092"
     },
     {
       "turn": 4,
@@ -167,7 +167,7 @@
         "stat_accumulator.intelligence": 0.5,
         "locations.cryo_corridor": 1
       },
-      "prompt_sha256": "12c05982c0d72481843836bd6a7bc9111f9ef4ce4f1aafa86842f92d17105da2"
+      "prompt_sha256": "02d7e08c397c3992af9ec4933e1ce89b08a0337e2fc515efb3cd77c2ed1a6878"
     },
     {
       "turn": 5,
@@ -191,7 +191,7 @@
         "flags.walked_the_cryo_row": true,
         "locations.console_chamber": 2
       },
-      "prompt_sha256": "dadd362eb091b274ac5cb273cfafa9079e0fdd5f83f71acfbebc6349c98b672c"
+      "prompt_sha256": "241077ce8df6aa3a655bcd98277129aa1e2d5ff74dff414a7cb53c8ed1e99174"
     },
     {
       "turn": 6,
@@ -220,7 +220,7 @@
         "flags.system_detected_player": true,
         "locations.proximity_auth": 1
       },
-      "prompt_sha256": "2e6db48ebeedb790c44bd38d1b7b6a27dce78a93e67d827791821dce12c5c275"
+      "prompt_sha256": "8c11d5f0af6e66e173db7214f3036e0f4f84425529dcbddf5569192e2786a9ad"
     },
     {
       "turn": 7,
@@ -241,7 +241,7 @@
       "changes": {
         "stat_accumulator.intelligence": 0.8
       },
-      "prompt_sha256": "2e6db48ebeedb790c44bd38d1b7b6a27dce78a93e67d827791821dce12c5c275"
+      "prompt_sha256": "8c11d5f0af6e66e173db7214f3036e0f4f84425529dcbddf5569192e2786a9ad"
     },
     {
       "turn": 8,
@@ -262,7 +262,7 @@
       "changes": {
         "stat_accumulator.intelligence": 1.1
       },
-      "prompt_sha256": "2e6db48ebeedb790c44bd38d1b7b6a27dce78a93e67d827791821dce12c5c275"
+      "prompt_sha256": "8c11d5f0af6e66e173db7214f3036e0f4f84425529dcbddf5569192e2786a9ad"
     },
     {
       "turn": 9,
@@ -283,7 +283,7 @@
       "changes": {
         "stat_accumulator.intelligence": 1.4000000000000001
       },
-      "prompt_sha256": "2e6db48ebeedb790c44bd38d1b7b6a27dce78a93e67d827791821dce12c5c275"
+      "prompt_sha256": "8c11d5f0af6e66e173db7214f3036e0f4f84425529dcbddf5569192e2786a9ad"
     },
     {
       "turn": 10,
@@ -309,7 +309,7 @@
         "flags.tried_to_force_terminal": true,
         "locations.terminal_resistance": 1
       },
-      "prompt_sha256": "47e99cc856a16036cbfa0729716d97714380aa6a5961ab6e1ca99c11b7c5bfe9"
+      "prompt_sha256": "4317d7cc5ce508b93fafcbbab25ce5404337294fd199f4542206dba718def290"
     },
     {
       "turn": 11,
@@ -334,7 +334,7 @@
         "flags.found_maintenance_shaft": true,
         "locations.the_ascent": 1
       },
-      "prompt_sha256": "01c2ddbe204d4c1a6d2495210262189e675dbe9187151b95406449e1ea67dd15"
+      "prompt_sha256": "a9a9682da3d1cd3d37b3acd10b61d938bb0f4786bbf561711c5a820a6a050e95"
     },
     {
       "turn": 12,
@@ -360,7 +360,7 @@
         "flags.saw_the_ancestors": true,
         "locations.crater_surface": 2
       },
-      "prompt_sha256": "6d328597bccabc0743fc483e65b0faed593b52c2048c460f9f60729b04229efa"
+      "prompt_sha256": "05dce976812e87c562c0c69493d2bc88929edc38501946827d3c5fc3782ff9f3"
     },
     {
       "turn": 13,
@@ -384,7 +384,7 @@
         "flags.faced_lo": true,
         "locations.lo_aftermath": 1
       },
-      "prompt_sha256": "183d8008d1f6ee6a212c7ab66dbc4cf888054d6f0828fbb9a3ac3a1c031bd1f1"
+      "prompt_sha256": "26f3a686c8c1fafba0380d9f9c70024ae511f6204a1bfeb24e439dd9f4aeae22"
     },
     {
       "turn": 14,
@@ -406,7 +406,7 @@
       "changes": {
         "stat_accumulator.wisdom": 1.3
       },
-      "prompt_sha256": "183d8008d1f6ee6a212c7ab66dbc4cf888054d6f0828fbb9a3ac3a1c031bd1f1"
+      "prompt_sha256": "26f3a686c8c1fafba0380d9f9c70024ae511f6204a1bfeb24e439dd9f4aeae22"
     },
     {
       "turn": 15,
@@ -433,7 +433,7 @@
         "flags.read_lo_face": true,
         "locations.lo_face": 1
       },
-      "prompt_sha256": "4a88e89553c07ceb1c4c89af62e4dcab60e851aff285240393e0fce8ec1e4b80"
+      "prompt_sha256": "3f7d6dddef93d0c2b5edd1db8a238367ff99dbabd8488783f593814924841ecb"
     },
     {
       "turn": 16,
@@ -471,7 +471,7 @@
         "stat_accumulator.constitution": null,
         "stat_accumulator.strength": null
       },
-      "prompt_sha256": "ea178ef4f24f2d8b840a88e91cd1a772072cba2a914f20ee16f08d8135369752"
+      "prompt_sha256": "e8d73ef31b31b39fba3fd514cefc33da3a8be60e71cc5af23f819352550b4b54"
     }
   ],
   "final": {

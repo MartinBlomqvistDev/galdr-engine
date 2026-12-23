@@ -778,15 +778,6 @@ class GameFile(StrictModel):
         description="`keyed` dice for new games; `stream` only for games migrated with goldens.",
     )
     direction: Direction = Field(description="The narrator's identity and rules.")
-    narrator_input: Literal["outcome", "legacy"] = Field(
-        default="outcome",
-        description=(
-            "The composer of the narrator's prompt. `outcome` composes it from the game's "
-            "data and language package and tells the narrator the decided outcome in words. "
-            "`legacy` is the engine's original prompt, frozen for the one migrated game that "
-            "still uses it until it moves to the composer; a new game never sets it."
-        ),
-    )
     turn_policy: TurnPolicy = Field(default_factory=TurnPolicy, description="Turn rules.")
     announcer: Announcer | None = Field(default=None, description=(
         "A voice of the game's own that says what the rules decide; without it the narrator "
@@ -1826,38 +1817,6 @@ class Route(StrictModel):
     )
 
 
-class LegacyBiome(StrictModel):
-    """A place's atmosphere as the engine's original prompt renders it."""
-
-    name: Text = Field(description="The place's name, after `## Biome:`.")
-    description: Text = Field(description="One or two sentences about the place.")
-    ambient_tags: list[Text] = Field(
-        default_factory=list, description="Words the narrator may draw on, after `Ambient:`.",
-    )
-    encounter_hints: list[Text] = Field(
-        default_factory=list, description="Possible threats, after `Possible threats:`.",
-    )
-    pressure_base: int = Field(
-        default=0,
-        ge=0,
-        description=(
-            "Printed as `Environmental pressure: +N`; text in the prompt only, it never "
-            "changes the state."
-        ),
-    )
-
-
-class LegacyScene(StrictModel):
-    """The layers of the engine's original prompt that a scene's direction does not hold.
-
-    Read only when `game.yaml` has `narrator_input: legacy`, whose frozen prompt
-    renders them apart from the scene's `direction`.
-    """
-
-    tone: str = Field(default="", description="Printed as `Tone/Genre:` after the scene.")
-    biome: LegacyBiome | None = Field(default=None, description="Printed as `## Biome:`.")
-
-
 class SceneFile(StrictModel):
     """A scene: one file under `scenes/`, named after the scene's id."""
 
@@ -1884,10 +1843,6 @@ class SceneFile(StrictModel):
         default=None, ge=1, description="Most words in a generated reply.",
     )
     direction: str = Field(default="", description="The scene's direction for the model.")
-    legacy: LegacyScene | None = Field(
-        default=None,
-        description="Layers only the legacy composer reads; only with `narrator_input: legacy`.",
-    )
     opening: list[Segment] = Field(
         default_factory=list, description="Written segments read on entry: `- narrator: text`."
     )

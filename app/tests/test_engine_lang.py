@@ -15,13 +15,7 @@ from galdr.services.mock_service import MockAIService
 
 
 def _scenario(**fields: Any) -> Scenario:
-    """One room with one action that leads to a second room; extra top-level fields.
-
-    A scenario in another language than en-GB gets ``narrator_input: outcome``
-    unless the fields choose, since the legacy prompt is English only.
-    """
-    if fields.get("language", "en-GB") != "en-GB":
-        fields.setdefault("narrator_input", "outcome")
+    """One room with one action that leads to a second room; extra top-level fields."""
     return Scenario.model_validate({
         "id": "rooms",
         "title": "Rooms",
@@ -54,15 +48,10 @@ def test_a_scenario_without_a_language_is_played_in_en_gb():
     assert engine.listen_line == "What do you do?"
 
 
-def test_a_swedish_format_1_scenario_without_narrator_input_stops_loading():
-    with pytest.raises(ValueError, match="a sv-SE scenario needs narrator_input: outcome"):
-        _scenario(language="sv-SE", narrator_input="legacy")
-    fields = _scenario().model_dump(exclude={"narrator_input"})
-    fields["language"] = "sv-SE"
-    with pytest.raises(ValueError, match="original English prompt"):
-        Scenario.model_validate(fields)
-    assert Scenario.model_validate({**fields, "narrator_input": "outcome"}).language == "sv-SE"
-    assert _scenario().narrator_input == "legacy"
+def test_a_format_1_file_that_chose_the_composer_there_is_now_still_loads():
+    assert _scenario(language="sv-SE", narrator_input="outcome") == _scenario(language="sv-SE")
+    with pytest.raises(ValueError, match="narrator_input"):
+        _scenario(narrator_input="legacy")
 
 
 def test_the_listen_line_comes_from_the_language_unless_the_scenario_writes_one():
@@ -124,7 +113,7 @@ def test_the_outcome_message_is_written_in_the_scenario_language():
     ]:
         ai = MockAIService()
         scenario = _scenario(
-            language=language, narrator_input="outcome", unmatched_input="generate"
+            language=language, unmatched_input="generate"
         )
         scenario.nodes["second"].opening_text = ""
         engine = GaldrEngine(scenario, ai, ai)
@@ -144,7 +133,7 @@ def test_a_rolled_outcome_names_the_ability_in_the_scenario_language():
     ]:
         ai = MockAIService()
         scenario = _scenario(
-            language=language, narrator_input="outcome", unmatched_input="generate"
+            language=language, unmatched_input="generate"
         )
         action = scenario.nodes["first"].actions[0]
         action.skill_check, action.dc, action.failure_node = "wisdom", 10, "second"

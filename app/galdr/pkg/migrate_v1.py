@@ -10,8 +10,8 @@ without a word.
 
 Where each format 1 field goes:
 
-- ``id``, ``title``, ``version``, ``language``, ``sources`` and
-  ``narrator_input`` go to ``game.yaml``; ``global_system_prompt`` is
+- ``id``, ``title``, ``version``, ``language`` and ``sources`` go to
+  ``game.yaml``; ``global_system_prompt`` is
   ``direction.identity``, word for word; ``description`` and ``author``
   become comments; every node lies in one evening folder;
 - ``lang_override``, ``listen_line`` and ``fallback_line`` are overrides in
@@ -27,17 +27,11 @@ Where each format 1 field goes:
   ``on_enter``, ``auto_next`` with ``auto_delay_seconds`` (``route``) and
   ``is_checkpoint`` (a ``save`` in ``on_enter``) go to its scene, and its
   ``description`` becomes a comment;
-- ``system_prompt`` is the scene's ``direction``. In a game with
-  ``narrator_input: outcome`` the direction also holds ``context_hint`` and
-  the biome as text: its name and description, the ambient tags, the
-  threats and the lore and loot hints, so the hints reach the prompt. A
-  biome's ``pressure_base`` was printed as baked into the state and never
-  was, so it stops the migration there. In a game with
-  ``narrator_input: legacy`` the frozen prompt renders ``context_hint`` and
-  the biome apart from the direction, so they go to the scene's ``legacy``
-  block, ``pressure_base`` included. That prompt never rendered the lore
-  and loot hints, so they stop the migration unless the dramatist chooses
-  to keep them as comments in the scene file;
+- ``system_prompt`` is the scene's ``direction``, which also holds
+  ``context_hint`` and the biome as text: its name and description, the
+  ambient tags, the threats and the lore and loot hints, so the hints reach
+  the prompt. A biome's ``pressure_base`` never changed the state, so it
+  stops the migration;
 - an action's ``label`` and ``examples`` stay, ``description`` is its
   ``narration``; ``conditions`` are ``available_when``;
   ``skill_check`` and ``dc`` are a ``check`` under ``galdr-classic``;
@@ -197,11 +191,10 @@ def _voice_data(voice: VoiceParams) -> dict[str, Any]:
 class _Migration:
     """One format 1 scenario on its way to a package; every problem is collected."""
 
-    def __init__(self, scenario: Scenario, file: str, evening: str, keep_hints: bool) -> None:
+    def __init__(self, scenario: Scenario, file: str, evening: str) -> None:
         self.scenario = scenario
         self.file = file
         self.evening = evening
-        self.keep_hints = keep_hints
         self.issues: list[PackageIssue] = []
         self.flags: dict[str, list[Any]] = {}
         self.times: list[str] = []
@@ -376,36 +369,14 @@ class _Migration:
 
     # ----- scenes -----
 
-    def _direction(self, node: NarrativeNode, where: str) -> tuple[str, dict[str, Any] | None]:
-        """The scene's direction, and its legacy block in a game with the legacy composer."""
+    def _direction(self, node: NarrativeNode, where: str) -> str:
+        """The scene's direction."""
         biome = node.biome
-        hints = [*biome.lore_hints, *biome.loot_hints] if biome else []
-        if self.scenario.narrator_input == "legacy":
-            if hints and not self.keep_hints:
-                self.stop(where, "the biome's lore_hints and loot_hints never reached the legacy "
-                          "prompt and cannot reach it now without changing it; keep them as "
-                          "comments in the scene file, or move them into system_prompt first")
-            legacy: dict[str, Any] = {}
-            if node.context_hint:
-                legacy["tone"] = node.context_hint
-            if biome is not None:
-                legacy["biome"] = {
-                    "name": biome.name,
-                    "description": biome.description,
-                    **({"ambient_tags": list(biome.ambient_tags)} if biome.ambient_tags else {}),
-                    **(
-                        {"encounter_hints": list(biome.encounter_hints)}
-                        if biome.encounter_hints else {}
-                    ),
-                    **({"pressure_base": biome.pressure_base} if biome.pressure_base else {}),
-                }
-            return node.system_prompt, legacy or None
         if biome is None:
-            return _join(node.system_prompt, node.context_hint), None
+            return _join(node.system_prompt, node.context_hint)
         if biome.pressure_base:
-            self.stop(where, f"the biome's pressure_base {biome.pressure_base} was printed as "
-                      "baked into the state and never was; remove it, or add the pressure "
-                      "in on_enter with modify_pressure")
+            self.stop(where, f"the biome's pressure_base {biome.pressure_base} never changed the "
+                      "state; remove it, or add the pressure in on_enter with modify_pressure")
         return _join(
             node.system_prompt,
             node.context_hint,
@@ -413,8 +384,9 @@ class _Migration:
             biome.description,
             ", ".join(biome.ambient_tags),
             ", ".join(biome.encounter_hints),
-            *hints,
-        ), None
+            *biome.lore_hints,
+            *biome.loot_hints,
+        )
 
     def _scene(self, node: NarrativeNode) -> str:
         where = f"node '{node.id}'"
@@ -425,7 +397,7 @@ class _Migration:
                       "neither format 1 game uses them")
         member = self._member(node.voice)
         voice_id = self._voice_id(member, node.voice)
-        direction, legacy = self._direction(node, where)
+        direction = self._direction(node, where)
         data: dict[str, Any] = {
             "schema": "galdr/scene@2",
             "id": self._id(where, node.id),
@@ -440,8 +412,6 @@ class _Migration:
             data["max_words"] = node.max_response_length
         if direction:
             data["direction"] = direction
-        if legacy is not None:
-            data["legacy"] = legacy
         if node.opening_text:
             data["opening"] = [{member: node.opening_text}]
         if node.forbidden_topics:
@@ -469,11 +439,6 @@ class _Migration:
         if on_enter:
             data["on_enter"] = on_enter
         comments = _comment_lines("Format 1 description, not read by the engine:", node.description)
-        if node.biome is not None and self.keep_hints and self.scenario.narrator_input == "legacy":
-            for label, hints in (("lore_hints", node.biome.lore_hints),
-                                 ("loot_hints", node.biome.loot_hints)):
-                for hint in hints:
-                    comments += _comment_lines(f"{label}, kept as a comment and never read:", hint)
         return _yaml(data, comments)
 
     # ----- the package -----
@@ -535,7 +500,6 @@ class _Migration:
             "evenings": [{"id": self.evening, "start": f"{self.evening}/{scenario.start_node}"}],
             "dice": "stream",
             "direction": {"identity": scenario.global_system_prompt},
-            "narrator_input": scenario.narrator_input,
             "turn_policy": {
                 "unmatched_input": _UNMATCHED[scenario.unmatched_input],
                 "outcome_on_scripted_entry": _NARRATE_FIRST[scenario.narrate_outcome_on_entry],
@@ -601,17 +565,12 @@ class _Migration:
         return dict(sorted(files.items()))
 
 
-def migrate(
-    scenario_path: Path, evening: str = "evening1", keep_hints_as_comments: bool = False
-) -> dict[str, str]:
+def migrate(scenario_path: Path, evening: str = "evening1") -> dict[str, str]:
     """Migrate a format 1 scenario to the files of a game package.
 
     Args:
         scenario_path: The format 1 scenario JSON.
         evening: The evening folder under ``scenes/`` every node goes to.
-        keep_hints_as_comments: In a game with ``narrator_input: legacy``,
-            keep the biomes' lore and loot hints as comments in the scene
-            files instead of stopping. They never reached that prompt.
 
     Returns:
         The package's files, path relative to the package folder to text.
@@ -627,7 +586,7 @@ def migrate(
         raise PackageError(
             [PackageIssue(code="err.migrate", file=file, message=f"not a format 1 scenario: {exc}")]
         ) from None
-    return _Migration(scenario, file, evening, keep_hints_as_comments).run()
+    return _Migration(scenario, file, evening).run()
 
 
 def write_package(files: dict[str, str], package_dir: Path) -> list[Path]:

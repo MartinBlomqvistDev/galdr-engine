@@ -35,7 +35,7 @@
         "flags.prologue_begun": true,
         "locations.crater_investigation": 2
       },
-      "prompt_sha256": "fc4cc14259f9ab4b4d13b124a4176282d475a9d3f0318972c6f25f5e3cc74ad8"
+      "prompt_sha256": "ea4062bd40662e8e6f6eab27c660ef2ce861578712a8cd3e38c11a63671e45e5"
     },
     {
       "turn": 1,
@@ -70,7 +70,7 @@
         "locations.facility_scan": 1,
         "locations.the_dark": 1
       },
-      "prompt_sha256": "655024f1a9a79e1f5f3ff29ed2f1df7e6ad776b74e761478cb3d50550babccc7"
+      "prompt_sha256": "19aea25ae9af6a1b6e0c1e979afce410a14551ea3da25e873b762cbbd30cf326"
     },
     {
       "turn": 2,
@@ -112,7 +112,7 @@
         "flags.shut_down_the_unit": true,
         "locations.cryo_room": 1
       },
-      "prompt_sha256": "fa9a291310ab7073af9c88ab086a1f38e7cbfc4cc8796c369be46eb48920760e"
+      "prompt_sha256": "894e6a68958b69cad731167c136def6012a477eab46bf0c61d91c09420548092"
     },
     {
       "turn": 3,
@@ -140,7 +140,7 @@
         "stat_accumulator.wisdom": 0.5,
         "locations.cryo_corridor": 1
       },
-      "prompt_sha256": "7584abc18b708d268ce062a9d46e2da6ec71079976f16d9885719c60236e84fa"
+      "prompt_sha256": "02d7e08c397c3992af9ec4933e1ce89b08a0337e2fc515efb3cd77c2ed1a6878"
     },
     {
       "turn": 4,
@@ -160,7 +160,7 @@
       "changes": {
         "stat_accumulator.wisdom": 1.0
       },
-      "prompt_sha256": "7584abc18b708d268ce062a9d46e2da6ec71079976f16d9885719c60236e84fa"
+      "prompt_sha256": "02d7e08c397c3992af9ec4933e1ce89b08a0337e2fc515efb3cd77c2ed1a6878"
     },
     {
       "turn": 5,
@@ -184,7 +184,7 @@
         "flags.walked_the_cryo_row": true,
         "locations.console_chamber": 2
       },
-      "prompt_sha256": "2bb880599e7523ff5e44e388c99de536ae70a353bf431417157d07515a592354"
+      "prompt_sha256": "241077ce8df6aa3a655bcd98277129aa1e2d5ff74dff414a7cb53c8ed1e99174"
     },
     {
       "turn": 6,
@@ -218,7 +218,7 @@
         "flags.system_detected_player": true,
         "locations.proximity_auth": 1
       },
-      "prompt_sha256": "1af983997eb99ea3a4e315175816de0a835eade8435b2b3463180f667e1c994e"
+      "prompt_sha256": "8c11d5f0af6e66e173db7214f3036e0f4f84425529dcbddf5569192e2786a9ad"
     },
     {
       "turn": 7,
@@ -239,7 +239,7 @@
       "changes": {
         "stat_accumulator.intelligence": 3.3
       },
-      "prompt_sha256": "1af983997eb99ea3a4e315175816de0a835eade8435b2b3463180f667e1c994e"
+      "prompt_sha256": "8c11d5f0af6e66e173db7214f3036e0f4f84425529dcbddf5569192e2786a9ad"
     },
     {
       "turn": 8,
@@ -265,7 +265,7 @@
         "flags.found_maintenance_shaft": true,
         "locations.the_ascent": 1
       },
-      "prompt_sha256": "f9825ab69d483a8d9b09b2d54d04cc0cf36f96e9ee572099a4f668c4b44027be"
+      "prompt_sha256": "a9a9682da3d1cd3d37b3acd10b61d938bb0f4786bbf561711c5a820a6a050e95"
     },
     {
       "turn": 9,
@@ -291,7 +291,7 @@
         "flags.looked_back_down": true,
         "locations.shaft_look_down": 1
       },
-      "prompt_sha256": "2bcae4736d97223e954c72481584183e0dca3211006bc62ed2121ad1c503f373"
+      "prompt_sha256": "a3d592e357551352c5854185844d2eaa793baf999a8360e15e45a774d27fde09"
     },
     {
       "turn": 10,
@@ -315,7 +315,7 @@
         "flags.saw_the_ancestors": true,
         "locations.crater_surface": 2
       },
-      "prompt_sha256": "25d7d8ea0dd95a56e0293b2f10f9abb947bdd8b845017bcda51707f4a3d78a75"
+      "prompt_sha256": "05dce976812e87c562c0c69493d2bc88929edc38501946827d3c5fc3782ff9f3"
     },
     {
       "turn": 11,
@@ -339,7 +339,7 @@
         "flags.faced_lo": true,
         "locations.lo_aftermath": 1
       },
-      "prompt_sha256": "d88116a56a8effb5b10cd1514ba2d14a55e0025202a8d9628521e30f521eeb8b"
+      "prompt_sha256": "26f3a686c8c1fafba0380d9f9c70024ae511f6204a1bfeb24e439dd9f4aeae22"
     },
     {
       "turn": 12,
@@ -376,7 +376,7 @@
         "stat_accumulator.wisdom": null,
         "stat_accumulator.constitution": null
       },
-      "prompt_sha256": "91d8eeb4e9f581835f905d032197999b474578fef5817bf4dd9c26ea423099f4"
+      "prompt_sha256": "e8d73ef31b31b39fba3fd514cefc33da3a8be60e71cc5af23f819352550b4b54"
     }
   ],
   "final": {

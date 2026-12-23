@@ -1700,6 +1700,30 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** the words for conditions and wounds have one form, so in Swedish they fit "vakten" and not "trollet" or "vargarna". An encounter's own action cannot read how its check went by odds.
 
+## 2026-12-23: CALLOUSED's new prologue, and one prompt for every game
+
+**Why:** the prologue has been written again, for the prompt that every other game gets. The engine's original prompt was kept for CALLOUSED alone. The new prologue also remembers so much of what a player does that `galdr prove` could not go through every way it can be played.
+
+**Change, the game:** `packages/games/calloused` is the new prologue, version 4.0.0, with 15 scenes, proofs and five written playthroughs. The earlier one, 19 nodes, stays in `app/scenarios/calloused_prologue.json`, since the voice loop and the server load scenario files only.
+
+**Change, the prover:**
+
+- What a random evening has met proves that a scene can be reached and an action taken. The report names the evening that met it first, with its seed and turn.
+- A `never` or an `at` that is still open when the walk of the whole game has to stop gets a walk of its own. It tells apart only what can change the answer. A break it finds counts only when the engine has played the same way for real.
+
+**Change, the engine:**
+
+- Every game gets the same composer. The original prompt, the field `narrator_input`, a scene's `legacy` block and `--keep-hints-as-comments` are gone. A scenario file that says `narrator_input: outcome` still loads.
+- In the earlier prologue the written lines, the rolls and what they change are the same as before. What the narrator is asked is new: the player's line stands once and the outcome in words. The narrator is no longer told of pressure, Lo's trust or any number there.
+- A save from another major version of a game's story is refused.
+- A client reads a changed flag in the author's words and never sees its key.
+
+**Change, the map:** a scene that only speaks when somebody comes in was called empty. The map now shows those lines, and what can happen in a scene.
+
+**Checks:** 2,290 tests in 86 modules; 2,283 pass and 7 are skipped without the game files kept outside the repository, and all pass with them. The new prologue's five proofs all hold. Of 180 random conditions tried on it, none that a walk of its own proved was broken in the random evenings played against them. In 160 seeded evenings of the earlier prologue everything but the requests to the narrator is the same as before.
+
+**Not yet:** the new prologue has not been played through by its author with a real narrator, and the blind comparison of the narrator's answers has not been run on it.
+
 ---
 
 ## Pending / Next

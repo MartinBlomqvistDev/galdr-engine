@@ -63,8 +63,8 @@ def test_the_runner_plays_calloused_from_its_package():
 def test_show_direction_prints_the_full_request():
     text, _ = _play(["survey_the_crater"], show_direction=True)
     assert "--- request" in text
-    assert "[system]\nLANGUAGE: English only." in text
-    assert "[user]\nsurvey_the_crater" in text
+    assert "[system]\nAlways answer in English." in text
+    assert "[user]\nTraveler: survey_the_crater" in text
 
 
 def test_seats_and_the_journal(tmp_path):
@@ -86,7 +86,7 @@ actions:
 
 def test_a_line_without_a_name_in_a_party_of_several_asks_who_speaks(tmp_path):
     game = package(tmp_path, {"start": KAJEN, "slut": "title: Slut\nend: true\n"},
-                   players=("Ada", "Bo"), game="narrator_input: outcome\n")
+                   players=("Ada", "Bo"))
     journal = tmp_path / "text.jsonl"
     text, result = _play(["jag lyfter", "Cia: jag lyfter", "Bo: jag lyfter"], game,
                          journal_path=journal)
@@ -98,8 +98,7 @@ def test_a_line_without_a_name_in_a_party_of_several_asks_who_speaks(tmp_path):
 
 def test_a_question_about_the_menu_needs_no_name(tmp_path):
     game = package(tmp_path, {"start": KAJEN, "slut": "title: Slut\nend: true\n"},
-                   players=("Ada", "Bo"),
-                   game="narrator_input: outcome\n")
+                   players=("Ada", "Bo"))
     text, _ = _play(["vad kan vi göra", "sluta"], game)
     assert "Ni kan: Lyft." in text and "vem säger det" not in text
 

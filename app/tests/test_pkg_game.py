@@ -47,9 +47,6 @@ schema: galdr/scene@2
 id: start
 title: Hallen
 direction: Ett kallt rum.
-legacy:
-  tone: Kallt och tyst.
-  biome: {name: Hallen, description: Stenväggar., ambient_tags: [damm], pressure_base: 2}
 opening:
   - narrator: Det är mörkt.
 on_enter:
@@ -125,7 +122,8 @@ def _package(tmp_path: Path, files: dict[str, str]) -> Path:
     return target
 
 
-def _legacy_game(tmp_path: Path) -> Path:
+def _hall(tmp_path: Path) -> Path:
+    """A game in English whose flags start unset, as in format 1."""
     package = _package(tmp_path, {
         "state.yaml": STATE,
         "voices.yaml": VOICES,
@@ -135,7 +133,7 @@ def _legacy_game(tmp_path: Path) -> Path:
     })
     game = package / "game.yaml"
     text = game.read_text(encoding="utf-8").replace("language: sv-SE", "language: en-GB")
-    game.write_text(text + "narrator_input: legacy\n", encoding="utf-8")
+    game.write_text(text, encoding="utf-8")
     return package
 
 
@@ -147,16 +145,12 @@ def _engine(
 
 
 def test_every_scene_becomes_a_node_without_conditions_or_consequences(tmp_path):
-    game = load_game(_legacy_game(tmp_path))
+    game = load_game(_hall(tmp_path))
     scenario = game.scenario
     assert (scenario.start_node, scenario.end_nodes) == ("start", ["slutet"])
-    assert scenario.narrator_input == "legacy" and scenario.checkpoint_line == "Sparat."
+    assert scenario.checkpoint_line == "Sparat."
     start, gangen, slutet = (scenario.nodes[n] for n in ("start", "gangen", "slutet"))
-    assert (start.system_prompt, start.context_hint, start.opening_text) == (
-        "Ett kallt rum.", "Kallt och tyst.", "Det är mörkt.",
-    )
-    assert start.biome is not None
-    assert (start.biome.name, start.biome.pressure_base) == ("Hallen", 2)
+    assert (start.system_prompt, start.opening_text) == ("Ett kallt rum.", "Det är mörkt.")
     titta, bryt = start.actions
     assert (titta.label, titta.description) == ("Titta runt", "Någon tittar runt.")
     assert bryt.label == "Bryt upp dörren"
@@ -175,7 +169,7 @@ def test_every_scene_becomes_a_node_without_conditions_or_consequences(tmp_path)
 
 
 def test_the_packages_rules_decide_what_is_offered_and_what_happens(tmp_path):
-    engine, _ = _engine(load_game(_legacy_game(tmp_path)))
+    engine, _ = _engine(load_game(_hall(tmp_path)))
     state = engine.create_session(rng_seed=1)
     result = asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
     assert result.effects == [
@@ -195,7 +189,7 @@ def test_the_packages_rules_decide_what_is_offered_and_what_happens(tmp_path):
 
 
 def test_the_engine_plays_a_package_from_start_to_checkpoint(tmp_path):
-    engine, _ = _engine(load_game(_legacy_game(tmp_path)))
+    engine, _ = _engine(load_game(_hall(tmp_path)))
     state = engine.create_session(rng_seed=1)
     state.narrative_flags.set_flag("dorr", "stangd")
     asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
@@ -257,8 +251,7 @@ def test_each_opening_segment_is_said_by_its_own_speaker_in_its_voice():
 def test_an_outcome_package_is_composed_from_the_package_with_its_cast():
     game = load_game(FIXTURE_SHIP)
     engine, _ = _engine(game)
-    state = engine.create_session(rng_seed=3)
-    system = engine.system_prompt(game.scenario.nodes["kajen"], state)
+    system = engine.system_prompt(game.scenario.nodes["kajen"])
     marta = game.package.compiled.cast.members["styrman"]
     assert marta.cover in system and marta.direction.strip().splitlines()[0] in system
     assert "Svara kort, högst två meningar åt gången." in system
@@ -522,7 +515,7 @@ def test_the_same_odds_give_the_same_band_in_both_languages():
 
 
 def test_a_package_compiled_twice_is_played_the_same(tmp_path):
-    first = load_game(_legacy_game(tmp_path))
+    first = load_game(_hall(tmp_path))
     second = load_game(tmp_path / "pkg")
     assert first.model_dump(mode="json") == second.model_dump(mode="json")
 

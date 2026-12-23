@@ -82,7 +82,6 @@ from galdr.regi.guards import (
     number_tokens,
     package_guard_spec,
 )
-from galdr.regi.legacy_calloused import ARRIVAL_DIRECTION, build_system_prompt, legacy_messages
 from galdr.regi.tagstream import Piece, TagStream
 from galdr.rules.actors import hp_band
 from galdr.rules.announcer import Desk, Waits
@@ -376,11 +375,10 @@ class GaldrEngine:
                 from the scenario's ``sources``, with the outside services.
             package: The game package the scenario's nodes were made from
                 (``galdr.pkg.game``), or None for a format 1 scenario. Its
-                rules decide the turn's mechanics. With
-                ``narrator_input: outcome`` the narrator's prompt is composed
-                from the package, with each cast member's direction and
-                ``cover`` line, and the guards read the package, with every
-                member's ``never_reveal``.
+                rules decide the turn's mechanics, the narrator's prompt is
+                composed from it, with each cast member's direction and
+                ``cover`` line, and the guards read it, with every member's
+                ``never_reveal``.
             token_floor: The narrator's token limit is never below this
                 (the runtime profile's ``narration.token_floor``).
             tokenizer_percent: The narrate model's tokens per word against the
@@ -671,7 +669,7 @@ class GaldrEngine:
 
     def _revisit(self, state: GameState, node: NarrativeNode) -> bool:
         """Whether a package's scene has been told before: its opening is said only once."""
-        if self.package is None or self.scenario.narrator_input != "outcome":
+        if self.package is None:
             return False
         place = state.world.locations.get(node.id)
         return place is not None and place.entries > 1
@@ -1210,9 +1208,7 @@ class GaldrEngine:
     def _meta_command(self, event: InputEvent) -> str | None:
         """The meta command a whole line is, if any (decision 36).
 
-        Only a game composed by ``narrator_input: outcome`` probes; a legacy
-        game plays every line as before until it
-        changes composer in step 7.5.
+        Only a game package has them; a format 1 scenario plays every line.
 
         Args:
             event: The input.
@@ -1220,7 +1216,7 @@ class GaldrEngine:
         Returns:
             The phrase key, such as ``meta.repeat``, or None.
         """
-        if self.package is None or self.scenario.narrator_input != "outcome":
+        if self.package is None:
             return None
         if event.kind != InputKind.SAY or not event.text.strip():
             return None
@@ -1789,7 +1785,7 @@ class GaldrEngine:
             unresolved = (
                 beat.kind == "reply" and resolution is not None and resolution.action is None
             )
-            if self.package is not None and self.scenario.narrator_input == "outcome":
+            if self.package is not None:
                 compiled = self.package.compiled
                 present = compiled.scenes[self.package.scene_refs[node.id]].present
                 tags = TagStream(present=list(present), cast=list(compiled.cast.members))
@@ -2038,11 +2034,10 @@ class GaldrEngine:
     ) -> GuardSpec:
         """What the guards check in an answer in a node.
 
-        A game package with ``narrator_input: outcome`` is checked against the
-        package (``package_guard_spec``). Otherwise the node gives the word
-        cap, the forbidden topics, the action labels and the numbers the
-        author wrote; a package played with the legacy composer adds its
-        cast's ``never_reveal`` texts and its ``numbers_aloud``.
+        A game package is checked against the package
+        (``package_guard_spec``). In a format 1 scenario the node gives the
+        word cap, the forbidden topics, the action labels and the numbers the
+        author wrote.
 
         Args:
             node: The node being narrated.
@@ -2054,14 +2049,14 @@ class GaldrEngine:
         """
         direction = [messages[0]["content"]] if messages else []
         package = self.package
-        if package is not None and self.scenario.narrator_input == "outcome":
+        if package is not None:
             spec = package_guard_spec(
                 package.compiled, package.scene_refs[node.id], direction, unresolved
             )
             spec.marker = self.lang.text("prompt.player_text")
             spec.tags = True
             return spec
-        spec = GuardSpec(
+        return GuardSpec(
             max_words=node.max_response_length,
             forbidden_topics=node.forbidden_topics,
             direction=direction,
@@ -2072,13 +2067,6 @@ class GaldrEngine:
             action_labels=[action.label for action in node.actions],
             unresolved=unresolved,
         )
-        if package is not None:
-            compiled = package.compiled
-            spec.never_reveal = [
-                text for member in compiled.cast.members.values() for text in member.never_reveal
-            ]
-            spec.numbers_aloud = compiled.game.turn_policy.numbers_aloud
-        return spec
 
     def _wait_line_due(self, result: TurnResult) -> bool:
         """Whether a late first sentence to a live sink gets the wait line now.
@@ -2622,51 +2610,7 @@ class GaldrEngine:
         context: str,
         result: TurnResult,
     ) -> list[dict[str, str]]:
-        """The narrator's messages for a generated beat, by the scenario's composer.
-
-        ``narrator_input`` chooses the composer. ``legacy`` (the default for
-        format 1 scenarios, kept for the one migrated game that still uses it)
-        gives the frozen messages of
-        ``galdr.regi.legacy_calloused`` byte for byte: the player's line in
-        the history and again in the user message, followed by the dice
-        narrative with totals and DC. ``outcome`` composes the messages with
-        ``galdr.regi.composer`` (see ``_build_outcome_messages``).
-
-        Args:
-            state: The session state.
-            beat: A ``reply``, ``outcome``, ``arrival`` or ``fight`` beat.
-            player_line: The player's line.
-            player_index: Where the player's line sits in the dialog history.
-            context: The geofence and ambient lines.
-            result: The turn result with the resolution.
-
-        Returns:
-            The messages, system first and user last.
-        """
-        node = beat.node
-        if self.scenario.narrator_input == "outcome":
-            return self._build_outcome_messages(
-                state, beat, player_line, player_index, context, result.resolution, result.event.seat
-            )
-        available = self.available_actions(state, node, result.event.seat)
-        if beat.kind == "arrival":
-            return legacy_messages(
-                self.scenario, node, state, ARRIVAL_DIRECTION, None, "", available
-            )
-        dice = result.resolution.dice if result.resolution else None
-        return legacy_messages(self.scenario, node, state, player_line, dice, context, available)
-
-    def _build_outcome_messages(
-        self,
-        state: GameState,
-        beat: _Beat,
-        player_line: str,
-        player_index: int | None,
-        context: str,
-        resolution: TurnResolution | None,
-        seat: str,
-    ) -> list[dict[str, str]]:
-        """Messages from the composer: the scene's direction and the decided outcome.
+        """The narrator's messages for a generated beat: the direction and the decided outcome.
 
         The system message holds the stable and scene slots: the language
         rule, the engine's invariants, the identity (a package's
@@ -2689,12 +2633,13 @@ class GaldrEngine:
             player_line: The player's line.
             player_index: Where the player's line sits in the dialog history.
             context: The geofence and ambient lines.
-            resolution: The turn's resolution, None on a signal.
-            seat: Who spoke, or empty for the single player character.
+            result: The turn's result: its resolution, None on a signal, and
+                who spoke, empty for the single player character.
 
         Returns:
             The messages, system first and user last.
         """
+        resolution, seat = result.resolution, result.event.seat
         actor = self._arriving(state, seat) if beat.kind == "arrival" \
             else self._speaker_name(state, seat)
         entries = [
@@ -2741,7 +2686,7 @@ class GaldrEngine:
         return self.lang.text("prompt.history_line", name=speaker, text=text)
 
     def _history_turns(self) -> int:
-        """Dialog lines the outcome narrator gets: the package's ``history_turns``, else 8."""
+        """Dialog lines the narrator gets: the package's ``history_turns``, else 8."""
         if self.package is not None:
             return self.package.compiled.game.turn_policy.history_turns
         return HISTORY_TURNS
@@ -2758,23 +2703,18 @@ class GaldrEngine:
             return package_scene(self.package.compiled, self.package.scene_refs[node.id])
         return node_direction(node)
 
-    def system_prompt(self, node: NarrativeNode, state: GameState) -> str:
-        """The narrator's system message in a node, by the scenario's composer.
+    def system_prompt(self, node: NarrativeNode) -> str:
+        """The narrator's system message in a node, the same in every session.
 
         Args:
             node: The node.
-            state: The session state; only the legacy composer reads it.
 
         Returns:
             The system message the narrator gets in that node.
         """
-        if self.scenario.narrator_input == "outcome":
-            return compose(
-                self.lang, self._game_direction(), self._scene_direction(node), []
-            ).prefix
-        return build_system_prompt(
-            self.scenario, node, state, self.available_actions(state, node)
-        )
+        return compose(
+            self.lang, self._game_direction(), self._scene_direction(node), []
+        ).prefix
 
     def _max_tokens(self, node: NarrativeNode) -> int:
         """The narrator's token limit for a node, from its word limit.

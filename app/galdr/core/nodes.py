@@ -45,12 +45,10 @@ ClassicAbility = Annotated[str, AfterValidator(_classic_ability)]
 # The two counters format 1 knows by name, with their start, lowest and
 # highest values: physiological pressure and the companion's trust. They live
 # in the session's ``variables`` as ``counter.<name>``, where a game package
-# keeps its declared counters, so the legacy composer reads them the same way
-# whether the game was loaded from a scenario file or from a package.
+# keeps its declared counters.
 #
-# The engine enforces neither the collapse at pressure 10 nor the companion's
-# departure at trust 0. The legacy prompt asks the narrator to play the
-# collapse (MODELL-09); triggers in a package enforce both from step 7.4.
+# In format 1 the engine enforces neither a collapse at pressure 10 nor the
+# companion's departure at trust 0 (MODELL-09); in a package triggers do.
 FORMAT1_COUNTERS: dict[str, tuple[int, int, int]] = {
     "pressure": (0, 0, 10),
     "lo_trust": (3, 0, 5),
@@ -173,13 +171,6 @@ class Condition(BaseModel):
 
 # What the engine does with input that matched no action (decision 17).
 UnmatchedInput = Literal["generate", "listen", "silence"]
-# What the narrator's user message holds: today's dice narrative with totals
-# and the player's line twice ("legacy"), or the resolved outcome in words.
-NarratorInput = Literal["legacy", "outcome"]
-# The one language the legacy composer's prompt is written for: it demands
-# English and names its game, so no scenario in another language may use it.
-LEGACY_LANGUAGE = "en-GB"
-
 ConsequenceType = Literal[
     "set_flag", "add_item", "remove_item", "modify_hp", "modify_pressure",
     "modify_lo_trust", "set_weather", "set_time", "visit_location",
@@ -483,7 +474,6 @@ class Scenario(BaseModel):
     # opening text is narrated briefly before the opening. Nodes can override.
     unmatched_input: UnmatchedInput = "generate"
     narrate_outcome_on_entry: bool = True
-    narrator_input: NarratorInput = "legacy"
     # Spoken in place of a generated sentence a guard stopped, and when the
     # narrator model fails. None takes the language package's
     # engine_lines.fallback; an empty line means the engine says nothing.
@@ -495,6 +485,14 @@ class Scenario(BaseModel):
     # Outside sources the narrator hears about: daylight, weather and the
     # players' position. All are off unless the scenario turns them on.
     sources: Sources = Field(default_factory=Sources)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_composer(cls, data: Any) -> Any:
+        """Take ``narrator_input: outcome`` from a file that chose among two composers."""
+        if isinstance(data, dict) and data.get("narrator_input") == "outcome":
+            return {key: value for key, value in data.items() if key != "narrator_input"}
+        return data
 
     @field_validator("language")
     @classmethod
@@ -513,27 +511,6 @@ class Scenario(BaseModel):
         if not (LANG_ROOT / language / "lang.yaml").is_file():
             raise ValueError(f"there is no engine language package for {language}")
         return language
-
-    @model_validator(mode="after")
-    def _check_legacy_language(self) -> Scenario:
-        """Stop the load when a scenario outside English would get the legacy prompt.
-
-        The legacy composer is the engine's original prompt, which demands
-        English and names its game, so it is only for ``LEGACY_LANGUAGE``.
-
-        Returns:
-            The scenario unchanged.
-
-        Raises:
-            ValueError: ``narrator_input`` is ``legacy`` and ``language`` is
-                another language.
-        """
-        if self.narrator_input == "legacy" and self.language != LEGACY_LANGUAGE:
-            raise ValueError(
-                "narrator_input legacy is the engine's original English prompt; "
-                f"a {self.language} scenario needs narrator_input: outcome"
-            )
-        return self
 
     @model_validator(mode="after")
     def _check_references(self) -> Scenario:

@@ -1,12 +1,9 @@
 """The boundary between engine and game: no game's id, role or ability names in ``app/galdr``.
 
 A game is data. The engine code under ``app/galdr`` names no game and no
-character, so that a new game needs no engine change. The one exception is
-the legacy composer, ``galdr/regi/legacy_calloused.py``, which holds the
-original prompt of the one migrated game that still uses it, frozen until
-that game moves to the composer; other modules may name it by its module
-name. Format 1 state code still has the counter ``lo_trust``, which declared
-state replaces; that is a field name, not a role name, and is not matched.
+character, so that a new game needs no engine change. Format 1 state code
+still has the counter ``lo_trust``, which declared state replaces; that is a
+field name, not a role name, and is not matched.
 
 The names come from the games themselves: every package's game id, folder
 name and cast names other than the narrator's, every format 1 scenario's id
@@ -33,8 +30,6 @@ from galdr.pkg.loader import load_yaml_file
 APP = Path(__file__).resolve().parents[1]
 ROOT = APP.parent
 ENGINE = APP / "galdr"
-LEGACY_COMPOSER = ENGINE / "regi" / "legacy_calloused.py"
-LEGACY_MODULE = "legacy_calloused"
 PACKAGE_ROOTS = (ROOT / "packages" / "games", APP / "tests" / "fixtures" / "packages")
 RULESET_ROOT = ROOT / "packages" / "rulesets"
 UNDECLARED_ROLES = ("Lo",)
@@ -73,7 +68,6 @@ def _names() -> tuple[set[str], set[str]]:
 
 
 def _hits(text: str, games: set[str], roles: set[str]) -> list[str]:
-    text = text.replace(LEGACY_MODULE, "")
     found = [
         game for game in games
         if re.search(rf"(?<![a-z0-9]){re.escape(game)}(?![a-z0-9_])", text, re.IGNORECASE)
@@ -88,13 +82,12 @@ def test_the_names_come_from_the_games():
     assert {"Märta Lind", "Edith Moor", "Lo"} <= roles
 
 
-def test_no_game_id_or_role_name_in_the_engine_outside_the_legacy_composer():
+def test_no_game_id_or_role_name_in_the_engine():
     games, roles = _names()
     offenders = {
         path.relative_to(APP).as_posix(): hits
         for path in sorted(ENGINE.rglob("*.py"))
-        if path != LEGACY_COMPOSER
-        and (hits := _hits(path.read_text(encoding="utf-8"), games, roles))
+        if (hits := _hits(path.read_text(encoding="utf-8"), games, roles))
     }
     assert offenders == {}
 
@@ -134,4 +127,4 @@ def test_the_boundary_test_finds_a_name():
     assert _hits("# kept for CALLOUSED", games, roles) == ["calloused"]
     assert _hits('name = "Märta Lind"', games, roles) == ["Märta Lind"]
     assert _hits("Lo has left", games, roles) == ["Lo"]
-    assert _hits("from galdr.regi.legacy_calloused import x; lo_trust = 3", games, roles) == []
+    assert _hits("lo_trust = 3", games, roles) == []

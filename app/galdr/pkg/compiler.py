@@ -18,8 +18,7 @@ References resolved here:
 - every ``goto``, in an effect or in a scene's ``route``, names a scene, as
   ``evening/scene`` or, from a scene, as ``scene`` in the same folder; the
   compiled package holds only the full form;
-- a scene's ``voices`` name voices in ``voices.yaml``, and a scene has a
-  ``legacy`` block only when ``game.yaml`` chooses ``narrator_input: legacy``;
+- a scene's ``voices`` name voices in ``voices.yaml``;
 - ``set`` and ``add`` name declared flags and counters; a ``set`` literal
   gives a bool flag true or false and an enum flag one of its values, and
   any other value is an expression;
@@ -1285,16 +1284,6 @@ class _Resolver:
             for member, voice in data["voices"].items():
                 if voice not in voice_ids:
                     self._unknown(doc, ("voices", member), "the voice", voice, voice_ids)
-            if "legacy" in data and self.game.narrator_input != "legacy":
-                self.issues.append(
-                    _issue(
-                        doc,
-                        ("legacy",),
-                        "err.legacy_only",
-                        "legacy is read only by the legacy composer; game.yaml chooses "
-                        f"narrator_input: {self.game.narrator_input}.",
-                    )
-                )
             if "route" in data:
                 route = data["route"]
                 route["goto"] = self.scene_ref(doc, ("route", "goto"), route["goto"], folder)

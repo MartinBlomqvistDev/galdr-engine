@@ -9,7 +9,6 @@ from galdr.core.nodes import (
 )
 from galdr.core.state import GameState, Character, NarrativeFlags
 from galdr.rules.checks import CheckResult, resolve_check
-from galdr.regi.legacy_calloused import build_system_prompt, build_dice_narrative
 
 __all__ = [
     "GaldrEngine",
@@ -25,6 +24,4 @@ __all__ = [
     "NarrativeFlags",
     "resolve_check",
     "CheckResult",
-    "build_system_prompt",
-    "build_dice_narrative",
 ]

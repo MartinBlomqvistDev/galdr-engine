@@ -14,9 +14,9 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - Turns can be written to a JSONL journal, one line per turn. A journal replays to the same state from the session's dice seed. `galdr mask` copies a journal without the players' words, and `galdr replay` checks a journal against the game, masked or not.
 - `galdr prove` checks a package before anyone plays it. It plays every action, walk and unmatched line in every state the group can reach, with every tier a check can give, and judges what the package's `proofs.yaml` says must hold. When a game has too many states for that, each condition gets a walk of its own that follows only what can touch it. Four personas play whole evenings with seeded dice, and a run that fails is written as a journal that replays to the same failure. `galdr test` plays the package's own playthroughs and scores the lines players may say. Neither calls a model unless a profile is named.
 - Deterministic output guards check each generated sentence before it is spoken.
-- Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. CALLOUSED's frozen legacy prompt keeps its English text in code. A format 1 node without a voice name also gets the English default `Narrator` as its cast name.
+- Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. A format 1 node without a voice name gets the English default `Narrator` as its cast name.
 - Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening. `galdr eval` measures candidate models on labelled intent lines and played turns and writes their answers for a blind test.
-- 2320 tests in 87 modules. Without the game files kept outside the repository, 2313 pass and 7 are skipped.
+- 2290 tests in 86 modules. Without the game files kept outside the repository, 2283 pass and 7 are skipped.
 
 **What is being built next**
 
@@ -30,10 +30,10 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 ## What it does
 
 - **Authored outcomes**: a player's line is matched to one of the scene's authored actions, the action's skill check is rolled (d20 plus ability modifier against a DC, D&D 5e style), and the authored consequences and transition are applied. Only then is the narrator model called, with the outcome already decided.
-- **Prompt composed from data**: `galdr/regi/composer.py` builds the narrator's messages in stable, scene and turn slots, with every fixed word from the language package. CALLOUSED keeps the engine's original eight-layer prompt, frozen byte for byte in `galdr/regi/legacy_calloused.py` until it moves to the composer.
+- **Prompt composed from data**: `galdr/regi/composer.py` builds the narrator's messages in stable, scene and turn slots, with every fixed word from the language package.
 - **Output guards**: each generated sentence is checked for a safety floor matched by stem, the scene's forbidden topics, text from a cast member's `never_reveal`, a prompt leak, numbers the author did not write, a sentence in another language, an outcome told after input that resolved no action, a hit or a death the dice ruled out in a game with an announcer, and the scene's word cap. A stopped sentence is replaced by the fallback line and journalled. The guards match words. A paraphrase passes. A correct sentence can also be stopped.
 - **Streaming speech**: the model's token stream is split into sentences. The voice loop merges them into chunks of at least 200 characters (the last one may be shorter). Synthesis of the next chunk runs while the current one plays. Written openings are synthesised in one block without a model call.
-- **Narrator tonality**: each node carries authored `VoiceParams` (emotion, tempo, reverb) for the speech synthesiser. In CALLOUSED's legacy prompt, game state (pressure, Lo's trust, flags) also shapes the narrator's register.
+- **Narrator tonality**: each node carries authored `VoiceParams` (emotion, tempo, reverb) for the speech synthesiser. What the state holds, such as how worn out the player is, reaches the narrator as the sentences the author wrote for it.
 - **Outside sources, off by default**: a game turns on daylight, weather (Open-Meteo) and the players' position under `sources`. Answers are cached and a turn never waits for them. CALLOUSED turns on daylight from the local clock.
 - **Location**: a node can carry a GPS anchor. With `sources.geo`, a position sent over REST or WebSocket gives the narrator a proximity line and the voice its reverb. GPS triggering is planned and not built: no position activates a node or advances the story. The voice loop sends no position.
 - **Offline**: dice, flags, transitions and offline intent matching run without an API key. The mock model narrates in the text runner and in the tests. On the `mock_voice` profile the voice loop runs without keys too: it prints what it would say and reads typed lines.
@@ -67,7 +67,7 @@ Player speech (microphone)
     Ambient and geofence     <- daylight, weather and proximity lines from the cache,
          |                      for the scene being narrated, when the game turns them on
          v
-    Prompt                   <- legacy composer (CALLOUSED) or the slot composer
+    Prompt                   <- composed from the game's data and its language package
          |
          v
     LLM (streaming token stream)
@@ -156,7 +156,6 @@ app/
 │   │   ├── composer.py            # Narrator prompt from data: stable, scene and turn slots
 │   │   ├── guards.py              # Output guards on every generated sentence
 │   │   ├── tagstream.py           # Speaker tags in a generated answer, read as it streams
-│   │   └── legacy_calloused.py    # CALLOUSED's original 8-layer prompt, frozen
 │   ├── services/
 │   │   ├── interfaces.py          # VoiceParams, service protocols
 │   │   ├── azure_service.py       # Azure OpenAI LLM + Azure Speech STT/TTS
@@ -254,8 +253,9 @@ galdr test packages/games/fixture_ship
 galdr edit packages/games/calloused
 
 # galdr migrate writes a format 1 scenario as a package folder, compiles it and checks
-# that the engine can play it. build/ is ignored by git.
-galdr migrate app/scenarios/calloused_prologue.json build/calloused --evening prologue --keep-hints-as-comments
+# that the engine can play it. It stops, naming the node, at what a package has no
+# place for: the earlier CALLOUSED file stops at the pressure_base of its places.
+galdr migrate my_scenario.json build/my_game --evening evening1
 
 # Latency from the voice loop's log: the engine logs one [TURN] line per turn, and
 # parse_benchmark reads only those lines. galdr cost prices a turn journal.
@@ -316,7 +316,7 @@ RUNTIME_PROFILE=mock
 python -m pytest app/tests
 ```
 
-2320 tests in 87 modules: 2313 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 2320 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 13 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr` outside the legacy composer.
+2290 tests in 86 modules: 2283 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 2290 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 13 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr`.
 
 ---
 

@@ -317,7 +317,7 @@ def _place(scene: SceneFile, game: GameFile | None) -> str:
     if scene.location:
         room = (game.rooms or {}).get(scene.location) if game else None
         return room.name if room else scene.location
-    return scene.legacy.biome.name if scene.legacy and scene.legacy.biome else ""
+    return ""
 
 
 def _between(scene: SceneFile) -> bool:

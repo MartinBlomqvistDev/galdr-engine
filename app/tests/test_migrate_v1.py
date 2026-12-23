@@ -29,7 +29,6 @@ V1: dict[str, Any] = {
     "start_node": "hall",
     "end_nodes": ["vault"],
     "global_system_prompt": "You narrate a small game.",
-    "narrator_input": "outcome",
     "listen_line": "Speak.",
     "checkpoint_line": "Saved.",
     "default_voice": {"character_name": "Narrator", "tempo": 0.95},
@@ -106,15 +105,14 @@ def _write(tmp_path: Path, data: dict[str, Any]) -> Path:
     return path
 
 
-def _issues(tmp_path: Path, data: dict[str, Any], **kwargs: Any) -> list[str]:
+def _issues(tmp_path: Path, data: dict[str, Any]) -> list[str]:
     with pytest.raises(PackageError) as excinfo:
-        migrate(_write(tmp_path, data), **kwargs)
+        migrate(_write(tmp_path, data))
     return [issue.message for issue in excinfo.value.issues]
 
 
-def _with_biome(narrator_input: str, **biome: Any) -> dict[str, Any]:
+def _with_biome(**biome: Any) -> dict[str, Any]:
     data = copy.deepcopy(V1)
-    data["narrator_input"] = narrator_input
     data["nodes"]["hall"]["biome"] = {"name": "Basin", "description": "Glass.", **biome}
     return data
 
@@ -225,39 +223,21 @@ def test_a_v1_type_outside_the_list_is_rejected_with_its_name(tmp_path):
     assert "the consequence type set_weather is not migrated" in messages[2]
 
 
-def test_lore_hints_reach_the_prompt_of_an_outcome_game(tmp_path):
-    data = _with_biome("outcome", lore_hints=[HINT], loot_hints=["Scrap."])
+def test_lore_hints_reach_the_prompt(tmp_path):
+    data = _with_biome(lore_hints=[HINT], loot_hints=["Scrap."])
     write_package(migrate(_write(tmp_path, data)), tmp_path / "pkg")
     game = load_game(tmp_path / "pkg")
     ai = MockAIService()
     engine = GaldrEngine(game.scenario, ai, ai, package=game.package)
-    prompt = engine.system_prompt(game.scenario.nodes["hall"], engine.create_session())
+    prompt = engine.system_prompt(game.scenario.nodes["hall"])
     assert HINT in prompt and "Scrap." in prompt and "Basin\nGlass." in prompt
 
 
-def test_lore_hints_stop_a_legacy_migration_unless_kept_as_comments(tmp_path):
-    data = _with_biome("legacy", lore_hints=[HINT], pressure_base=2)
-    messages = _issues(tmp_path, data)
-    assert len(messages) == 1
-    assert "lore_hints and loot_hints never reached the legacy" in messages[0]
-    files = migrate(_write(tmp_path, data), keep_hints_as_comments=True)
-    hall = files["scenes/evening1/hall.yaml"]
-    assert f"# lore_hints, kept as a comment and never read:\n#   {HINT}\n" in hall
-    write_package(files, tmp_path / "pkg")
-    game = load_game(tmp_path / "pkg")
-    node = game.scenario.nodes["hall"]
-    assert node.biome.pressure_base == 2 and node.context_hint == "Quiet."
-    ai = MockAIService()
-    engine = GaldrEngine(game.scenario, ai, ai, package=game.package)
-    prompt = engine.system_prompt(node, engine.create_session())
-    assert HINT not in prompt and "Environmental pressure: +2" in prompt
-
-
-def test_pressure_base_stops_an_outcome_migration(tmp_path):
-    messages = _issues(tmp_path, _with_biome("outcome", pressure_base=1))
+def test_pressure_base_stops_the_migration(tmp_path):
+    messages = _issues(tmp_path, _with_biome(pressure_base=1))
     expected = (
-        "node 'hall': the biome's pressure_base 1 was printed as baked into the state and never "
-        "was; remove it, or add the pressure in on_enter with modify_pressure"
+        "node 'hall': the biome's pressure_base 1 never changed the state; "
+        "remove it, or add the pressure in on_enter with modify_pressure"
     )
     assert messages == [expected]
 

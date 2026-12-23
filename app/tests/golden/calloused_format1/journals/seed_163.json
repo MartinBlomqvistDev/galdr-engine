@@ -47,7 +47,7 @@
         "flags.prologue_begun": true,
         "locations.crater_investigation": 2
       },
-      "prompt_sha256": "fc4cc14259f9ab4b4d13b124a4176282d475a9d3f0318972c6f25f5e3cc74ad8"
+      "prompt_sha256": "ea4062bd40662e8e6f6eab27c660ef2ce861578712a8cd3e38c11a63671e45e5"
     },
     {
       "turn": 1,
@@ -68,7 +68,7 @@
       "changes": {
         "stat_accumulator.wisdom": 0.3
       },
-      "prompt_sha256": "fc4cc14259f9ab4b4d13b124a4176282d475a9d3f0318972c6f25f5e3cc74ad8"
+      "prompt_sha256": "ea4062bd40662e8e6f6eab27c660ef2ce861578712a8cd3e38c11a63671e45e5"
     },
     {
       "turn": 2,
@@ -116,7 +116,7 @@
         "locations.facility_scan": 1,
         "locations.the_dark": 1
       },
-      "prompt_sha256": "a95e4484c405a3f3d6c3d1ea29e39446871f0f7e21191bea96eedadf828ffe9c"
+      "prompt_sha256": "19aea25ae9af6a1b6e0c1e979afce410a14551ea3da25e873b762cbbd30cf326"
     },
     {
       "turn": 3,
@@ -158,7 +158,7 @@
         "flags.understood_the_pattern": true,
         "locations.cryo_room": 1
       },
-      "prompt_sha256": "ec9166e7405ee11cbdced5a394e9b078fc9663f327e7e9d28ee5dd3ac8e9e866"
+      "prompt_sha256": "894e6a68958b69cad731167c136def6012a477eab46bf0c61d91c09420548092"
     },
     {
       "turn": 4,
@@ -181,7 +181,7 @@
       "changes": {
         "stat_accumulator.wisdom": 5.3
       },
-      "prompt_sha256": "ec9166e7405ee11cbdced5a394e9b078fc9663f327e7e9d28ee5dd3ac8e9e866"
+      "prompt_sha256": "894e6a68958b69cad731167c136def6012a477eab46bf0c61d91c09420548092"
     },
     {
       "turn": 5,
@@ -208,7 +208,7 @@
         "stat_accumulator.intelligence": 1.0,
         "locations.pod_close_look": 1
       },
-      "prompt_sha256": "845915f518e294f40e9a45643381e2bb23604883f6b348f5262822803367f5a3"
+      "prompt_sha256": "c8f96cd77427ce51812b64612643fe679d2f4ce89fbe206b39cdeefb407c5a9a"
     },
     {
       "turn": 6,
@@ -229,7 +229,7 @@
       "changes": {
         "stat_accumulator.wisdom": 5.8
       },
-      "prompt_sha256": "845915f518e294f40e9a45643381e2bb23604883f6b348f5262822803367f5a3"
+      "prompt_sha256": "c8f96cd77427ce51812b64612643fe679d2f4ce89fbe206b39cdeefb407c5a9a"
     },
     {
       "turn": 7,
@@ -258,7 +258,7 @@
         "flags.saw_an_ancestor": true,
         "locations.console_chamber": 2
       },
-      "prompt_sha256": "5c240ed9456d0853de143c9f93f5fbad940723f9581947f219f55fb14f7ee65d"
+      "prompt_sha256": "241077ce8df6aa3a655bcd98277129aa1e2d5ff74dff414a7cb53c8ed1e99174"
     },
     {
       "turn": 8,
@@ -285,7 +285,7 @@
         "stat_accumulator.charisma": 1.5,
         "locations.terminal_query": 1
       },
-      "prompt_sha256": "4e547673d10daaa213f72a7f2f5897d82f350742246f84eff23b7f4543888692"
+      "prompt_sha256": "7d1a6f88a23b291c78713d040fc199910af4f84e9acb30e889218b8f1a427cf9"
     },
     {
       "turn": 9,
@@ -305,7 +305,7 @@
       "changes": {
         "stat_accumulator.intelligence": 1.5
       },
-      "prompt_sha256": "4e547673d10daaa213f72a7f2f5897d82f350742246f84eff23b7f4543888692"
+      "prompt_sha256": "7d1a6f88a23b291c78713d040fc199910af4f84e9acb30e889218b8f1a427cf9"
     },
     {
       "turn": 10,
@@ -325,7 +325,7 @@
       "changes": {
         "stat_accumulator.intelligence": 2.0
       },
-      "prompt_sha256": "4e547673d10daaa213f72a7f2f5897d82f350742246f84eff23b7f4543888692"
+      "prompt_sha256": "7d1a6f88a23b291c78713d040fc199910af4f84e9acb30e889218b8f1a427cf9"
     },
     {
       "turn": 11,
@@ -345,7 +345,7 @@
       "changes": {
         "stat_accumulator.intelligence": 2.5
       },
-      "prompt_sha256": "4e547673d10daaa213f72a7f2f5897d82f350742246f84eff23b7f4543888692"
+      "prompt_sha256": "7d1a6f88a23b291c78713d040fc199910af4f84e9acb30e889218b8f1a427cf9"
     },
     {
       "turn": 12,
@@ -365,7 +365,7 @@
       "changes": {
         "stat_accumulator.intelligence": 3.0
       },
-      "prompt_sha256": "4e547673d10daaa213f72a7f2f5897d82f350742246f84eff23b7f4543888692"
+      "prompt_sha256": "7d1a6f88a23b291c78713d040fc199910af4f84e9acb30e889218b8f1a427cf9"
     },
     {
       "turn": 13,
@@ -390,7 +390,7 @@
         "flags.system_detected_player": true,
         "locations.proximity_auth": 1
       },
-      "prompt_sha256": "fede96f44e3e0bc4de8dd70b19ccd65f01676c502dafa68487b8f96a2823e677"
+      "prompt_sha256": "8c11d5f0af6e66e173db7214f3036e0f4f84425529dcbddf5569192e2786a9ad"
     },
     {
       "turn": 14,
@@ -411,7 +411,7 @@
       "changes": {
         "stat_accumulator.intelligence": 3.3
       },
-      "prompt_sha256": "fede96f44e3e0bc4de8dd70b19ccd65f01676c502dafa68487b8f96a2823e677"
+      "prompt_sha256": "8c11d5f0af6e66e173db7214f3036e0f4f84425529dcbddf5569192e2786a9ad"
     },
     {
       "turn": 15,
@@ -437,7 +437,7 @@
         "flags.tried_to_force_terminal": true,
         "locations.terminal_resistance": 1
       },
-      "prompt_sha256": "8ce1be93567e4149c823988bd3107b0cc7240f641d75a497a3ed8e77fce59a5d"
+      "prompt_sha256": "4317d7cc5ce508b93fafcbbab25ce5404337294fd199f4542206dba718def290"
     },
     {
       "turn": 16,
@@ -457,7 +457,7 @@
       "changes": {
         "stat_accumulator.intelligence": 3.5999999999999996
       },
-      "prompt_sha256": "8ce1be93567e4149c823988bd3107b0cc7240f641d75a497a3ed8e77fce59a5d"
+      "prompt_sha256": "4317d7cc5ce508b93fafcbbab25ce5404337294fd199f4542206dba718def290"
     },
     {
       "turn": 17,
@@ -482,7 +482,7 @@
         "flags.found_maintenance_shaft": true,
         "locations.the_ascent": 1
       },
-      "prompt_sha256": "1c46575accc9f621e721be544ad48fdd41c82865174f6b57be33cde0b6a631a8"
+      "prompt_sha256": "a9a9682da3d1cd3d37b3acd10b61d938bb0f4786bbf561711c5a820a6a050e95"
     },
     {
       "turn": 18,
@@ -508,7 +508,7 @@
         "flags.saw_the_ancestors": true,
         "locations.crater_surface": 2
       },
-      "prompt_sha256": "c0a52b6de6f6f595d98fcb6289e1fb043d37a5320584a4e51f49e56166a602b8"
+      "prompt_sha256": "05dce976812e87c562c0c69493d2bc88929edc38501946827d3c5fc3782ff9f3"
     },
     {
       "turn": 19,
@@ -528,7 +528,7 @@
       "changes": {
         "stat_accumulator.wisdom": 6.1
       },
-      "prompt_sha256": "c0a52b6de6f6f595d98fcb6289e1fb043d37a5320584a4e51f49e56166a602b8"
+      "prompt_sha256": "05dce976812e87c562c0c69493d2bc88929edc38501946827d3c5fc3782ff9f3"
     },
     {
       "turn": 20,
@@ -548,7 +548,7 @@
       "changes": {
         "stat_accumulator.wisdom": 6.3999999999999995
       },
-      "prompt_sha256": "c0a52b6de6f6f595d98fcb6289e1fb043d37a5320584a4e51f49e56166a602b8"
+      "prompt_sha256": "05dce976812e87c562c0c69493d2bc88929edc38501946827d3c5fc3782ff9f3"
     },
     {
       "turn": 21,
@@ -572,7 +572,7 @@
         "flags.faced_lo": true,
         "locations.lo_aftermath": 1
       },
-      "prompt_sha256": "5ea93cd1f695010ebc29b533ab0c9e2011532affd0f6e6db55bb067b83ff3e4b"
+      "prompt_sha256": "26f3a686c8c1fafba0380d9f9c70024ae511f6204a1bfeb24e439dd9f4aeae22"
     },
     {
       "turn": 22,
@@ -594,7 +594,7 @@
       "changes": {
         "stat_accumulator.wisdom": 6.699999999999999
       },
-      "prompt_sha256": "5ea93cd1f695010ebc29b533ab0c9e2011532affd0f6e6db55bb067b83ff3e4b"
+      "prompt_sha256": "26f3a686c8c1fafba0380d9f9c70024ae511f6204a1bfeb24e439dd9f4aeae22"
     },
     {
       "turn": 23,
@@ -616,7 +616,7 @@
       "changes": {
         "stat_accumulator.wisdom": 6.999999999999999
       },
-      "prompt_sha256": "5ea93cd1f695010ebc29b533ab0c9e2011532affd0f6e6db55bb067b83ff3e4b"
+      "prompt_sha256": "26f3a686c8c1fafba0380d9f9c70024ae511f6204a1bfeb24e439dd9f4aeae22"
     },
     {
       "turn": 24,
@@ -654,7 +654,7 @@
         "stat_accumulator.strength": null,
         "stat_accumulator.constitution": null
       },
-      "prompt_sha256": "42bbf84c3acb0ec4831d0891e45c8c7e1acf227e83036dfa2e64378a1cba97c6"
+      "prompt_sha256": "e8d73ef31b31b39fba3fd514cefc33da3a8be60e71cc5af23f819352550b4b54"
     }
   ],
   "final": {

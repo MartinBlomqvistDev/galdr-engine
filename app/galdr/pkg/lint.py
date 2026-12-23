@@ -152,8 +152,6 @@ def _unsaid(package: CompiledPackage, ruleset: Ruleset) -> Iterator[str]:
 
 def _taken(package: CompiledPackage) -> list[str]:
     """The phrase lists the engine answers itself in a game, by key."""
-    if package.game.narrator_input != "outcome":
-        return []
     # A walk back is one where no action takes the line, and two need an announcer.
     left_out = {"meta.back"} if package.game.announcer is not None \
         else {"meta.back", "meta.numbers", "meta.spend_inspiration"}

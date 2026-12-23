@@ -282,7 +282,7 @@ def test_a_checkpoint_without_a_checkpoint_line_saves_in_silence(tmp_path, spoke
 def test_the_voice_loop_speaks_the_scenario_language(tmp_path, spoken, saves_dir):
     path = _write_scenario(tmp_path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    data["language"], data["narrator_input"] = "sv-SE", "outcome"
+    data["language"] = "sv-SE"
     path.write_text(json.dumps(data), encoding="utf-8")
     _write_broken_save(saves_dir)
     _play(path, ["nej"])
@@ -296,7 +296,7 @@ def test_the_voice_loop_speaks_the_scenario_language(tmp_path, spoken, saves_dir
 def test_a_negated_swedish_answer_keeps_a_broken_save(tmp_path, spoken, saves_dir):
     path = _write_scenario(tmp_path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    data["language"], data["narrator_input"] = "sv-SE", "outcome"
+    data["language"] = "sv-SE"
     path.write_text(json.dumps(data), encoding="utf-8")
     save = _write_broken_save(saves_dir)
     _play(path, ["absolut inte"])
@@ -322,7 +322,7 @@ def test_calloused_keeps_its_own_resume_and_checkpoint_lines():
 def test_a_swedish_yes_resumes_and_a_swedish_quit_ends(tmp_path, spoken, saves_dir):
     path = _write_scenario(tmp_path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    data["language"], data["narrator_input"] = "sv-SE", "outcome"
+    data["language"] = "sv-SE"
     path.write_text(json.dumps(data), encoding="utf-8")
     _play(path, ["go"], end="sluta")
     assert (saves_dir / "loop_test.json").exists()

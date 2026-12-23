@@ -4,8 +4,7 @@ The engine walks nodes: it narrates a node, offers its actions, follows
 ``route`` and ends on an end node. ``scene_view`` gives each scene of a
 compiled package a node with the same id that carries what the narration
 and the matcher read: the scene's ``direction`` as the node's
-``system_prompt``, its ``legacy`` block as the node's ``context_hint`` and
-biome, the first member in ``present`` speaking its generated narration (in
+``system_prompt``, the first member in ``present`` speaking its generated narration (in
 the scene's voice for that member or the member's own), the written opening
 segment by segment (``PackageGame.openings``), the actions with their
 labels, narration and examples, and ``route`` as ``auto_next`` with the
@@ -48,7 +47,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from galdr.core.nodes import BiomeContext, NarrativeNode, NodeAction, Scenario, VoiceParams
+from galdr.core.nodes import NarrativeNode, NodeAction, Scenario, VoiceParams
 from galdr.pkg.compiler import (
     COMPILED_FORMAT,
     CompiledPackage,
@@ -216,7 +215,6 @@ class _View:
             checkpoint_line=max(self.save_lines, default=""),
             unmatched_input=_UNMATCHED[policy.unmatched_input],
             narrate_outcome_on_entry=_NARRATE_FIRST[policy.outcome_on_scripted_entry],
-            narrator_input=game.narrator_input,
             sources=game.sources,
         )
         package = PackageGame(compiled=self.compiled, scene_refs=refs, openings=openings)
@@ -355,22 +353,12 @@ class _View:
         if any(effect.goto is not None for effect in nested(scene.on_enter)):
             self.refuse(file, "on_enter cannot move the scene on; use route")
         self._no_start(scene.on_enter, file, "on_enter")
-        legacy = scene.legacy
-        biome = legacy.biome if legacy else None
         return NarrativeNode(
             id=scene.id,
             title=scene.title,
             description="",
             system_prompt=scene.direction,
             opening_text=" ".join(opening),
-            context_hint=legacy.tone if legacy else "",
-            biome=BiomeContext(
-                name=biome.name,
-                description=biome.description,
-                pressure_base=biome.pressure_base,
-                ambient_tags=list(biome.ambient_tags),
-                encounter_hints=list(biome.encounter_hints),
-            ) if biome else None,
             voice=_voice(self.compiled, member.name, scene.voices.get(speaker, member.voice)),
             actions=[self._action(action, file) for action in scene.actions],
             auto_next=self.node_ids[scene.route.goto] if scene.route else None,

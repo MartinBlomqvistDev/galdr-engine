@@ -513,5 +513,5 @@ def test_a_new_package_tells_the_narrator_a_flag_only_through_its_narrator_text(
     assert engine.rules.renderings(state, "start") == ["Ingen har sett något.", "Luften är sval."]
     _take(engine, state, "hetta")
     assert engine.rules.renderings(state, "start") == ["Det är kvavt."]
-    prompt = engine.system_prompt(engine.scenario.nodes["start"], state)
+    prompt = engine.system_prompt(engine.scenario.nodes["start"])
     assert not re.search(r"\b(sett|dorr|hetta|repliken|talare)\b", prompt)

@@ -119,7 +119,7 @@ def test_an_opening_that_has_been_read_tells_two_sessions_apart(tmp_path):
         "kok": _scene("id: hall, label: Hall, narration: Hall., do: [{goto: start}]",
                       "id: hem, label: Hem, narration: Hem., do: [{goto: slut}]",
                       more="present: [narrator, ileja]\nopening: [{ileja: Sätt er.}]\n"),
-        "brunn": "title: Brunnen\nend: true\n", "slut": SLUT}, game="narrator_input: outcome\n"),
+        "brunn": "title: Brunnen\nend: true\n", "slut": SLUT}),
         "reachable: [kvall1/brunn]\n")
     way = ["ut", "hall", "in", "hall", "ut", "leta"]
     table = Table(path)
@@ -292,8 +292,7 @@ def test_a_narrator_that_cannot_be_asked_is_an_error_in_every_command(tmp_path, 
     path = package(tmp_path, {"start": _scene(
         "id: dra, label: Dra, narration: Drar., examples: [jag drar], "
         "do: [{add: {counter.varv: -1}}]",
-        "id: hem, label: Hem, narration: Hem., do: [{goto: slut}]"), "slut": SLUT}, state=BANDS,
-        game="narrator_input: outcome\n")
+        "id: hem, label: Hem, narration: Hem., do: [{goto: slut}]"), "slut": SLUT}, state=BANDS)
     table = Table(path)
     fallback = table.engine.fallback_line
     said = [[s.text for s in table.choose("dra").segments] for _ in range(3)]
@@ -366,7 +365,7 @@ def test_a_variable_told_in_a_scene_the_group_only_passes_through_is_found(tmp_p
         "start": _scene("id: upp, label: Upp, narration: Upp., do: [{goto: trappan}]"),
         "trappan": "title: Trappan\nroute: {goto: vind}\n",
         "vind": _scene("id: hem, label: Hem, narration: Hem., do: [{goto: slut}]"),
-        "slut": SLUT}, state=KOD, game="narrator_input: outcome\n"),
+        "slut": SLUT}, state=KOD),
         "prompt_independent_of: [counter.kod]\n")
     _, found = proved(path)
     proof = found.proofs[0]
@@ -380,7 +379,7 @@ def test_what_a_written_line_says_stays_in_the_narrators_history(tmp_path):
         "id: rakna, label: Räkna, narration: Räknar., "
         "do: [{line: {cast: narrator, text: 'Det är {{ counter.varv }} kvar.'}}]",
         "id: hem, label: Hem, narration: Hem., do: [{goto: slut}]"), "slut": SLUT},
-        state=f"counters: {{{VARV}}}\n", game="narrator_input: outcome\n"),
+        state=f"counters: {{{VARV}}}\n"),
         "prompt_independent_of: [counter.varv]\n")
     _, found = proved(path)
     proof = found.proofs[0]

@@ -4,14 +4,7 @@ Two kinds of golden file pin the current behaviour, so that a refactor can be
 shown to change nothing:
 
 * ``prompts/<node_id>.txt``: the narrator's system message for every node of
-  a scenario, rendered against a fresh session by the scenario's composer:
-  the stable and scene slots of ``galdr.regi.composer``, or
-  ``build_system_prompt`` of the legacy composer for CALLOUSED's format 1 file.
-* ``prompts_state/<node_id>__<variant>.txt``: the same prompt for a few nodes
-  of that file against hand-built states, so the pressure directives, every
-  Lo status, a lowered HP, a carried item and the Narrative State section are
-  stored as text. The seeded walks only reach pressure 1 to 4 and lo_trust 2
-  to 4 and never change HP.
+  a scenario: the stable and scene slots of ``galdr.regi.composer``.
 * ``journals/seed_<n>.json``: a seeded session played with the mock services
   through ``GaldrEngine.process_turn``, one entry per turn. Turn 0 is the
   start signal. A walker with its own seeded RNG then picks one available
@@ -51,8 +44,7 @@ The first form writes two sets. ``tests/golden/calloused`` is CALLOUSED as it is
 played, from ``packages/games/calloused``; its text changes when the game's text
 does. ``tests/golden/calloused_format1`` is the earlier prologue, from
 ``scenarios/calloused_prologue.json``, which the voice loop and the server still
-load; ``galdr migrate`` writes that file as a package that renders the same
-bytes, which ``test_golden.py`` checks. The second also writes the goldens for Fröväktarna evening 1 into
+load. The second also writes the goldens for Fröväktarna evening 1 into
 ``golden_kvall1`` next to ``frovaktarna_kvall1.json``, outside the repository.
 
 The evening 1 goldens have no version control of their own, so the repository
@@ -78,7 +70,7 @@ from typing import Any
 
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import format1_counter
-from galdr.core.state import GameState, InventoryItem
+from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, TurnResult
 from galdr.pkg.game import Game, load_game
 from galdr.rules.checks import CheckResult
@@ -103,32 +95,6 @@ FORMAT1_GOLDEN = GOLDEN_DIR / "calloused_format1"
 # uncovered: take_fragment (its flag condition expects False from a flag that
 # is never set) and stand_alone (lo_trust never reaches 0 in the prologue).
 FORMAT1_SEEDS: tuple[int, ...] = (5, 6, 8, 15, 28, 44, 58, 70, 80, 163)
-# Player context the seeded walks never reach. lo_aftermath gates its actions
-# on lo_trust, so lo_trust 0 also stores the stand_alone action text. The
-# terminal_resistance variant sets the flag take_fragment expects, which the
-# prologue itself never does.
-FORMAT1_STATE_VARIANTS: tuple[tuple[str, str, dict[str, Any]], ...] = (
-    ("lo_aftermath", "lo_trust_0", {"lo_trust": 0}),
-    ("lo_aftermath", "lo_trust_1", {"lo_trust": 1}),
-    ("lo_aftermath", "lo_trust_5", {"lo_trust": 5}),
-    ("the_fall", "pressure_05", {"pressure": 5}),
-    ("the_fall", "pressure_08", {"pressure": 8}),
-    ("the_fall", "pressure_10", {"pressure": 10}),
-    (
-        "the_dark",
-        "wounded_carrying",
-        {
-            "hp": 11,
-            "inventory": ["Console fragment"],
-            "flags": {"prologue_begun": True, "fell_through": True},
-        },
-    ),
-    (
-        "terminal_resistance",
-        "fragment_flag_false",
-        {"flags": {"took_console_fragment": False}},
-    ),
-)
 
 KVALL1_FILE = "frovaktarna_kvall1.json"
 KVALL1_GOLDEN_DIRNAME = "golden_kvall1"
@@ -235,7 +201,7 @@ def _prompt_sha256(engine: GaldrEngine, state: GameState) -> str:
     node = engine.scenario.get_node(state.current_node_id)
     if node is None:
         return ""
-    prompt = engine.system_prompt(node, state)
+    prompt = engine.system_prompt(node)
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
 
 
@@ -477,7 +443,7 @@ def _engine(game: Game) -> GaldrEngine:
 
 
 def render_prompts(game: Game) -> dict[str, str]:
-    """Render the narrator's system message for every node against a fresh session.
+    """Render the narrator's system message for every node.
 
     Args:
         game: The loaded game.
@@ -486,62 +452,10 @@ def render_prompts(game: Game) -> dict[str, str]:
         Relative golden path to file content.
     """
     engine = _engine(game)
-    files: dict[str, str] = {}
-    for node_id, node in game.scenario.nodes.items():
-        state = engine.create_session(CHARACTER_NAME, rng_seed=0)
-        state.current_node_id = node_id
-        files[f"prompts/{node_id}.txt"] = engine.system_prompt(node, state)
-    return files
-
-
-def _variant_state(engine: GaldrEngine, node_id: str, overrides: dict[str, Any]) -> GameState:
-    """Start a session with hand-set player context.
-
-    Args:
-        engine: The engine, which writes the game's start values.
-        node_id: The node the session stands on.
-        overrides: Any of ``pressure``, ``lo_trust``, ``hp``, ``inventory``
-            (item names) and ``flags`` (key to value).
-
-    Returns:
-        The prepared state.
-    """
-    state = engine.create_session(CHARACTER_NAME, rng_seed=0)
-    state.current_node_id = node_id
-    char = state.pc()
-    for name in ("pressure", "lo_trust"):
-        if name in overrides:
-            state.variables[f"counter.{name}"] = overrides[name]
-    if "hp" in overrides:
-        char.hp = overrides["hp"]
-    for name in overrides.get("inventory", ()):
-        char.inventory.append(InventoryItem(id=name.lower().replace(" ", "_"), name=name))
-    for key, value in overrides.get("flags", {}).items():
-        state.narrative_flags.flags[key] = value
-    return state
-
-
-def render_state_prompts(
-    game: Game,
-    variants: tuple[tuple[str, str, dict[str, Any]], ...],
-) -> dict[str, str]:
-    """Render the narrator's system message against hand-built states.
-
-    Args:
-        game: The loaded game.
-        variants: ``(node_id, variant_name, overrides)`` triples, see
-            ``_variant_state``.
-
-    Returns:
-        Relative golden path to file content.
-    """
-    engine = _engine(game)
-    files: dict[str, str] = {}
-    for node_id, name, overrides in variants:
-        node = game.scenario.nodes[node_id]
-        state = _variant_state(engine, node_id, overrides)
-        files[f"prompts_state/{node_id}__{name}.txt"] = engine.system_prompt(node, state)
-    return files
+    return {
+        f"prompts/{node_id}.txt": engine.system_prompt(node)
+        for node_id, node in game.scenario.nodes.items()
+    }
 
 
 def render_node_messages(game: Game) -> dict[str, str]:
@@ -586,7 +500,6 @@ def render_journals(
 def render_goldens(
     scenario_path: Path,
     seeds: tuple[int, ...],
-    variants: tuple[tuple[str, str, dict[str, Any]], ...] = (),
     logged: tuple[int, ...] | None = None,
 ) -> dict[str, str]:
     """Render the full golden set for one scenario file or game package.
@@ -595,8 +508,6 @@ def render_goldens(
         scenario_path: Path to the scenario JSON, or to a game package folder,
             which is played from its compiled form through its rules.
         seeds: The seeds to play.
-        variants: Hand-built states to render prompts against, see
-            ``render_state_prompts``.
         logged: The seeds that also get a message log; None for all of them.
 
     Returns:
@@ -604,7 +515,6 @@ def render_goldens(
     """
     game = load_game(scenario_path)
     files = render_prompts(game)
-    files.update(render_state_prompts(game, variants))
     files.update(render_node_messages(game))
     files.update(render_journals(game, seeds, logged))
     return files
@@ -697,7 +607,7 @@ def main() -> None:
         (CALLOUSED_GOLDEN.name,
          render_goldens(CALLOUSED_PACKAGE, CALLOUSED_SEEDS, logged=CALLOUSED_LOGGED)),
         (FORMAT1_GOLDEN.name,
-         render_goldens(FORMAT1_SCENARIO, FORMAT1_SEEDS, FORMAT1_STATE_VARIANTS)),
+         render_goldens(FORMAT1_SCENARIO, FORMAT1_SEEDS)),
     ):
         write_goldens(files, args.out / name)
         print(f"CALLOUSED goldens written to {args.out / name}")

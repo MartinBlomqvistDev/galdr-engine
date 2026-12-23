@@ -25,9 +25,8 @@ frozen prompt and the goldens read the same values (decision 18):
 - every other true-or-false and enum flag in the session's narrative flags.
 
 Every other variable, text and actor flags and every other counter, is
-kept in the session's ``variables``. The legacy composer reads
-``counter.pressure`` and ``counter.lo_trust`` there, the names format 1
-gives its two counters.
+kept in the session's ``variables``, where format 1 keeps its two counters,
+``counter.pressure`` and ``counter.lo_trust``, too.
 
 Start values. ``start`` writes each counter's ``start`` and each flag's
 ``default``. With ``flag_start: legacy_unset`` a true-or-false or enum flag

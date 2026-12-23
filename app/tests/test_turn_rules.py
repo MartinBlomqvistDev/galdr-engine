@@ -341,9 +341,7 @@ def test_calloused_keeps_its_listen_line_and_narrates_its_lingering_actions():
     assert [s.source for s in lingering.segments] == [SegmentSource.GENERATED]
 
 
-def test_calloused_reads_only_the_opening_after_a_roll():
-    """CALLOUSED's legacy narrator input has no short outcome, so the scenario
-    keeps today's behaviour until its composer is replaced (decision 18)."""
+def test_a_scenario_can_read_only_the_opening_after_a_roll():
     scenario = Scenario.load_from_file(
         Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
     )
@@ -605,12 +603,11 @@ def test_closing_the_stream_while_waiting_leaves_no_task_behind():
 
 
 # ---------------------------------------------------------------------------
-# narrator_input: outcome
+# What the narrator is asked
 # ---------------------------------------------------------------------------
 
 def _outcome_scenario() -> Scenario:
     scenario = _scripted_scene_scenario()
-    scenario.narrator_input = "outcome"
     scenario.nodes["dock"].actions[1].description = "Throw your weight against the rusted hatch."
     return scenario
 
@@ -651,21 +648,6 @@ def test_outcome_input_says_when_no_action_was_resolved():
     assert [m["role"] for m in _last_call(ai)] == ["system", "user"]
 
 
-def test_legacy_input_is_unchanged_for_calloused():
-    scenario = Scenario.load_from_file(
-        Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
-    )
-    assert scenario.narrator_input == "legacy"
-    engine, ai = _engine(scenario)
-    state = engine.create_session(rng_seed=1)
-    state.current_node_id = "cryo_room"
-    _turn(engine, state.session_id, InputEvent.say("take_it_in"))
-    messages = _last_call(ai)
-    assert [m["role"] for m in messages] == ["system", "user", "user"]
-    assert messages[1]["content"] == "take_it_in"
-    assert messages[2]["content"].startswith("take_it_in\n\n")
-
-
 # ---------------------------------------------------------------------------
 # One code path, driven by the mock
 # ---------------------------------------------------------------------------
@@ -673,18 +655,12 @@ def test_legacy_input_is_unchanged_for_calloused():
 import random
 
 import galdr.core.engine as engine_module
-import galdr.regi.legacy_calloused as legacy_module
 
 
 def test_the_turn_is_resolved_and_composed_in_one_place():
     source = Path(engine_module.__file__).read_text(encoding="utf-8")
     assert source.count("def _resolve_turn(") == 1
-    assert source.count("resolve_check(") == 1
-    assert "build_dice_narrative(" not in source
-    # The legacy composer's system prompt, in GaldrEngine.system_prompt.
-    assert source.count("build_system_prompt(") == 1
-    legacy = Path(legacy_module.__file__).read_text(encoding="utf-8")
-    assert legacy.count("build_dice_narrative(") == 2  # its definition and its one call
+    assert source.count("def _compose(") == 1 and source.count("resolve_check(") == 1
     assert "_generate_response" not in source
     assert "hasattr(" not in source
 
@@ -770,23 +746,20 @@ def test_a_mock_stream_that_fails_mid_answer_through_process_turn():
 
 
 def test_arrival_without_opening_text_is_streamed():
-    for composer, marker in (("legacy", "Spelaren anländer"), ("outcome", "[Arrival]")):
-        scenario = _loop_scenario()
-        scenario.narrator_input = composer
-        engine, ai = _engine(scenario)
-        state = engine.create_session(rng_seed=1)
-        kinds: list[bool] = []
+    engine, ai = _engine(_loop_scenario())
+    state = engine.create_session(rng_seed=1)
+    kinds: list[bool] = []
 
-        async def sink(segment, stream):
-            kinds.append(stream is not None)
-            if stream is not None:
-                async for _ in stream:
-                    pass
+    async def sink(segment, stream):
+        kinds.append(stream is not None)
+        if stream is not None:
+            async for _ in stream:
+                pass
 
-        result = _turn(engine, state.session_id, InputEvent.start(), sink=sink)
-        assert kinds == [True]
-        assert result.segments[0].source == SegmentSource.GENERATED
-        assert marker in ai.requests[-1][-1]["content"]
+    result = _turn(engine, state.session_id, InputEvent.start(), sink=sink)
+    assert kinds == [True]
+    assert result.segments[0].source == SegmentSource.GENERATED
+    assert "[Arrival]" in ai.requests[-1][-1]["content"]
 
 
 def test_an_end_node_takes_no_more_input():

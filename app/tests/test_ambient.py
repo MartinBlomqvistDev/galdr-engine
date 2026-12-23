@@ -139,7 +139,7 @@ def test_answers_are_cached_per_position_rounded_to_two_decimals():
 def test_a_weather_error_gives_a_warning_and_no_wait(caplog):
     scenario = Scenario.model_validate({
         "id": "s", "title": "S", "description": "", "language": "sv-SE",
-        "narrator_input": "outcome", "start_node": "a", "sources": {"weather": True},
+        "start_node": "a", "sources": {"weather": True},
         "nodes": {"a": {"id": "a", "title": "A", "description": ""}},
     })
     hanging = Fetcher(delay=30.0)
@@ -178,7 +178,7 @@ def test_an_outcome_request_states_one_time_of_day(monkeypatch):
     monkeypatch.setattr(daylight, "datetime", _clock_at(13))
     scenario = Scenario.model_validate({
         "id": "s", "title": "S", "description": "", "language": "sv-SE",
-        "narrator_input": "outcome", "start_node": "a", "sources": {"daylight": True},
+        "start_node": "a", "sources": {"daylight": True},
         "nodes": {"a": {
             "id": "a", "title": "A", "description": "",
             "actions": [{

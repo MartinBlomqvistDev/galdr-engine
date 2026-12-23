@@ -16,7 +16,6 @@ from galdr.pkg.lang import load_lang
 from galdr.regi.composer import (
     CastDirection,
     GameDirection,
-    LegacyPackageError,
     PromptClass,
     PromptOrderError,
     PromptSlot,
@@ -167,7 +166,7 @@ def test_every_fixed_word_comes_from_the_game_language(locale, other):
 
 
 # ---------------------------------------------------------------------------
-# Through the engine: a format 1 scenario with narrator_input outcome
+# Through the engine: a format 1 scenario
 # ---------------------------------------------------------------------------
 
 CALLOUSED = Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
@@ -175,7 +174,6 @@ CALLOUSED = Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prolo
 
 def _outcome_engine() -> tuple[GaldrEngine, MockAIService]:
     scenario = Scenario.load_from_file(CALLOUSED)
-    scenario.narrator_input = "outcome"
     scenario.unmatched_input = "generate"
     for node in scenario.nodes.values():
         node.unmatched_input = None
@@ -191,20 +189,17 @@ def test_the_system_message_is_identical_between_turns_in_a_node():
         asyncio.run(engine.process_turn(state.session_id, InputEvent.say(line)))
     systems = [request[0]["content"] for request in ai.requests]
     assert len(systems) == 3 and len(set(systems)) == 1
-    assert systems[0] == engine.system_prompt(engine.scenario.nodes["the_dark"], state)
+    assert systems[0] == engine.system_prompt(engine.scenario.nodes["the_dark"])
     assert [len(request) for request in ai.requests] == [2, 4, 6]
     assert ai.requests[2][1:5] == ai.requests[1][1:3] + ai.requests[2][3:5]
 
 
 def test_the_stable_part_is_identical_between_nodes():
     engine, _ = _outcome_engine()
-    state = engine.create_session(rng_seed=3)
     stable = "\n\n".join(
         s.text for s in stable_slots(engine.lang, scenario_direction(engine.scenario))
     )
-    prompts = {
-        node.id: engine.system_prompt(node, state) for node in engine.scenario.nodes.values()
-    }
+    prompts = {node.id: engine.system_prompt(node) for node in engine.scenario.nodes.values()}
     assert all(prompt.startswith(stable + "\n\n## Present\n") for prompt in prompts.values())
     assert len(set(prompts.values())) == len(prompts)
 
@@ -212,7 +207,7 @@ def test_the_stable_part_is_identical_between_nodes():
 def test_the_engine_rule_never_comes_after_the_scene_direction():
     engine, _ = _outcome_engine()
     node = engine.scenario.nodes["the_dark"]
-    prompt = engine.system_prompt(node, engine.create_session(rng_seed=3))
+    prompt = engine.system_prompt(node)
     scene = scene_slots(engine.lang, node_direction(node))[-1].text
     assert prompt.endswith("\n\n" + scene)
     assert scene.startswith(f"## The scene: {node.title}\n{node.system_prompt.strip()}\n")
@@ -223,11 +218,10 @@ def test_the_engine_rule_never_comes_after_the_scene_direction():
 
 def test_the_outcome_system_prompt_has_no_action_list():
     engine, _ = _outcome_engine()
-    state = engine.create_session(rng_seed=3)
     with_actions = [node for node in engine.scenario.nodes.values() if node.actions]
     assert with_actions
     for node in with_actions:
-        prompt = engine.system_prompt(node, state)
+        prompt = engine.system_prompt(node)
         for action in node.actions:
             assert f"- {action.label}: {action.description}" not in prompt, (node.id, action.id)
             if action.description.strip():
@@ -326,15 +320,6 @@ def test_two_packages_in_different_languages_get_their_own_prompt_from_the_same_
     assert not _words(english) & set(sv.pack.guards.language_check.marker_words)
     assert "- Svara kort, högst två meningar åt gången." in swedish
     assert "- Answer briefly, two sentences at most." in english
-
-
-def test_a_package_that_chooses_the_legacy_composer_is_not_composed_here():
-    package = compile_package(FIXTURE_SHIP)
-    legacy = package.model_copy(
-        update={"game": package.game.model_copy(update={"narrator_input": "legacy"})}
-    )
-    with pytest.raises(LegacyPackageError, match="narrator_input: legacy"):
-        compose_package(legacy, "kvall1/kajen", [])
 
 
 def test_fixture_ship_composes_all_three_classes_with_state_party_names_and_tags():

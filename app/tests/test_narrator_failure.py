@@ -155,7 +155,7 @@ def test_a_swedish_scenario_falls_back_on_the_swedish_line():
     from galdr.services.mock_service import MockAIService
 
     data = Scenario.load_from_file(SCENARIO_PATH).model_dump()
-    data.update(language="sv-SE", narrator_input="outcome", fallback_line=None)
+    data.update(language="sv-SE", fallback_line=None)
     scenario = Scenario.model_validate(data)
     scenario.nodes["cryo_room"].forbidden_topics = ["religion"]
     ai = MockAIService(["Kylan biter. Din religion betyder inget här."])

@@ -217,17 +217,6 @@ def test_field_reference_is_current():
     )
 
 
-def test_a_game_chooses_its_composer_with_narrator_input():
-    game = (Path(__file__).parent / "fixtures" / "packages" / "skeleton" / "game.yaml").read_text(
-        encoding="utf-8"
-    )
-    assert _validate(game, "game").narrator_input == "outcome"
-    assert _validate(game + "narrator_input: legacy\n", "game").narrator_input == "legacy"
-    issues = _issues(game + "narrator_input: classic\n", "game")
-    line = len(game.splitlines()) + 1
-    assert [(issue.file, issue.line) for issue in issues] == [("game.yaml", line)]
-
-
 def test_a_scene_with_a_route_has_no_actions_and_a_scene_voice_needs_the_member():
     base = "schema: galdr/scene@2\nid: kajen\ntitle: Kajen\n"
     route = "route: {goto: luckan}\n"

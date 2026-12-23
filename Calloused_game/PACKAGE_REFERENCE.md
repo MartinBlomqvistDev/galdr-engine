@@ -23,7 +23,6 @@ Generated from the schemas in `app/galdr/pkg/schemas.py` by `galdr schema --refe
 | `evenings` | list of [Evening] | empty | The evenings, in order. |
 | `dice` | `keyed` or `stream` | `keyed` | `keyed` dice for new games; `stream` only for games migrated with goldens. |
 | `direction` | [Direction] | required | The narrator's identity and rules. |
-| `narrator_input` | `outcome` or `legacy` | `outcome` | The composer of the narrator's prompt. `outcome` composes it from the game's data and language package and tells the narrator the decided outcome in words. `legacy` is the engine's original prompt, frozen for the one migrated game that still uses it until it moves to the composer; a new game never sets it. |
 | `turn_policy` | [TurnPolicy] | see the model | Turn rules. |
 | `announcer` | [Announcer] | none | A voice of the game's own that says what the rules decide; without it the narrator alone tells how things went. |
 | `sources` | [Sources] | see the model | Outside sources. |
@@ -607,7 +606,6 @@ A scene: one file under `scenes/`, named after the scene's id.
 | `voices` | map from id to id | empty | A voice from `voices.yaml` per cast member present, used in this scene in place of the member's own. |
 | `max_words` | whole number | none | Most words in a generated reply. |
 | `direction` | text | `` | The scene's direction for the model. |
-| `legacy` | [LegacyScene] | none | Layers only the legacy composer reads; only with `narrator_input: legacy`. |
 | `opening` | list of map from id to text | empty | Written segments read on entry: `- narrator: text`. |
 | `forbidden_topics` | list of text | empty | Topics the guard blocks here. |
 | `enter_when` | text | none | The scene can be entered only while this holds. |
@@ -651,27 +649,6 @@ A check the ruleset resolves before any narration.
 | `dc` | whole number | none | The difficulty. |
 | `advantage_when` | text | none | Advantage while this holds. |
 | `disadvantage_when` | text | none | Disadvantage while this holds. |
-
-### LegacyBiome
-
-A place's atmosphere as the engine's original prompt renders it.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `name` | text | required | The place's name, after `## Biome:`. |
-| `description` | text | required | One or two sentences about the place. |
-| `ambient_tags` | list of text | empty | Words the narrator may draw on, after `Ambient:`. |
-| `encounter_hints` | list of text | empty | Possible threats, after `Possible threats:`. |
-| `pressure_base` | whole number | `0` | Printed as `Environmental pressure: +N`; text in the prompt only, it never changes the state. |
-
-### LegacyScene
-
-The layers of the engine's original prompt that a scene's direction does not hold. Read only when `game.yaml` has `narrator_input: legacy`, whose frozen prompt renders them apart from the scene's `direction`.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `tone` | text | `` | Printed as `Tone/Genre:` after the scene. |
-| `biome` | [LegacyBiome] | none | Printed as `## Biome:`. |
 
 ### Route
 

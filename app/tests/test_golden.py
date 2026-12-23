@@ -35,7 +35,6 @@ from tests.golden.capture import (
     FORMAT1_GOLDEN,
     FORMAT1_SCENARIO,
     FORMAT1_SEEDS,
-    FORMAT1_STATE_VARIANTS,
     KVALL1_FILE,
     KVALL1_GOLDEN_DIRNAME,
     KVALL1_MANIFEST,
@@ -118,7 +117,7 @@ def _render_calloused() -> dict[str, str]:
 
 
 def _render_format1() -> dict[str, str]:
-    return render_goldens(FORMAT1_SCENARIO, FORMAT1_SEEDS, FORMAT1_STATE_VARIANTS)
+    return render_goldens(FORMAT1_SCENARIO, FORMAT1_SEEDS)
 
 
 def test_calloused_goldens_match():
@@ -166,37 +165,8 @@ def test_the_earlier_prologue_matches_its_goldens():
     _assert_matches(_render_format1(), FORMAT1_GOLDEN)
 
 
-def test_the_earlier_prologue_matches_its_goldens_when_played_from_its_migrated_package(tmp_path):
-    from galdr.pkg.migrate_v1 import migrate, write_package
-
-    files = migrate(FORMAT1_SCENARIO, evening="prologue", keep_hints_as_comments=True)
-    write_package(files, tmp_path / "calloused")
-    rendered = render_goldens(tmp_path / "calloused", FORMAT1_SEEDS, FORMAT1_STATE_VARIANTS)
-    _assert_matches(rendered, FORMAT1_GOLDEN)
-
-
 def test_calloused_goldens_render_identically_twice():
     assert _render_calloused() == _render_calloused()
-
-
-def test_format1_state_prompts_reach_every_player_context_branch():
-    texts = [
-        content for rel, content in _render_format1().items()
-        if rel.startswith("prompts_state/")
-    ]
-    joined = "\n".join(texts)
-    for needle in (
-        "PRESSURE 4-6",
-        "PRESSURE 7-9",
-        "PRESSURE 10: COLLAPSE",
-        "Lo has left; do not mention Lo",
-        "Lo is cold, minimal interaction",
-        "Lo fully trusts the player",
-        "HP: 11/20",
-        "Inventory: Console fragment",
-        "## Narrative State",
-    ):
-        assert needle in joined, needle
 
 
 @pytest.mark.parametrize("source", [CALLOUSED_PACKAGE, FORMAT1_SCENARIO], ids=lambda p: p.stem)
@@ -345,12 +315,12 @@ def test_kvall1_prompt_has_no_english_no_calloused_no_lo_and_no_dice_numbers():
 
     ai = MockAIService()
     engine = GaldrEngine(scenario, ai, ai)
-    systems = {engine.system_prompt(n, engine.create_session()) for n in scenario.nodes.values()}
+    systems = {engine.system_prompt(n) for n in scenario.nodes.values()}
     rolled = 0
     for node in scenario.nodes.values():
         state = engine.create_session(rng_seed=4)
         state.current_node_id = node.id
-        system = engine.system_prompt(node, state)
+        system = engine.system_prompt(node)
         assert not words(system) & english, node.id
         assert "calloused" not in system.lower() and "lo" not in words(system), node.id
         for action in node.actions:

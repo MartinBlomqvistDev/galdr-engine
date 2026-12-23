@@ -28,13 +28,11 @@ A cast member's ``never_reveal`` text never reaches the composer, since
 instead.
 
 The same composer serves a game package (``compose_package``, from its
-``build/compiled.json``) and a format 1 scenario with ``narrator_input:
-outcome`` (``scenario_direction`` and ``node_direction``). A package chooses
-its composer with ``game.yaml: narrator_input``.
+``build/compiled.json``) and a format 1 scenario (``scenario_direction`` and
+``node_direction``).
 
 Speaker tags (``prompt.output_format``), visible state and the party come
-with the tag parser and the composer's turn slots in step 7. The engine's
-original prompt is kept, frozen, in ``galdr.regi.legacy_calloused``.
+with the tag parser and the composer's turn slots in step 7.
 """
 
 from __future__ import annotations
@@ -491,10 +489,6 @@ def node_direction(node: NarrativeNode) -> SceneDirection:
     )
 
 
-class LegacyPackageError(ValueError):
-    """A game package chose the legacy composer, which composes no package."""
-
-
 def package_lang(package: CompiledPackage) -> Lang:
     """The engine language package for a game, with the game's overrides.
 
@@ -586,14 +580,8 @@ def compose_package(
         The slots and the messages.
 
     Raises:
-        LegacyPackageError: The game's ``narrator_input`` is ``legacy``.
         KeyError: The package has no such scene.
     """
-    if package.game.narrator_input != "outcome":
-        raise LegacyPackageError(
-            f"{package.game.id} chooses narrator_input: legacy, the engine's original prompt, "
-            "which composes a format 1 scenario only"
-        )
     return compose(
         lang or package_lang(package),
         package_direction(package),

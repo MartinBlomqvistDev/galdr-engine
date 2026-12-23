@@ -259,7 +259,7 @@ def _migrate(args: argparse.Namespace) -> int:
         _write(sys.stderr, f"{target} is not empty; use --force to write into it\n")
         return 2
     try:
-        files = migrate(args.scenario, args.evening, args.keep_hints_as_comments)
+        files = migrate(args.scenario, args.evening)
     except PackageError as exc:
         return _issues(exc.issues, "nothing was written.")
     write_package(files, target)
@@ -608,11 +608,6 @@ def build_parser() -> argparse.ArgumentParser:
     migrate_.add_argument("package", type=Path, help="the package folder to write")
     migrate_.add_argument(
         "--evening", default="evening1", help="the evening folder the scenes go to"
-    )
-    migrate_.add_argument(
-        "--keep-hints-as-comments",
-        action="store_true",
-        help="keep lore and loot hints the legacy prompt never read as comments",
     )
     migrate_.add_argument(
         "--force", action="store_true", help="write into a folder that holds files"

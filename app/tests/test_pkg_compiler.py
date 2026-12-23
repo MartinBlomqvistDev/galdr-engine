@@ -431,7 +431,7 @@ def test_a_scene_outside_an_evening_folder_stops(tmp_path, rel):
     assert "evening folder" in issue.message
 
 
-def test_a_route_and_scene_voices_resolve_and_legacy_needs_the_legacy_composer(tmp_path):
+def test_a_route_and_scene_voices_resolve(tmp_path):
     moved = """\
 schema: galdr/scene@2
 id: kajen
@@ -439,20 +439,12 @@ title: Kajen
 present: [narrator, ines]
 voices: {ines: narrator}
 route: {goto: luckan, pause: 2.5}
-legacy: {tone: Kallt.}
 """
     package_dir = _small_game(tmp_path)
     (package_dir / "scenes" / "kvall1" / "kajen.yaml").write_text(moved, encoding="utf-8")
-    issues = _issues(package_dir)
-    assert [(i.code, i.file, i.line) for i in issues] == [
-        ("err.legacy_only", "scenes/kvall1/kajen.yaml", 7)
-    ]
-    game = package_dir / "game.yaml"
-    game.write_text(game.read_text(encoding="utf-8") + "narrator_input: legacy\n", encoding="utf-8")
     kajen = compile_package(package_dir).scenes["kvall1/kajen"]
     assert kajen.route is not None and kajen.route.goto == "kvall1/luckan"
     assert kajen.route.pause == 2.5 and kajen.voices == {"ines": "narrator"}
-    assert kajen.legacy is not None and kajen.legacy.tone == "Kallt."
 
 
 def test_a_dangling_route_or_scene_voice_is_listed(tmp_path):

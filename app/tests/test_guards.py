@@ -41,7 +41,6 @@ def _scenario(max_words: int = 60, **overrides) -> Scenario:
         "title": "Kajen",
         "description": "En kaj med en lastlucka.",
         "language": "sv-SE",
-        "narrator_input": "outcome",
         "start_node": "kajen",
         "nodes": {
             "kajen": {
