@@ -676,14 +676,16 @@ def test_a_long_line_is_read_in_a_few_milliseconds():
 
 
 def test_a_heavy_pack_does_not_slow_it_down():
-    fight = _fight(items=("hammer", "bow", "gel"), pit=("suit",))
+    light, words = _fight(items=("hammer", "bow", "gel"), pit=("suit",)), _words()
     more = [f"thing_{at}" for at in range(40)]
-    fight, words = replace(
-        fight, things=(*fight.things, *(Thing(one, ITEM, (f"sak nummer {one}",)) for one in more)),
-        options=(*fight.options, *(Option(f"attack/{one}/{foe}", "attack", {
-            "weapon": one, "target": foe}) for one in more for foe in FOES))), _words()
+    heavy = replace(
+        light, things=(*light.things, *(Thing(one, ITEM, (f"sak nummer {one}",)) for one in more)),
+        options=(*light.options, *(Option(f"attack/{one}/{foe}", "attack", {
+            "weapon": one, "target": foe}) for one in more for foe in FOES)))
     line = "Jag springer fram till dräkten och slår den med hammaren, men inte för att döda"
-    assert min(_timed(line, fight, words) for _ in range(20)) < 0.010
+    # Taken in turns, so that a busy machine slows both down; it is about 1.5 times as long.
+    took = [(_timed(line, light, words), _timed(line, heavy, words)) for _ in range(20)]
+    assert min(one for _, one in took) < 3 * min(one for one, _ in took)
 
 
 def _timed(line: str, fight: Fight, words: Words) -> float:
