@@ -685,10 +685,12 @@ def test_a_walk_whose_states_all_fit_is_never_stopped(tmp_path):
     cast = [f"id: k{n}, label: Kast {n}, narration: Kast., available_when: counter.steg == 0, do: "
             "[{roll: {name: r, dice: 1d100}}, {set: {counter.ett: r.total}}, "
             f"{{set: {{counter.steg: {n}}}}}]" for n in range(1, 4)]
+    # The last scene reads all three, so no two of its states are the same.
     path = _proofs(package(tmp_path, {"start": _scene(
         *cast, "id: hem, label: Hem, narration: Hem., available_when: counter.steg > 0, do: "
         "[{roll: {name: r, dice: 1d4}}, {set: {counter.tva: r.total}}, {goto: slut}]"),
-        "slut": SLUT}, state="counters: {" + ", ".join(
+        "slut": _scene("id: vila, label: Vila, narration: Vila., available_when: "
+                       "counter.ett + counter.tva + counter.steg > 250, do: []")}, state="counters: {" + ", ".join(
             f"{name}: {{start: 0, min: 0, max: 100, narrator: hidden}}"
             for name in ("ett", "tva", "steg")) + "}\n"),
         "never: [counter.ett > 100, counter.steg > 3, counter.tva > 4]\n")

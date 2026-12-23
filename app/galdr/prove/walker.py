@@ -5,7 +5,8 @@ every action on its menu, walks to every room among the exits and says a line
 that means nothing there, with every tier a check can give. Two sessions are
 one state when they stand in the same scene, the same ``once`` triggers have
 fired and everything the rules read is the same (``galdr.prove.reads``), so
-the way to a state is a shortest one, counted in turns.
+the way to a state is a shortest one, counted in turns. What nothing ahead of
+the scene can read any more tells no states apart (``galdr.prove.ahead``).
 
 An encounter is one state of its own, and the walk goes on from it by each of
 its exits, whether or not its rules can reach that exit. It is not played, so
@@ -40,6 +41,7 @@ from typing import Any
 from galdr.core.state import GameState
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.proofs import seat_actors
+from galdr.prove.ahead import Ahead, Kept
 from galdr.prove.fights import FOUGHT, WITH, own_action, told_apart
 from galdr.prove.reads import TURNS, Reads, reads
 from galdr.prove.standing import standing
@@ -60,6 +62,7 @@ from galdr.regi.guards import GuardKind
 from galdr.rules.checks import TierOdds
 from galdr.rules.rulesets import spent_in
 from galdr.rules.store import UNSET, VISIT_PREFIX, WEIGHT_PREFIX
+from galdr.story.triggers import trigger_key
 
 __all__ = ["Edge", "Limits", "Met", "Place", "Step", "Walk", "walk"]
 
@@ -320,7 +323,11 @@ class _Walker:
         spent = spent_in(self.package, ruleset)
         self.givers = {name for name, rule in ruleset.rules.items()
                        if spent and spent in ruleset.fields_in(rule.do, given=True)}
-        self.standing = self.rules.standing = standing(checked, ruleset, self.reads.fields)
+        self.ahead = Ahead(checked, ruleset, standing(checked, ruleset, self.reads.fields))
+        self.standing = self.rules.standing = self.ahead.standing
+        self.trigger_scenes = {
+            trigger_key(self.package.game.id, ref, trigger.id): ref
+            for ref, scene in self.package.scenes.items() for trigger in scene.triggers}
         seats = seat_actors(self.package.party)
         # What hurts or heals whoever speaks makes who that is matter.
         self.reads.speaker |= self.standing is not None and len(seats) > 1
@@ -419,6 +426,7 @@ class _Walker:
         node = position.state.current_node_id
         present = self.rules.addressees(node) if self.reads.addressee else []
         moves: dict[Move, None] = {}
+        alike = position.state.mode is not None and not self._kept(position.state).speaker
         for seat in self.walk.seats:
             for member in ["", *present]:
                 try:
@@ -428,8 +436,10 @@ class _Walker:
                     continue
                 if position.state.mode is None:
                     self._look_at_menu(index, seat, menu)
-                moves.update(dict.fromkeys(
-                    self.engine.moves(position.state, menu, seat, member, self.texts)))
+                found = self.engine.moves(position.state, menu, seat, member, self.texts)
+                if alike and seat != self.walk.seats[0]:
+                    found = [move for move in found if move.kind not in ("leave", "round")]
+                moves.update(dict.fromkeys(found))
         return list(moves)
 
     def _look_at_menu(self, index: int, seat: str, menu: list[str]) -> None:
@@ -495,6 +505,7 @@ class _Walker:
         state = turn.position.state
         self._record(met, turn)
         self._hold(state, met)
+        self._count(state)
         key = self._key(turn.position)
         self._ask(state, key, turn, met)
         found = self.indexes.get(key)
@@ -515,7 +526,6 @@ class _Walker:
             told=source.told + told if source is not None else told,
             ended=state.current_node_id in self.engine.scenario.end_nodes,
             position=turn.position))
-        self._count(state)
         return len(walk.places) - 1
 
     def _gave(self, index: int | None, target: int | None, step: Step, turn: Turn) -> None:
@@ -608,28 +618,33 @@ class _Walker:
 
     def _key(self, position: Position) -> tuple[Any, ...]:
         """What tells this state from another; see ``galdr.prove.reads``."""
-        state, found = position.state, self.reads
-        parts: list[Any] = [state.current_node_id, *sorted(state.fired_triggers)]
+        state, found, kept = position.state, self.reads, self._kept(position.state)
+        scenes = self.trigger_scenes
+        parts: list[Any] = [state.current_node_id, *sorted(
+            key for key in state.fired_triggers if scenes.get(key) in kept.scenes)]
         if state.mode is not None:
             began = state.mode.fired  # which triggers the turn has left when it ends
             parts += [state.mode.id, None if began is None else tuple(sorted(began)),
                       *told_apart(self.rules.book, state)]
         for path in found.variables:
+            if path not in kept.variables:
+                continue
             for actor in state.party if path in found.weights else [None]:
                 value = self.store.read(state, path, actor)
                 bounds = found.bounds.get(path)
                 parts.append(bounds.of(value) if bounds is not None else value)
-        if self.rules.scene_refs[state.current_node_id] in found.turns:
+        if kept.turns and self.rules.scene_refs[state.current_node_id] in found.turns:
             turns = state.turns_in_node
             parts.append(found.bounds[TURNS].of(turns) if TURNS in found.bounds else turns)
-        if self.standing is not None:
-            parts += self.standing.told(state)
+        if self.standing is not None and kept.conditions:
+            parts += self.standing.told(state, hp=kept.hp, exact=kept.exact)
         kinds = self.rules.book.ruleset.info.actor.fields
         parts += [pc.marks.get(name, kinds[name].default)
                   for name in found.fields for pc in state.party.values()]
         for ref in found.visited:
-            room = state.world.locations.get(ref.rpartition("/")[2])
-            parts.append(room is not None and room.visited)
+            if ref in kept.visited:
+                room = state.world.locations.get(ref.rpartition("/")[2])
+                parts.append(room is not None and room.visited)
         if found.crystallizes:
             parts += [pc.stats_crystallized for pc in state.party.values()]
         if found.addressee:
@@ -639,12 +654,23 @@ class _Walker:
             parts += [node in rooms and rooms[node].entries > 0 for node in self.openings]
         return tuple(parts)
 
+    def _kept(self, state: GameState) -> Kept:
+        """What can still be read from where a session stands."""
+        return self.ahead.of(self.rules.scene_refs[state.current_node_id],
+                             state.mode.id if state.mode is not None else "")
+
     def _count(self, state: GameState) -> None:
-        """Widen the counters' intervals in the scene by a new state."""
+        """Widen the counters' intervals in the scene by a state.
+
+        A counter that nothing ahead reads tells no states apart, so the walk
+        cannot say all it can be there.
+        """
         scene = self.walk.counters.setdefault(state.current_node_id, {})
+        kept = self._kept(state).variables
         for path in self.reads.variables:
-            if path.startswith("counter.") and path not in self.reads.weights:
-                value = self.store.read(state, path)
+            if path.startswith("counter.") and path in kept and path not in self.reads.weights:
+                value, bounds = self.store.read(state, path), self.reads.bounds.get(path)
+                value = bounds.of(value) if bounds is not None else value
                 low, high = scene.get(path, (value, value))
                 scene[path] = (min(low, value), max(high, value))
 

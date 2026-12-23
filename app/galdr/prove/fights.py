@@ -64,6 +64,7 @@ from galdr.rules.effects import outcome_effects
 from galdr.story import runner
 
 if TYPE_CHECKING:
+    from galdr.prove.standing import Standing
     from galdr.prove.table import ChosenContext
 
 __all__ = ["FOUGHT", "SUPPOSED", "WITH", "begin", "burdened", "follows", "given_there",
@@ -129,21 +130,31 @@ def ways(ctx: ChosenContext) -> list[str]:
 
 def _out(ctx: ChosenContext, name: str) -> list[str]:
     """The ways out by an exit, one for each way the player characters can stand after it."""
-    if ctx.standing is None:
+    standing = _standing(ctx, name)
+    if standing is None:
         return [name]
-    return [f"{name}{WITH}{how}" for how in ctx.standing.ways(ctx.book.ruleset, ctx.state)]
+    return [f"{name}{WITH}{how}" for how in standing.ways(ctx.book.ruleset, ctx.state)]
+
+
+def _standing(ctx: ChosenContext, name: str) -> Standing | None:
+    """What the game asks of how the player characters stand after an exit; None for nothing."""
+    fight = ctx.state.mode
+    assert fight is not None
+    return ctx.standing.after(fight.id, name) if ctx.standing is not None else None
 
 
 def _leave(ctx: ChosenContext) -> None:
     """End the encounter if an ``exit`` effect says so, however the player characters stand."""
-    if ctx.output.leaving is not None and ctx.standing is not None:
+    leaving = ctx.output.leaving
+    standing = _standing(ctx, leaving) if leaving is not None else None
+    if standing is not None:
         assert ctx.chooser is not None
-        found = ctx.standing.ways(ctx.book.ruleset, ctx.state)
+        found = standing.ways(ctx.book.ruleset, ctx.state)
         first, *others = found
         picked = ctx.chooser.pick("how they stand", [
             first, *(f"{SUPPOSED}it leaves {how}" for how in others)])
-        ctx.standing.put(ctx.state, found[list(found)[picked or 0]])
-    if ctx.output.leaving is not None:
+        standing.put(ctx.state, found[list(found)[picked or 0]])
+    if leaving is not None:
         _come_out(ctx)
     runner.left_by_exit(ctx)
 
@@ -184,8 +195,9 @@ def take(ctx: ChosenContext, name: str) -> CheckResult | None:
     assert fight is not None
     if not name.startswith(FOUGHT):
         name, _, how = name.partition(WITH)
-        if ctx.standing is not None:
-            ctx.standing.put(ctx.state, ctx.standing.ways(ctx.book.ruleset, ctx.state)[how])
+        standing = _standing(ctx, name)
+        if standing is not None:
+            standing.put(ctx.state, standing.ways(ctx.book.ruleset, ctx.state)[how])
         _come_out(ctx)
         runner.leave(ctx, name)
         return None

@@ -14,7 +14,7 @@ followed as they are.
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from itertools import combinations, product
 from typing import Any
 
@@ -90,17 +90,41 @@ class Standing:
         conditions: The conditions that last and are asked about, or that
             keep someone from being healed where hit points are read.
         partial: Not every number of hit points that could matter is tried.
+        loose: They are also read in another way than by comparing them with
+            a number, so each number of them counts.
+        exits: What is read of it after each way out of an encounter, by
+            ``encounter/exit``, where that is known; None for nothing.
     """
 
     hp: bool
     marks: tuple[int, ...]
     conditions: tuple[str, ...]
     partial: bool
+    loose: bool = False
+    exits: Mapping[str, Standing | None] = field(default_factory=dict)
 
-    def told(self, state: GameState) -> list[Any]:
-        """What tells two sessions apart by how the player characters are."""
+    def after(self, encounter: str, name: str) -> Standing | None:
+        """What is read of it after an encounter has ended by an exit."""
+        return self.exits.get(f"{encounter}/{name}", self)
+
+    def crowded(self, checked: CheckedPackage, ruleset: Ruleset) -> bool:
+        """Whether the party can stand in more ways after a fight than are tried."""
+        party = checked.package.party
+        above = max(self.marks, default=0) + 1
+        return _number_of(self._options(ruleset, pc.hp_max or above, 0) for pc in (
+            party.pcs.values() if party is not None else ())) > MOST_STANDINGS
+
+    def told(self, state: GameState, *, hp: bool = True, exact: bool = True) -> list[Any]:
+        """What tells two sessions apart by how the player characters are.
+
+        Args:
+            state: The session.
+            hp: Their hit points are told apart, where they are read.
+            exact: Each number of hit points counts; otherwise those that
+                every comparison takes for the same are one.
+        """
         return [part for pc in state.party.values() for part in (
-            pc.hp if self.hp else None,
+            (pc.hp if exact else self._highest(pc.hp, pc.max_hp)) if self.hp and hp else None,
             tuple(name for name in self.conditions if name in pc.conditions))]
 
     def ways(self, ruleset: Ruleset, state: GameState) -> dict[str, Stood]:
@@ -264,10 +288,8 @@ def standing(checked: CheckedPackage, ruleset: Ruleset,
                          if one.lasting and (has or (hp and heals and one.bars_healing))),
         # A blow in a scene can fell someone the walk only tried unhurt.
         partial=hp and bool(package.encounters) and (
-            asking or otherwise or hurts or (heals and max(marks) > 0)))
+            asking or otherwise or hurts or (heals and max(marks) > 0)),
+        loose=asking or otherwise)
     if not package.encounters:
         return found
-    pcs = package.party.pcs.values() if package.party is not None else ()
-    above = max(marks, default=0) + 1
-    many = _number_of(found._options(ruleset, pc.hp_max or above, 0) for pc in pcs)
-    return replace(found, partial=found.partial or many > MOST_STANDINGS)
+    return replace(found, partial=found.partial or found.crowded(checked, ruleset))

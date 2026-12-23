@@ -201,7 +201,9 @@ def test_a_way_without_an_encounter_goes_before_a_shorter_through_one(tmp_path):
     available_when: flag.fara
     do: [{goto: efter}]
 """
-    path = _game(tmp_path, encounter=SEGER, start=start, efter=EFTER, state=STATE)
+    # The way back is what makes the flags matter there, so both ways in are places of their own.
+    back = EFTER + "  - {id: tillbaka, label: Gå tillbaka, do: [{goto: start}]}\n"
+    path = _game(tmp_path, encounter=SEGER, start=start, efter=back, state=STATE)
     seen, found, _ = _proved(path, proofs="reachable: [kvall1/efter]\n")
     assert max(place.assumed for place in seen.places) == (1, 1)
     proof = next(proof for proof in found.proofs if proof.kind == "reachable")

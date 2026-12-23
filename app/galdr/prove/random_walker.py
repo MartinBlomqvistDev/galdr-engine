@@ -46,6 +46,7 @@ from galdr.core.turn import (
 )
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.proofs import seat_actors
+from galdr.prove.ahead import Ahead
 from galdr.prove.fights import FOUGHT, WITH
 from galdr.prove.standing import EVERYWHERE, minded, standing
 from galdr.prove.table import (
@@ -524,7 +525,8 @@ class _Runner:
         self.seats = seat_actors(checked.package.party)
         self.texts = player_lines(checked)
         self.checks = invariants(checked, engine.rules.node_ids)
-        self.standing = standing(checked, engine.rules.book.ruleset)
+        ruleset = engine.rules.book.ruleset
+        self.standing = Ahead(checked, ruleset, standing(checked, ruleset)).standing
         self.minded = minded(checked)
         self.entered: Counter[str] = Counter()
         self.taken: Counter[tuple[str, str]] = Counter()
@@ -611,8 +613,9 @@ class _Runner:
                 continue
             ident, exit_ = ctx.output.left
             stood = self.encounters[ident].stood
-            if self.standing is not None:
-                how = self.standing.name(rules.book.ruleset, state, ctx.output.stood)
+            asked = self.standing.after(ident, exit_) if self.standing is not None else None
+            if asked is not None:
+                how = asked.name(rules.book.ruleset, state, ctx.output.stood)
                 if (name := f"{exit_}{WITH}{how}") not in stood:
                     stood.append(name)
             came.update({actor: ctx.output.left for actor, (hp, held) in ctx.output.stood.items()

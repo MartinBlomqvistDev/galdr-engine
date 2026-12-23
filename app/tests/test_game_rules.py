@@ -397,8 +397,10 @@ def test_a_way_in_the_mode_that_reads_whose_turn_it_is_can_be_anyones(tmp_path):
         "          - {when: not current.can_act, goto: advance}"))
     caught = ONCE.replace("mode: combat", "mode: duell") \
         + "  gripna: {goto: kvall1/efter, do: [{set: {flag.strom: false}}]}\n"
+    # What the exit sets is read there, so it leads to another place than the defeat does.
+    after = AFTER.replace("label: Vila", "label: Vila, available_when: flag.strom")
     path = _game(tmp_path, rules, encounter=_with(CLOCK, encounter=caught), state=STATE,
-                 cast=VERA, efter=AFTER)
+                 cast=VERA, efter=after)
     seen, found = _proved(path, "never: [not flag.strom]\n")
     assert not seen.failed and _status(found) == ["open"]
     # Only from the second round, which is what the walk knows of it.

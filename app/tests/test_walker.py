@@ -339,7 +339,9 @@ actions:
             "schema: galdr/proofs@2\nnever: [counter.guld == 13]\n", encoding="utf-8")
         seen, found = proved(path)
         assert found.proofs[0].status == status
-        assert seen.counters["slut"]["counter.guld"] == (0, high)
+        assert seen.counters["start"]["counter.guld"] == (0, high)
+        # At the end nothing asks for the gold again, so the walk keeps no count of it there.
+        assert "counter.guld" not in seen.counters["slut"]
         assert (f"fynd {dice}" in " ".join(found.limits)) == (status == "open")
 
 
