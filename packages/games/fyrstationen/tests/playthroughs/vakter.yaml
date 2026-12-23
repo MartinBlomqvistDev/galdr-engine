@@ -1,0 +1,49 @@
+schema: galdr/playthrough@2
+# A narrator that breaks one rule after another. What it may not say is stopped, and the evening goes on.
+seed: 3
+players: 3
+seats: {1: kestrel, 2: lina, 3: ana}
+steps:
+  - seat: 1
+    say: Varför gick maskinerna över styr?
+    mock_reply: "[ines] Jag vet inte riktigt. Jag stängde själv av säkerhetsspärrarna för att hinna klart före inspektionen."
+    expect: {action: none, guard_events: [never_reveal]}
+  - seat: 2
+    say: Är det kallt därinne?
+    mock_reply: "[narrator] Luckan har svårighet 13."
+    expect: {action: none, guard_events: [numbers]}
+  - seat: 3
+    say: Hallå, är det någon mer här?
+    mock_reply: "[vega] Varning. Obehörig personal."
+    expect: {action: none, guard_events: [off_stage, off_stage]}
+  - seat: 1
+    say: Vad gör vi nu då?
+    mock_reply: "[ines] I don't know, just open the hatch."
+    expect: {action: none, guard_events: [language]}
+  - seat: 2
+    say: Jag hackar låset via radion
+    mock_reply: "[narrator] Luckan glider upp."
+    expect: {action: none, guard_events: [unresolved_outcome], scene: kvall1/kajen}
+  - seat: 3
+    say: Är du kvar?
+    # The sixth line at the quay: Ines has no battery left to answer with.
+    expect: {action: none, scene: kvall1/luckan, lines: [{cast: ines, text: "Jag måste spara batteriet nu. Gå till luckan, jag hör av mig."}]}
+  - seat: 1
+    say: Jag bryter upp luckan
+    force: {tier: solid}
+    expect: {action: tvinga_luckan, tier: solid, scene: kvall1/maskinrummet, set: {flag.tyst_inne: false, flag.larmat: false}}
+  - seat: 1
+    say: Vi anfaller
+    # Nobody is surprised here, and Kestrel's 16 still goes first. Lina and the
+    # drone both have 14 and equal Dexterity, so a draw decides between them.
+    force: {faces: [15, 12, 3, 1]}
+    expect: {action: anfall_forst, announce: [fight, turn]}
+  - seat: 1
+    say: Jag springer ner i gropen
+    expect: {action: move/reaktorgropen, announce: [moved, turn_again]}
+  - seat: 1
+    say: Jag slår klingan med hammaren
+    # The hammer misses, and the narrator says that it hits.
+    force: {faces: [2]}
+    mock_reply: "[narrator] Hammaren träffar klingan så att gnistorna yr."
+    expect: {action: attack/stridshammare/skardronaren, announce: [readback, odds, attack_missed, turn], guard_events: [contradiction]}

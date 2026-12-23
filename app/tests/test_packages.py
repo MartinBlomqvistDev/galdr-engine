@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from galdr.cli import main
-from galdr.pkg.compiler import compile_package
+from galdr.pkg.compiler import ATTRIBUTION, compile_package
 from galdr.pkg.migrate_v1 import migrate, write_package
 
 from tests.golden.capture import KVALL1_FILE
@@ -25,8 +25,8 @@ PACKAGES = [
 
 
 def _prove(path, capsys):
-    """Prove a package with a few random evenings; every scene and end must be reached."""
-    code = main(["prove", str(path), "--runs", "20"])
+    """Prove a package with a few random evenings and fights; every scene and end must be reached."""
+    code = main(["prove", str(path), "--runs", "20", "--fights", "40"])
     out = capsys.readouterr().out
     assert code == 0, out
     assert "Shortest way to each end" in out
@@ -46,6 +46,13 @@ def test_the_package_is_proved_and_every_scene_reached(path, capsys):
 @pytest.mark.parametrize("path", PACKAGES, ids=lambda path: path.name)
 def test_the_packages_own_tests_hold(path, capsys):
     assert main(["test", str(path)]) == 0, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("path", PACKAGES, ids=lambda path: path.name)
+def test_a_game_with_something_from_the_srd_says_so(path):
+    statement = "This work includes material from the System Reference Document 5.2.1"
+    if any("SRD" in file.read_text(encoding="utf-8") for file in path.glob("content/*.yaml")):
+        assert statement in (path / ATTRIBUTION).read_text(encoding="utf-8")
 
 
 def test_migrated_kvall1_is_proved_and_every_scene_reached(tmp_path, capsys):

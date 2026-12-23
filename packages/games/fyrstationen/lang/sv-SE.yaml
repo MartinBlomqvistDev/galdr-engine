@@ -1,0 +1,4 @@
+schema: galdr/lang@1
+locale: sv-SE
+override:
+  engine_lines.listen: "Radion är öppen."

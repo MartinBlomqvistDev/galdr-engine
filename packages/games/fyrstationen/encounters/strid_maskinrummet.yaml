@@ -1,0 +1,40 @@
+schema: galdr/encounter@2
+id: strid_maskinrummet
+mode: combat
+zones:
+  gangbanan: {name: gångbanan, spoken_aliases: [gallret, uppe, upp], adjacent: [reaktorgropen]}
+  reaktorgropen: {name: reaktorgropen, spoken_aliases: [gropen, nere, ner, konsolen], adjacent: [gangbanan]}
+combatants:
+  - {ref: servicedrakten, zone: reaktorgropen}
+  # The drone is already up on the walkway when it has heard them come.
+  - {ref: skardronaren, zone: "if flag.larmat then 'gangbanan' else 'reaktorgropen'"}
+start_positions: {party: gangbanan}
+surprised:
+  hostile: flag.tyst_inne
+max_rounds: 8
+clock:
+  on_round_start:
+    - if: mode.round > 1
+      then:
+        - {add: {counter.varme: 1}}
+        - if: mode.round < 8
+          then: [{line: {cast: vega, text: "Varning. {{ 9 - mode.round }} cykler kvar till nödavstängning."}}]
+          else: [{line: {cast: vega, text: "Varning. En cykel kvar till nödavstängning."}}]
+extra_actions:
+  - id: nodstopp
+    label: Slå på nödstoppet vid konsolen
+    examples: [jag slår på nödstoppet, nödstopp, jag slår av strömmen, jag stänger av dräkten vid konsolen, jag drar i spaken]
+    narration: "Rollpersonen försöker slå på nödstoppet vid konsolen."
+    available_when: flag.draktens_strom == 'pa'
+    legal_when: {out_of_range: "zone(current) == 'reaktorgropen'"}
+    cost: {action: 1}
+    check: {use: ability_check, ability: intelligence, skill: investigation, dc: 13}
+    outcomes:
+      success:
+        - {set: {flag.draktens_strom: av}}
+        - {apply: {target: servicedrakten, condition: stromlos}}
+      failure: []
+exits:
+  victory: {goto: kvall1/slutet, do: [{set: {flag.utfall: seger}}]}
+  defeat: {goto: kvall1/slutet, do: [{set: {flag.utfall: nederlag}}]}
+  timeout: {goto: kvall1/slutet, do: [{set: {flag.utfall: morker}}]}

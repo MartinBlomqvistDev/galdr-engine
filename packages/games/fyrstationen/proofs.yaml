@@ -1,0 +1,47 @@
+# What must hold in every way the game can go; galdr prove checks it.
+schema: galdr/proofs@2
+reachable: [kvall1/slutet]
+no_dead_actions: true
+never:
+  # Ines opens the hatch from the lifeboat after the second failed attempt.
+  - counter.forsok > 2
+  - scene.id == 'kvall1/slutet' and flag.utfall == 'ingen'
+at:
+  # Two failed attempts never knock anybody out before the fight.
+  kvall1/maskinrummet: "all(p in party: p.hp > 0)"
+# How the fight ends when it is played many times on real dice.
+encounters:
+  strid_maskinrummet:
+    # As it is meant to be played: somebody gets to the emergency stop.
+    - persona: tekniker_forst
+      runs: 2000
+      exits: {victory: [55, 90]}
+      left_with: {dead: [0, 20]}
+    # Blows alone are not enough, but not hopeless.
+    - persona: anfallare
+      runs: 2000
+      exits: {victory: [2, 25]}
+personas:
+  # Goes to whoever of the machines is nearest to breaking and strikes; Lina shoots from where she is.
+  anfallare:
+    rows:
+      - target: {pick: lowest_hp}
+        do:
+          - {action: move, toward: zone(target), when: "distance(current, target) > 0 and current != 'lina'"}
+          - {action: attack}
+  # Ana sees to the wounded and Lina cuts the suit's power, before anyone strikes.
+  tekniker_forst:
+    rows:
+      - when: current == 'ana'
+        target: {from: party, pick: nearest, among: "has(target, 'unconscious') and not has(target, 'dead')"}
+        do:
+          - {action: move, toward: zone(target), when: "distance(current, target) > 0"}
+          - {action: injicera, item: medgel_injektor}
+      - when: current == 'lina' and flag.draktens_strom == 'pa'
+        do:
+          - {action: move, toward: "'reaktorgropen'"}
+          - {action: nodstopp}
+      - target: {pick: lowest_hp}
+        do:
+          - {action: move, toward: zone(target), when: "distance(current, target) > 0 and current != 'lina'"}
+          - {action: attack}

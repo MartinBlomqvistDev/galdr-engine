@@ -5,7 +5,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 **What runs today**
 
 - Plays a game written as one JSON scenario (format 1) or as a game package (format 2, a folder of YAML files that `galdr validate` checks and compiles).
-- The repository ships the prologue of CALLOUSED, a voice-only RPG in English, as the game package `packages/games/calloused` with 15 scenes. `app/scenarios/calloused_prologue.json` is the earlier version of the prologue, 19 nodes in format 1. The voice loop and the server load scenario files only, so they still play that one. The repository also ships `packages/games/fixture_ship`, a small Swedish package with five scenes and two ends.
+- The repository ships the prologue of CALLOUSED, a voice-only RPG in English, as the game package `packages/games/calloused` with 15 scenes. `app/scenarios/calloused_prologue.json` is the earlier version of the prologue, 19 nodes in format 1. The voice loop and the server load scenario files only, so they still play that one. The repository also ships `packages/games/fyrstationen`, a short Swedish game for three players with a talk, a frozen hatch, a fight in an engine room and an end, and `packages/games/fixture_ship`, a small Swedish package with five scenes and two ends that the tests play.
 - Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional, or the console with no keys), the text runner `galdr play`, which needs no API keys, and a local FastAPI server with REST, WebSocket and a browser client. `galdr play` takes a package or a scenario file. The voice loop and the server load scenario files only.
 - A package's own rules decide each turn. A state store with one write gate keeps every declared flag and counter to its type and bounds, and an effect interpreter runs the effects. Conditions, computed values and template holes are written in GEL, the engine's expression language. Anything in a package that the engine cannot play yet stops the load. Each refusal names the file it is in; a refusal inside an action also names the action.
 - A game can hold encounters, played in turns by a mode of its ruleset: initiative order, rounds, exits with effects and the way back into the scenes. Under `srd521` a player character can attack, attack to knock out, use a device with charges, dodge, pass and, in an encounter with zones, move or withdraw. The rules hold attack rolls against armour class, critical hits, damage with immunity, resistance and vulnerability, death saves, conditions, reach counted in zones and opportunity attacks by the opponents. Tactics tables decide what opponents and allied cast members do, and no model picks a move. An encounter can have a clock that acts every round, actions of its own and exits only they lead to.
@@ -200,7 +200,8 @@ packages/
 └── games/
     ├── calloused                  # CALLOUSED's prologue, 15 scenes
     │   └── lang                   # CALLOUSED's language override (speech recognition stays en-US)
-    └── fixture_ship               # Small Swedish game package that shows format 2
+    ├── fixture_ship               # Small Swedish game package that the tests play
+    └── fyrstationen               # Short Swedish game for three, with an SRD fight and its attribution
 Calloused_game/                    # Authoring guide, package field reference, CALLOUSED design and log
 ```
 
@@ -228,7 +229,7 @@ pip install -e ".[azure,elevenlabs,anthropic,audio,dev]"
 # another runtime profile in config/runtime, with its keys in app/.env. The runner's
 # own lines come from the game's language package.
 galdr play packages/games/calloused --seed 7 --show-direction
-galdr play packages/games/fixture_ship --seed 7
+galdr play packages/games/fyrstationen --seed 7
 galdr play app/scenarios/calloused_prologue.json --seed 7
 
 # Voice loop: runs on the azure runtime profile unless --profile names another with

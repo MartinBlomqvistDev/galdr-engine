@@ -1,0 +1,19 @@
+schema: galdr/tactics@2
+# What the machines do on their turn: the first row that can be done.
+drakten:
+  rows:
+    # Strikes whoever stands beside it, the one most hurt first.
+    - target: {pick: lowest_hp, among: "distance(current, target) == 0"}
+      do: [{action: multiattack}]
+    # Otherwise it walks up to the nearest and strikes from there.
+    - target: {pick: nearest}
+      do:
+        - {action: move, toward: zone(target)}
+        - {action: multiattack}
+dronaren:
+  rows:
+    # Flies to whoever is most hurt, wherever they are.
+    - target: {pick: lowest_hp}
+      do:
+        - {action: move, toward: zone(target), when: "distance(current, target) > 0"}
+        - {action: attack, item: klinga}

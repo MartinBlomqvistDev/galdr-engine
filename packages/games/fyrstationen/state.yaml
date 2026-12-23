@@ -1,0 +1,35 @@
+schema: galdr/state@2
+counters:
+  # Failed attempts at the hatch.
+  forsok: {start: 0, min: 0, max: 3}
+  # The heat in the engine room, one step for each round of the fight.
+  varme:
+    start: 0
+    min: 0
+    max: 8
+    narrator:
+      bands:
+        - {when: counter.varme >= 6, text: "Värmen i maskinrummet är nästan outhärdlig. Luften darrar över reaktorgropen."}
+        - {when: counter.varme >= 3, text: "Det blir varmare i maskinrummet för varje minut."}
+flags:
+  ines_berattat: {type: bool, default: false}
+  ines_varnade:
+    type: bool
+    default: false
+    narrator: {"true": "Spelarna vet att luckans gångjärn har frusit och släpper om man värmer det först."}
+  # The machines have not noticed the players, or have heard them. Neither is
+  # true when the hatch went up the ordinary way.
+  tyst_inne:
+    type: bool
+    default: false
+    narrator: {"true": "Maskinerna har inte märkt att spelarna är inne."}
+  larmat:
+    type: bool
+    default: false
+    narrator: {"true": "Maskinerna har hört spelarna komma."}
+  draktens_strom:
+    type: enum
+    values: [pa, av]
+    default: pa
+    narrator: {av: "Servicedräkten står stilla och strömlös."}
+  utfall: {type: enum, values: [ingen, seger, nederlag, morker], default: ingen}

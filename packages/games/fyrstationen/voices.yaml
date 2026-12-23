@@ -1,0 +1,31 @@
+schema: galdr/voices@2
+system:
+  announcer:
+    tempo: 1.05
+    bind:
+      azure: {voice: sv-SE-HilleviNeural}
+      mock: {voice: announcer}
+  cues:
+    dice: Två korta pip från en kontrollpanel.
+    turn: En dov signal genom skrovet.
+voices:
+  narrator:
+    tempo: 0.95
+    pitch: -0.05
+    reverb: 0.05
+    bind:
+      azure: {voice: sv-SE-MattiasNeural}
+      mock: {voice: narrator}
+  ines:
+    tempo: 1.1
+    pitch: 0.1
+    bind:
+      azure: {voice: sv-SE-SofieNeural}
+      mock: {voice: ines}
+  vega:
+    tempo: 0.85
+    pitch: -0.2
+    reverb: 0.45
+    bind:
+      azure: {voice: sv-SE-HilleviNeural}
+      mock: {voice: vega}

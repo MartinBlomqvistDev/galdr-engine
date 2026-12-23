@@ -1,0 +1,46 @@
+schema: galdr/scene@2
+id: kajen
+title: Kajen vid Vega 9
+present: [narrator, ines]
+max_words: 50
+direction: |
+  Spelarna har lagt till vid fyrens kaj och står i luftslussen med hjälmarna på.
+  Ines Varg hörs i radion från livbåten. Låt Ines bära scenen: hon svarar på frågor, ber om hjälp
+  och undviker att säga varför maskinerna gick över styr. Berättaren säger bara det som syns genom visiret.
+opening:
+  - narrator: "Fyren Vega 9 står mörk mitt i isfältet. Tärna lägger till vid kajen med en stöt som går genom hela skrovet. Lampan i tornet är släckt för första gången på fyrtio år."
+  - ines: "Tärna, det här är Ines Varg, fyrvaktaren. Jag sitter i livbåten. Ni måste få igång fyren innan konvojen kommer. Och se upp med maskinerna där inne."
+actions:
+  - id: fraga_vad_hande
+    label: Fråga Ines vad som hände
+    examples: [vad hände här, vad hände med fyren, varför är det mörkt, berätta vad som hänt]
+    narration: "{{ speaker.name }} frågar Ines vad som hände på stationen."
+    do:
+      - {set: {flag.ines_berattat: true}}
+  - id: overtala_ines
+    label: Övertala Ines att hjälpa er med luckan
+    examples: [hur öppnar vi luckan, snälla hjälp oss in, du måste hjälpa oss, säg hur vi kommer in]
+    narration: "{{ speaker.name }} försöker få Ines att berätta hur luckan går att öppna."
+    available_when: flag.ines_berattat and not flag.ines_varnade
+    check: {use: ability_check, ability: charisma, skill: persuasion, dc: 12}
+    outcomes:
+      success:
+        - {set: {flag.ines_varnade: true}}
+        - {direct: {text: "Ines ger med sig och berättar att luckans gångjärn har frusit och släpper om man värmer det först."}}
+      failure:
+        - {direct: {text: "Ines blir kort i tonen och vill inte prata om luckan."}}
+  - id: ga_till_luckan
+    label: Gå till luckan
+    examples: [vi går in, vi går till luckan, nu går vi, gå vidare]
+    narration: "Spelarna lämnar slussen och går mot fyrens servicelucka."
+    by: party
+    confirm: true
+    do:
+      - {goto: luckan}
+triggers:
+  - id: batteriet
+    when: scene.player_turns >= 6
+    once: true
+    do:
+      - {line: {cast: ines, text: "Jag måste spara batteriet nu. Gå till luckan, jag hör av mig."}}
+      - {goto: luckan}

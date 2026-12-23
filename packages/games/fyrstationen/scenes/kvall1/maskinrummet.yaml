@@ -1,0 +1,26 @@
+schema: galdr/scene@2
+id: maskinrummet
+title: Maskinrummet
+max_words: 40
+direction: |
+  Maskinrummet under fyrtornet: en gångbana av galler runt en reaktorgrop, rött nödljus och kylrör med is på.
+  Servicedräkten, en tom underhållsrustning, står vid konsolen i gropen. Skärdrönaren är en klinga som flyger av sig själv.
+  Maskinerna talar inte. Beskriv rörelser, ljud och värme. Avgör aldrig vem som träffar.
+opening:
+  - narrator: >-
+      {{ if flag.tyst_inne then 'Ni kommer in på gångbanan utan att det hörs. Nere i reaktorgropen står en tom servicedräkt vid konsolen. Över den cirklar en skärdrönare, en klinga som flyger av sig själv.' else (if flag.larmat then 'Gångbanan skallrar under era stövlar. Nere i reaktorgropen vänder sig en tom servicedräkt om. En skärdrönare, en klinga som flyger av sig själv, är redan uppe hos er.' else 'Gångbanan skallrar under era stövlar. Nere i reaktorgropen vänder sig en tom servicedräkt mot er. Över den stannar en skärdrönare, en klinga som flyger av sig själv.') }}
+  - vega: "Varning. Kylningen sviktar. Reaktorn stängs av om åtta cykler."
+actions:
+  - id: anfall_forst
+    label: Anfall maskinerna
+    examples: [vi anfaller, vi går på dem, nu slåss vi, jag anfaller]
+    narration: "Spelarna går till anfall."
+    by: party
+    do:
+      - {start: {encounter: strid_maskinrummet}}
+triggers:
+  - id: maskinerna_vaknar
+    when: scene.player_turns >= 2 and not mode.active
+    once: true
+    do:
+      - {start: {encounter: strid_maskinrummet}}

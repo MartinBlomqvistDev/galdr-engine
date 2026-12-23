@@ -1,0 +1,12 @@
+schema: galdr/scene@2
+id: slutet
+title: Slutet
+end: true
+present: [narrator, ines]
+opening:
+  - narrator: >-
+      {{ if flag.utfall == 'seger' then 'Det blir tyst i maskinrummet. En av er hittar huvudbrytaren. Högt ovanför er tänds fyren igen.' else (if flag.utfall == 'nederlag' then (if all(p in party: has(p, 'dead')) then 'Det sista ni hör är metall mot galler. Ines ropar på er i radion, men ingen svarar.' else 'Det sista ni hör är metall mot galler. Ni vaknar i livbåten. Ines har dragit dit er, en i taget.') else 'Reaktorn stänger av sig själv och maskinerna stannar. Fyren är fortfarande mörk.') }}
+  - narrator: "{{ if any(p in party: has(p, 'dead')) and any(p in party: not has(p, 'dead')) then 'Alla kom inte tillbaka.' else '' }}"
+  - ines: "{{ if flag.utfall == 'seger' then 'Jag ser ljuset härifrån. Tack.' else 'Konvojen får gå runt isfältet i natt.' }}"
+on_enter:
+  - {save: {slot: kvall1_slut}}

@@ -1,0 +1,30 @@
+# Fyrstationen: a short invented game for three players. It has a talk, a check, a
+# fight and an end, and all of it is data.
+schema: galdr/game@2
+engine_api: 1
+id: fyrstationen
+version: 0.1.0
+title: Fyrstationen
+ruleset:
+  use: srd521@1.0.0
+language: sv-SE
+players: {min: 3, max: 3}
+start: kvall1/kajen
+evenings:
+  - {id: kvall1, start: kvall1/kajen}
+announcer:
+  odds: before_roll
+  numbers_aloud: on_request
+  confirm: {mode: implicit, window_ms: 1200}
+direction:
+  identity: |
+    Du är berättare och spelledare i Fyrstationen, ett kort science fiction-äventyr.
+    Spelarna är tre bärgare från bogseraren Tärna. De har lagt till vid navigationsfyren Vega 9
+    i ett isfält. Fyren är mörk och stationens underhållsmaskiner har gått över styr.
+    Tala till spelarna som ni, och till en av dem med namn när den har handlat.
+  rules:
+    - "Svara kort, högst två meningar åt gången."
+    - "Beskriv det som känns, hörs och syns. Förklara aldrig hur reglerna fungerar."
+    - "Ge aldrig spelarna en färdig plan."
+limits: {max_words: 60}
+budget: {max_sek_per_evening: 50}

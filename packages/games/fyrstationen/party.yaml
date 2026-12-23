@@ -1,0 +1,32 @@
+schema: galdr/party@2
+creation: standard_array
+level: 1
+roles:
+  vaktare:
+    proficiencies: {saves: [strength, constitution], skills: [athletics, intimidation], weapons: [simple, martial]}
+  tekniker:
+    proficiencies: {saves: [dexterity, intelligence], skills: [investigation, sleight_of_hand], weapons: [simple]}
+  sjukvardare:
+    proficiencies: {saves: [wisdom, charisma], skills: [medicine, insight, persuasion], weapons: [simple]}
+pcs:
+  kestrel:
+    name: Kestrel
+    role: vaktare
+    abilities: {strength: 15, dexterity: 13, constitution: 14, intelligence: 8, wisdom: 12, charisma: 10}
+    hp_max: 12  # a hit die of 10 and Constitution 2
+    ac: 16      # a heavy suit, as the SRD's Chain Mail
+    items: [stridshammare]
+  lina:
+    name: Lina
+    role: tekniker
+    abilities: {strength: 10, dexterity: 14, constitution: 13, intelligence: 15, wisdom: 12, charisma: 8}
+    hp_max: 9   # a hit die of 8 and Constitution 1
+    ac: 13      # a light suit, as Leather Armor: 11 and Dexterity 2
+    items: [armborst]
+  ana:
+    name: Ana
+    role: sjukvardare
+    abilities: {strength: 12, dexterity: 10, constitution: 14, intelligence: 13, wisdom: 15, charisma: 8}
+    hp_max: 10  # a hit die of 8 and Constitution 2
+    ac: 14      # a medium suit, as Scale Mail: 14 and Dexterity 0
+    items: [klubba, medgel_injektor]

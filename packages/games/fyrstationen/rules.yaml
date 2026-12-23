@@ -1,0 +1,20 @@
+schema: galdr/game_rules@1
+# What this game changes in its rules. Everything else is the ruleset's.
+weapon_categories: [naturligt]
+# A check can go in five ways here, so that a hatch can give way without a
+# sound or with a bang.
+tiers:
+  - {id: spectacular, group: success, min_margin: 10}
+  - {id: solid, group: success, min_margin: 5}
+  - {id: narrow, group: success, min_margin: 0}
+  - {id: failure, group: failure, min_margin: -9}
+  - {id: disaster, group: failure}
+conditions:
+  # What the emergency stop does to the service suit: it takes no part any more.
+  stromlos:
+    word: strömlös
+    implies: [incapacitated]
+    ends_with: [dead]
+actor:
+  derived:
+    out: {type: bool, expr: "self.hp == 0 or has(self, 'dead') or has(self, 'surrendered') or has(self, 'stromlos')"}

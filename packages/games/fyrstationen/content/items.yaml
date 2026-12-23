@@ -1,0 +1,61 @@
+schema: galdr/items@2
+stridshammare:
+  name: stridshammaren
+  spoken_aliases: [hammaren]
+  source: "SRD 5.2.1, Warhammer"
+  kind: weapon
+  category: martial
+  ability: strength
+  damage: 1d8
+  damage_type: bludgeoning
+armborst:
+  name: armborstet
+  spoken_aliases: [bågen]
+  source: "SRD 5.2.1, Light Crossbow"
+  kind: weapon
+  category: simple
+  ability: dexterity
+  ranged: true
+  damage: 1d8
+  damage_type: piercing
+klubba:
+  name: klubban
+  source: "SRD 5.2.1, Mace"
+  kind: weapon
+  category: simple
+  ability: strength
+  damage: 1d6
+  damage_type: bludgeoning
+medgel_injektor:
+  name: medgelinjektorn
+  spoken_aliases: [injektorn, medgelet, sprutan]
+  source: "SRD 5.2.1, the dice of Cure Wounds, as a device with charges"
+  kind: device
+  charges: {max: 2}
+  actions:
+    - id: injicera
+      label: "Ge {{ slot.target }} medgel"
+      examples: ["jag ger {{ slot.target }} medgel", "jag sprutar medgel i {{ slot.target }}", "jag ger {{ slot.target }} en spruta"]
+      narration: "Rollpersonen ger {{ slot.target }} medgel."
+      slots:
+        target: {from: party, where: "distance(target, current) == 0 and not has(target, 'dead')"}
+      cost: {action: 1, charges: 1}
+      do:
+        - roll: {name: lakning, dice: 2d8, plus: "mod(current, 'wisdom')"}
+        - call: {rule: restore_hp, with: {target: target, amount: lakning.total}}
+servoslag:
+  name: servonäven
+  source: "SRD 5.2.1, Animated Armor, Slam"
+  kind: weapon
+  category: naturligt
+  ability: strength
+  damage: 1d6
+  damage_type: bludgeoning
+klinga:
+  name: klingan
+  source: "SRD 5.2.1, Animated Flying Sword, Slash"
+  kind: weapon
+  category: naturligt
+  ability: dexterity
+  damage: 1d8
+  damage_type: slashing

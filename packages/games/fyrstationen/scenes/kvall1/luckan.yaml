@@ -1,0 +1,49 @@
+schema: galdr/scene@2
+id: luckan
+title: Den frusna luckan
+present: [narrator, ines]
+max_words: 40
+direction: |
+  Spelarna står vid fyrens servicelucka. Den har frusit fast, och bakom den hörs maskinerna arbeta.
+  Beskriv kylan, metallen och ljudet bakom luckan. Ines lyssnar i radion men säger lite.
+opening:
+  - narrator: "Serviceluckan har frusit fast. Bakom den skrapar det jämnt, som när någon slipar en kniv."
+actions:
+  - id: tvinga_luckan
+    label: Bryt upp luckan
+    examples: [jag bryter upp luckan, vi tvingar upp den, bänd upp luckan, jag drar i luckan]
+    narration: "{{ speaker.name }} försöker bryta upp den frusna luckan."
+    check: {use: ability_check, ability: strength, skill: athletics, dc: 13, advantage_when: flag.ines_varnade}
+    outcomes:
+      spectacular:
+        - {set: {flag.tyst_inne: true}}
+        - {goto: maskinrummet}
+      success:
+        - {goto: maskinrummet}
+      narrow:
+        - {set: {flag.larmat: true}}
+        - {direct: {text: "Luckan ger efter med ett gnissel som hörs genom hela tornet."}}
+        - {goto: maskinrummet}
+      failure:
+        - {damage: {amount: 1}}
+        - {add: {counter.forsok: 1}}
+      disaster:
+        - {roll: {name: skada, dice: 1d4}}
+        - {damage: {amount: skada.total}}
+        - {set: {flag.larmat: true}}
+        - {add: {counter.forsok: 1}}
+  - id: ga_tillbaka
+    label: Gå tillbaka och prata med Ines
+    examples: [vi går tillbaka, tillbaka till slussen, vi pratar med ines igen]
+    narration: "Spelarna går tillbaka till slussen för att prata med Ines."
+    by: party
+    do:
+      - {goto: kajen}
+triggers:
+  - id: ines_hjalper
+    when: counter.forsok >= 2
+    once: true
+    do:
+      - {line: {cast: ines, text: "Vänta, jag kör värmeslingan härifrån. Nu! Dra!"}}
+      - {set: {flag.larmat: true}}
+      - {goto: maskinrummet}

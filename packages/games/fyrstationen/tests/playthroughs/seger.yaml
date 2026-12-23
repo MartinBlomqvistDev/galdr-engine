@@ -1,0 +1,72 @@
+schema: galdr/playthrough@2
+# The three get the hatch open without a sound, bring the drone down and stop the suit at the console.
+seed: 7
+players: 3
+seats: {1: kestrel, 2: lina, 3: ana}
+steps:
+  - seat: 1
+    say: Vad hände här?
+    expect: {action: fraga_vad_hande, scene: kvall1/kajen, set: {flag.ines_berattat: true}}
+  - seat: 3
+    say: Snälla Ines, hur får vi upp luckan?
+    force: {tier: solid}
+    expect: {action: overtala_ines, tier: solid, set: {flag.ines_varnade: true}}
+  - seat: 2
+    say: Okej, vi går till luckan
+    expect: {action: ga_till_luckan, confirm_prompt: true, scene: kvall1/kajen}
+  - seat: 2
+    say: Ja
+    expect: {action: ga_till_luckan, scene: kvall1/luckan}
+  - seat: 1
+    say: Jag bryter upp luckan
+    force: {tier: spectacular}
+    expect:
+      action: tvinga_luckan
+      tier: spectacular
+      scene: kvall1/maskinrummet
+      set: {flag.tyst_inne: true, flag.larmat: false}
+      lines:
+        - {cast: narrator, text: "Ni kommer in på gångbanan utan att det hörs. Nere i reaktorgropen står en tom servicedräkt vid konsolen. Över den cirklar en skärdrönare, en klinga som flyger av sig själv."}
+        - {cast: vega, text: "Varning. Kylningen sviktar. Reaktorn stängs av om åtta cykler."}
+  - seat: 1
+    say: Vi anfaller
+    # Kestrel 16 and Lina 14, then the two machines at 9 and 7, for they are
+    # surprised, and Ana last at 3.
+    force: {faces: [15, 12, 3]}
+    expect: {action: anfall_forst, scene: kvall1/maskinrummet, announce: [fight, turn]}
+  - seat: 1
+    say: Jag springer ner och slår klingan med hammaren
+    # The hammer does 8 and 2, and the drone has 4 hit points left.
+    force: {faces: [18, 8]}
+    expect: {action: move/reaktorgropen, announce: [moved, turn_again, readback, odds, attack_hit, hurt, turn]}
+  - seat: 2
+    say: Jag skjuter klingan med armborstet
+    # That is the end of the drone. The suit strikes at Kestrel two times; the
+    # first misses and the second does 4 and 2.
+    force: {faces: [15, 3, 10, 13, 4]}
+    expect: {action: attack/armborst/skardronaren}
+  - seat: 3
+    say: Jag går ner i gropen
+    expect: {action: move/reaktorgropen}
+  - seat: 3
+    say: Jag avstår
+    expect:
+      action: pass_turn
+      set: {counter.varme: 1}
+      lines: [{cast: vega, text: "Varning. 7 cykler kvar till nödavstängning."}]
+  - seat: 1
+    say: Jag slår dräkten
+    force: {faces: [14, 6]}
+    expect: {action: attack/stridshammare/servicedrakten}
+  - seat: 2
+    say: Jag springer ner i gropen och slår på nödstoppet
+    force: {faces: [11]}
+    expect:
+      action: move/reaktorgropen
+      set: {flag.draktens_strom: av, flag.utfall: seger}
+      scene: kvall1/slutet
+      ended: true
+      generated_segments_contain_no_digits: true
+      lines:
+        - {cast: narrator, text: "Det blir tyst i maskinrummet. En av er hittar huvudbrytaren. Högt ovanför er tänds fyren igen."}
+        - {cast: ines, text: "Jag ser ljuset härifrån. Tack."}

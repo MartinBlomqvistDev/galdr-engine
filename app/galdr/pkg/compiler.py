@@ -167,6 +167,7 @@ from galdr.rules.rulesets import GAME_RULES, Ruleset, load_ruleset
 from galdr.rules.spatial import reached
 
 __all__ = [
+    "ATTRIBUTION",
     "CheckedPackage",
     "CompiledPackage",
     "compile_package",
@@ -181,6 +182,8 @@ __all__ = [
 
 COMPILED_FORMAT = "galdr/compiled@1"
 BUILD_DIR = "build"
+# Where a package says what in it comes from another work; nothing reads it.
+ATTRIBUTION = "ATTRIBUTION.md"
 COMPILED_NAME = "compiled.json"
 
 _ROOT_FILES: dict[str, type[StrictModel]] = {
@@ -393,7 +396,8 @@ def _collect(package_dir: Path) -> tuple[dict[str, Path], list[PackageIssue]]:
         if not path.is_file():
             continue
         rel = path.relative_to(package_dir).as_posix()
-        if any(part.startswith(".") for part in rel.split("/")) or rel.startswith(f"{BUILD_DIR}/"):
+        if any(part.startswith(".") for part in rel.split("/")) or rel.startswith(f"{BUILD_DIR}/") \
+                or rel == ATTRIBUTION:
             continue
         if _classify(rel) is not None:
             files[rel] = path

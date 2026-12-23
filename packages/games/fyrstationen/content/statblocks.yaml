@@ -1,0 +1,27 @@
+schema: galdr/statblocks@2
+# Two creatures from the SRD in new clothes. The numbers are the SRD's.
+servicedrakten:
+  name: servicedräkten
+  spoken_aliases: [dräkten, rustningen]
+  source: "SRD 5.2.1, Animated Armor (CR 1)"
+  hp: {fixed: 33}
+  ac: 18
+  initiative: {fixed: 12}
+  abilities: {strength: 14, dexterity: 11, constitution: 13, intelligence: 1, wisdom: 3, charisma: 1}
+  proficiencies: {weapons: [naturligt]}
+  immune: [poison, psychic]
+  items: [servoslag]
+  multiattack: [servoslag, servoslag]
+  tactics: drakten
+skardronaren:
+  name: skärdrönaren
+  spoken_aliases: [klingan, drönaren, svärdet, skäraren]
+  source: "SRD 5.2.1, Animated Flying Sword (CR 1/4)"
+  hp: {fixed: 14}
+  ac: 17
+  initiative: {fixed: 14}
+  abilities: {strength: 12, dexterity: 15, constitution: 11, intelligence: 1, wisdom: 5, charisma: 1}
+  proficiencies: {saves: [dexterity], weapons: [naturligt]}
+  immune: [poison, psychic]
+  items: [klinga]
+  tactics: dronaren

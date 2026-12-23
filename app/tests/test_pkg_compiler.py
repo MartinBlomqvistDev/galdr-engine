@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from galdr.pkg.compiler import (
+    ATTRIBUTION,
     compile_package,
     compiled_json,
     load_compiled,
@@ -361,6 +362,13 @@ def test_unknown_and_later_files_and_missing_files_stop_the_load(tmp_path):
         ("content/clocks.yaml", "err.unsupported_file"),
         ("voices.yaml", "err.missing_file"),
     }
+
+
+def test_a_package_can_say_what_it_has_from_other_works(tmp_path):
+    package_dir = _package(tmp_path, {})
+    before = compile_package(package_dir).content_hash
+    (package_dir / ATTRIBUTION).write_text("# Attribution\n", encoding="utf-8")
+    assert compile_package(package_dir).content_hash == before
 
 
 def test_issues_in_several_files_are_listed_together(tmp_path):

@@ -138,7 +138,8 @@ def _start_world(package: Path) -> MappingWorld:
         fields.update(
             {("actor", pc_id): {"name": pc.name} for pc_id, pc in compiled.party.pcs.items()}
         )
-    return MappingWorld(values=values, fields=fields)
+    # As a session begins, nobody has a condition.
+    return MappingWorld(values=values, fields=fields, functions={"has": lambda who, name: False})
 
 
 def _evaluate_all(package: Path) -> list[tuple[str, Value]]:
