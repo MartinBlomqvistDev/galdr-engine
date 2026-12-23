@@ -114,6 +114,8 @@ REGISTRY: dict[str, frozenset[str]] = {
     # Said in place of it in a game whose players roll dice of their own.
     "engine_lines.roll_call_dice": _NONE,
     "engine_lines.which_addressee": _slots("names"),
+    # The voice loop's question when it cannot tell which player spoke.
+    "engine_lines.which_speaker": _slots("names"),
     # Said when what a player asks for in an encounter is not possible now; the
     # reason is the ``reason_words`` a ruleset's or a device's action names.
     "engine_lines.illegal": _slots("reason"),

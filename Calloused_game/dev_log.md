@@ -1869,6 +1869,25 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: Packages are played by voice
+
+**Why:** the voice loop took scenario files and one player. A package has a roll that waits for its player, lines said meanwhile, several seats and voices of its own, and only the text runner knew what to do with them.
+
+**Change:** `python app/voice_play.py --game packages/games/fyrstationen --profile eu` plays a package. The order of an evening's turns now lives in `galdr/runtime/evening.py`, which the text runner and the voice loop share.
+
+- While a roll waits, the loop listens for the game's `window_ms` and lets the roll go when nobody speaks. Waiting for a player's own die, or for a yes the game insists on, it listens without a limit.
+- The game's language package says which language is listened for and spoken. A scenario file in English is still heard as `en-US` and spoken as `en-GB`.
+- With several player characters and one microphone the loop asks who spoke, in the new line `engine_lines.which_speaker`. If the answer names nobody it asks once more, and then lets the line go.
+- A package decides in its `turn_policy` when the group is asked what it does. The loop asks before each turn only in a scenario file.
+- A voice without a name at the profile's speech provider stops the game before it starts. CALLOUSED's package has no such names yet, so on Azure its prologue is still the scenario file's.
+- `--scenario` is now also called `--game`. A package's own budget ceiling counts here too.
+
+**Checks:** 14 new tests with a scripted microphone and a synthesizer that keeps what it says. The ship is played from the first line to the last with one, three and four players, and the voice loop and the text runner are given the same lines and draw the same dice. Nothing has been spoken aloud: no real speech service has played a package.
+
+**Not yet:** a package is not saved when it is played by voice. A button for each player comes next, so that nobody is asked who spoke. How well Azure keeps to a wait of 1.2 seconds has not been tried.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

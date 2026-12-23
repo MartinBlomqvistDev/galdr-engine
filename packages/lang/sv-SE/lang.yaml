@@ -45,6 +45,8 @@ engine_lines:
   roll_call_wait: "Läser jag upp något ni inte sa, säg vänta innan tärningen slås."
   roll_call_dice: "Läser jag upp något ni inte sa, säg vänta innan jag ber er slå."
   which_addressee: "Till vem, {{ slot.names }}?"
+  # Röstloopens fråga när den inte vet vem av spelarna som talade.
+  which_speaker: "Vem var det som sa det, {{ slot.names }}?"
   # Svaret när det en spelare vill göra i en strid inte går just nu; skälet står under reason_words.
   illegal: "Det går inte just nu: {{ slot.reason }}."
   # Svar i en strid när raden nämner något som inte går att välja, och när flera saker passar.

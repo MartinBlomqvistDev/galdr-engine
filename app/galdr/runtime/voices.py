@@ -1,4 +1,4 @@
-"""Whether every voice of a game has a name at the speech provider a runtime profile uses.
+"""The voices and the languages a game is spoken with.
 
 A game's ``voices.yaml`` gives each voice settings of its own and a ``bind``
 with its name at each speech provider. A voice without a binding would be
@@ -9,9 +9,30 @@ read by the synthesizer's own narrator, who may speak another language, so
 from __future__ import annotations
 
 from galdr.pkg.compiler import CompiledPackage
+from galdr.pkg.game import Game
+from galdr.pkg.lang import load_lang
 from galdr.pkg.loader import PackageIssue
 from galdr.pkg.schemas import Voice
+from galdr.regi.composer import package_lang
 from galdr.runtime.profiles import RuntimeProfile, load_profile
+
+# Format 1 has no field for the language that is listened for. Its English
+# scenarios are heard as American English, as they always have been.
+FORMAT_1_HEARD = {"en-GB": "en-US"}
+
+
+def speech_languages(game: Game) -> tuple[str, str]:
+    """The language a game is heard in and the one it is spoken in.
+
+    Returns:
+        The speech recognizer's language and the synthesizer's, from the
+        game's language package: ``stt.locale`` and ``tts.language``.
+    """
+    if game.package is not None:
+        pack = package_lang(game.package.compiled).pack
+        return pack.stt.locale, pack.tts.language
+    pack = load_lang(game.scenario.language, game.scenario.lang_override).pack
+    return FORMAT_1_HEARD.get(pack.locale, pack.stt.locale), pack.tts.language
 
 
 def spoken_voices(compiled: CompiledPackage) -> dict[str, Voice]:

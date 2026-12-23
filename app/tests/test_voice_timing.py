@@ -321,7 +321,8 @@ def test_the_budget_switch_gives_the_voice_loop_the_fallbacks_speech(tmp_path, m
         tts = fallback_tts
         stt = _SlowSTT(["go"], 0)
 
-    monkeypatch.setattr(voice_play, "build_services", lambda profile: FallbackServices)
+    monkeypatch.setattr(
+        voice_play, "build_services", lambda profile, **languages: FallbackServices)
     text = (PROFILE_ROOT / "azure.yaml").read_text(encoding="utf-8").replace(
         "synthesis_per_million_chars: 22.0", "synthesis_per_million_chars: 100000.0"
     )

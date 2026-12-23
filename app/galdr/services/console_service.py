@@ -74,8 +74,12 @@ class ConsoleSTT:
         self._read = read or _read_line
         self._out = out
 
-    async def listen_from_mic(self) -> str:
+    async def listen_from_mic(self, within_ms: int = 0) -> str:
         """Read one typed line.
+
+        Args:
+            within_ms: Not used: nobody hears how long a typist waits, so
+                Enter alone says that nothing was said.
 
         Returns:
             The line without surrounding whitespace; empty when the player

@@ -35,6 +35,7 @@ from galdr.core.engine import GaldrEngine
 from galdr.core.turn import InputEvent, Segment, TurnResult
 from galdr.pkg.game import load_game
 from galdr.pkg.lang import Lang
+from galdr.runtime.evening import Evening
 from galdr.runtime.journal import TurnJournal
 from galdr.runtime.metering import Metering
 from galdr.runtime.profiles import RuntimeProfile, load_profile
@@ -223,19 +224,14 @@ async def play(
             out.write(sentence + " ")
         out.write("\n")
 
-    announcer = game.package.compiled.game.announcer if game.package is not None else None
-    if announcer is not None and announcer.confirm.mode != "none":
-        line = "roll_call_dice" if announcer.physical_dice else "roll_call_wait"
-        out.write("[" + lang.text(f"engine_lines.{line}") + "]\n")
+    if (told := engine.roll_call(state)) is not None:
+        out.write(f"[{told.text}]\n")
     separator = lang.pack.list_join.sep
-    queue: list[InputEvent] = []  # said while a roll waited, and played after it
-    result = await engine.process_turn(state.session_id, InputEvent.start(), sink=sink)
-    while not result.ended and not result.error:
-        queue[:0] = result.next
-        result.next = []
-        if queue and result.window is None:
-            event = queue.pop(0)
-        else:
+    evening = Evening(engine, state, sink)
+    result = await evening.take(InputEvent.start())
+    while not evening.over:
+        event = evening.said_meanwhile()
+        if event is None:
             if result.window is not None:
                 hint = "play_die" if result.window.phase == "dice" else "play_window"
                 out.write("[" + lang.text(f"engine_lines.{hint}") + "]\n")
@@ -256,7 +252,7 @@ async def play(
                               names=lang.words.join(names, lang.words.or_))
             out.write(f"[{asked}]\n")
             continue
-        result = await engine.process_turn(state.session_id, event, sink=sink)
+        result = await evening.take(event)
         note = describe(result, lang)
         if note and result.window is None:
             out.write(note + "\n")

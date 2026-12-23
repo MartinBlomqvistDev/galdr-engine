@@ -1,8 +1,9 @@
-"""GALDR voice loop: play a scenario by voice, on the services a runtime profile names.
+"""GALDR voice loop: play a game by voice, on the services a runtime profile names.
 
 Designed for visually impaired players. No screen required.
 
-Run (the scenario path is resolved against the working directory):
+Run (the path is resolved against the working directory):
+    python app/voice_play.py --game packages/games/fyrstationen --profile eu
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --journal turns.jsonl
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --profile eu
@@ -10,12 +11,20 @@ Run (the scenario path is resolved against the working directory):
     python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --profile claude \
         --lines-from evening.jsonl --journal again.jsonl
 
+``--game`` takes a game package folder, its ``build/compiled.json`` or a
+format 1 scenario file; ``--scenario`` is the same option. Each line is
+spoken in the voice of whoever says it, and the game's language package says
+which language is spoken and listened for. While a roll waits for its player
+the loop listens for as long as the game sets, and silence then lets the
+roll go. In a game with several player characters the loop asks who spoke
+when it needs to know. A package is not saved yet.
+
 ``--profile`` names a runtime profile in ``config/runtime/`` or the path to
 one; the default is ``azure``. ``build_services`` builds every service from
 it, and the profile must have speech recognition and synthesis. With
 ``azure``, Azure OpenAI is the narrator and the intent model, and Azure AI Speech recognises
-the player in en-US and speaks with the narrator voice en-GB-Ollie:DragonHDLatestNeural. The
-keys are read from ``app/.env``, and a microphone is needed. With
+the player and speaks; a scenario file is read by the voice
+en-GB-Ollie:DragonHDLatestNeural and heard in en-US. The keys are read from ``app/.env``, and a microphone is needed. With
 ``mock_voice``, the mock model narrates and the console stands in for speech:
 the loop prints what it would say and reads typed lines, with no keys, no
 network and no sound.
@@ -75,12 +84,15 @@ from galdr.core.saves import (
     save_checkpoint,
 )
 from galdr.core.state import GameState
-from galdr.core.turn import InputEvent, Segment, SegmentKind, TurnResult
+from galdr.core.turn import InputEvent, Segment, SegmentKind
+from galdr.pkg.game import Game, load_game
 from galdr.pkg.loader import PackageError
+from galdr.runtime.evening import Evening
 from galdr.runtime.journal import TurnJournal, read_journal
 from galdr.runtime.metering import Metering, TurnClock, mark
 from galdr.runtime.profiles import RuntimeProfile, load_profile
 from galdr.runtime.providers import MicrophoneSTT, MissingKeyError, build_services, turn_options
+from galdr.runtime.voices import speech_languages, unbound_voices
 from galdr.services.interfaces import LLMService, TTSService, VoiceParams
 
 logging.basicConfig(
@@ -403,12 +415,15 @@ def journal_lines(path: Path) -> tuple[int, list[str]]:
         The session's seed and its said lines, in order.
 
     Raises:
-        ValueError: The journal holds no session or more than one.
+        ValueError: The journal holds no session, more than one, or lines
+            of several players, which the loop could not tell apart.
     """
     records = read_journal(path)
     seeds = {record.session_id: record.seed for record in records}
     if len(seeds) != 1:
         raise ValueError(f"{path} holds {len(seeds)} sessions; give a journal of one session")
+    if any(record.seat for record in records):
+        raise ValueError(f"{path} holds lines of several players; galdr replay plays it again")
     lines = [record.text for record in records if record.kind == "say"]
     return next(iter(seeds.values())), lines
 
@@ -424,8 +439,11 @@ class JournalSTT:
     def __init__(self, lines: list[str]) -> None:
         self._lines = iter(lines)
 
-    async def listen_from_mic(self) -> str:
+    async def listen_from_mic(self, within_ms: int = 0) -> str:
         """The journal's next line.
+
+        Args:
+            within_ms: Not used; the line is there at once.
 
         Raises:
             EOFError: Every line has been heard.
@@ -437,15 +455,18 @@ class JournalSTT:
         return line
 
 
-async def _listen(live: _Live) -> tuple[str, float]:
-    """Listen for one line; returns it and the seconds the recognizer listened."""
+async def _listen(live: _Live, within_ms: int = 0) -> tuple[str, float]:
+    """Listen for one line, for ``within_ms`` when a roll waits; returns it and the seconds."""
     started = time.perf_counter()
-    line = await live.stt.listen_from_mic()
+    if within_ms:
+        line = await live.stt.listen_from_mic(within_ms=within_ms)
+    else:
+        line = await live.stt.listen_from_mic()
     return line, time.perf_counter() - started
 
 
 async def voice_loop(
-    scenario_path: Path,
+    source: Path | Game,
     llm: LLMService,
     stt: MicrophoneSTT,
     tts: TTSService,
@@ -457,14 +478,15 @@ async def voice_loop(
     rng_seed: int | None = None,
     saves: bool = True,
 ) -> None:
-    """Play a scenario by voice until an end node, a quit word or Ctrl+C.
+    """Play a game by voice until its end, a quit word or Ctrl+C.
 
-    The loop holds no game rules: it sends what it hears to
-    ``GaldrEngine.process_turn``, speaks the segments as they come, saves when
+    The loop holds no game rules: it sends what it hears to the engine
+    (``galdr.runtime.evening``), speaks the segments as they come, saves when
     the result reports a checkpoint and stops when it reports the end.
 
     Args:
-        scenario_path: The scenario JSON.
+        source: The game, or the path to its package folder, its
+            ``compiled.json`` or a scenario JSON.
         llm: The narrator model.
         stt: The speech recognizer; ``listen_from_mic()`` returns the player's line.
         tts: The speech synthesizer used for playback.
@@ -483,14 +505,19 @@ async def voice_loop(
         saves: False to start a new session without reading or writing the
             save file, as when the lines are heard from a journal.
     """
+    game = source if isinstance(source, Game) else load_game(source)
+    scenario = game.scenario
+    # A package says itself, in its turn policy, when the group is asked what it does, and its
+    # save would share a scenario's file.
+    asks, saves = game.package is None, saves and game.package is None
     # Initialize Engine: NullTTS prevents double-billing on synthesize()
-    scenario = Scenario.load_from_file(scenario_path)
     engine = GaldrEngine(
         scenario=scenario,
         llm=llm,
         tts=_NullTTS(),
         intent_llm=intent_llm,
         journal=TurnJournal(journal_path) if journal_path else None,
+        package=game.package,
         metering=metering,
         **(engine_options or {}),
     )
@@ -500,7 +527,8 @@ async def voice_loop(
         """The budget guard's switch: every service from the fallback profile."""
         if profile.speech.recognition is None or profile.speech.synthesis is None:
             raise ValueError(f"the fallback profile '{name}' has no speech recognition or synthesis")
-        services = build_services(profile)
+        heard_in, spoken_in = speech_languages(game)
+        services = build_services(profile, stt_language=heard_in, tts_language=spoken_in)
         assert services.stt is not None
         engine.llm = services.narrate
         engine.intent_llm = services.intent
@@ -549,7 +577,7 @@ async def voice_loop(
                 return
             delete_checkpoint(scenario.id)
 
-    result: TurnResult | None = None
+    resumed = False
     if saved_state is not None:
         await speak(live.tts, lang.text("engine_lines.resume_question"), _NARRATOR_VOICE)
         print("\n[Listening for resume choice...]")
@@ -563,80 +591,106 @@ async def voice_loop(
             )
             welcome = lang.text("engine_lines.resume", name=state.pc().name)
             await speak(live.tts, welcome, _NARRATOR_VOICE)
-            result = engine.read_turn(state.session_id)
+            resumed = True
         else:
             delete_checkpoint(scenario.id)
             state = engine.create_session(rng_seed=rng_seed)
     else:
         state = engine.create_session(rng_seed=rng_seed)
 
-    # 4. Opening: the start signal enters the first node
-    if result is None:
-        result = await engine.process_turn(state.session_id, InputEvent.start(), sink=sink)
+    evening = Evening(engine, state, sink)
 
-    # 5. Main Loop
-    while True:
+    async def take(event: InputEvent, clock: TurnClock | None = None) -> None:
+        """Play one turn, and save where the engine reports a checkpoint."""
+        result = await evening.take(event, clock)
         if result.error:
             logger.error("[TURN ERROR] %s", result.error)
-            break
-        if result.checkpoint:
-            # Neural Sync: the engine reports entering a checkpoint node
+        elif result.checkpoint:
             await _checkpoint(live.tts, engine.get_session(state.session_id), scenario, saves)
-        if result.ended:
-            break
 
-        listen_node = scenario.get_node(result.node_id)
-        listen_voice = listen_node.voice if listen_node is not None else _NARRATOR_VOICE
-        # The scenario's listen line already asked; do not ask twice in a row.
-        asked = bool(result.segments) and result.segments[-1].kind == SegmentKind.LISTEN
-        if asked:
-            print(f"\n[Listening, node: {result.node_id}]")
-        elif result.available_actions:
-            print(f"\n[Listening, node: {result.node_id}]")
-            if engine.listen_line:
-                await speak(live.tts, engine.listen_line, listen_voice)
-        else:
-            print("\n[Listening...]")
-        user_input, heard_seconds = await _listen(live)
+    async def who(names: list[str]) -> str:
+        """Ask who spoke, once more if nobody is named; empty when that did not help."""
+        nonlocal carried
+        asked = engine.line(state, "which_speaker", names=lang.words.join(names, lang.words.or_))
+        for _ in range(2):
+            await sink(asked, None)
+            answer, seconds = await _listen(live)
+            carried += seconds
+            if seat := engine.speaker_in(answer):
+                return seat
+        return ""
 
-        if not user_input:
-            logger.info("[LISTEN] no input detected; re-prompting")
-            if engine.listen_line:
+    # 4. Opening: the start signal enters the first node
+    if not resumed:
+        if (told := engine.roll_call(state)) is not None:
+            await sink(told, None)
+        await take(InputEvent.start())
+
+    # 5. Main Loop
+    while not evening.over:
+        result = evening.result
+        event = evening.said_meanwhile()
+        heard_seconds = 0.0
+        if event is None:
+            window = result.window
+            listen_node = scenario.get_node(result.node_id)
+            listen_voice = listen_node.voice if listen_node is not None else _NARRATOR_VOICE
+            # The scenario's listen line already asked; do not ask twice in a row.
+            asked = bool(result.segments) and result.segments[-1].kind == SegmentKind.LISTEN
+            print(f"\n[Listening, node: {result.node_id}]")
+            if asks and not asked and result.available_actions and engine.listen_line:
                 await speak(live.tts, engine.listen_line, listen_voice)
-            user_input, again = await _listen(live)
-            heard_seconds += again
+            # Only a roll that silence lets go is waited for a set time.
+            closes = window is not None and window.phase == "confirm" and window.mode == "implicit"
+            user_input, heard_seconds = await _listen(live, window.window_ms if closes else 0)
+
+            if not user_input and asks:
+                logger.info("[LISTEN] no input detected; re-prompting")
+                if engine.listen_line:
+                    await speak(live.tts, engine.listen_line, listen_voice)
+                user_input, again = await _listen(live)
+                heard_seconds += again
             if not user_input:
                 carried += heard_seconds
-                result = engine.read_turn(state.session_id)
+                if closes:
+                    await take(InputEvent.close_window())
+                else:
+                    evening.result = engine.read_turn(state.session_id)
                 continue
 
-        if lang.is_phrase(user_input, "meta.quit"):
-            break
+            if lang.is_phrase(user_input, "meta.quit"):
+                break
+            logger.info("[USER INPUT]: %s", user_input)
+            event = InputEvent.say(user_input)
 
-        logger.info("[USER INPUT]: %s", user_input)
+        if names := engine.who_speaks(state, event):
+            carried += heard_seconds
+            heard_seconds = 0.0
+            seat = await who(names)
+            if not seat:
+                continue
+            event = event.model_copy(update={"seat": seat})
 
         # 6. One turn: the engine resolves it, then streams its speech to the sink.
         # Its clock starts now, when the recognizer has returned the line.
         clock = TurnClock(heard_seconds=heard_seconds + carried)
         carried = 0.0
-        result = await engine.process_turn(
-            state.session_id, InputEvent.say(user_input), sink=sink, clock=clock
-        )
+        await take(event, clock)
 
     logger.info("Session ended.")
 
 
 async def _run(
-    scenario_path: Path,
+    game_path: Path,
     journal_path: Path | None,
     profile: RuntimeProfile,
     profile_name: str = "azure",
     heard: tuple[int, list[str]] | None = None,
 ) -> None:
-    """Build the services a runtime profile names and play the scenario.
+    """Build the services a runtime profile names and play the game.
 
     Args:
-        scenario_path: The scenario JSON.
+        game_path: The game's package folder, its ``compiled.json`` or a scenario JSON.
         journal_path: A JSONL file for the turn journal, or None.
         profile: The runtime profile; it has speech recognition.
         profile_name: The profile as given on the command line; the journal
@@ -644,15 +698,22 @@ async def _run(
         heard: A journal's dice seed and player lines to hear instead of the
             microphone (``journal_lines``), or None to listen.
     """
-    metering = Metering(profile_name, profile)
-    services = build_services(profile)
+    game = load_game(game_path)
+    if game.package is not None and (unbound := unbound_voices(
+            game.package.compiled, profile, profile_name)):
+        raise PackageError(unbound)
+    budget = game.package.compiled.game.budget if game.package is not None else None
+    metering = Metering(profile_name, profile,
+                        ceiling_sek=budget.max_sek_per_evening if budget is not None else None)
+    heard_in, spoken_in = speech_languages(game)
+    services = build_services(profile, stt_language=heard_in, tts_language=spoken_in)
     assert services.stt is not None
     stt: MicrophoneSTT = services.stt if heard is None else JournalSTT(heard[1])
     if hasattr(services.tts, "warmup"):
         logger.info("[TTS] Pre-warming synthesizer connections...")
         await asyncio.get_event_loop().run_in_executor(None, services.tts.warmup)
     await voice_loop(
-        scenario_path, services.narrate, stt, services.tts,
+        game, services.narrate, stt, services.tts,
         intent_llm=services.intent,
         journal_path=journal_path,
         engine_options=services.engine_options(),
@@ -671,10 +732,12 @@ def main(argv: list[str] | None = None) -> None:
     """
     parser = argparse.ArgumentParser(description="GALDR voice-only game loop")
     parser.add_argument(
-        "--scenario",
+        "--game", "--scenario",
         required=True,
         type=Path,
-        help="Path to the scenario JSON, relative to the working directory",
+        dest="game",
+        help="the game: a package folder, its compiled.json or a scenario JSON, "
+        "relative to the working directory",
     )
     parser.add_argument(
         "--journal",
@@ -695,9 +758,9 @@ def main(argv: list[str] | None = None) -> None:
         "with its dice seed; the save file is neither read nor written",
     )
     args = parser.parse_args(argv)
-    scenario_path = args.scenario.expanduser().resolve()
-    if not scenario_path.is_file():
-        parser.error(f"scenario file not found: {scenario_path}")
+    game_path = args.game.expanduser().resolve()
+    if not game_path.exists():
+        parser.error(f"game not found: {game_path}")
     try:
         profile = load_profile(args.profile)
     except PackageError as exc:
@@ -731,8 +794,8 @@ def main(argv: list[str] | None = None) -> None:
             parser.error(f"cannot read the lines from {lines_path}: {exc}")
 
     try:
-        asyncio.run(_run(scenario_path, journal_path, profile, args.profile, heard))
-    except (MissingKeyError, SettingsError) as exc:
+        asyncio.run(_run(game_path, journal_path, profile, args.profile, heard))
+    except (MissingKeyError, SettingsError, PackageError) as exc:
         parser.exit(2, f"{parser.prog}: error: {exc}\n")
     except KeyboardInterrupt:
         print("\n[interrupted]")

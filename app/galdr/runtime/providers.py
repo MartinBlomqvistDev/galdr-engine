@@ -32,8 +32,12 @@ class MissingKeyError(RuntimeError):
 class MicrophoneSTT(Protocol):
     """A speech recognizer that listens on the microphone for one line."""
 
-    async def listen_from_mic(self) -> str:
+    async def listen_from_mic(self, within_ms: int = 0) -> str:
         """Listen until the player stops speaking.
+
+        Args:
+            within_ms: How long to wait for somebody to begin; 0 waits as
+                long as the recognizer does by itself.
 
         Returns:
             The recognized line, or an empty string when nothing was heard.

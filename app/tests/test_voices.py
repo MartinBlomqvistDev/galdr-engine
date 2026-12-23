@@ -4,15 +4,15 @@ import asyncio
 from pathlib import Path
 
 import pytest
-
 from galdr.cli import main
 from galdr.core.nodes import Scenario
 from galdr.core.nodes import VoiceParams as ScenarioVoice
-from galdr.core.turn import InputEvent, SegmentKind
+from galdr.core.turn import SegmentKind
 from galdr.runtime.profiles import load_profile
 from galdr.runtime.providers import build_services
 from galdr.services.azure_service import AzureSpeechTTSService
 from galdr.services.interfaces import VoiceParams
+
 from tests.small_game import Table, package
 
 ROOT = Path(__file__).resolve().parents[2]

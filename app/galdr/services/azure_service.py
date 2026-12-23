@@ -400,10 +400,14 @@ class AzureSpeechSTTService:
         self._region = region
         self._language = language
 
-    def _make_speech_config(self):
+    def _make_speech_config(self, within_ms: int = 0):
         import azure.cognitiveservices.speech as speechsdk
         cfg = speechsdk.SpeechConfig(subscription=self._key, region=self._region)
         cfg.speech_recognition_language = self._language
+        if within_ms:
+            cfg.set_property(
+                speechsdk.PropertyId.SpeechServiceConnection_InitialSilenceTimeoutMs,
+                str(within_ms))
         return cfg
 
     async def transcribe(self, audio_data: bytes) -> str:
@@ -413,10 +417,10 @@ class AzureSpeechSTTService:
         logger.info("[STT] bytes=%d chars=%d latency_ms=%.0f", len(audio_data), len(text), (time.perf_counter() - t0) * 1000)
         return text
 
-    async def listen_from_mic(self) -> str:
+    async def listen_from_mic(self, within_ms: int = 0) -> str:
         t0 = time.perf_counter()
         loop = asyncio.get_event_loop()
-        text = await loop.run_in_executor(None, self._from_mic_sync)
+        text = await loop.run_in_executor(None, self._from_mic_sync, within_ms)
         logger.info("[STT<-mic] chars=%d latency_ms=%.0f", len(text), (time.perf_counter() - t0) * 1000)
         return text
 
@@ -431,11 +435,11 @@ class AzureSpeechSTTService:
         )
         return self._get_result(recognizer)
 
-    def _from_mic_sync(self) -> str:
+    def _from_mic_sync(self, within_ms: int = 0) -> str:
         import azure.cognitiveservices.speech as speechsdk
         audio_config = speechsdk.audio.AudioConfig(use_default_microphone=True)
         recognizer = speechsdk.SpeechRecognizer(
-            speech_config=self._make_speech_config(), audio_config=audio_config
+            speech_config=self._make_speech_config(within_ms), audio_config=audio_config
         )
         return self._get_result(recognizer)
 

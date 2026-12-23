@@ -5,8 +5,8 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 **What runs today**
 
 - Plays a game written as one JSON scenario (format 1) or as a game package (format 2, a folder of YAML files that `galdr validate` checks and compiles).
-- The repository ships the prologue of CALLOUSED, a voice-only RPG in English, as the game package `packages/games/calloused` with 15 scenes. `app/scenarios/calloused_prologue.json` is the earlier version of the prologue, 19 nodes in format 1. The voice loop and the server load scenario files only, so they still play that one. The repository also ships `packages/games/fyrstationen`, a short Swedish game for three players with a talk, a frozen hatch, a fight in an engine room and an end, and `packages/games/fixture_ship`, a small Swedish package with five scenes and two ends that the tests play.
-- Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional, or the console with no keys), the text runner `galdr play`, which needs no API keys, and a local FastAPI server with REST, WebSocket and a browser client. `galdr play` takes a package or a scenario file. The voice loop and the server load scenario files only.
+- The repository ships the prologue of CALLOUSED, a voice-only RPG in English, as the game package `packages/games/calloused` with 15 scenes. `app/scenarios/calloused_prologue.json` is the earlier version of the prologue, 19 nodes in format 1. The server loads scenario files only, so it still plays that one, and so does the voice loop until the package names voices at a speech provider. The repository also ships `packages/games/fyrstationen`, a short Swedish game for three players with a talk, a frozen hatch, a fight in an engine room and an end, and `packages/games/fixture_ship`, a small Swedish package with five scenes and two ends that the tests play.
+- Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional, or the console with no keys), the text runner `galdr play`, which needs no API keys, and a local FastAPI server with REST, WebSocket and a browser client. `galdr play` and the voice loop take a package or a scenario file. The server loads scenario files only.
 - A package's own rules decide each turn. A state store with one write gate keeps every declared flag and counter to its type and bounds, and an effect interpreter runs the effects. Conditions, computed values and template holes are written in GEL, the engine's expression language. Anything in a package that the engine cannot play yet stops the load. Each refusal names the file it is in; a refusal inside an action also names the action.
 - A game can hold encounters, played in turns by a mode of its ruleset: initiative order, rounds, exits with effects and the way back into the scenes. Under `srd521` a player character can attack, attack to knock out, use a device with charges, dodge, pass and, in an encounter with zones, move or withdraw. The rules hold attack rolls against armour class, critical hits, damage with immunity, resistance and vulnerability, death saves, conditions, reach counted in zones, opportunity attacks by the opponents, and standing orders: a player can say in advance that their character strikes if someone leaves. Tactics tables decide what opponents and allied cast members do, and no model picks a move. An encounter can have a clock that acts every round, actions of its own and exits only they lead to.
 - A game sets how its fights go in its own files: tactics, the clock, the ruleset's options and a `rules.yaml` that gives everyone in a fight numbers of the game's own, such as mana or morale, and adds to or replaces the ruleset's actions, rules, conditions and turn order. None of it needs engine code.
@@ -17,7 +17,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. A format 1 node without a voice name gets the English default `Narrator` as its cast name.
 - Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening. `galdr eval` measures candidate models on labelled intent lines and played turns and writes their answers for a blind test.
-- 3060 tests in 98 modules. Without the game files kept outside the repository, 3053 pass and 7 are skipped.
+- 3074 tests in 99 modules. Without the game files kept outside the repository, 3067 pass and 7 are skipped.
 
 **What is being built next**
 
@@ -125,8 +125,9 @@ app/
 │   ├── runtime/
 │   │   ├── journal.py             # One JSON line per turn, masking for publishing, and replay_journal
 │   │   ├── profiles.py            # Runtime profiles: the schema and load_profile
-│   │   ├── voices.py              # Whether every voice has a name at a profile's speech provider
+│   │   ├── voices.py              # A game's spoken languages, and whether a provider has its voices
 │   │   ├── providers.py           # build_services: every model and speech client from a profile
+│   │   ├── evening.py             # The order of an evening's turns, for the text runner and the voice loop
 │   │   └── text_runner.py         # galdr play: a game as text at the keyboard
 │   ├── prove/
 │   │   ├── table.py               # The engine as the prover plays it: real rules, chosen dice
@@ -237,9 +238,11 @@ galdr play app/scenarios/calloused_prologue.json --seed 7
 # Voice loop: runs on the azure runtime profile unless --profile names another with
 # speech recognition and synthesis. Needs the profile's keys in app/.env and a microphone.
 python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
+# A package is spoken in its own voices and its own language.
+python app/voice_play.py --game packages/games/fyrstationen --profile eu
 # The same loop with no keys, no network and no sound: the mock narrates, the console
 # prints what would be said and reads typed lines.
-python app/voice_play.py --scenario app/scenarios/calloused_prologue.json --profile mock_voice
+python app/voice_play.py --game packages/games/fyrstationen --profile mock_voice
 
 # Game packages (format 2): check a package and write its build/compiled.json,
 # check an engine language package, or print the JSON Schema of a file kind.
@@ -322,7 +325,7 @@ RUNTIME_PROFILE=mock
 python -m pytest app/tests
 ```
 
-3060 tests in 98 modules: 3053 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 3060 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 13 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr`.
+3074 tests in 99 modules: 3067 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 3074 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 13 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr`.
 
 ---
 

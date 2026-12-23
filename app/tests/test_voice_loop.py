@@ -376,7 +376,7 @@ def test_missing_scenario_file_is_an_error(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit):
         voice_play.main(["--scenario", "nothing.json"])
-    assert "scenario file not found" in capsys.readouterr().err
+    assert "game not found" in capsys.readouterr().err
 
 
 def test_the_voice_loop_refuses_a_profile_without_speech_recognition(tmp_path, capsys):

@@ -671,6 +671,50 @@ class GaldrEngine:
             return []
         return [pc.name for pc in state.party.values()]
 
+    def speaker_in(self, line: str) -> str:
+        """The one player character an answer to "who says that?" names, by id.
+
+        Args:
+            line: The answer, such as ``Hanna`` or ``It was Hanna``.
+
+        Returns:
+            The id; empty when the line names nobody, or several.
+        """
+        party = self.package.compiled.party if self.package is not None else None
+        if party is None:
+            return ""
+        named = named_members(
+            line, {actor: [pc.name, *pc.spoken_aliases] for actor, pc in party.pcs.items()})
+        return named[0] if len(named) == 1 else ""
+
+    def line(self, state: GameState, key: str, **slots: Any) -> Segment:
+        """A line of the engine's own that a client says between turns.
+
+        Args:
+            state: The session.
+            key: The line's key under ``engine_lines`` in the language package.
+            slots: What the line's slots hold.
+
+        Returns:
+            The line, in the voice of the scene the session stands in.
+        """
+        return self._engine_segment(self.scenario.nodes[state.current_node_id],
+                                    self.lang.text(f"engine_lines.{key}", **slots))
+
+    def roll_call(self, state: GameState) -> Segment | None:
+        """What the announcer tells the group before it begins: how a misheard roll is stopped.
+
+        Returns:
+            The line, or None in a game where no roll waits to be stopped.
+        """
+        announcer = self.package.compiled.game.announcer if self.package is not None else None
+        if announcer is None or announcer.confirm.mode == "none":
+            return None
+        key = "roll_call_dice" if announcer.physical_dice else "roll_call_wait"
+        voice = self.package.announcer(state.current_node_id, self.lang.text("announcer.name"))
+        return self.line(state, key).model_copy(update={
+            "kind": SegmentKind.ANNOUNCER, "speaker": voice.character_name, "voice": voice})
+
     def _seat_key(self, state: GameState, seat: str) -> str:
         """What a seat is known by between turns: its player character, however it was written.
 
