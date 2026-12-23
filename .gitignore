@@ -5,6 +5,9 @@ __pycache__/
 build/
 dist/
 
+# Where the boxes stand in galdr edit
+.editor/
+
 # Environments & Secrets
 .env
 venv/
