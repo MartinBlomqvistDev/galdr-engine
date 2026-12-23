@@ -7,6 +7,7 @@ played from what a player says to what the narrator is told.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from pathlib import Path
 
@@ -194,10 +195,9 @@ def test_only_a_line_that_says_so_is_a_blow_meant_to_knock_out(tmp_path, line, a
 
 def test_the_intent_model_reads_what_is_out_of_reach_too(tmp_path):
     table = _fight(tmp_path, [], TWO)
-    table.engine.intent_llm = model = ScriptedLLM(["attack/varja/ek"])
+    table.engine.intent_llm = ScriptedLLM([json.dumps({
+        "action": "attack", "slots": {"weapon": "varja", "target": "ek"}, "confidence": 0.9})])
     assert _asked(table.say("jag vill åt han där borta", seat="Ada")) == OUT_OF_REACH
-    asked = "\n".join(message["content"] for message in model.calls[0])
-    assert "attack/varja/ek" in asked and "attack/varja/vakt" in asked
 
 
 def test_the_line_is_the_same_when_the_journal_is_played_again(tmp_path):

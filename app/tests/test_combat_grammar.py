@@ -321,11 +321,19 @@ def test_two_actions_that_fit_as_well_are_asked_about():
 
 def test_an_answer_with_a_part_for_each_slot_goes_through_the_same_checks():
     fight, words = _fight(), _words()
-    assert settle("attack", {"target": "suit"}, fight, words, Memory()).option \
-        == "attack/hammer/suit"
-    assert settle("attack", {}, fight, words, Memory()).slot == "target"
-    assert settle("attack", {"target": "lina"}, fight, words, Memory()) == IMPOSSIBLE
-    assert settle("sing", {}, fight, words, Memory()) == NOTHING
+
+    def settled(line: str, action: str, memory: Memory | None = None, **held: str):
+        return settle(line, action, held, fight, words, memory or Memory())
+
+    line = "nu ska dräkten få smaka på stål"
+    assert settled(line, "attack", target="suit").option == "attack/hammer/suit"
+    assert settled(line, "attack").slot == "target"
+    assert settled(line, "attack", target="lina") == IMPOSSIBLE
+    assert settled(line, "sing") == NOTHING
+    # What the line says for itself still counts.
+    assert settled("dräkten ska få, men inte dö, inte döda den", "attack",
+                   target="suit").option == "subdue/hammer/suit"
+    assert settled("nu ska den få", "attack", ON_BLADE).option == "attack/hammer/blade"
 
 
 def test_a_long_line_is_read_in_a_few_milliseconds():

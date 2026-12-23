@@ -23,7 +23,7 @@ import json
 import logging
 import secrets
 import time
-from collections.abc import AsyncIterator, Callable, Iterable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import cached_property
@@ -35,8 +35,10 @@ from galdr.ambient.context import DEFAULT_CACHE_SECONDS, DEFAULT_TIMEOUT_SECONDS
 from galdr.core.intent import (
     IntentOutcome,
     IntentResult,
+    fight_schema,
     intent_schema,
     match_exact,
+    parse_fight_answer,
     parse_intent_answer,
 )
 from galdr.core.nodes import Consequence, EffectEvent, NarrativeNode, NodeAction, Scenario
@@ -2586,20 +2588,30 @@ class GaldrEngine:
                      for action in self.available_actions(state, node, event.seat)}
         fight = self.rules.spoken(state, node.id, event.seat)
         assert fight is not None
+        method, confidence = "grammar", None
+        memory = self._aim(state, event.seat)
         exact = match_exact(event.text, list(available.values()), list(barred.values()))
-        found = Reading(Outcome.TAKEN, exact.id) if exact is not None \
-            else combat_grammar.read(event.text, fight, self._words, self._aim(state, event.seat))
+        if exact is not None:
+            method, found = "exact", Reading(Outcome.TAKEN, exact.id)
+        else:
+            found = combat_grammar.read(event.text, fight, self._words, memory)
         if found.outcome == Outcome.NOTHING:
-            action, method, confidence, declined = await self._match_action(
-                event.text, node, state, result)
-            return Read(action=action, method=method, confidence=confidence, declined=declined)
-        method = "exact" if exact is not None else "grammar"
+            if self.intent_llm is None:
+                return Read(method="none")
+            verdict, declined = await self._weighed(
+                self._read_fight_llm(event.text, fight, state, event.seat), node, result)
+            method, confidence = "intent", verdict.confidence
+            if verdict.outcome == IntentOutcome.MATCH:
+                found = combat_grammar.settle(event.text, verdict.action.action,
+                                              verdict.action.held, fight, self._words, memory)
+            if found.outcome == Outcome.NOTHING:
+                return Read(method="none", confidence=confidence, declined=declined)
         if found.outcome != Outcome.TAKEN:
-            return Read(method=method, asked=self._which(
+            return Read(method=method, confidence=confidence, asked=self._which(
                 state, node, fight, found, event.text, event.seat))
         self._keep_aim(state, fight, found, event.seat)
         return Read(action=(available | barred)[found.option], method=method,
-                    said=found.said, rest=found.rest)
+                    confidence=confidence, said=found.said, rest=found.rest)
 
     def _resolve_turn(
         self,
@@ -2947,11 +2959,10 @@ class GaldrEngine:
         none. An answer that names no available action, or JSON that breaks
         the answer's schema, is a miss: it is logged as an error and
         journalled as the guard event ``intent_miss`` with the answer as it
-        came. In an encounter the model also reads what is not possible now
-        (``PackageRules.barred``). A call that fails is counted in the
-        usage's ``intent_errors``. The offline word matcher runs only when
-        the model call fails or misses, and when no intent model was passed
-        in.
+        came. A call that fails is counted in the usage's ``intent_errors``.
+        The offline word matcher runs only when the model call fails or
+        misses, and when no intent model was passed in. A line in an encounter
+        never comes here (``_read_in_fight``).
 
         Args:
             player_input: The player's line.
@@ -2968,62 +2979,74 @@ class GaldrEngine:
         available = self.available_actions(state, node, result.event.seat)
         if not available:
             return None, "none", None, ""
-        barred = [action for action, _ in self.rules.barred(
-            state, node.id, result.event.seat).values()] if self.rules is not None else []
-        exact = match_exact(player_input, available, barred)
+        exact = match_exact(player_input, available)
         if exact is not None:
             return exact, "exact", None, ""
 
         if self.intent_llm is not None:
-            with collect_usage() as reported:
-                verdict = await self._match_action_llm(
-                    player_input, [*available, *barred], state, result.event.seat
-                )
-            usage = result.usage
-            usage.intent_calls += 1
-            for item in reported:
-                usage.intent_prompt_tokens += item.prompt_tokens
-                usage.intent_completion_tokens += item.completion_tokens
-                usage.intent_cache_read_tokens += item.cache_read_tokens
-                usage.intent_cache_write_tokens += item.cache_write_tokens
-            match verdict.outcome:
-                case IntentOutcome.MATCH:
-                    floor = self.intent_min_confidence
-                    # A match without a confidence is not a low one; the floor
-                    # acts on the confidence the model gave.
-                    if floor is not None and verdict.confidence is not None \
-                            and verdict.confidence < floor:
-                        logger.info(
-                            "Intent model matched %s in %s at %.2f, below %.2f: no action",
-                            verdict.action.id if verdict.action else "?", node.id,
-                            verdict.confidence, floor,
-                        )
-                        declined = verdict.action.id if verdict.action else ""
-                        return None, "none", verdict.confidence, declined
-                    return verdict.action, "intent", verdict.confidence, ""
-                case IntentOutcome.NONE:
-                    return None, "none", verdict.confidence, ""
-                case IntentOutcome.ERROR:
-                    usage.intent_errors += 1
-                case IntentOutcome.MISS:
-                    logger.error(
-                        "Intent model answered %r in %s, which names no available action "
-                        "or breaks the answer's schema; the word matcher decides",
-                        verdict.raw, node.id,
-                    )
-                    result.guard_events.append(GuardEvent(
-                        kind=GuardKind.INTENT_MISS, node_id=node.id, sentence=verdict.raw,
-                    ))
-        action = None if state.mode is not None else self._match_action_offline(
-            player_input, available, self.lang.pack.matcher, barred)
+            verdict, declined = await self._weighed(self._match_action_llm(
+                player_input, available, state, result.event.seat), node, result)
+            if verdict.outcome == IntentOutcome.MATCH:
+                return verdict.action, "intent", verdict.confidence, ""
+            if verdict.outcome == IntentOutcome.NONE:
+                return None, "none", verdict.confidence, declined
+        action = self._match_action_offline(player_input, available, self.lang.pack.matcher)
         return action, "offline" if action else "none", None, ""
+
+    async def _weighed(self, asking: Awaitable[IntentResult], node: NarrativeNode,
+                       result: TurnResult) -> tuple[IntentResult, str]:
+        """The intent model's verdict, with its call counted and a match it is unsure of undone.
+
+        Args:
+            asking: The call.
+            node: The node the turn starts in.
+            result: The turn's result, for the usage and what the guards saw.
+
+        Returns:
+            The verdict, and the action it named below ``intent_min_confidence``:
+            the verdict is then a none.
+        """
+        with collect_usage() as reported:
+            verdict = await asking
+        usage = result.usage
+        usage.intent_calls += 1
+        for item in reported:
+            usage.intent_prompt_tokens += item.prompt_tokens
+            usage.intent_completion_tokens += item.completion_tokens
+            usage.intent_cache_read_tokens += item.cache_read_tokens
+            usage.intent_cache_write_tokens += item.cache_write_tokens
+        match verdict.outcome:
+            case IntentOutcome.MATCH:
+                floor = self.intent_min_confidence
+                # A match without a confidence is not a low one; the floor
+                # acts on the confidence the model gave.
+                if floor is not None and verdict.confidence is not None \
+                        and verdict.confidence < floor:
+                    declined = verdict.action.id if verdict.action else ""
+                    logger.info(
+                        "Intent model matched %s in %s at %.2f, below %.2f: no action",
+                        declined or "?", node.id, verdict.confidence, floor,
+                    )
+                    return IntentResult(
+                        outcome=IntentOutcome.NONE, confidence=verdict.confidence), declined
+            case IntentOutcome.ERROR:
+                usage.intent_errors += 1
+            case IntentOutcome.MISS:
+                logger.error(
+                    "Intent model answered %r in %s, which names no available action "
+                    "or breaks the answer's schema; it is not used",
+                    verdict.raw, node.id,
+                )
+                result.guard_events.append(GuardEvent(
+                    kind=GuardKind.INTENT_MISS, node_id=node.id, sentence=verdict.raw,
+                ))
+        return verdict, ""
 
     @staticmethod
     def _match_action_offline(
         player_input: str,
         available: list[NodeAction],
         matcher: Matcher,
-        barred: list[NodeAction] | None = None,
     ) -> NodeAction | None:
         """Offline matching, no LLM required. Priority order:
 
@@ -3045,31 +3068,20 @@ class GaldrEngine:
         as "where am I" or "what was that" resolve to nothing instead of an
         action with a roll.
 
-        What is barred in an encounter competes on the same terms, so that a
-        line about someone out of reach is never taken for someone within it.
-        Several that are barred and score the same are as good as one when
-        the line shares two words with them, since none of them is done. A
-        question (``matcher.no_walk``) names nothing where something is
-        barred: "what is the guard doing" is no wish to reach the guard.
-
         Args:
             player_input: The player's line.
             available: The actions the player can take now.
             matcher: The language package's matcher words.
-            barred: Those that could be taken if they were possible now.
 
         Returns:
             The matched action, or None.
         """
-        barred = barred or []
-        exact = match_exact(player_input, available, barred)
+        exact = match_exact(player_input, available)
         if exact is not None:
             return exact
 
         input_words = _content_words(player_input, matcher)
         if not input_words or not available:
-            return None
-        if barred and set(normalize_phrase(player_input).split()) & set(matcher.no_walk):
             return None
 
         def hits(action_words: set[str]) -> int:
@@ -3079,7 +3091,7 @@ class GaldrEngine:
             )
 
         scores: list[tuple[tuple[int, int], NodeAction]] = []
-        for action in (*available, *barred):
+        for action in available:
             label_words = _content_words(f"{action.label} {action.id}", matcher)
             all_words = label_words | _content_words(action.description, matcher)
             scores.append(((hits(label_words), hits(all_words)), action))
@@ -3088,9 +3100,7 @@ class GaldrEngine:
         if best == (0, 0):
             return None
         winners = [action for score, action in scores if score == best]
-        if len(winners) > 1 and (best[0] < 2 or any(one in available for one in winners)):
-            return None
-        return winners[0]
+        return winners[0] if len(winners) == 1 else None
 
     async def _match_action_llm(
         self,
@@ -3127,9 +3137,7 @@ class GaldrEngine:
             A match with the action, an explicit none, an error when the call
             raised, or a miss when the answer names no available action.
         """
-        assert self.intent_llm is not None
         lang = self.lang
-        speaker = self._speaker_name(state, seat)
         menu = "\n".join(
             lang.text(
                 "matcher.intent_menu_line", id=a.id, label=a.label, description=a.description,
@@ -3139,6 +3147,62 @@ class GaldrEngine:
             )
             for a in available
         )
+        raw = await self._ask_intent(
+            "matcher.intent_prompt", player_input, state, seat,
+            intent_schema([a.id for a in available]), menu=menu)
+        return IntentResult(outcome=IntentOutcome.ERROR) if raw is None \
+            else parse_intent_answer(raw, available)
+
+    async def _read_fight_llm(self, player_input: str, fight: Fight, state: GameState,
+                              seat: str) -> IntentResult:
+        """Ask the intent model what a line in an encounter means, a part at a time.
+
+        It is given the actions there are choices of and the names of what
+        each slot can hold, also what is not possible now, and answers with
+        an action and an id for each slot. It is never asked for a choice:
+        ``combat_grammar.settle`` says what the parts come to.
+
+        Args:
+            player_input: The player's line.
+            fight: The encounter as it stands for them.
+            state: The session state.
+            seat: Who spoke.
+
+        Returns:
+            A match with a ``FightAnswer``, an explicit none, an error when the
+            call raised, or a miss when the answer names what is not there.
+        """
+        known = {one.id: one for one in fight.actions}
+        actions = {option.action: known[option.action] for option in fight.options}
+        slots: dict[str, dict[str, str]] = {}
+        for option in fight.options:
+            for name, ident in option.slots.items():
+                thing = fight.thing(known[option.action].slots[name], ident)
+                slots.setdefault(name, {})[ident] = ", ".join(thing.names) if thing else ident
+        raw = await self._ask_intent(
+            "matcher.fight_prompt", player_input, state, seat,
+            fight_schema(list(actions), {name: list(held) for name, held in slots.items()}),
+            menu="\n".join(f"- {name}: {action.label}" for name, action in actions.items()),
+            slots="\n".join(f"- {name}: " + "; ".join(
+                f"{ident} ({said})" for ident, said in held.items())
+                for name, held in slots.items()))
+        return IntentResult(outcome=IntentOutcome.ERROR) if raw is None else parse_fight_answer(
+            raw, {name: action.slots for name, action in actions.items()}, slots)
+
+    async def _ask_intent(self, key: str, player_input: str, state: GameState, seat: str,
+                          schema: dict[str, Any], **slots: str) -> str | None:
+        """The intent model's answer to a prompt, or None when the call failed.
+
+        Args:
+            key: The prompt's key in the language package.
+            player_input: The player's line.
+            state: The session state, for the speaker and the dialog history.
+            seat: Who spoke.
+            schema: What the answer must follow.
+            **slots: What else the prompt holds.
+        """
+        assert self.intent_llm is not None
+        lang = self.lang
         earlier = state.dialog_history
         if earlier and earlier[-1].speaker == "player":
             earlier = earlier[:-1]  # this turn's line, recorded before matching
@@ -3154,22 +3218,18 @@ class GaldrEngine:
             for entry in (earlier[-turns:] if turns else [])
         ]
         prompt = lang.text(
-            "matcher.intent_prompt",
-            speaker=speaker,
+            key,
+            speaker=self._speaker_name(state, seat),
             history="\n".join(lines) or lang.text("matcher.intent_no_history"),
             text=_as_data(player_input),
-            menu=menu,
+            **slots,
         )
-
         try:
-            raw = await self.intent_llm.generate_text(
-                messages=[{"role": "user", "content": prompt}],
-                response_schema=intent_schema([a.id for a in available]),
-            )
+            return await self.intent_llm.generate_text(
+                messages=[{"role": "user", "content": prompt}], response_schema=schema)
         except Exception as e:
             logger.error(f"Intent recognition failed: {e}")
-            return IntentResult(outcome=IntentOutcome.ERROR)
-        return parse_intent_answer(raw, available)
+            return None
 
     def _generate_fallback(self) -> str:
         """The line spoken when the narrator model fails.

@@ -104,7 +104,17 @@ from galdr.rules.effects import (
 from galdr.rules.modes import START
 from galdr.rules.spatial import distance
 from galdr.rules.tactics import CHOICE, drawn, fitting, plan
-from galdr.story.combat_grammar import ACTOR, ITEM, ZONE, Fight, Known, Option, Thing, without_slots
+from galdr.story.combat_grammar import (
+    ACTOR,
+    ITEM,
+    ZONE,
+    Fight,
+    Known,
+    Option,
+    Thing,
+    with_slot_names,
+    without_slots,
+)
 
 __all__ = ["CHARGES", "CHOICE", "TIMEOUT", "TURN_ORDER", "Choice", "act", "barred", "begin",
            "leave", "left_by_exit", "lost", "menu", "spoken", "stand", "worded"]
@@ -213,16 +223,19 @@ def spoken(ctx: LiveContext) -> Fight:
         action, words = ctx.book.ruleset.actions[name], ctx.book.lang.action(name)
         if action.expand is None:
             known.append(Known(
-                id=name, lines=_lines(words), verbs=tuple(words.verbs or ()),
+                id=name, lines=_lines(words), label=with_slot_names(words.label),
+                verbs=tuple(words.verbs or ()),
                 slots=_slot_kinds(ctx, action, MODE), instead_of=words.instead_of or "",
                 when_said=tuple(words.when_said or ())))
             continue
         for item in _carried(ctx):
             known += [Known(id=f"{item}/{one.id}", lines=_lines(one),
+                            label=with_slot_names(one.label),
                             verbs=(*(one.verbs or ()), *(words.verbs or ())),
                             slots=_slot_kinds(ctx, one, MODE), item=item)
                       for one in ctx.book.items[item].actions]
-    known += [Known(id=one.id, lines=_lines(one), verbs=tuple(one.verbs or ()),
+    known += [Known(id=one.id, lines=_lines(one), label=with_slot_names(one.label),
+                    verbs=tuple(one.verbs or ()),
                     slots=_slot_kinds(ctx, one, TURN))
               for one in ctx.book.extra_actions[fight.id]]
     return Fight(

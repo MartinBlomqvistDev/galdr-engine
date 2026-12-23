@@ -2000,6 +2000,10 @@ class Matcher(StrictModel):
         "Words that tell nothing of what is done in an encounter, beside `stopwords`."
     ))
     intent_prompt: Text = Field(description="The intent model's prompt, with `slot.` templates.")
+    fight_prompt: Text = Field(description=(
+        "The intent model's prompt for a line in an encounter that the words above do not tell, "
+        "with `slot.` templates."
+    ))
     intent_menu_line: Text = Field(
         description="One available action in the intent prompt's menu, with `slot.` templates.",
     )

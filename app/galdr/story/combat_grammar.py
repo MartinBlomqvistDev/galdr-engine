@@ -39,7 +39,7 @@ from galdr.pkg.lang import normalize_phrase
 from galdr.pkg.schemas import Matcher
 
 __all__ = ["ACTOR", "ITEM", "ZONE", "Fight", "Known", "Memory", "Option", "Outcome", "Reading",
-           "Thing", "Words", "answer", "read", "settle", "without_slots"]
+           "Thing", "Words", "answer", "read", "settle", "with_slot_names", "without_slots"]
 
 ACTOR, ITEM, ZONE = "actor", "item", "zone"
 
@@ -93,6 +93,7 @@ class Known:
         item: The device it is a use of; empty for any other.
         instead_of: The action it takes the place of when a line says so.
         when_said: The phrases that say so.
+        label: Its label with the name of each slot in place of what fills it.
     """
 
     id: str
@@ -102,6 +103,7 @@ class Known:
     item: str = ""
     instead_of: str = ""
     when_said: tuple[str, ...] = ()
+    label: str = ""
 
 
 @dataclass(frozen=True)
@@ -261,6 +263,13 @@ def without_slots(texts: Iterable[str]) -> tuple[str, ...]:
         first, *holes = text.split("{{")
         lines.append(" ".join([first, *(hole.partition("}}")[2] for hole in holes)]))
     return tuple(lines)
+
+
+def with_slot_names(text: str) -> str:
+    """An action's written line with each slot's name in place of what it holds, as in ``<to>``."""
+    first, *holes = text.split("{{")
+    return first + "".join(f"<{name.strip().removeprefix('slot.')}>{after}"
+                           for name, _, after in (hole.partition("}}") for hole in holes))
 
 
 # The line
@@ -863,14 +872,17 @@ def answer(line: str, fight: Fight, words: Words, memory: Memory, asked: Reading
     return replace(found, said=asked.said, rest=asked.rest, target=asked.target)
 
 
-def settle(action_id: str, held: Mapping[str, str], fight: Fight, words: Words,
+def settle(line: str, action_id: str, held: Mapping[str, str], fight: Fight, words: Words,
            memory: Memory) -> Reading:
     """The choice that an action and what some of its slots hold come to.
 
     For an answer that names each part on its own, as the intent model's does:
-    it goes through the same checks as a line.
+    it goes through the same checks as a line. What the line says for itself
+    still counts: a blow that is not to kill is none that can, and "him" is
+    whom the player last aimed at when the answer names nobody.
 
     Args:
+        line: The player's line.
         action_id: The action.
         held: What some of its slots hold, by name.
         fight: The encounter as it stands.
@@ -881,9 +893,15 @@ def settle(action_id: str, held: Mapping[str, str], fight: Fight, words: Words,
         The choice, what is still open, or that nothing fits.
     """
     reader = _Reader(fight, words, memory)
-    action = reader.actions.get(action_id)
+    said = _Clause(reader.turn(_words_of(line)))
+    action = reader.actions.get(reader.turned.get(action_id, (action_id,))[0])
     if action is None:
         return NOTHING
-    options = [option for option in fight.options if option.action == action_id
+    options = [option for option in fight.options if option.action == action.id
                and all(option.slots.get(name) == value for name, value in held.items())]
+    if _find(said.words, words.back) is not None:
+        for name in (name for name, kind in action.slots.items() if kind == ACTOR):
+            if name not in held:
+                options = [one for one in options
+                           if one.slots[name] == memory.target] or options
     return reader.settled(action, options) if options else IMPOSSIBLE

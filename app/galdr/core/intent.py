@@ -14,13 +14,19 @@ answer the token limit cut, and a bare id such as ``go_still.`` or
 ```go_still```. Whatever the form, the id is checked against the scene's
 list; an answer that names no available action, or JSON that breaks the
 schema, is a miss and is reported as one.
+
+In an encounter the answer has one part for the action and one for each of
+its slots, ``{"action": ..., "slots": {"target": ...}, "confidence": ...}``,
+each limited to what there is. What the parts come to together is for the
+place grammar to say (``galdr.story.combat_grammar.settle``), so an answer
+that names no choice there is becomes a question or a no, never a choice.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from enum import Enum
 from typing import Any, Protocol
 
@@ -111,6 +117,90 @@ def intent_schema(action_ids: list[str]) -> dict[str, Any]:
         "required": ["action_id", "confidence"],
         "additionalProperties": False,
     }
+
+
+class FightAnswer(BaseModel):
+    """The intent model's answer to a line in an encounter.
+
+    Attributes:
+        action: An action's id, or ``none``.
+        slots: What each slot holds, by the slot's name: an id, or ``none``
+            for what the line does not say.
+        confidence: How sure the model is, from 0 to 1.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    action: str = Field(min_length=1)
+    slots: dict[str, str] = Field(default_factory=dict)
+    confidence: float | None = Field(default=None, ge=0, le=1)
+
+    @property
+    def id(self) -> str:
+        """The action, as the log and the journal name what was declined."""
+        return "/".join([self.action, *self.held.values()])
+
+    @property
+    def held(self) -> dict[str, str]:
+        """The slots the line said something of."""
+        return {name: value for name, value in self.slots.items() if value != NO_ACTION}
+
+
+def fight_schema(actions: list[str], slots: dict[str, list[str]]) -> dict[str, Any]:
+    """The JSON schema the intent model's answer to a line in an encounter must follow.
+
+    Args:
+        actions: The ids of the actions there are choices of.
+        slots: The ids each slot can hold, by the slot's name.
+
+    Returns:
+        The schema, with every part limited to its ids and ``none``.
+    """
+    return {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": [*actions, NO_ACTION]},
+            "slots": {
+                "type": "object",
+                "properties": {name: {"type": "string", "enum": [*held, NO_ACTION]}
+                               for name, held in slots.items()},
+                "required": list(slots),
+                "additionalProperties": False,
+            },
+            "confidence": {"type": "number"},
+        },
+        "required": ["action", "slots", "confidence"],
+        "additionalProperties": False,
+    }
+
+
+def parse_fight_answer(raw: str, actions: Mapping[str, Collection[str]],
+                       slots: Mapping[str, Collection[str]]) -> IntentResult:
+    """Read the intent model's answer to a line in an encounter.
+
+    A slot that the action does not have is left out: the schema asks for all
+    of them.
+
+    Args:
+        raw: The model's answer as it came.
+        actions: The names of the slots each action has, by the action's id.
+        slots: The ids each slot can hold, by the slot's name.
+
+    Returns:
+        A match with a ``FightAnswer``, an explicit none, or a miss with the
+        raw answer when it breaks the schema or names what is not there.
+    """
+    try:
+        said = FightAnswer.model_validate(_json_dict(raw))
+    except ValidationError:
+        return IntentResult(outcome=IntentOutcome.MISS, raw=raw)
+    if said.action == NO_ACTION:
+        return IntentResult(outcome=IntentOutcome.NONE, confidence=said.confidence)
+    if said.action not in actions or any(
+            value not in slots.get(name, ()) for name, value in said.held.items()):
+        return IntentResult(outcome=IntentOutcome.MISS, raw=raw)
+    answer = said.model_copy(update={"slots": {
+        name: value for name, value in said.held.items() if name in actions[said.action]}})
+    return IntentResult(outcome=IntentOutcome.MATCH, action=answer, confidence=said.confidence)
 
 
 def normalize_intent_answer(answer: str) -> str:

@@ -147,6 +147,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.play_mock_reply": _NONE,
     # The intent model's prompt.
     "matcher.intent_prompt": _slots("speaker", "history", "text", "menu"),
+    "matcher.fight_prompt": _slots("speaker", "history", "text", "menu", "slots"),
     "matcher.intent_menu_line": _slots("id", "label", "description", "examples"),
     "matcher.intent_examples": _slots("examples"),
     "matcher.intent_no_history": _NONE,

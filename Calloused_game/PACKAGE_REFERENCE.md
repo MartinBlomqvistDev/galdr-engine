@@ -1404,6 +1404,7 @@ The offline matcher's words and the intent prompt.
 | `joiners` | list of text | required | Words that begin the next thing a player does in an encounter, such as `then`. |
 | `small_words` | list of text | required | Words that tell nothing of what is done in an encounter, beside `stopwords`. |
 | `intent_prompt` | text | required | The intent model's prompt, with `slot.` templates. |
+| `fight_prompt` | text | required | The intent model's prompt for a line in an encounter that the words above do not tell, with `slot.` templates. |
 | `intent_menu_line` | text | required | One available action in the intent prompt's menu, with `slot.` templates. |
 | `intent_examples` | text | required | An action's written examples in its menu line; left out when it has none. |
 | `intent_no_history` | text | required | The intent prompt's history when nothing has been said yet. |

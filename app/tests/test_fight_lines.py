@@ -6,6 +6,7 @@ How a line is read is tested in ``test_combat_grammar``.
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ from galdr.services.mock_service import MockAIService
 from tests.small_game import Table, spoken
 from tests.test_combat import _path
 from tests.test_encounters import _force
+from tests.test_intent_routing import ScriptedLLM
 from tests.test_zones import ALONE, TWO, YARD, ZONED, _asked, _fight, _mode
 
 ASKED = "Vem menar du, vakten eller Ek?"
@@ -254,6 +256,74 @@ def test_outside_a_fight_the_same_words_are_a_line_like_any_other(tmp_path):
     told = len(table.ai.requests)
     table.say("hur mår jag", seat="Ada")
     assert len(table.ai.requests) == told + 1
+
+
+# -- the intent model, for what the words do not tell ----------------------------
+
+ODD = "nu ska han där borta få smaka på stål"
+
+
+def _model(table: Table, action: str, confidence: float = 0.9, **slots: str) -> ScriptedLLM:
+    """Let an intent model answer the next line; a slot left out is one the line says nothing of."""
+    told = {"weapon": "none", "target": "none", "to": "none", **slots}
+    table.engine.intent_llm = ScriptedLLM([json.dumps(
+        {"action": action, "slots": told, "confidence": confidence})])
+    return table.engine.intent_llm
+
+
+def test_a_line_the_grammar_reads_costs_no_model_call(tmp_path):
+    table = _alone(tmp_path, [2, 2, 2])
+    model = _model(table, "dodge")
+    assert _done(table.say("jag slår Ek", seat="Ada")) == "attack/varja/ek" and model.calls == []
+
+
+def test_the_model_is_asked_for_one_part_at_a_time(tmp_path):
+    table = _alone(tmp_path, [2, 2, 2])
+    model = _model(table, "attack", target="ek", weapon="varja")
+    result = table.say(ODD, seat="Ada")
+    assert _done(result) == "attack/varja/ek"
+    assert (result.resolution.method, result.resolution.confidence) == ("intent", 0.9)
+    parts = model.options[0]["response_schema"]["properties"]
+    assert parts["action"]["enum"] == [
+        "attack", "subdue", "move", "dodge", "pass_turn", "none"]
+    assert {name: part["enum"] for name, part in parts["slots"]["properties"].items()} == {
+        "weapon": ["varja", "none"], "target": ["vakt", "ek", "none"],
+        "to": ["bro", "dack", "kaj", "none"]}
+    prompt = model.calls[0][0]["content"]
+    assert "- attack: Slå <target> med <weapon>" in prompt
+    assert "- target: vakt (vakten); ek (Ek)" in prompt
+    # The line is there once, as data.
+    assert prompt.count(ODD) == 1 and f'"{ODD}"' in prompt
+
+
+def test_what_the_model_leaves_open_is_asked_and_not_guessed(tmp_path):
+    table = _alone(tmp_path, [2, 2, 2])
+    _model(table, "attack")
+    assert _asked(table.say(ODD, seat="Ada")) == ASKED
+    assert _done(table.say("Ek", seat="Ada")) == "attack/varja/ek"
+
+
+def test_the_model_cannot_make_a_blow_deadly_that_is_not_to_be(tmp_path):
+    table = _alone(tmp_path, [2, 2, 2])
+    _model(table, "attack", target="ek")
+    result = table.say("nu ska Ek få, men jag vill inte döda honom", seat="Ada")
+    assert _done(result) == "subdue/varja/ek"
+
+
+@pytest.mark.parametrize(("action", "confidence", "slots", "misses"), [
+    ("none", 0.9, {}, 0),
+    ("attack", 0.2, {"target": "ek"}, 0),  # below the floor
+    ("attack", 0.9, {"target": "bo"}, 1),  # nobody who can be struck
+    ("sing", 0.9, {}, 1),
+])
+def test_an_answer_that_says_nothing_sure_does_nothing(tmp_path, action, confidence, slots, misses):
+    table = _alone(tmp_path, [])
+    _model(table, action, confidence, **slots)
+    table.engine.intent_min_confidence = 0.5
+    result = table.say(ODD, seat="Ada")
+    assert result.effects == [] and result.resolution.action is None
+    assert len(result.guard_events) == misses and _mode(table).seat == "ada"
+    assert result.resolution.declined == ("attack/ek" if confidence < 0.5 else "")
 
 
 # -- the journal -----------------------------------------------------------------
