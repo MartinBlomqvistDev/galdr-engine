@@ -4,12 +4,13 @@ This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1
 
 ## Changes from the SRD 5.2.1
 
-- Equal Initiative is decided by the higher Dexterity modifier and then by a draw; the SRD lets the Game Master decide.
+- Equal Initiative is decided by the higher Dexterity modifier and then by a draw; under the SRD the players decide the order among tied characters and the Game Master any other tie.
 - A player character who comes into an encounter with 0 hit points rolls Initiative as the others do; under the SRD whoever is Incapacitated then has Disadvantage.
 - Surprise takes a whole side at once; the SRD looks at each combatant.
+- Contests, where both sides roll and the higher total wins, and group checks, which pass when at least half of the group does, are additions; the SRD 5.2.1 has neither.
 - A check names its outcome tiers, pass and fail, a contest's win, tie and lose, and a group check's group_pass and group_fail, so that a game can give each tier its own effects.
-- The option `naturals_on_checks` set to `crit_tiers` makes a natural 20 pass and a natural 1 fail on every check; the SRD applies this to attack rolls only.
-- A creature or a character knocked out instead of killed stays at 0 hit points; the SRD leaves it with 1.
+- The option `naturals_on_checks` set to `crit_tiers` makes a natural 20 pass and a natural 1 fail on every check; under the SRD they decide only attack rolls and count extra on a Death Saving Throw.
+- Whether a melee attack is to knock its target out is chosen before the attack roll, and whoever is knocked out stays at 0 hit points; the SRD lets the attacker choose when the target would drop to 0, and leaves it with 1.
 - Whoever wakes is on their feet at once; the SRD leaves them prone.
 - Whoever comes into an encounter with 0 hit points is unconscious, and a player character also stable; where `npc_death_at_zero` is `yields`, a creature has given up instead.
 - Whoever dodges is harder to hit also by someone it cannot see, and whoever is frightened has Disadvantage for as long as the one it fears has hit points; the SRD asks who sees whom.
@@ -23,4 +24,5 @@ This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1
 - Whoever cannot act does not move, and whoever is grappled or restrained stays where it is but can still dodge; a grapple lasts until an effect ends it or the encounter does, while the SRD also ends it when the grappler is incapacitated or out of range, and lets the one held try to escape; whoever is frightened can move closer to what it fears; whoever is prone moves as far as others and does not stand up; exhaustion does not lower Speed.
 - A creature with Multiattack makes all its attacks at one target, and those left when the target falls are lost; the SRD lets each attack have a target of its own.
 - Heroic Inspiration is spent before a d20 Test that the announcer reads back and grants Advantage instead of a reroll; a second Heroic Inspiration passes to the next character without one.
-- The Dash action, bonus actions and other reactions are not part of this version, nor are the conditions charmed, deafened, invisible, paralyzed and petrified.
+- The Dash, Help, Hide, Influence, Ready, Search, Study and Utilize actions, bonus actions and other reactions are not part of this version, nor are the conditions charmed, deafened, invisible, paralyzed and petrified. There is no action that stabilizes someone at 0 hit points, so a game that wants first aid adds its own.
+- Weapons have no mastery properties, and nothing is made of Versatile, Loading, ammunition or long range.
