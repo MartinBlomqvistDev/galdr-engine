@@ -26,11 +26,12 @@ The effect forms of the plan's section 4.11, point 6:
 
 The other handlers: ``set`` and ``add`` (a counter's ``overflow`` decides a
 value past its bounds), ``grant`` with an item's ``name`` and
-``description``, ``damage`` and ``heal`` with an ``amount``, ``crystallize``,
+``description``, ``damage`` and ``heal`` with an ``amount``, a number or an
+expression such as a roll's total, ``crystallize``,
 ``goto``, ``save`` (a checkpoint; save slots come with the save files of
 step 7.2), ``line`` (written words through the template engine, with the
-player text guard and its fallback) and ``keep_line``. ``direct`` waits for
-the composer that reads it (step 7).
+player text guard and its fallback), ``direct`` (words for the narrator
+alone, which stand with the turn's outcome) and ``keep_line``.
 
 A ruleset's rules and an item's actions also have ``apply`` and ``remove``,
 which give and take a condition (``galdr.rules.conditions``), ``spend`` and
@@ -335,7 +336,9 @@ def _grant(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
 def _hp(sign: int) -> Handler:
     def handle(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
         args = (effect.damage if sign < 0 else effect.heal) or {}
-        amount = sign * int(args["amount"])  # type: ignore[call-overload]
+        given = args["amount"]
+        assert isinstance(given, int | str)
+        amount = sign * max(0, _number(ctx, given, frame))
         target, creatures = args.get("target"), ctx.book.creatures
         if amount > 0 and _bars_healing(ctx, target):
             return frame
@@ -580,6 +583,14 @@ def _line(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     return frame
 
 
+def _direct(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    assert effect.direct is not None
+    text = ctx.filled(effect.direct.text, frame).strip()
+    if text:
+        ctx.direct(text)
+    return frame
+
+
 def _if(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     branch = effect.then if ctx.holds(effect.if_, frame) else effect.else_
     ctx.apply(branch or [], frame)
@@ -731,6 +742,7 @@ REGISTRY: dict[str, Handler] = {
     "engage": _engage,
     "save": _save,
     "line": _line,
+    "direct": _direct,
     "if": _if,
     "for_each": _for_each,
     "roll": _roll,
@@ -826,8 +838,10 @@ def unplayable(effects: Sequence[Effect], ruleset: Ruleset, pcs: Collection[str]
             args = (effect.damage if name == "damage" else effect.heal) or {}
             amount = args.get("amount")
             if not {"amount"} <= set(args) <= {"amount", "target"} \
-                    or not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
-                yield f"{name} takes an amount, a whole number above 0"
+                    or not isinstance(amount, int | str) or isinstance(amount, bool) \
+                    or (isinstance(amount, int) and amount <= 0):
+                yield (f"{name} takes an amount, a whole number above 0 or an expression that "
+                       "gives one, such as a roll's total")
         elif name == "crystallize" and set(effect.crystallize or {}) - {"target"}:
             yield "crystallize takes no arguments but its target"
         elif name == "check":

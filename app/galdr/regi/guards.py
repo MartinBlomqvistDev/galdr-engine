@@ -75,6 +75,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from galdr.expr.templates import written
 from galdr.guardrails.filter import (
     ContentFilter,
     stem_pattern,
@@ -393,7 +394,7 @@ def package_guard_spec(
         numbers written in the game's identity and rules, in the scene's
         title, direction and opening and in the names of those the game has,
         of their items and of the zones they stand in, and the labels of the
-        scene's actions.
+        scene's actions, without what their holes say.
 
     Raises:
         KeyError: The package has no such scene.
@@ -417,6 +418,6 @@ def package_guard_spec(
             *(text for segment in scene.opening for text in segment.values()),
             *(one.name or "" for one in named),
         ]),
-        action_labels=[action.label for action in scene.actions],
+        action_labels=[written(action.label) for action in scene.actions],
         unresolved=unresolved,
     )

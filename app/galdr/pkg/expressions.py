@@ -64,14 +64,14 @@ them only in a game that reads them (``galdr.prove.standing``).
 The exceptions are an encounter's clock and its own actions
 (``EncounterWalker``) and the tactics tables, which read both.
 
-Inside effects, ``if`` is a condition, a ``roll``'s ``plus`` and an ``add``
-amount are whole numbers, and a ``set`` value is the variable's literal
-value (true or false, an enum value, a whole number) or else an expression
-of the variable's type. A value carries its marks into the variable only
-when the variable has them (``check_assignment``). A ``roll`` names its
-result for the effects after it in the same list, as ``name.total`` (gap
-12); the name may not take a namespace's, a collection's, a context name's
-or a name already bound.
+Inside effects, ``if`` is a condition, a ``roll``'s ``plus``, an ``add``
+amount and the ``amount`` of a ``damage`` or a ``heal`` are whole numbers,
+and a ``set`` value is the variable's literal value (true or false, an enum
+value, a whole number) or else an expression of the variable's type. A
+value carries its marks into the variable only when the variable has them
+(``check_assignment``). A ``roll`` names its result for the effects after it
+in the same list, as ``name.total`` (gap 12); the name may not take a
+namespace's, a collection's, a context name's or a name already bound.
 
 A template is checked with ``galdr.expr.templates.check_template``, so each
 hole must also be a value that can be said: text, a whole number, an actor
@@ -247,9 +247,9 @@ RULE_EFFECTS = frozenset({"set", "if", "for_each", "roll", "call", "check", "app
 # Those of a rule a scene calls.
 _CALLED_BY_A_SCENE = frozenset({"set", "if", "for_each", "call", "announce", "cue"})
 # The effects of an encounter's clock and of its own actions.
-ENCOUNTER_EFFECTS = (RULE_EFFECTS - {"check"}) | {"add", "line", "exit"}
+ENCOUNTER_EFFECTS = (RULE_EFFECTS - {"check"}) | {"add", "line", "direct", "exit"}
 # Those among them that reach out of the fight, into the game.
-GAME_EFFECTS = frozenset({"set", "add", "line", "exit"})
+GAME_EFFECTS = frozenset({"set", "add", "line", "direct", "exit"})
 # What a rule's parameter holds.
 PARAM_TYPES: dict[str, GelType] = {
     "actor": id_of("actor"), "item": id_of("item"), "zone": id_of("zone"),
@@ -847,6 +847,11 @@ class _Walker:
             for target, amount in (effect.add or {}).items():
                 if isinstance(amount, str):
                     self.assignment(doc, (*here, "add", target), target, amount, place, rolls)
+            for name in ("damage", "heal"):
+                amount = (getattr(effect, name) or {}).get("amount")
+                if isinstance(amount, str):
+                    self.expression(doc, (*here, name, "amount"), amount, place, INT, Sink.BRANCH,
+                                    rolls)
             if effect.if_ is not None:
                 self.condition(doc, (*here, "if"), effect.if_, place, rolls=rolls)
                 self.effects(doc, effect.then or [], (*here, "then"), place, rolls)

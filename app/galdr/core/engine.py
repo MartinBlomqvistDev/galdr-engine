@@ -43,6 +43,7 @@ from galdr.core.intent import (
     parse_intent_answer,
 )
 from galdr.core.nodes import Consequence, EffectEvent, NarrativeNode, NodeAction, Scenario
+from galdr.core.nodes import VoiceParams as NodeVoice
 from galdr.core.saves import CheckpointError
 from galdr.core.state import PARTY_OF_ONE, Character, GameState
 from galdr.core.turn import (
@@ -187,7 +188,11 @@ class _Beat(BaseModel):
             entering a node without text), ``fight`` (generated from what
             the rules decided as a trigger began an encounter) or ``lines``
             (only the written lines).
+        opening: For an ``opening``: its segments, each with its speaker's
+            voice and the words the session gives it.
         facts: What the rules decided, for a ``fight``.
+        directions: What the node's effects told the narrator, for a beat
+            generated in it.
         delay_seconds: Pause before the beat.
         lines: Written lines a game package's effects said, spoken verbatim
             after the beat's own words.
@@ -198,7 +203,9 @@ class _Beat(BaseModel):
     kind: str
     delay_seconds: float = 0.0
     lines: list[WrittenLine] = []
+    opening: list[tuple[NodeVoice, str]] = []
     facts: list[str] = []
+    directions: list[str] = []
     arrived: bool = False
 
 
@@ -227,6 +234,9 @@ class _Leg:
         facts: What the rules decided there as a trigger began an encounter.
         closing: The written lines of that encounter's exit, when it ended
             at once.
+        opening: What its written opening says, when it is read: filled in
+            as the session came there, before anything else happened.
+        directions: What the effects run there told the narrator.
     """
     node: NarrativeNode
     cause: _LegCause
@@ -235,6 +245,8 @@ class _Leg:
     passed: bool = False
     facts: list[str] = field(default_factory=list)
     closing: list[WrittenLine] = field(default_factory=list)
+    opening: list[tuple[NodeVoice, str]] = field(default_factory=list)
+    directions: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -639,7 +651,8 @@ class GaldrEngine:
         """Remember the cast members who talk to the table in the openings about to be read.
 
         This is part of step 4, so they count as having spoken before the
-        opening is told.
+        opening is told. One whose segment came out empty counts too, so
+        that no wording decides whom the table talks to.
         """
         if self.rules is None:
             return
@@ -1000,7 +1013,7 @@ class GaldrEngine:
                 return Telling()
             state.started = True
             t0 = time.perf_counter()
-            legs = [_Leg(node, _LegCause.START, self._apply_entry(state, node, result))]
+            legs = [self._apply_entry(state, _Leg(node, _LegCause.START), result)]
             legs += self._follow_auto(state, node, result)
             beats = _last_said([self._leg_beat(state, leg) for leg in legs])
             self._hear_openings(state, beats)
@@ -1637,7 +1650,8 @@ class GaldrEngine:
     def _leg_beat(self, state: GameState, leg: _Leg) -> _Beat:
         """The beat of a node the turn entered: its opening, an arrival, or only its lines."""
         kind = "lines" if leg.passed else "opening" if self._opens(state, leg.node) else "arrival"
-        return _Beat(node=leg.node, kind=kind, delay_seconds=leg.delay, lines=leg.lines)
+        return _Beat(node=leg.node, kind=kind, delay_seconds=leg.delay, lines=leg.lines,
+                     opening=leg.opening if kind == "opening" else [], directions=leg.directions)
 
     def _unmatched_input(self, node: NarrativeNode) -> str:
         """The node's policy for input that matched no action, or the scenario's."""
@@ -1675,8 +1689,12 @@ class GaldrEngine:
         """
         if event.text or event.kind == InputKind.SAY:
             return event.text
-        known = node.actions
-        if state.mode is not None and self.rules is not None:
+        known: Iterable[NodeAction] = node.actions
+        if state.mode is None and self.rules is not None:
+            ctx = self.rules.context(state, node.id, speaker=self.rules.speaker(event.seat))
+            known = (self.rules.worded(ctx, action) for action in node.actions
+                     if action.id == event.action_id)
+        elif self.rules is not None:
             known = [*self.available_actions(state, node, state.mode.seat), *(
                 action for action, _ in self.rules.barred(
                     state, node.id, state.mode.seat).values())]
@@ -1685,9 +1703,7 @@ class GaldrEngine:
                 return action.label
         return event.action_id if state.mode is None else ""
 
-    def _apply_entry(
-        self, state: GameState, node: NarrativeNode, result: TurnResult
-    ) -> list[WrittenLine]:
+    def _apply_entry(self, state: GameState, leg: _Leg, result: TurnResult) -> _Leg:
         """Enter a node: run its ``on_enter`` effects and mark the visit.
 
         The session's node must already be ``node``. Called exactly once per
@@ -1695,32 +1711,40 @@ class GaldrEngine:
 
         Args:
             state: The session state.
-            node: The node entered.
+            leg: The node entered. What a package's ``on_enter`` said is
+                added, to be said after the node's own beat, and so are what
+                it told the narrator and the opening to read.
             result: The turn result; the node and the effects are added.
 
         Returns:
-            The written lines a package's ``on_enter`` said, to be said
-            after the node's own beat.
+            The leg.
         """
+        node = leg.node
         result.path.append(node.id)
         self._pending.pop(state.session_id, None)  # read back in the scene left behind
-        lines: list[WrittenLine] = []
         if self.rules is None:
             result.effects.extend(self._apply(node.on_enter, state))
         else:
             output = self.rules.enter(state, node.id, result.event.seat)
-            changes, lines, _ = self._take_output(output, node.id, result)
+            changes, leg.lines, _ = self._take_output(output, node.id, result)
+            leg.directions = list(output.directions)
             result.effects.extend(changes)
         state.visit_location(node.id, node.title)
         state.world.locations[node.id].entries += 1
-        return lines
+        if self._opens(state, node):
+            leg.opening = self._opening_lines(node)
+            if self.rules is not None:
+                filled = [(voice, self.rules.opening(state, node.id, text))
+                          for voice, text in leg.opening]
+                leg.opening = [(voice, text) for voice, text in filled if text.strip()]
+        return leg
 
     def _enter(self, state: GameState, node: NarrativeNode, cause: _LegCause,
                result: TurnResult, delay: float = 0.0) -> _Leg:
         """Move the session to a node whose entry conditions hold, and enter it."""
         state.current_node_id = node.id
         state.turns_in_node = 0
-        return _Leg(node, cause, self._apply_entry(state, node, result), delay)
+        return self._apply_entry(state, _Leg(node, cause, delay=delay), result)
 
     def _after_turn(self, state: GameState, legs: list[_Leg], result: TurnResult,
                     effects: list[str], begun_by: list[str] | None, dead: list[bool]) -> None:
@@ -1765,6 +1789,7 @@ class GaldrEngine:
             dead.extend([] if output.dead is None else [output.dead])
             legs[-1].lines += lines
             legs[-1].facts += output.facts
+            legs[-1].directions += output.directions
             legs[-1].closing += closing
             effects.extend(c for c in changes if c)
             result.effects.extend(c for c in changes if c)
@@ -1909,7 +1934,7 @@ class GaldrEngine:
         voice = node.voice
         if beat.kind == "opening":
             delay = beat.delay_seconds
-            for line_voice, text in self._opening_lines(node):
+            for line_voice, text in beat.opening:
                 segment = Segment(
                     source=SegmentSource.AUTHORED, node_id=node.id,
                     speaker=line_voice.character_name, text=text, delay_seconds=delay,
@@ -2045,8 +2070,8 @@ class GaldrEngine:
             await stream.aclose()
             await sentences.aclose()
 
-    def _opening_lines(self, node: NarrativeNode) -> list[tuple[VoiceParams, str]]:
-        """A node's written opening as it is read: each segment with its speaker's voice.
+    def _opening_lines(self, node: NarrativeNode) -> list[tuple[NodeVoice, str]]:
+        """A node's opening as it is written: each segment with its speaker's voice.
 
         A package's opening is read segment by segment, each in the name and
         voice of the cast member who speaks it; a format 1 opening is one
@@ -2056,7 +2081,8 @@ class GaldrEngine:
             node: The node entered.
 
         Returns:
-            The segments in order, as the speaker's voice and the words.
+            The segments in order, as the speaker's voice and the words, whose
+            holes ``_apply_entry`` fills as the session comes there.
         """
         if self.package is not None and node.id in self.package.openings:
             return [(line.voice, line.text) for line in self.package.openings[node.id]]
@@ -2688,6 +2714,7 @@ class GaldrEngine:
         closing: list[WrittenLine] = []
         kept: list[str] = []
         facts: list[str] = []
+        directions: list[str] = []
         dead: list[bool] = []
         told: list[str] = []  # by the announcer, before a roll that waited
 
@@ -2724,6 +2751,7 @@ class GaldrEngine:
             changes, action_lines, closing = self._take_output(resolved.output, node.id, result)
             state_changes.extend(changes)
             kept, facts = resolved.output.kept, resolved.output.facts
+            directions = resolved.output.directions
             dead += [] if resolved.output.dead is None else [resolved.output.dead]
         elif matched_action:
             consequences = matched_action.consequences
@@ -2799,6 +2827,7 @@ class GaldrEngine:
             dice=dice_result,
             facts=facts,
             trigger_facts=[fact for leg in legs for fact in leg.facts],
+            directions=[*directions, *legs[0].directions],
             from_node=node.id,
             node_id=[leg for leg in legs if leg.cause != _LegCause.ROUTE][-1].node.id,
             effects=effects,
@@ -2854,9 +2883,9 @@ class GaldrEngine:
         turn's player line, which stands once in the user message with the
         actor's name. After it comes the outcome: the matched action's label
         and description and the result tier in words, or that no action was
-        resolved, or the arrival in a new node. No dice totals, modifiers or
-        DC are given. Every fixed word comes from the scenario's language
-        package.
+        resolved, or the arrival in a new node, and what ``direct`` effects
+        said. No dice totals, modifiers or DC are given. Every fixed word
+        comes from the scenario's language package.
 
         Args:
             state: The session state.
@@ -2897,6 +2926,7 @@ class GaldrEngine:
         turn = outcome_turn_slots(
             self.lang, beat.kind, actor, player_line, resolution, context, state_lines, party_lines,
             arriving=self._arriving(state, seat) if beat.arrived else "", facts=beat.facts,
+            directions=beat.directions,
         )
         return compose(
             self.lang, self._game_direction(), self._scene_direction(beat.node), turn, history

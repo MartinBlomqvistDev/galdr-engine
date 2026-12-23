@@ -430,10 +430,12 @@ class Effect(StrictModel):
         default=None, description="Take a condition away; in a rule or an item's action.",
     )
     damage: dict[str, JsonValue] | None = Field(default=None, description=(
-        "Deal damage to `target`: `speaker` (the default) or a player character's id."
+        "Deal damage to `target`: `speaker` (the default) or a player character's id. `amount` is "
+        "a whole number or an expression, such as the total of a `roll` before it."
     ))
     heal: dict[str, JsonValue] | None = Field(default=None, description=(
-        "Restore hit points to `target`: `speaker` (the default) or a player character's id."
+        "Restore hit points to `target`: `speaker` (the default) or a player character's id. "
+        "`amount` is given as for `damage`."
     ))
     spend: SpendArgs | None = Field(
         default=None, description="Spend a part of a turn; in a rule or an item's action.",

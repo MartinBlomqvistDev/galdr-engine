@@ -289,7 +289,20 @@ class PackageRules:
             action.id for action in self.scene(node.id).actions
             if ctx.holds(action.available_when, Frame(ACTION))
         }
-        return [action for action in node.actions if action.id in offered]
+        return [self.worded(ctx, action) for action in node.actions if action.id in offered]
+
+    def worded(self, ctx: LiveContext, action: NodeAction) -> NodeAction:
+        """A scene's action with the holes in its label, narration and examples filled."""
+        texts = (action.label, action.description, *action.examples)
+        if not any("{{" in text for text in texts):
+            return action
+        label, description, *examples = (ctx.filled(text, Frame(ACTION)) for text in texts)
+        return action.model_copy(update={
+            "label": label, "description": description, "examples": examples})
+
+    def opening(self, state: GameState, node_id: str, text: str) -> str:
+        """One segment of a scene's written opening as the session makes it; it may be empty."""
+        return self.context(state, node_id).filled(text, Frame(STATE), spoken=True)
 
     def barred(self, state: GameState, node_id: str, seat: str = "") -> dict[str, tuple[
             NodeAction, str]]:

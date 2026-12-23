@@ -305,13 +305,15 @@ def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang:
         An outcome block: actor, the matched action's label, whom the line
         was said to and the action's description, and the result tier or
         what the rules decided, line by line; or whom the line was said to
-        and that no action was resolved.
+        and that no action was resolved. What the game's effects direct
+        comes last.
     """
     heading = lang.text("prompt.outcome.heading")
     said_to = [lang.text("prompt.outcome.addressee", name=resolution.addressee)] \
         if resolution is not None and resolution.addressee else []
+    directions = resolution.directions if resolution is not None else []
     if resolution is None or resolution.action is None:
-        return "\n".join([heading, *said_to, lang.text("prompt.no_action")])
+        return "\n".join([heading, *said_to, lang.text("prompt.no_action"), *directions])
     action = resolution.action
     lines = [
         heading,
@@ -331,7 +333,7 @@ def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang:
         lines += [lang.text("prompt.encounter.heading"), *resolution.facts]
     if resolution.blocked:
         lines.append(lang.text("prompt.outcome.blocked"))
-    return "\n".join(lines)
+    return "\n".join([*lines, *directions])
 
 
 def outcome_turn_slots(
@@ -345,6 +347,7 @@ def outcome_turn_slots(
     party_lines: Sequence[str] = (),
     arriving: str = "",
     facts: Sequence[str] = (),
+    directions: Sequence[str] = (),
 ) -> list[PromptSlot]:
     """The turn slots: what happened this turn, without numbers.
 
@@ -363,6 +366,7 @@ def outcome_turn_slots(
         arriving: Who came to this scene after the outcome, moved on by a
             trigger; empty when no one did.
         facts: What the rules decided, for a fight.
+        directions: What the effects of a scene the turn came to direct.
 
     Returns:
         The visible state and the party first, when given. Then on arrival
@@ -370,7 +374,8 @@ def outcome_turn_slots(
         player's line once with the actor's
         name and the outcome block, before an opening the note to keep it
         short, and the arrival line when a trigger moved the group here
-        after it. The context lines come last.
+        after it. The directions follow what they belong to, and the
+        context lines come last.
     """
     turn = PromptClass.TURN
     slots: list[PromptSlot] = []
@@ -410,6 +415,8 @@ def outcome_turn_slots(
                 name="arrival", prompt_class=turn,
                 text=lang.text("prompt.outcome.arrival", actor=arriving),
             ))
+    if directions:
+        slots.append(PromptSlot(name="direct", prompt_class=turn, text=_join(*directions)))
     if context:
         slots.append(PromptSlot(name="context", prompt_class=turn, text=context))
     return slots

@@ -316,6 +316,8 @@ class TurnResolution(BaseModel):
             and without numbers, for the narrator; in order.
         trigger_facts: What they decided as a trigger began an encounter
             after the action, in the same words.
+        directions: What ``direct`` effects told the narrator of the turn in
+            the scene it began in, in order.
         from_node: The node the turn started in.
         node_id: The node the action, a walk or a trigger led to (before any
             ``auto_next``).
@@ -347,6 +349,7 @@ class TurnResolution(BaseModel):
     dice: CheckResult | None = None
     facts: list[str] = Field(default_factory=list)
     trigger_facts: list[str] = Field(default_factory=list)
+    directions: list[str] = Field(default_factory=list)
     from_node: str
     node_id: str
     effects: list[str] = Field(default_factory=list)

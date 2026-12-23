@@ -272,14 +272,13 @@ def test_load_game_reads_a_folder_a_compiled_file_and_a_scenario_file(tmp_path):
 @pytest.mark.parametrize(
     ("scene", "message"),
     [
-        ("actions: [{id: a, label: A, do: [{direct: {text: Hej.}}]}]\n", "the effect direct"),
         ("on_enter: [{goto: start}]\n", "on_enter cannot move the scene on; use route"),
         (
             "actions: [{id: a, label: A, do: [{grant: {name: Nyckel, count: 2}}]}]\n",
             "grant takes an item's name and description",
         ),
-        ("actions: [{id: a, label: 'Tryck {{ counter.pressure }}'}]\n", "a label, narration"),
-        ("direction: 'Trycket är {{ counter.pressure }}.'\n", "a direction with a template"),
+        ("direction: 'Trycket är {{ counter.pressure }}.'\n",
+         "a direction stays the same through a scene, so it holds no template"),
     ],
 )
 def test_what_this_version_cannot_play_is_refused_with_its_file(tmp_path, scene, message):

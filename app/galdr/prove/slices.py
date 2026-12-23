@@ -53,7 +53,7 @@ from galdr.expr.templates import Hole, parse_template
 from galdr.expr.typecheck import BOOL, TBinary, TCall, TConst, TExpr, TUnary, TVar, nodes_of
 from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.expressions import ACTION, MODE, RULE, STATE, is_literal_value
-from galdr.pkg.schemas import Action, Effect, LineArgs, Trigger
+from galdr.pkg.schemas import Action, Effect, Trigger
 from galdr.prove.fights import SUPPOSED, reasoned
 from galdr.prove.reads import TURNS, deciding, unset_flags
 from galdr.prove.table import (
@@ -197,9 +197,9 @@ class _Names:
             return value in ("none", *_SPEAKER)
         return known and (flag.type != "text" or flag.max_words is None)
 
-    def silent(self, line: LineArgs) -> bool:
-        """Whether a written line can always be said, so that saying it only tells."""
-        holes = [part.source for text in (line.text, line.fallback or "")
+    def silent(self, *texts: str) -> bool:
+        """Whether written texts can always be filled in, so that saying them only tells."""
+        holes = [part.source for text in texts
                  for part in parse_template(text) if isinstance(part, Hole)]
         return all(source in self.sure for source in holes)
 
@@ -260,7 +260,10 @@ class _Memory:
             return effect if {effect.keep_line.text, effect.keep_line.speaker} & self.kept \
                 else None
         if effect.line is not None:
-            return None if self.names.silent(effect.line) else effect
+            return None if self.names.silent(effect.line.text, effect.line.fallback or "") \
+                else effect
+        if effect.direct is not None:
+            return None if self.names.silent(effect.direct.text) else effect
         if effect.if_ is not None and effect.if_ in self.names.sure \
                 and not self.trimmed([*(effect.then or ()), *(effect.else_ or ())]):
             return None
@@ -296,6 +299,11 @@ class _Context(ChosenContext):
         if func == "visited":
             self.memory.need(map(_visit, map(str, args)))
         return super().call(func, args)
+
+    def filled(self, text: str, frame: Frame, *, spoken: bool = False) -> str:
+        """A written text, left as it is written when filling it in only tells."""
+        return text if self.memory.names.silent(text) \
+            else super().filled(text, frame, spoken=spoken)
 
     def ways(self) -> int:
         """In how many ways the dice could have gone; what is supposed is no roll of theirs."""

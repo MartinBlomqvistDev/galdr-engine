@@ -643,11 +643,11 @@ class ProofEngine(GaldrEngine):
         self.said = Told()
         self.unasked = ""
 
-    def _apply_entry(self, state, node, result):
-        lines = super()._apply_entry(state, node, result)
+    def _apply_entry(self, state, leg, result):
+        leg = super()._apply_entry(state, leg, result)
         if self.entered is not None:
-            self.entered(state, node.id)
-        return lines
+            self.entered(state, leg.node.id)
+        return leg
 
     async def _tell(self, state, telling, result, sink):
         self.said = self.told(telling)
@@ -736,7 +736,7 @@ class ProofEngine(GaldrEngine):
         for beat in telling.beats or []:
             written += sum(len(line.text) for line in beat.lines)
             if beat.kind == "opening":
-                written += sum(len(text) for _, text in self._opening_lines(beat.node))
+                written += sum(len(text) for _, text in beat.opening)
             elif beat.kind == "listen":
                 written += len(self.listen_line)
             elif beat.kind != "lines":

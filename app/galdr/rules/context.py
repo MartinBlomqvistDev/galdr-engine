@@ -33,11 +33,12 @@ proficiencies of whoever rolls and the conditions of everyone in the roll
 (``galdr.rules.conditions``) are added up here first.
 
 What a run of effects does that is not a state change is collected in
-``TurnOutput``: the reported changes, the written lines to say, the guard
-events of a line whose player text broke a guard, the scene a ``goto``
-names, the encounter a ``start`` begins, the dice rolled for anything but a
-scene's check, the player text variables written, and what the rules decided in an
-encounter, in words the narrator is given.
+``TurnOutput``: the reported changes, the written lines to say, what the
+narrator is told, the guard events of a line whose player text broke a
+guard, the scene a ``goto`` names, the encounter a ``start`` begins, the
+dice rolled for anything but a scene's check, the player text variables
+written, and what the rules decided in an encounter, in words the narrator
+is given.
 """
 
 from __future__ import annotations
@@ -51,7 +52,13 @@ from galdr.core.state import GameState
 from galdr.expr.dice_grammar import Dice
 from galdr.expr.evaluator import Value, evaluate
 from galdr.expr.lexer import ExprError
-from galdr.expr.templates import CheckedTemplate, TemplateWords, check_template
+from galdr.expr.templates import (
+    CheckedHole,
+    CheckedTemplate,
+    TemplateWords,
+    check_template,
+    render,
+)
 from galdr.expr.typecheck import (
     BOOL,
     INT,
@@ -60,6 +67,9 @@ from galdr.expr.typecheck import (
     GelType,
     Scope,
     Sink,
+    TExpr,
+    TField,
+    TVar,
     check_assignment,
     check_expression,
 )
@@ -183,7 +193,7 @@ class TurnOutput:
         rounds: The rounds that began, each with its encounter.
         called: The ruleset's rules that ran, by name, in order.
         rolls: The dice rolled for anything but a scene's check, in order.
-        directions: Extra direction for the narrator.
+        directions: What ``direct`` effects told the narrator, in order.
         facts: What the rules decided in an encounter, in the language
             package's words and without numbers, for the narrator; in order.
         kept: The player text variables ``keep_line`` wrote, in order.
@@ -278,6 +288,12 @@ class RulesContext(Protocol):
     def direct(self, text: str) -> None:
         """Add direction for the narrator this turn."""
         ...
+
+
+def _speakers_name(tree: TExpr) -> bool:
+    """Whether an expression is the name of whoever speaks, and nothing else."""
+    return isinstance(tree, TField) and tree.name == "name" and isinstance(tree.obj, TVar) \
+        and tree.obj.path in ("speaker", "actor")
 
 
 def _key(locals_: tuple[Local, ...]) -> tuple[object, ...]:
@@ -928,3 +944,27 @@ class LiveContext:
     def direct(self, text: str) -> None:
         """Add direction for the narrator this turn."""
         self.output.directions.append(text)
+
+    def filled(self, text: str, frame: Frame, *, spoken: bool = False) -> str:
+        """A written text with its ``{{ }}`` holes filled from the session.
+
+        The name of who speaks is the language package's word for a player
+        while nobody has, as when a menu is read before the first line.
+
+        Args:
+            text: The text, checked by the compiler for where it stands.
+            frame: Where it stands.
+            spoken: A listener hears it; otherwise the model reads it.
+
+        Returns:
+            The text; one without a hole as it is written.
+        """
+        if "{{" not in text:
+            return text
+        template = self.book.template(text, frame, spoken)
+        if self.speaker is None:
+            player = self.book.lang.text("prompt.headings.player")
+            template = replace(template, parts=tuple(
+                player if isinstance(part, CheckedHole) and _speakers_name(part.checked.tree)
+                else part for part in template.parts))
+        return render(template, self, self.book.words, frame.names)

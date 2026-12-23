@@ -316,8 +316,6 @@ def test_the_journal_plays_the_clock_and_the_own_action_again(tmp_path):
     (["clock: {on_round_start: [{line: {cast: vera, text: '{{ current.name }}'}}]}\n"], "current"),
     (["clock: {on_round_start: [{line: {cast: ingen, text: Hej.}}]}\n"], "'ingen' does not exist"),
     (["clock: {on_round_start: [{goto: kvall1/efter}]}\n"], "goto cannot stand in an encounter"),
-    (["clock: {on_round_start: [{direct: {text: Det blåser.}}]}\n"],
-     "direct cannot stand in an encounter"),
     (["clock: {on_round_start: [{for_each: {in: party, as: en, do: [{add: {counter.varme: 1}}]}}]}\n"],
      "the effect add stands outside for_each"),
     ([ACTION.replace("id: nodstopp", "id: dodge")], "'dodge' is an action of the ruleset already"),

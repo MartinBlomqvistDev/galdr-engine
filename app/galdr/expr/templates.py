@@ -91,6 +91,7 @@ __all__ = [
     "render_line",
     "render_slots",
     "template_slots",
+    "written",
 ]
 
 # A list type with this name is said with the language's ``or`` word.
@@ -270,6 +271,11 @@ def parse_template(text: str) -> tuple[str | Hole, ...]:
     if at < len(text):
         parts.append(text[at:])
     return tuple(parts)
+
+
+def written(text: str) -> str:
+    """The words of a template that stand outside its holes."""
+    return " ".join(part for part in _parsed(text) if isinstance(part, str))
 
 
 def _in_template(exc: ExprError, hole: Hole) -> ExprError:

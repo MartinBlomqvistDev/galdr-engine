@@ -29,10 +29,10 @@ only what this engine version cannot play yet:
   scene and those its ``route`` leads to, in a game with several player characters;
 - a contest and a group check, which roll with or against actors (step
   7); the compiler has typed every check against the ruleset;
-- an effect the interpreter has no handler for, among them ``direct``
-  (step 7), and a ``goto`` in ``on_enter`` (a scene moves on by ``route``);
-- a ``{{ }}`` hole where the narration, the opening or the matcher would
-  meet it, until the composer renders them (step 7);
+- an effect the interpreter has no handler for, and a ``goto`` in
+  ``on_enter`` (a scene moves on by ``route``);
+- a ``{{ }}`` hole in a direction or a ``cover``, which are the same bytes
+  through a whole scene so that a model provider can reuse them;
 - saves that say different lines: a scenario has one checkpoint line.
 
 ``load_game`` loads whatever a player names: a package folder (compiled in
@@ -71,6 +71,9 @@ START_TIME = "morning"
 
 _UNMATCHED = {"respond_in_direction": "generate", "listen": "listen", "silence": "silence"}
 _NARRATE_FIRST = {"narrate_then_opening": True, "opening_only": False}
+# Why a direction or a cover holds no template, and what does the same thing.
+_STAYS = ("stays the same through a scene, so it holds no template; what changes is told by a "
+          "narrator text in state.yaml or by a direct effect")
 
 
 class OpeningLine(BaseModel):
@@ -79,7 +82,7 @@ class OpeningLine(BaseModel):
     Attributes:
         voice: The member's voice in the scene; ``character_name`` is the
             member's name.
-        text: The words, read verbatim.
+        text: The words, read verbatim once their holes are filled.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -228,8 +231,7 @@ class _View:
         if self.game.reads:
             self.refuse("game.yaml", "reads are played with the save files of step 7.2")
         if _templated(self.game.direction.identity, *self.game.direction.rules):
-            self.refuse("game.yaml", "a direction with a template cannot be played before "
-                        "the composer renders it")
+            self.refuse("game.yaml", f"a direction {_STAYS}")
         state = self.compiled.state
         try:
             StateStore(state, self.compiled.party, self.ruleset.abilities)
@@ -269,8 +271,7 @@ class _View:
                 self._no_start(way.do, file, where)
         for member_id, member in self.compiled.cast.members.items():
             if _templated(member.direction, member.cover):
-                self.refuse("cast.yaml", f"{member_id}: a direction or cover with a template "
-                            "cannot be played before the composer renders it")
+                self.refuse("cast.yaml", f"{member_id}: a direction or a cover {_STAYS}")
 
     def _first_scenes(self) -> list[str]:
         """The scenes the start signal enters: the first and those its ``route`` leads to."""
@@ -343,12 +344,8 @@ class _View:
         speaker = scene.present[0]
         member = self.compiled.cast.members[speaker]
         opening = [text for segment in scene.opening for text in segment.values()]
-        if any("{{" in text for text in opening):
-            self.refuse(file, "an opening with a template cannot be played before the composer "
-                        "renders it")
         if _templated(scene.direction):
-            self.refuse(file, "a direction with a template cannot be played before the composer "
-                        "renders it")
+            self.refuse(file, f"a direction {_STAYS}")
         self._effects(scene.on_enter, file, "on_enter")
         if any(effect.goto is not None for effect in nested(scene.on_enter)):
             self.refuse(file, "on_enter cannot move the scene on; use route")
@@ -377,9 +374,6 @@ class _View:
         from galdr.rules.effects import unplayable_check
 
         where = f"action '{action.id}'"
-        if _templated(action.narration, action.label, *action.examples):
-            self.refuse(file, f"{where}: a label, narration or example with a template cannot "
-                        "be played before the composer renders it")
         check = action.check
         if check is not None:
             for reason in unplayable_check(self.ruleset, check.use):

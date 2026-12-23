@@ -305,8 +305,8 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 | `take` | map from key to any value | none | Take an item. |
 | `apply` | [ApplyArgs] | none | Give an actor a condition; in a rule or an item's action. |
 | `remove` | [RemoveArgs] | none | Take a condition away; in a rule or an item's action. |
-| `damage` | map from key to any value | none | Deal damage to `target`: `speaker` (the default) or a player character's id. |
-| `heal` | map from key to any value | none | Restore hit points to `target`: `speaker` (the default) or a player character's id. |
+| `damage` | map from key to any value | none | Deal damage to `target`: `speaker` (the default) or a player character's id. `amount` is a whole number or an expression, such as the total of a `roll` before it. |
+| `heal` | map from key to any value | none | Restore hit points to `target`: `speaker` (the default) or a player character's id. `amount` is given as for `damage`. |
 | `spend` | [SpendArgs] | none | Spend a part of a turn; in a rule or an item's action. |
 | `restore` | [RestoreArgs] | none | Give a part of a turn back; in a rule or an item's action. |
 | `roll` | [RollArgs] | none | Roll dice and name the result. |

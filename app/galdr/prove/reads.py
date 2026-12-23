@@ -6,8 +6,8 @@ from the package's checked expressions:
 
 - every condition (``when``, ``available_when``, ``enter_when``, ``if``,
   ``advantage_when``, a ``for_each``'s list, a counter band's ``when``) and
-  every proof puts the variables it reads in the slice, and so does a roll's
-  ``plus``;
+  every proof puts the variables it reads in the slice, and so do a roll's
+  ``plus`` and the ``amount`` of a ``damage`` or a ``heal``;
 - a ``set`` or ``add`` whose value is an expression puts what it reads in the
   slice when the variable it writes is there;
 - a player text flag that a written line inserts is in the slice, since its
@@ -75,9 +75,10 @@ TURNS = "scene.player_turns"
 _SOMEBODY = ("speaker", "actor")
 _COMPARED = ("==", "!=", "<", "<=", ">", ">=")
 # The last step of the path of every expression that is a condition or, like a
-# roll's plus and a for_each's list, decides what the effects after it do.
+# roll's plus, a for_each's list and how much is lost or healed, decides what
+# the effects after it do.
 _DECIDES = ("when", "available_when", "enter_when", "if", "advantage_when", "disadvantage_when",
-            "in", "plus")
+            "in", "plus", "amount")
 _TACTICS = "content/tactics.yaml"
 
 
