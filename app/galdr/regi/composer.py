@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, Field
 
 from galdr.pkg.lang import REGISTRY, Lang, load_lang, with_rule_words
-from galdr.rules.rulesets import CLASSIC, load_ruleset
+from galdr.rules.rulesets import CLASSIC, game_ruleset, load_ruleset
 
 if TYPE_CHECKING:
     from galdr.core.nodes import NarrativeNode, Scenario
@@ -523,7 +523,7 @@ def package_direction(package: CompiledPackage) -> GameDirection:
         identity=game.direction.identity,
         rules=list(game.direction.rules),
         numbers_aloud=game.turn_policy.numbers_aloud,
-        tiers=load_ruleset(game.ruleset.use).tier_ids,
+        tiers=game_ruleset(package).tier_ids,
     )
 
 

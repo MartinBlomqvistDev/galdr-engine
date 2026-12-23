@@ -30,7 +30,7 @@ The JSON scenario format described in the rest of this guide is format 1, which 
 | `content/items.yaml` | the weapons and devices someone in the game can carry: a weapon's damage, a device's charges and what it does |
 | `content/tactics.yaml` | what anyone no player plays does on its turn in an encounter, as tables of rows tried from the top |
 | `encounters/<id>.yaml` | one encounter per file: the mode it is played in, who is in it, how many rounds it lasts at most, what happens as each round begins, what the players can do in it beside fighting and where each exit leads |
-| `rules.yaml` | optional: how the game's encounters differ from the ruleset's, as rules, actions, menus, conditions and modes that are added or put in place of the ruleset's |
+| `rules.yaml` | optional: how the game's checks and encounters differ from the ruleset's, as outcome tiers, rules, actions, menus, conditions and modes that are added or put in place of the ruleset's |
 | `voices.yaml` | an abstract voice per id with its tempo, pitch, reverb, the speech service's `emotion` and `style`, and a binding per provider |
 | `scenes/<evening>/<scene>.yaml` | one scene per file: title, present cast and a voice per member for this scene, direction, written opening, actions or a `route` onward, an entry condition, the scene's own turn policy, triggers, entry effects |
 | `lang/<locale>.yaml` | overrides of the language package's keys, and words for ids of the game's own, such as `reason_words.<id>`; the engine's invariants cannot be overridden |
@@ -372,7 +372,7 @@ exits:
 
 #### Rules of the game's own
 
-`rules.yaml` changes how the game's encounters are played. It has the parts of a ruleset's own files: `actor` (what a turn holds, the armour class of someone without any, and when someone is `out`, can act or can go on with the turn), `damage_types`, `weapon_categories`, `range_bands`, `weapon_range`, `conditions`, `menus`, `actions`, `rules` and `modes`, and `numbers`, which only a game has. An entry with a name the ruleset has replaces the ruleset's whole entry. Any other name is added. What is not named stays as the ruleset has it.
+`rules.yaml` changes how the game's checks can go and how its encounters are played. It has the parts of a ruleset's own files: `tiers` (below), `actor` (what a turn holds, the armour class of someone without any, and when someone is `out`, can act or can go on with the turn), `damage_types`, `weapon_categories`, `range_bands`, `weapon_range`, `conditions`, `menus`, `actions`, `rules` and `modes`, and `numbers`, which only a game has. An entry with a name the ruleset has replaces the ruleset's whole entry. Any other name is added. What is not named stays as the ruleset has it.
 
 ```yaml
 # rules.yaml
@@ -413,7 +413,20 @@ An action then costs `{bonus: 1}`. Every part comes back as the turn begins, and
 
 The ruleset's own files in `packages/rulesets/srd521` are the ones to copy from: `actions.yaml`, `conditions.yaml`, `modes/` and `rules/`. A rule that replaces `attack` changes every attack in the game, and a mode decides the turn order, what a turn is and when someone has won. An action needs `label`, `examples` and `narration` unless it replaces one of the ruleset's, and a new condition needs a `word`. When an opponent takes one of the game's own actions the narrator is told so by its `told`, such as `told: "{{ slot.name }} skriker åt {{ slot.target }}."`, where `slot.name` is the one who acts. Without `told` it is given the `label`. A stat block's `tactics` can only take what is on the menu `npc_actions`, so an action both sides can use stands on both menus. The whole is checked together when the package loads: a name that replaces nothing and that nothing in the game uses stops the load, since it is most likely misspelt, and so does a change that no longer fits what is left of the ruleset. What a game changes is part of its content hash. The slots of an action in `rules.yaml` are asked in the order they are read: one whose `where` names another comes after it, and otherwise they go by the alphabet. A choice's id in a playthrough holds them in that order.
 
-Four things are still the ruleset's alone: the abilities, the skills, the kinds of check and their outcome tiers. A game that rolls other dice needs a ruleset of its own in `packages/rulesets`, which is data too. Rules in `rules.yaml` do not read the game's flags and counters; an encounter's clock and its own actions do.
+`tiers` says how a check against a difficulty can go, the best first, in place of the ruleset's tiers. The SRD has only pass and fail; this game tells five results apart:
+
+```yaml
+tiers:
+  - {id: spectacular, group: success, min_margin: 10}
+  - {id: solid, group: success, min_margin: 5}
+  - {id: narrow, group: success, min_margin: 0}
+  - {id: failure, group: failure, min_margin: -9}
+  - {id: disaster, group: failure}
+```
+
+The margin is the total minus the difficulty, and the last tier takes everything below. An action's outcomes then name these tiers or their group, and an attack roll still hits or misses by the group. Where the ruleset lets the die's highest and lowest face decide a check, as `naturals_on_checks: crit_tiers` does under `srd521`, they give the first tier and the last. A tier that the game's language package has no words for needs them in the game's own `lang/<locale>.yaml`, as `prompt.tiers.<id>` for the narrator and `engine_lines.play_tier_<id>` for the text runner. A contest and a group check keep the ruleset's own tiers.
+
+Three things are still the ruleset's alone: the abilities, the skills and the kinds of check. A game that rolls other dice needs a ruleset of its own in `packages/rulesets`, which is data too. Rules in `rules.yaml` do not read the game's flags and counters; an encounter's clock and its own actions do.
 
 #### Numbers of the game's own
 

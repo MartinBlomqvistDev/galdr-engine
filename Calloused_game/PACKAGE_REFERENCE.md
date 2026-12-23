@@ -951,6 +951,7 @@ Whom a row of a tactics table is aimed at: one on the other side.
 | `weapon_categories` | list of id | empty | Kinds of weapon beside the ruleset's. |
 | `range_bands` | map from id to whole number | empty | How far a weapon can reach, by name, in steps between zones: 0 is the same zone. |
 | `weapon_range` | [WeaponRange] | none | The band of a weapon whose item names none, in place of the ruleset's. |
+| `tiers` | list of [Tier] | none | How a check against a difficulty can go, the best first, in place of the ruleset's tiers. Where the ruleset lets the die's highest and lowest face decide, they give the first and the last. A tier no language package knows needs words in the game's `lang/<locale>.yaml`: `prompt.tiers.<id>` and `engine_lines.play_tier_<id>`. |
 | `conditions` | map from id to [GameCondition] | empty | States someone can be in, by id. |
 | `numbers` | map from id to [OwnNumber] | empty | Numbers of the game's own that everyone in an encounter has, by id, such as mana, armour that wears down or morale. An action can cost them. |
 | `menus` | map from id to list of id | empty | The actions each menu offers, in order. |
@@ -1132,6 +1133,16 @@ A named rule, which a `call` effect runs.
 | --- | --- | --- | --- |
 | `params` | map from id to `actor` or `item` or `zone` or `damage_type` or `int` or `bool` | empty | What the rule is given, by name. |
 | `do` | list of [Effect] | required | The rule's effects. |
+
+### Tier
+
+An outcome tier: the first whose `min_margin` the margin reaches.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | id | required | The tier's id, as an outcome key. |
+| `group` | `success` or `failure` | required | The group the tier belongs to. |
+| `min_margin` | whole number | none | The lowest margin of the tier; the last tier has none. |
 
 ### TurnOrder
 
@@ -1655,16 +1666,6 @@ An odds band: odds at or above its share, in thousandths.
 | --- | --- | --- | --- |
 | `id` | id | required | The band's id; a language package gives its word. |
 | `min_permille` | whole number | required | The lowest odds in the band. |
-
-### Tier
-
-An outcome tier: the first whose `min_margin` the margin reaches.
-
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `id` | id | required | The tier's id, as an outcome key. |
-| `group` | `success` or `failure` | required | The group the tier belongs to. |
-| `min_margin` | whole number | none | The lowest margin of the tier; the last tier has none. |
 
 ## `packages/rulesets/<id>/tests/checks.yaml`
 

@@ -113,6 +113,12 @@ class _Check:
             self.issue(self.files.info, ("actor",), "err.missing_field", (
                 "a check is made against an armour class, so unarmoured must give that of someone "
                 "whose file has none."))
+        checks = self.ruleset.checks
+        others = {tier.id for tier in checks.contest_tiers + checks.group_tiers}
+        for index, tier in enumerate(checks.tiers):
+            if tier.id in others:
+                self.issue(*self.stated("tiers", index, "id"), "err.duplicate_id",
+                           f"a contest or a group check has the tier {tier.id} already.")
         info = self.ruleset.info
         if info.bands_alone:
             self.issue(*self.stated("range_bands"), "err.missing_field",
@@ -132,12 +138,13 @@ class _Check:
             self.walker.tactics(table.doc, {name: table.value})
         return self.walker.found()[1]
 
-    def stated(self, *path: str) -> tuple[SourceDoc, DataPath]:
+    def stated(self, *path: str | int) -> tuple[SourceDoc, DataPath]:
         """Where something of ``ruleset.yaml`` is said: in the game's file if that has it too."""
         own = self.files.own
         found = own.data if own is not None else None
         for key in path:
-            found = found.get(key) if isinstance(found, dict) else None
+            found = found.get(key) if isinstance(found, dict) else \
+                found[key] if isinstance(found, list) and isinstance(key, int) else None
         return (self.files.info if own is None or found is None else own), path
 
     def issue(self, doc: SourceDoc, path: DataPath, code: str, message: str) -> None:

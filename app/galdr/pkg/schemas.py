@@ -2448,6 +2448,11 @@ def _tier_table(tiers: list[Tier], name: str) -> None:
     margins = [t.min_margin for t in tiers[:-1]]
     if margins != sorted(margins, reverse=True) or len(set(margins)) != len(margins):  # type: ignore[type-var]
         raise ValueError(f"{name}: the margins must fall, highest first")
+    # An outcome key is a tier, else a group: a tier named after a group
+    # must be in it, as format 1's failure is.
+    for tier in tiers:
+        if tier.id in ("success", "failure") and tier.group != tier.id:
+            raise ValueError(f"the tier {tier.id} is named after a group, so it is in it")
 
 
 class CheckKind(StrictModel):
@@ -2546,11 +2551,6 @@ class ChecksFile(StrictModel):
         ids = [t.id for t in tiers]
         if len(set(ids)) != len(ids):
             raise ValueError("tier ids are unique")
-        # An outcome key is a tier, else a group: a tier named after a group
-        # must be in it, as format 1's failure is.
-        for tier in tiers:
-            if tier.id in ("success", "failure") and tier.group != tier.id:
-                raise ValueError(f"the tier {tier.id} is named after a group, so it is in it")
         versus = {kind.versus for kind in self.kinds.values()}
         if "opponent" in versus and not self.contest_tiers:
             raise ValueError("a contest kind needs contest_tiers")
@@ -3128,6 +3128,12 @@ class GameRulesFile(StrictModel):
     weapon_range: WeaponRange | None = Field(default=None, description=(
         "The band of a weapon whose item names none, in place of the ruleset's."
     ))
+    tiers: list[Tier] | None = Field(default=None, description=(
+        "How a check against a difficulty can go, the best first, in place of the ruleset's tiers. "
+        "Where the ruleset lets the die's highest and lowest face decide, they give the first and "
+        "the last. A tier no language package knows needs words in the game's `lang/<locale>.yaml`: "
+        "`prompt.tiers.<id>` and `engine_lines.play_tier_<id>`."
+    ))
     conditions: dict[Id, GameCondition] = Field(
         default_factory=dict, description="States someone can be in, by id.",
     )
@@ -3145,6 +3151,16 @@ class GameRulesFile(StrictModel):
     modes: dict[Id, ModeSpec] = Field(default_factory=dict, description=(
         "The modes encounters are played in, by id, such as `combat`."
     ))
+
+    @model_validator(mode="after")
+    def _tiers(self) -> GameRulesFile:
+        if self.tiers is not None:
+            _tier_table(self.tiers, "tiers")
+            if len({tier.id for tier in self.tiers}) != len(self.tiers):
+                raise ValueError("tier ids are unique")
+            if {tier.group for tier in self.tiers} != {"success", "failure"}:
+                raise ValueError("tiers: a check can both succeed and fail, so each group needs a tier")
+        return self
 
 
 # ---------------------------------------------------------------------------

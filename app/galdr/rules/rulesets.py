@@ -190,7 +190,7 @@ class Ruleset:
                                         or actor.spent_for_advantage),
             }),
         })
-        return Ruleset(info, self.abilities_file, self.checks, self.folder, replace(
+        return Ruleset(info, self.abilities_file, self._checks_with(rules.tiers), self.folder, replace(
             files,
             conditions={**files.conditions, **_entries(doc, "conditions", rules.conditions)},
             menus={**files.menus, **_entries(doc, "menus", rules.menus)},
@@ -202,6 +202,17 @@ class Ruleset:
             tables=frozenset(tables),
             numbers=_entries(doc, "numbers", rules.numbers),
         ))
+
+    def _checks_with(self, tiers: list[Tier] | None) -> ChecksFile:
+        """The checks with a game's tiers, if it has any; the naturals then give the first and last."""
+        if tiers is None:
+            return self.checks
+        naturals = self.checks.naturals
+        if naturals is not None:
+            naturals = naturals.model_copy(update={
+                "highest": tiers[0].id if naturals.highest is not None else None,
+                "lowest": tiers[-1].id if naturals.lowest is not None else None})
+        return self.checks.model_copy(update={"tiers": tiers, "naturals": naturals})
 
     @property
     def ref(self) -> str:
