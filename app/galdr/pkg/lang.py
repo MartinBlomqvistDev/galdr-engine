@@ -325,6 +325,39 @@ REGISTRY: dict[str, frozenset[str]] = {
     # Errors a client shows.
     "errors.transcription_failed": _NONE,
     "errors.audio_failed": _NONE,
+    # What the browser client's page says.
+    "client.token": _NONE,
+    "client.token_wrong": _NONE,
+    "client.enter": _NONE,
+    "client.group": _NONE,
+    "client.group_hint": _NONE,
+    "client.group_letters": _NONE,
+    "client.name": _NONE,
+    "client.keys": _NONE,
+    "client.keys_wrong": _NONE,
+    "client.begin": _NONE,
+    "client.yes": _NONE,
+    "client.no": _NONE,
+    "client.seat": _NONE,
+    "client.shared_screen": _NONE,
+    "client.say": _NONE,
+    "client.send": _NONE,
+    "client.choices": _NONE,
+    "client.hold": _NONE,
+    "client.hearing": _NONE,
+    "client.no_microphone": _NONE,
+    "client.wait": _NONE,
+    "client.roll": _NONE,
+    "client.die": _NONE,
+    "client.read_aloud": _NONE,
+    "client.more_screens": _NONE,
+    "client.more_screens_hint": _NONE,
+    "client.over": _NONE,
+    "client.again": _NONE,
+    "client.lost": _NONE,
+    "client.full": _NONE,
+    "client.gone": _NONE,
+    "client.failed": _NONE,
 }
 
 # Phrase lists the engine reads from the free ``meta`` section, and what a line in an
@@ -713,6 +746,11 @@ class Lang:
             KeyError: The key is not registered, or a slot has no value.
         """
         return render(self._texts[key], slots, self.words)
+
+    def under(self, section: str) -> dict[str, str]:
+        """Every registered text of a section whose texts have no slots, by its key there."""
+        return {key.removeprefix(f"{section}."): self.text(key)
+                for key in REGISTRY if key.startswith(f"{section}.")}
 
     def ruleset_word(self, key: str) -> str:
         """A ruleset name's word, such as ``prompt.abilities.<ability>``.

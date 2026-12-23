@@ -11,22 +11,24 @@ Or, with HOST, PORT and DEBUG from the settings:
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket
+from fastapi import FastAPI, Request, WebSocket
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from galdr.api.access import Access
 from galdr.api.middleware import TelemetryMiddleware
-from galdr.api.routes import is_session_id, router, set_engine
-from galdr.api.websocket import handle_websocket
+from galdr.api.routes import is_session_id, router
+from galdr.api.tables import Tables
+from galdr.api.websocket import admitted, handle_websocket
 from galdr.config import load_settings
-from galdr.core.engine import GaldrEngine
-from galdr.core.nodes import Scenario
+from galdr.pkg.game import Game, load_game
 from galdr.runtime.profiles import RuntimeProfile, load_profile
-from galdr.runtime.providers import build_services
 
 # The server is an entry point: it reads app/.env once, here, and passes on
 # what each part needs. A key that no setting reads stops the start.
@@ -38,29 +40,29 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-engine: GaldrEngine | None = None
+# The page runs its own files alone and talks to this server alone.
+PAGE_POLICY = ("default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; "
+               "form-action 'self'; frame-ancestors 'none'")
 
 
-def load_scenario() -> Scenario:
-    """Load the scenario named by the ``SCENARIO_PATH`` setting.
+def load_served_game() -> Game:
+    """Load the game named by the ``SCENARIO_PATH`` setting.
 
     A relative path is resolved against the working directory the server was
     started from.
 
-    Returns:
-        The loaded scenario.
-
     Raises:
         RuntimeError: If ``SCENARIO_PATH`` is not set.
+        PackageError: If the package has issues.
     """
     if settings.scenario_path is None:
         raise RuntimeError(
-            "SCENARIO_PATH is not set. Point it at a scenario JSON in app/.env or the "
-            "environment, e.g. SCENARIO_PATH=scenarios/<scenario>.json"
+            "SCENARIO_PATH is not set. Point it at a game package's folder or a scenario JSON "
+            "in app/.env or the environment, e.g. SCENARIO_PATH=../packages/games/<game>"
         )
-    scenario_path = settings.scenario_path.expanduser().resolve()
-    logger.info(f"Loading scenario: {scenario_path}")
-    return Scenario.load_from_file(scenario_path)
+    path = settings.scenario_path.expanduser().resolve()
+    logger.info("Loading game: %s", path)
+    return load_game(path)
 
 
 def load_runtime_profile() -> RuntimeProfile:
@@ -82,26 +84,19 @@ def load_runtime_profile() -> RuntimeProfile:
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    global engine
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("=== GALDR Engine starting ===")
-    scenario = load_scenario()
-
-    profile = load_runtime_profile()
-    services = build_services(profile, settings)
-    engine = GaldrEngine(
-        scenario=scenario,
-        llm=services.narrate,
-        tts=services.tts,
-        intent_llm=services.intent,
-        **services.engine_options(),
+    game = load_served_game()
+    app.state.tables = Tables(
+        game, load_runtime_profile(), profile_name=settings.runtime_profile or "",
+        settings=settings, most=settings.max_concurrent_sessions,
+        idle_minutes=settings.session_idle_minutes,
     )
-    set_engine(engine)
-
-    logger.info(f"Scenario loaded: {scenario.title} ({len(scenario.nodes)} nodes)")
+    logger.info("Game loaded: %s (%d scenes)", game.scenario.title, len(game.scenario.nodes))
     logger.info("Runtime profile: %s", settings.runtime_profile)
-    logger.info(f"API: http://{settings.host}:{settings.port}")
-    logger.info(f"Docs: http://{settings.host}:{settings.port}/docs")
+    logger.info("Served to: %s", "whoever has the access token" if settings.access_token
+                else "this computer alone, without ACCESS_TOKEN")
+    logger.info("API: http://%s:%s, docs at /docs", settings.host, settings.port)
 
     yield
 
@@ -115,6 +110,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# The last one added is the first a request meets: a refusal has its CORS headers too.
+app.add_middleware(Access, token=settings.access_token, origins=settings.cors_origins)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -126,34 +123,44 @@ app.add_middleware(TelemetryMiddleware)
 
 app.include_router(router)
 
+
+@app.exception_handler(RequestValidationError)
+async def refuse_request(request: Request, error: RequestValidationError) -> JSONResponse:
+    """Say what is wrong with a request without repeating it: it may hold a group's keys."""
+    return JSONResponse({"detail": [
+        {"loc": one["loc"], "msg": one["msg"], "type": one["type"]} for one in error.errors()
+    ]}, 422)
+
+
 # Serve the browser client from /static if the directory exists
 static_dir = Path(__file__).parent.parent / "static"
 if static_dir.exists():
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
     @app.get("/")
-    async def serve_index():
-        return FileResponse(str(static_dir / "index.html"))
+    async def serve_index() -> FileResponse:
+        return FileResponse(str(static_dir / "index.html"), headers={
+            "Content-Security-Policy": PAGE_POLICY, "Referrer-Policy": "no-referrer"})
 
 
 @app.websocket("/ws/{session_id}")
-async def websocket_endpoint(websocket: WebSocket, session_id: str):
-    """Run one game session over a WebSocket.
+async def websocket_endpoint(websocket: WebSocket, session_id: str) -> None:
+    """Take one client's messages to a session over a WebSocket.
 
-    A session id that is not a UUID is refused with close code 1008 before
-    the engine is asked about it.
+    A client the server does not know is refused with close code 1008, and
+    so is a session it does not have.
 
     Args:
         websocket: The incoming connection.
         session_id: The id taken from the path.
     """
-    if not is_session_id(session_id):
+    if not await admitted(websocket):
+        return
+    table = websocket.app.state.tables.get(session_id) if is_session_id(session_id) else None
+    if table is None:
         await websocket.close(code=1008, reason="Session not found")
         return
-    if engine is None:
-        await websocket.close(code=1011, reason="Engine not ready")
-        return
-    await handle_websocket(websocket, session_id, engine)
+    await handle_websocket(websocket, table)
 
 
 if __name__ == "__main__":

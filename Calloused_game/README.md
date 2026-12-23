@@ -22,7 +22,7 @@ This is a steward story, not a hero story. The player becomes the system.
 
 **Prologue** (v4.0.0): a game package, `packages/games/calloused`, with 15 scenes. The text runner plays it.
 
-**Earlier prologue** (v3.2.0): 19 nodes in format 1, `app/scenarios/calloused_prologue.json`. The server loads scenario files only, so it still plays this one. So does the voice loop, since the package names no voices at a speech provider yet; on the console it plays both.
+**Earlier prologue** (v3.2.0): 19 nodes in format 1, `app/scenarios/calloused_prologue.json`. The voice loop on Azure still plays this one, since the package names no voices at a speech provider yet. On the console it plays both, and so do the text runner and the server.
 
 The engine's test suite checks what the package's `proofs.yaml` demands of every way through the prologue, plays its five written evenings and compares the narrator's prompts and messages with goldens byte for byte. The earlier prologue's graph, intent matching, pressure budget and ability scores have tests of their own.
 
@@ -85,4 +85,4 @@ There is no villain. The math is right. The conclusion is monstrous.
 | `SCENARIO_AUTHORING_GUIDE.md` | How to author nodes, actions, conditions, consequences, and game packages |
 | `PACKAGE_REFERENCE.md` | Every field of every game package file, generated from the schemas |
 | `packages/games/calloused` | The prologue, a game package |
-| `app/scenarios/calloused_prologue.json` | The earlier prologue, format 1, which the voice loop on Azure and the server play |
+| `app/scenarios/calloused_prologue.json` | The earlier prologue, format 1, which the voice loop on Azure plays |

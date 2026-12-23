@@ -115,6 +115,11 @@ def turn_options(profile: RuntimeProfile) -> dict[str, Any]:
     }
 
 
+_MODEL_KEYS = {"azure_openai": ["azure_openai_api_key", "azure_openai_endpoint"],
+               "openai": ["openai_api_key"]}
+_SPEECH_KEYS = {"azure_speech": "azure_speech_key", "elevenlabs": "elevenlabs_api_key"}
+
+
 def _needs_keys(profile: RuntimeProfile) -> bool:
     """Whether any service the profile names calls out, and so may need a key."""
     roles = (profile.roles.narrate, profile.roles.intent)
@@ -122,6 +127,23 @@ def _needs_keys(profile: RuntimeProfile) -> bool:
     return any(role is not None and role.provider != "mock" for role in roles) or any(
         service is not None and service.provider != "console" for service in speech
     )
+
+
+def keys_of(profile: RuntimeProfile) -> list[str]:
+    """The settings a profile's services read their keys and addresses from, by name."""
+    names: list[str] = []
+    for role in (profile.roles.narrate, profile.roles.intent):
+        if role is None or role.is_local:
+            continue
+        if role.provider == "anthropic":
+            names.append("anthropic_api_key" if role.region is None
+                         else "anthropic_vertex_project_id")
+        elif role.provider != "mock":
+            names += _MODEL_KEYS[role.provider]
+    for service in (profile.speech.synthesis, profile.speech.recognition):
+        if service is not None and service.provider != "console":
+            names.append(_SPEECH_KEYS[service.provider])
+    return list(dict.fromkeys(names))
 
 
 def _require(settings: Settings, names: tuple[str, ...], what: str) -> None:

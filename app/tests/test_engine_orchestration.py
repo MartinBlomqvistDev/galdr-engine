@@ -46,11 +46,11 @@ async def test_engine_orchestration_loop(mock_scenario):
     ai.next_response = "You walk through the door."
     response = await engine.process_input(session.session_id, "go")
     
-    # Verify the 8-step loop results
+    # What the turn came to
     assert response.text == "You walk through the door."
     assert session.current_node_id == "end"
     
-    # Verify latencies are tracked for all steps
+    # The time of every timed step
     steps = ["gps_ambient", "intent_match", "mechanics", "transition", "llm_gen", "content_filter", "tts"]
     for step in steps:
         assert step in response.step_latencies

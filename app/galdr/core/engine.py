@@ -2799,22 +2799,34 @@ class GaldrEngine:
         state = self.get_session(result.session_id)
         if not text or node is None or state is None:
             return b""
-        voice_params = node.voice.model_copy()
-        located = state.player_lat is not None and state.player_lon is not None
-        if self.scenario.sources.geo and located:
-            assert state.player_lat is not None and state.player_lon is not None
-            player_point = GeoPoint(state.player_lat, state.player_lon)
-            range_radii = self.scenario.sources.geofence.range_radii
-            prox = check_proximity(player_point, node, range_radii)
-            if prox:
-                voice_params.reverb = calculate_reverb(
-                    prox.distance_meters, node.geo_radius_meters, range_radii
-                )
         try:
-            return await self.tts.synthesize(text, voice_params)
+            return await self.tts.synthesize(text, self.voice_from_afar(state, node.id, node.voice))
         except Exception as exc:
             logger.error("Speech synthesis failed after the turn was resolved: %s", exc)
             return b""
+
+    def voice_from_afar(self, state: GameState, node_id: str, voice: VoiceParams) -> VoiceParams:
+        """A voice with the reverb of how far off the players are from the scene it speaks in.
+
+        Args:
+            state: The session, which knows where the players are.
+            node_id: The scene.
+            voice: The voice as the game gives it.
+
+        Returns:
+            The same voice when the game takes no positions, none has been
+            sent, or the scene has no place in the world or is too far off.
+        """
+        node = self.scenario.get_node(node_id)
+        if not self.scenario.sources.geo or node is None \
+                or state.player_lat is None or state.player_lon is None:
+            return voice
+        range_radii = self.scenario.sources.geofence.range_radii
+        near = check_proximity(GeoPoint(state.player_lat, state.player_lon), node, range_radii)
+        if near is None:
+            return voice
+        reverb = calculate_reverb(near.distance_meters, node.geo_radius_meters, range_radii)
+        return voice.model_copy(update={"reverb": reverb})
 
     # ----- Internal helpers -----
 

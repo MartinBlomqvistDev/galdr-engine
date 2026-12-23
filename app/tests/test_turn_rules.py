@@ -452,15 +452,15 @@ def test_a_forbidden_word_in_the_stream_never_reaches_the_consumer():
 
 
 def test_clients_hold_no_turn_rules():
-    """The voice loop and the server only send inputs and present results."""
+    """The voice loop, the server and its page only send inputs and present results."""
     app_dir = Path(__file__).resolve().parents[1]
     rules = ("auto_next", "opening_text", "end_nodes", "is_checkpoint", "on_enter", "record_dialog")
-    for rel in ("voice_play.py", "galdr/api/routes.py", "galdr/api/websocket.py"):
+    for rel in ("voice_play.py", "galdr/api/tables.py", "galdr/api/routes.py",
+                "galdr/api/websocket.py", "static/client.js"):
         source = (app_dir / rel).read_text(encoding="utf-8")
         assert not [r for r in rules if r in source], rel
-    html = (app_dir / "static" / "index.html").read_text(encoding="utf-8")
-    assert "/enter`" in html  # the first scene is entered once, at session start
-    assert html.count("/enter`") == 1
+    page = (app_dir / "static" / "client.js").read_text(encoding="utf-8")
+    assert page.count("enter_node") == 1  # the first scene is entered once, at session start
 
 
 class _SlowLLM(MockAIService):

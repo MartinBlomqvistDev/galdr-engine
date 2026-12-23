@@ -5,8 +5,9 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 **What runs today**
 
 - Plays a game written as one JSON scenario (format 1) or as a game package (format 2, a folder of YAML files that `galdr validate` checks and compiles).
-- The repository ships the prologue of CALLOUSED, a voice-only RPG in English, as the game package `packages/games/calloused` with 15 scenes. `app/scenarios/calloused_prologue.json` is the earlier version of the prologue, 19 nodes in format 1. The server loads scenario files only, so it still plays that one, and so does the voice loop until the package names voices at a speech provider. The repository also ships `packages/games/fyrstationen`, a short Swedish game for three players with a talk, a frozen hatch, a fight in an engine room and an end, and `packages/games/fixture_ship`, a small Swedish package with five scenes and two ends that the tests play.
-- Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional, or the console with no keys), the text runner `galdr play`, which needs no API keys, and a local FastAPI server with REST, WebSocket and a browser client. `galdr play` and the voice loop take a package or a scenario file. The server loads scenario files only.
+- The repository ships the prologue of CALLOUSED, a voice-only RPG in English, as the game package `packages/games/calloused` with 15 scenes. `app/scenarios/calloused_prologue.json` is the earlier version of the prologue, 19 nodes in format 1. The voice loop on Azure still plays that one, until the package names voices at a speech provider. The repository also ships `packages/games/fyrstationen`, a short Swedish game for three players with a talk, a frozen hatch, a fight in an engine room and an end, and `packages/games/fixture_ship`, a small Swedish package with five scenes and two ends that the tests play.
+- Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional, or the console with no keys), the text runner `galdr play`, which needs no API keys, and a FastAPI server with REST, WebSocket and a browser client. Each takes a package or a scenario file.
+- The server plays one game for several groups at once, each with a session, a budget and a save of its own. A group can sit at one screen or open the same evening on several phones. The browser client takes its title, language and every word from the game, reads lines aloud on request and has a button to hold while speaking. Without an access token the server answers only the computer it runs on. On a server without keys, a group can bring its own for the evening.
 - A package's own rules decide each turn. A state store with one write gate keeps every declared flag and counter to its type and bounds, and an effect interpreter runs the effects. Conditions, computed values and template holes are written in GEL, the engine's expression language. Anything in a package that the engine cannot play yet stops the load. Each refusal names the file it is in; a refusal inside an action also names the action.
 - A game can hold encounters, played in turns by a mode of its ruleset: initiative order, rounds, exits with effects and the way back into the scenes. Under `srd521` a player character can attack, attack to knock out, use a device with charges, dodge, pass and, in an encounter with zones, move or withdraw. The rules hold attack rolls against armour class, critical hits, damage with immunity, resistance and vulnerability, death saves, conditions, reach counted in zones, opportunity attacks by the opponents, and standing orders: a player can say in advance that their character strikes if someone leaves. Tactics tables decide what opponents and allied cast members do, and no model picks a move. An encounter can have a clock that acts every round, actions of its own and exits only they lead to.
 - A game sets how its fights go in its own files: tactics, the clock, the ruleset's options and a `rules.yaml` that gives everyone in a fight numbers of the game's own, such as mana or morale, and adds to or replaces the ruleset's actions, rules, conditions and turn order. None of it needs engine code.
@@ -19,7 +20,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. A format 1 node without a voice name gets the English default `Narrator` as its cast name.
 - Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening. `galdr eval` measures candidate models on labelled intent lines and played turns and writes their answers for a blind test.
-- 3187 tests in 105 modules. Without the game files kept outside the repository, 3180 pass and 7 are skipped.
+- 3249 tests in 106 modules. Without the game files kept outside the repository, 3242 pass and 7 are skipped.
 
 **What is being built next**
 
@@ -175,8 +176,10 @@ app/
 │   │   ├── anthropic_service.py   # Claude through the Anthropic SDK, or on Vertex AI
 │   │   └── mock_service.py        # Offline model: queued replies, written replies, a failing stream
 │   ├── api/
-│   │   ├── routes.py              # REST under /api/v1: sessions, input, state
-│   │   ├── websocket.py           # Real-time: text in (audio too, via Whisper, on OpenAI), text and audio out
+│   │   ├── tables.py              # One table per session: its engine, evening, listeners and speech
+│   │   ├── access.py              # Who may use the server, and a group's own keys kept out of every log
+│   │   ├── routes.py              # REST under /api/v1: sessions, input, speech, state
+│   │   ├── websocket.py           # Real-time: text and recorded speech in, turns and requested speech out
 │   │   └── middleware.py          # Request timing, warns above 500ms
 │   ├── geo/
 │   │   └── geofence.py            # Haversine distance, proximity line, reverb from distance
@@ -194,7 +197,7 @@ app/
 │   └── main.py                    # FastAPI app entry point
 ├── scenarios/
 │   └── calloused_prologue.json    # CALLOUSED's earlier prologue, 19 nodes (format 1)
-├── static/index.html              # Browser client for the server
+├── static/                        # Browser client for the server: HTML, CSS and plain JavaScript
 ├── voice_play.py                  # Voice loop
 ├── parse_benchmark.py             # Latency and usage from the [TURN] lines of a log
 ├── benchmark_01.log ... 09.log    # The logs behind the May 2026 latency profile
@@ -293,12 +296,12 @@ The FastAPI server runs from `app/` and needs `SCENARIO_PATH` and `RUNTIME_PROFI
 
 ```bash
 cd app
-SCENARIO_PATH=scenarios/calloused_prologue.json RUNTIME_PROFILE=mock uvicorn galdr.main:app --reload
+SCENARIO_PATH=../packages/games/calloused RUNTIME_PROFILE=mock uvicorn galdr.main:app --reload
 # Browser client: http://127.0.0.1:8000    API docs: http://127.0.0.1:8000/docs
 # REST: /api/v1/health, /api/v1/sessions, /api/v1/sessions/{id}/input, ...
 ```
 
-uvicorn listens on 127.0.0.1:8000 unless `--host` and `--port` say otherwise. The server has no authentication. On the `mock` profile it makes no network call: actions match offline, written openings are returned and the mock narrator answers the rest. A profile that needs a key which is not in `app/.env` stops the start with the key's name.
+uvicorn listens on 127.0.0.1:8000 unless `--host` and `--port` say otherwise. Without `ACCESS_TOKEN` in `app/.env` the server refuses every other computer. With it, every request has to carry the token, and the browser client asks for it once. On the `mock` profile the server makes no network call: actions match offline, written openings are returned and the mock narrator answers the rest. A profile that needs a key which is not in `app/.env` stops the start with the key's name, unless it keeps all data in the EU (`residency: eu`): then the server starts and each group is asked for its own keys. The guide describes [the server and the browser client](Calloused_game/SCENARIO_AUTHORING_GUIDE.md#the-server-and-the-browser-client).
 
 ---
 
@@ -318,8 +321,9 @@ ANTHROPIC_VERTEX_PROJECT_ID=...
 ELEVENLABS_API_KEY=...
 
 # The server only
-SCENARIO_PATH=scenarios/calloused_prologue.json
+SCENARIO_PATH=../packages/games/calloused
 RUNTIME_PROFILE=mock
+ACCESS_TOKEN=...
 ```
 
 `app/galdr/config.py` reads the file. A key it does not know stops the start and names the closest known key. A key that moved to the profile, such as `AZURE_OPENAI_DEPLOYMENT` or `WAIT_LINE_AFTER_SECONDS`, is a warning that says where it went. `app/.env.example` is generated from the settings with `python -m galdr.config --write`, run from `app/`.
@@ -332,7 +336,7 @@ RUNTIME_PROFILE=mock
 python -m pytest app/tests
 ```
 
-3187 tests in 105 modules: 3180 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 3187 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 13 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr`.
+3249 tests in 106 modules: 3242 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 3249 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 13 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr`.
 
 ---
 

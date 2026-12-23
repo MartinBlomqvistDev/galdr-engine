@@ -17,8 +17,9 @@ def test_there_is_no_module_level_settings_instance():
 def test_settings_hold_keys_and_the_server_and_nothing_a_profile_holds():
     assert set(Settings.model_fields) == {
         "azure_openai_api_key", "azure_openai_endpoint", "azure_speech_key", "openai_api_key",
-        "anthropic_api_key", "anthropic_vertex_project_id", "elevenlabs_api_key", "host", "port", "debug", "cors_origins", "scenario_path",
-        "runtime_profile", "max_concurrent_sessions",
+        "anthropic_api_key", "anthropic_vertex_project_id", "elevenlabs_api_key", "host", "port",
+        "debug", "cors_origins", "scenario_path", "runtime_profile", "access_token",
+        "max_concurrent_sessions", "session_idle_minutes",
     }
     for key in RETIRED_KEYS:
         assert key.lower() not in Settings.model_fields

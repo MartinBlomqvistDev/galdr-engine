@@ -2403,6 +2403,7 @@ class LangPackFile(StrictModel):
     guards: Guards = Field(description="The output guards' words.")
     effects: dict[Id, Text] = Field(description="How each state change is reported, by kind.")
     errors: dict[Id, Text] = Field(description="Error messages a client shows, by code.")
+    client: dict[Id, Text] = Field(description="The words on the browser client's page.")
     validator: dict[LangKey, Text] = Field(description="The validator's messages, by code.")
 
 

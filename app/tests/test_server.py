@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi.middleware.cors import CORSMiddleware
+from pathlib import Path
 
+from fastapi.middleware.cors import CORSMiddleware
 from galdr.config import Settings
+
+# A test client's WebSocket names another host unless it is told not to.
+HERE = {"host": "127.0.0.1"}
 
 
 def test_server_listens_on_loopback_by_default():
@@ -29,25 +33,22 @@ def test_cors_middleware_uses_the_configured_origins():
     assert "*" not in cors[0].kwargs["allow_origins"]
 
 
-def test_server_refuses_to_start_without_a_scenario_path(monkeypatch):
+def test_server_refuses_to_start_without_a_game(monkeypatch):
     import pytest
-
     from galdr import main
 
     monkeypatch.setattr(main.settings, "scenario_path", None)
     with pytest.raises(RuntimeError, match="SCENARIO_PATH is not set"):
-        main.load_scenario()
+        main.load_served_game()
 
 
 def test_scenario_path_resolves_against_the_working_directory(monkeypatch):
-    from pathlib import Path
-
     from galdr import main
 
     app_dir = Path(__file__).resolve().parents[1]
     monkeypatch.chdir(app_dir)
     monkeypatch.setattr(main.settings, "scenario_path", Path("scenarios/calloused_prologue.json"))
-    assert main.load_scenario().id == "calloused_prologue"
+    assert main.load_served_game().scenario.id == "calloused_prologue"
 
 
 def test_the_demo_scenario_is_gone():
@@ -57,25 +58,15 @@ def test_the_demo_scenario_is_gone():
 
 
 def _client(scenario=None):
-    from pathlib import Path
-
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    from galdr.api import routes
-    from galdr.core.engine import GaldrEngine
     from galdr.core.nodes import Scenario
-    from galdr.services.mock_service import MockAIService
+    from galdr.pkg.game import Game
+
+    from tests.test_tables import served
 
     scenario = scenario or Scenario.load_from_file(
         Path(__file__).resolve().parents[1] / "scenarios" / "calloused_prologue.json"
     )
-    ai = MockAIService()
-    engine = GaldrEngine(scenario, ai, ai)
-    routes.set_engine(engine)
-    app = FastAPI()
-    app.include_router(routes.router)
-    return TestClient(app), engine
+    return served(Game(scenario=scenario))
 
 
 def test_unknown_session_gives_404_on_every_session_route():
@@ -103,20 +94,16 @@ def test_only_a_canonical_uuid_is_a_session_id():
         assert not is_session_id(text), text
 
 
-def test_websocket_refuses_a_session_id_that_is_not_a_uuid(monkeypatch):
+def test_websocket_refuses_a_session_the_server_does_not_have():
     import pytest
-    from fastapi.testclient import TestClient
     from starlette.websockets import WebSocketDisconnect
 
-    from galdr import main
-
-    _, engine = _client()
-    monkeypatch.setattr(main, "engine", engine)
-    client = TestClient(main.app)
-    with pytest.raises(WebSocketDisconnect) as refused:
-        with client.websocket_connect("/ws/nope"):
-            pass
-    assert refused.value.code == 1008
+    client, _ = _client()
+    for session_id in ("nope", "00000000-0000-4000-8000-000000000000"):
+        with client.websocket_connect(f"/ws/{session_id}", headers=HERE) as ws, \
+                pytest.raises(WebSocketDisconnect) as refused:
+            ws.receive_json()
+        assert refused.value.code == 1008
 
 
 def test_known_session_still_plays():
@@ -130,20 +117,24 @@ def test_known_session_still_plays():
 def test_rest_follows_auto_next_and_enters_the_first_scene_once_over_http():
     from tests.test_turn_rules import _chain_scenario
 
-    client, engine = _client(_chain_scenario())
+    client, tables = _client(_chain_scenario())
     sid = client.post("/api/v1/sessions", json={"character_name": "Tester"}).json()["session_id"]
+
+    def hp() -> int:
+        return client.get(f"/api/v1/sessions/{sid}/state").json()["characters"][0]["hp"]
+
     entered = client.post(f"/api/v1/sessions/{sid}/enter").json()
     assert entered["text"] == "You stand at the start."
-    assert client.get(f"/api/v1/sessions/{sid}/state").json()["hp"] == 19
+    assert hp() == 19
     again = client.post(f"/api/v1/sessions/{sid}/enter").json()
     assert again["text"] == "" and again["state_changes"] == []
-    assert client.get(f"/api/v1/sessions/{sid}/state").json()["hp"] == 19
+    assert hp() == 19
     moved = client.post(f"/api/v1/sessions/{sid}/input", json={"text": "go"}).json()
     assert moved["node_id"] == "end"
     assert moved["text"] == "The bridge sways.\n\nA long hall.\n\nThe end."
     assert moved["checkpoint"] is True and moved["ended"] is True
-    assert client.get(f"/api/v1/sessions/{sid}/state").json()["hp"] == 17
-    assert engine.get_session(sid).player_turns == 1
+    assert hp() == 17
+    assert tables.get(sid).state.player_turns == 1
 
 
 def test_a_check_in_a_scene_has_the_same_fields_over_rest_as_before_there_were_attacks():
@@ -157,83 +148,33 @@ def test_a_check_in_a_scene_has_the_same_fields_over_rest_as_before_there_were_a
     assert dice["dc"] == 10 and "tier" in dice and "crit" not in dice
 
 
-def test_websocket_responses_carry_checkpoint_and_end(monkeypatch):
-    from fastapi.testclient import TestClient
-
-    from galdr import main
+def test_websocket_responses_carry_checkpoint_and_end():
     from tests.test_turn_rules import _chain_scenario
 
-    _, engine = _client(_chain_scenario())
-    monkeypatch.setattr(main, "engine", engine)
-    sid = engine.create_session().session_id
-    client = TestClient(main.app)
-
-    def response(ws) -> dict:
-        message = ws.receive_json()
-        while message["type"] != "response":  # audio follows as its own message
-            message = ws.receive_json()
-        return message
-
-    with client.websocket_connect(f"/ws/{sid}") as ws:
+    client, _ = _client(_chain_scenario())
+    sid = client.post("/api/v1/sessions", json={}).json()["session_id"]
+    with client.websocket_connect(f"/ws/{sid}", headers=HERE) as ws:
         ws.send_json({"type": "enter_node"})
-        first = response(ws)
+        first = ws.receive_json()
         ws.send_json({"type": "text", "text": "go"})
-        last = response(ws)
+        last = ws.receive_json()
+    assert first["type"] == last["type"] == "response"
     assert (first["checkpoint"], first["ended"]) == (False, False)
     assert (last["node_id"], last["checkpoint"], last["ended"]) == ("end", True, True)
 
 
-def test_websocket_audio_errors_have_a_code_and_the_scenario_language(monkeypatch):
-    import base64
-
-    from fastapi.testclient import TestClient
-
-    from galdr import main
+def test_an_engine_error_is_answered_over_rest_and_websocket():
     from tests.test_turn_rules import _chain_scenario
 
-    scenario = _chain_scenario()
-    scenario.language = "sv-SE"
-    _, engine = _client(scenario)
-    monkeypatch.setattr(main, "engine", engine)
-    sid = engine.create_session().session_id
-    client = TestClient(main.app)
-    audio = {"type": "audio", "data": base64.b64encode(b"x").decode()}
-
-    async def heard_nothing(audio_bytes: bytes) -> str:
-        return ""
-
-    with client.websocket_connect(f"/ws/{sid}") as ws:
-        ws.send_json(audio)  # the mock model cannot transcribe at all
-        failed = ws.receive_json()
-        monkeypatch.setattr(engine.llm, "transcribe", heard_nothing, raising=False)
-        ws.send_json(audio)
-        empty = ws.receive_json()
-    assert failed == {
-        "type": "error", "code": "audio_failed", "message": "Ljudbearbetningen misslyckades.",
-    }
-    assert empty == {
-        "type": "error",
-        "code": "transcription_failed",
-        "message": "Kunde inte transkribera ljudet.",
-    }
-
-
-def test_an_engine_error_is_answered_over_rest_and_websocket(monkeypatch):
-    from fastapi.testclient import TestClient
-
-    from galdr import main
-    from tests.test_turn_rules import _chain_scenario
-
-    client, engine = _client(_chain_scenario())
+    client, tables = _client(_chain_scenario())
     sid = client.post("/api/v1/sessions", json={"character_name": "Tester"}).json()["session_id"]
-    engine.get_session(sid).current_node_id = "gone"
+    tables.get(sid).state.current_node_id = "gone"
     for route, body in [("enter", None), ("input", {"text": "go"})]:
         path = f"/api/v1/sessions/{sid}/{route}"
         response = client.post(path, json=body) if body else client.post(path)
         assert response.status_code == 500, route
         assert response.json() == {"detail": "node_not_found"}
-    monkeypatch.setattr(main, "engine", engine)
-    with TestClient(main.app).websocket_connect(f"/ws/{sid}") as ws:
+    with client.websocket_connect(f"/ws/{sid}", headers=HERE) as ws:
         ws.send_json({"type": "enter_node"})
         entered = ws.receive_json()
         ws.send_json({"type": "text", "text": "go"})
@@ -243,7 +184,6 @@ def test_an_engine_error_is_answered_over_rest_and_websocket(monkeypatch):
 
 def test_server_refuses_to_start_without_a_runtime_profile(monkeypatch):
     import pytest
-
     from galdr import main
 
     monkeypatch.setattr(main.settings, "runtime_profile", None)
@@ -252,22 +192,18 @@ def test_server_refuses_to_start_without_a_runtime_profile(monkeypatch):
 
 
 def test_the_server_runs_on_the_profile_it_is_given(monkeypatch):
-    from pathlib import Path
-
-    from fastapi.testclient import TestClient
-
     from galdr import main
     from galdr.runtime.providers import SilentTTS
     from galdr.services.mock_service import MockAIService
 
+    from tests.test_tables import a_client
+
     app_dir = Path(__file__).resolve().parents[1]
     monkeypatch.setattr(main.settings, "scenario_path", app_dir / "scenarios" / "calloused_prologue.json")
     monkeypatch.setattr(main.settings, "runtime_profile", "mock")
-    monkeypatch.setattr(main, "engine", None)
-    with TestClient(main.app) as client:
-        engine = main.engine
-        assert engine is not None
+    with a_client() as client:
+        sid = client.post("/api/v1/sessions", json={"character_name": "T"}).json()["session_id"]
+        engine = main.app.state.tables.get(sid).engine
         assert isinstance(engine.llm, MockAIService) and engine.intent_llm is None
         assert isinstance(engine.tts, SilentTTS)
-        sid = client.post("/api/v1/sessions", json={"character_name": "T"}).json()["session_id"]
         assert client.post(f"/api/v1/sessions/{sid}/enter").status_code == 200

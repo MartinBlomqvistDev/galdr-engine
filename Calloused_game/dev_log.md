@@ -2048,6 +2048,27 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: The server plays packages for several groups, and the browser client is new
+
+**Why:** the server loaded scenario files only, synthesized every turn whether anyone listened or not, and sent recorded speech to the language model's client. The browser client was written for an earlier game, in Swedish and with that game's name in it. Sessions were never cleared, and anyone who could reach the port could spend money.
+
+**Change:**
+
+- Each session has an engine, a budget and a save of its own (`app/galdr/api/tables.py`). REST and WebSocket lead to the same turn as the text runner, with the same quit phrases, empty lines and question about who spoke. Several phones can sit at one table and are told of every turn.
+- A group names itself, and its evening is saved at every turn as in `galdr play --group`. A group that comes back is asked whether to go on. If it opens its evening on another phone, the first connection is closed, so no save has two writers.
+- Speech is synthesized when a client asks for a line. It is sent as a WAV file at the synthesizer's own rate and kept for the next phone that asks. Recorded speech goes to the profile's recognizer.
+- `MAX_CONCURRENT_SESSIONS` is a limit now, and `SESSION_IDLE_MINUTES` closes sessions that nobody plays.
+- Without `ACCESS_TOKEN` the server answers its own computer alone. With one, every request needs it.
+- A group can bring its own keys for the evening to a server without any, on a profile with `residency: eu`. They stay in memory. A log record that would hold one gets `[key]` in its place.
+- The browser client has no words of its own. The title and the language come from the game and the rest from the language package (`client`). It has buttons for the scene's actions, for a roll that waits and for who spoke, reads aloud when asked, and has a button to hold while speaking. The story is a live region for screen readers.
+- A scenario file's description is no longer sent to clients. In CALLOUSED it retells the whole prologue.
+
+**Checks:** 63 tests in `test_tables.py`. One plays twelve lines through the text runner, REST and WebSocket and compares the result of every turn. Another plays an evening on invented keys and looks for them in the save, the answers and the log. The client was tried in a browser at phone and desktop width, in the light and the dark theme, with stand-ins for the voice, the recognizer and the microphone.
+
+**Not yet:** nothing has been tried against Azure or on a real phone. A browser gives a page the microphone only on `localhost` or over `https`. The page does not play the game's own sounds. Speech asked for after the evening's last turn is not counted in its cost. All groups share one token.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

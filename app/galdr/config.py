@@ -89,8 +89,7 @@ class Settings(BaseSettings):
     openai_api_key: str = Field(
         default="",
         description="OpenAI key, for a runtime profile with the provider openai. With a base_url "
-        "it is the key sent to that server, and a server on this machine gets none. The server "
-        "also transcribes WebSocket audio with it when the narrator is OpenAI.",
+        "it is the key sent to that server, and a server on this machine gets none.",
     )
     anthropic_api_key: str = Field(
         default="",
@@ -110,9 +109,14 @@ class Settings(BaseSettings):
     )
     host: str = Field(
         default="127.0.0.1",
-        description="Server address for python -m galdr.main. Loopback only by default: the "
-        "server has no authentication and every request can spend money on the model and "
-        "speech APIs. uvicorn takes --host instead.",
+        description="Server address for python -m galdr.main. Loopback only by default. "
+        "Another address also needs ACCESS_TOKEN. uvicorn takes --host instead.",
+    )
+    access_token: str = Field(
+        default="",
+        description="What every request has to carry, since each can spend money on the model "
+        "and speech APIs. Without it the server answers this computer alone. Make one with: "
+        "python -c \"import secrets; print(secrets.token_urlsafe(24))\"",
     )
     port: int = Field(default=8000, description="Server port for python -m galdr.main.")
     debug: bool = Field(
@@ -126,9 +130,10 @@ class Settings(BaseSettings):
     )
     scenario_path: Path | None = Field(
         default=None,
-        description="The scenario the server plays. Required by the server; a relative path is "
-        "resolved against the working directory it starts from.",
-        examples=["scenarios/<scenario>.json"],
+        description="The game the server plays: a game package's folder or a scenario file. "
+        "Required by the server; a relative path is resolved against the working directory it "
+        "starts from.",
+        examples=["../packages/games/<game>"],
     )
     runtime_profile: str | None = Field(
         default=None,
@@ -139,7 +144,14 @@ class Settings(BaseSettings):
     )
     max_concurrent_sessions: int = Field(
         default=50,
-        description="Not read yet: the cap on sessions the server holds at once.",
+        ge=1,
+        description="The most sessions the server holds at once; one more is refused.",
+    )
+    session_idle_minutes: int = Field(
+        default=240,
+        ge=1,
+        description="How long the server holds a session that nobody plays. A group's evening is "
+        "saved after every turn, so nothing of it is lost.",
     )
 
 

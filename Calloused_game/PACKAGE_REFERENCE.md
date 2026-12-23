@@ -1452,6 +1452,7 @@ One line said while a roll waits.
 | `guards` | [Guards] | required | The output guards' words. |
 | `effects` | map from id to text | required | How each state change is reported, by kind. |
 | `errors` | map from id to text | required | Error messages a client shows, by code. |
+| `client` | map from id to text | required | The words on the browser client's page. |
 | `validator` | map from key to text | required | The validator's messages, by code. |
 
 ### Contradiction

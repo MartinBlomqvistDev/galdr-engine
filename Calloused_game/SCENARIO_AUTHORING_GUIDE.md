@@ -18,7 +18,7 @@ Scenarios are loaded by Python class `Scenario` (Pydantic v2). Every field name 
 
 ## Game Packages (format 2)
 
-The JSON scenario format described in the rest of this guide is format 1, which every client plays. Format 2 is a game package: a folder of YAML files that the engine validates and compiles. The text runner `galdr play` and the voice loop play packages; the server loads format 1 scenario files only. CALLOUSED's prologue is a package, `packages/games/calloused`; its earlier version, `app/scenarios/calloused_prologue.json`, is format 1. Every field of every file is listed in [`PACKAGE_REFERENCE.md`](PACKAGE_REFERENCE.md), which is generated from the schemas in `app/galdr/pkg/schemas.py` and therefore always matches them.
+The JSON scenario format described in the rest of this guide is format 1, which every client plays. Format 2 is a game package: a folder of YAML files that the engine validates and compiles. The text runner `galdr play`, the voice loop and the server play both. CALLOUSED's prologue is a package, `packages/games/calloused`; its earlier version, `app/scenarios/calloused_prologue.json`, is format 1. Every field of every file is listed in [`PACKAGE_REFERENCE.md`](PACKAGE_REFERENCE.md), which is generated from the schemas in `app/galdr/pkg/schemas.py` and therefore always matches them.
 
 | File | Holds |
 | --- | --- |
@@ -849,7 +849,7 @@ The fields are in the package reference, and `packages/games/fixture_ship` has o
 
 A game says what happens; a runtime profile says what it runs on. A profile is a YAML file in `config/runtime/` at the repository root and belongs to the machine, never to a game: which provider and model play each role, the speech services, sampling, time limits and prices. Twelve ship: `mock` (no keys, no network, no cost; the offline word matcher decides), `mock_voice` (the same for the voice loop: speech on the console, which prints what would be said and reads typed lines), `azure` (Azure OpenAI and Azure AI Speech, the chain the latency profile measured), `azure_lean` (the budget guard's fallback for `azure`: the same chain without the intent model), `eu` (the same with every service kept in the EU, decision 26), `claude` (claude-sonnet-5-5 narrates and claude-haiku-5-5 picks the action through Anthropic's own API, with Azure AI Speech; the preliminary choices of decisions 22 and 23), `claude_lean` (the budget guard's fallback for `claude`: claude-haiku-5-5 in both roles with the same speech), `local` (a model server on this machine with the OpenAI API, such as Ollama, with no speech yet), and four for comparing candidate models with `galdr eval`, each with one model in both roles and no speech: `luna` (gpt-6-luna on Azure OpenAI without reasoning), `terra` (gpt-6.1-terra the same way), `haiku` (claude-haiku-5-5 with thinking off) and `sonnet` (claude-sonnet-5-5), the last two through Anthropic's own API. A profile is loaded with the same YAML rules as a package: an unknown or misspelt key, a wrong type or a missing field stops the load with the file, the line and the closest key. Keys are never in a profile; they stay in `app/.env`, and so does the Azure OpenAI endpoint, which names the resource.
 
-`build_services(profile)` in `app/galdr/runtime/providers.py` is the one place that builds the services from a profile; no client builds a model or speech client itself. `galdr play --profile <name>` uses `mock` by default, the voice loop's `--profile` uses `azure` by default and needs a profile with speech recognition and synthesis (`mock_voice` has both on the console), and the server reads `RUNTIME_PROFILE` from `app/.env`. A name is a file in `config/runtime/`; a value ending in `.yaml` is the path to your own profile. A provider is imported only when a profile names it, so the `mock` profile loads no Azure, OpenAI, Anthropic or ElevenLabs code and opens no connection. A profile that needs a key which is not in `app/.env` stops with the key's name.
+`build_services(profile)` in `app/galdr/runtime/providers.py` is the one place that builds the services from a profile; no client builds a model or speech client itself. `galdr play --profile <name>` uses `mock` by default, the voice loop's `--profile` uses `azure` by default and needs a profile with speech recognition and synthesis (`mock_voice` has both on the console), and the server reads `RUNTIME_PROFILE` from `app/.env`. A name is a file in `config/runtime/`; a value ending in `.yaml` is the path to your own profile. A provider is imported only when a profile names it, so the `mock` profile loads no Azure, OpenAI, Anthropic or ElevenLabs code and opens no connection. A profile that needs a key which is not in `app/.env` stops with the key's name. The server starts anyway on a profile with `residency: eu`, and then every group brings its own keys.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -916,6 +916,38 @@ A game says what happens; a runtime profile says what it runs on. A profile is a
 | `budget.fallback` | text | The profile to switch to, by name in `config/runtime` or as a path. It is loaded when the run starts, so a missing fallback stops the start. |
 
 ---
+
+## The Server and the Browser Client
+
+The server plays one game for several groups at once. It runs from `app/`:
+
+```bash
+SCENARIO_PATH=../packages/games/fyrstationen RUNTIME_PROFILE=mock uvicorn galdr.main:app
+```
+
+`SCENARIO_PATH` is a package folder, its `build/compiled.json` or a format 1 scenario file. The browser client is at `http://127.0.0.1:8000`. It holds no word of its own: the title and the language come from the game, and the buttons and hints come from the language package (`client`). A scenario file's `description` is never shown, since authors keep notes about the story there.
+
+**An evening.** In a package the group gives itself a name, and the evening is saved under it as in `galdr play --group`: at every turn, before the outcome is told. A group that comes back is asked whether to go on where it stopped. "Avsluta" and the other phrases in `meta.quit` save and end the evening. A scenario file is not saved by the server.
+
+**Who is speaking.** Several players can share one screen: when a line could be anyone's, the page asks who said it. They can also open the page's link on their own phones and choose their character there. Every phone at the table shows every turn. A button on the page runs its action at once, also one with `confirm`, which is read back when a player says it.
+
+**Speech.** On a runtime profile with speech, the page can read the lines aloud. It is off until a player turns it on, and nothing is synthesized or paid for before that. On a profile with a speech recognizer there is also a button to hold while speaking. A browser opens the microphone only on `localhost` or over `https`, so phones need a server behind `https` for that. The page does not play the game's own sounds.
+
+**Who can reach the server.** Without `ACCESS_TOKEN` in `app/.env` it answers only the computer it runs on, whatever address it listens on. With a token, every player types it in once. The token is the same for every group.
+
+**A group's own keys.** When `app/.env` lacks the keys the profile needs, and the profile has `residency: eu`, the server starts without them and the page asks each group for its own. The keys are used by that group alone, kept in memory until the evening ends and never written to the journal, the save or the log. The Azure OpenAI endpoint has to be `https://<name>.openai.azure.com`.
+
+A client of your own can use REST or WebSocket:
+
+| Call | What it does |
+| --- | --- |
+| `GET /api/v1/scenario` | The game's title, language and page texts, and which keys a group must bring. Open to anyone. |
+| `POST /api/v1/sessions` | Opens a session: `group` for a package, `character_name` for a scenario file, `keys`, `seed`. A group with a save gets 409 with a question, and answers it in `answers` under the question's `code`. |
+| `POST /api/v1/sessions/{id}/enter` | Begins the evening, or says where the group stands. |
+| `POST /api/v1/sessions/{id}/input` | A line (`text`) or an action from `available_actions` (`action_id`), with the `seat` it comes from. |
+| `GET /api/v1/sessions/{id}/speech/{number}` | One line of a turn as a WAV file. |
+| `GET /api/v1/sessions/{id}/state` | The characters, the seats, the flags and the latest turn. |
+| `/ws/{id}` | The same as JSON messages, and recorded speech in. `app/galdr/api/websocket.py` lists them. |
 
 ## Scenario Top Level
 

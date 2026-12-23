@@ -1,9 +1,8 @@
-"""Geofencing and acoustic distance calculation for Ekokammaren.
+"""Distance to a scene's place in the world, for its proximity line and its reverb.
 
-The backend computes the distance between the player's GPS position and each
-narrative node's anchor point. When the player enters a node's radius, the
-story advances. When they approach, the AI builds tension — it knows they're
-close even before they arrive.
+The distance is measured from the players' position to the anchor of the
+scene that is narrated. It gives the narrator a line about how near they are
+and the voice its reverb. No position starts a scene or moves the story.
 """
 
 from __future__ import annotations
