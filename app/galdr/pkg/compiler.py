@@ -93,7 +93,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from galdr.expr.dice_grammar import parse_dice
 from galdr.expr.lexer import ExprError
@@ -218,6 +218,10 @@ class CompiledPackage(StrictModel):
     game: GameFile
     state: StateFile
     party: PartyFile | None = None
+    seats: list[str] | None = Field(default=None, description=(
+        "The player characters in `party.yaml`'s order, seat 1 first, which canonical JSON does "
+        "not keep; None when they stand there in the order of their ids."
+    ))
     cast: CastFile
     voices: VoicesFile
     scenes: dict[SceneRef, SceneFile]
@@ -238,6 +242,17 @@ class CompiledPackage(StrictModel):
         "the ruleset has them."
     ))
     lang: dict[Locale, LangOverrideFile] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _seated(self) -> CompiledPackage:
+        """Put the player characters in the order of their seats."""
+        if self.seats is not None:
+            pcs = self.party.pcs if self.party is not None else {}
+            if sorted(self.seats) != sorted(pcs):
+                raise ValueError("seats names the player characters, one time each")
+            for actor in self.seats:
+                pcs[actor] = pcs.pop(actor)
+        return self
 
 
 def _cues_in(data: JsonData, path: DataPath = ()) -> Iterator[tuple[DataPath, str]]:
@@ -1436,6 +1451,8 @@ class _Resolver:
         }
         if party is not None:
             content["party"] = party
+            if list(party["pcs"]) != sorted(party["pcs"]):
+                content["seats"] = list(party["pcs"])
         if encounters:
             content["encounters"] = encounters
         if blocks:

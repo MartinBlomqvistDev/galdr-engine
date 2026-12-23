@@ -7,15 +7,19 @@ import shutil
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from galdr.pkg.compiler import (
     compile_package,
     compiled_json,
     load_compiled,
+    load_package,
     validate_lang_pack,
     write_compiled,
 )
 from galdr.pkg.loader import PackageError, PackageIssue
+
+from tests.small_game import package
 
 SKELETON = Path(__file__).parent / "fixtures" / "packages" / "skeleton"
 
@@ -401,6 +405,27 @@ def test_a_changed_compiled_file_fails_its_hash(tmp_path):
 LANG_PACK = (
     Path(__file__).resolve().parents[2] / "packages" / "lang" / "sv-SE" / "lang.yaml"
 ).read_text(encoding="utf-8")
+
+
+def test_the_player_characters_keep_their_seats_in_the_compiled_file(tmp_path):
+    names = ("Vera", "Ada", "Bo")
+    package_dir = package(tmp_path / "a", {}, players=names)
+    path = write_compiled(compile_package(package_dir), package_dir)
+    for compiled in (load_package(package_dir).package, load_compiled(path)):
+        assert compiled.party is not None
+        assert list(compiled.party.pcs) == ["vera", "ada", "bo"]
+    # The seats are written only where they are not the order of the ids.
+    assert compiled.seats == ["vera", "ada", "bo"]
+    in_order = load_package(package(tmp_path / "b", {}, players=("Ada", "Bo", "Vera"))).package
+    assert in_order.seats is None and in_order.content_hash != compiled.content_hash
+
+
+@pytest.mark.parametrize("seats", [["ada"], ["ada", "bo", "bo"], ["ada", "cia"]])
+def test_seats_that_are_not_the_player_characters_are_refused(tmp_path, seats):
+    compiled = load_package(package(tmp_path, {}, players=("Ada", "Bo"))).package
+    data = compiled.model_dump(mode="json", by_alias=True, exclude_none=True)
+    with pytest.raises(ValidationError, match="seats names the player characters"):
+        type(compiled).model_validate({**data, "seats": seats})
 
 
 def test_a_language_package_validates_in_a_folder_named_after_its_locale(tmp_path):
