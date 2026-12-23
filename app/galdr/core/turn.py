@@ -541,6 +541,19 @@ class TurnResult(BaseModel):
 # A consumer of speech while the turn runs. It gets each segment in order: an
 # authored segment with None and its full text, a generated segment with an
 # async iterator of sentences that drives the narrator model as it is read.
+class Expected(BaseModel):
+    """What the group may well say next, for a speech recognizer to listen for.
+
+    Attributes:
+        phrases: The names a player can say where the session stands, and the
+            phrases the engine answers by itself.
+        free_line: The scene takes the next line as it is, whatever it says
+            (``match: any``), so a pause in it is not its end.
+    """
+    phrases: list[str] = Field(default_factory=list)
+    free_line: bool = False
+
+
 class Interrupted(Exception):
     """Raised by a sink when the players have cut the telling short.
 

@@ -62,7 +62,7 @@ import re
 import sys
 import threading
 import time
-from collections.abc import AsyncIterator, Callable, Iterable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,7 +81,8 @@ if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
 from galdr.config import SettingsError
 from galdr.core.engine import GaldrEngine
 from galdr.core.saves import names_a_group
-from galdr.core.turn import InputEvent, Interrupted, Segment, SegmentKind
+from galdr.core.state import GameState
+from galdr.core.turn import Expected, InputEvent, Interrupted, Segment, SegmentKind
 from galdr.pkg.game import Game, load_game
 from galdr.pkg.loader import PackageError
 from galdr.runtime.buttons import Buttons, keyboard
@@ -446,11 +447,14 @@ class JournalSTT:
     def __init__(self, lines: list[str]) -> None:
         self._lines = iter(lines)
 
-    async def listen_from_mic(self, within_ms: int = 0) -> str:
+    async def listen_from_mic(self, within_ms: int = 0, phrases: Sequence[str] = (),
+                              free_line: bool = False) -> str:
         """The journal's next line.
 
         Args:
             within_ms: Not used; the line is there at once.
+            phrases: Not used.
+            free_line: Not used.
 
         Raises:
             EOFError: Every line has been heard.
@@ -462,14 +466,14 @@ class JournalSTT:
         return line
 
 
-async def _listen(live: _Live, within_ms: int = 0) -> tuple[str, float]:
+async def _listen(live: _Live, within_ms: int = 0,
+                  expected: Expected | None = None) -> tuple[str, float]:
     """Listen for one line, for ``within_ms`` when a roll waits; returns it and the seconds."""
     started = time.perf_counter()
-    if within_ms:
-        line = await live.stt.listen_from_mic(within_ms=within_ms)
-    else:
-        line = await live.stt.listen_from_mic()
-    return line, time.perf_counter() - started
+    how: dict[str, Any] = {"within_ms": within_ms} if within_ms else {}
+    if expected is not None and expected.phrases:
+        how |= {"phrases": expected.phrases, "free_line": expected.free_line}
+    return await live.stt.listen_from_mic(**how), time.perf_counter() - started
 
 
 async def voice_loop(
@@ -560,6 +564,8 @@ async def voice_loop(
     if metering is not None:
         metering.on_switch = switch
 
+    state: GameState | None = None
+
     async def say(segment: Segment, stream: AsyncIterator[str] | None) -> None:
         """Speak one segment: a scripted block at once, generated text as it streams."""
         voice = segment.voice or _NARRATOR_VOICE
@@ -606,11 +612,15 @@ async def voice_loop(
         if buttons is not None and buttons.waiting:
             raise Interrupted
 
+    def expected(seat: str = "") -> Expected | None:
+        """What may well be said now; None before there is a session."""
+        return engine.expects(state, seat) if state is not None else None
+
     async def answer_press(buttons: Buttons, key: str) -> tuple[str, float]:
         """Open the microphone for whoever pressed: their line and the seconds listened."""
         typed = getattr(live.stt, "reads_keyboard", False)
         with buttons.looking_away() if typed else nullcontext():
-            heard = await _listen(live)
+            heard = await _listen(live, expected=expected(buttons.seat(key)))
         buttons.forget(key)  # it was held down
         return heard
 
@@ -622,7 +632,7 @@ async def voice_loop(
         until the recognizer has waited for that long enough.
         """
         if buttons is None:
-            return *await _listen(live, within_ms), ""
+            return *await _listen(live, within_ms, expected()), ""
         key = await buttons.next(within_ms)
         if key is None:
             return "", 0.0, ""

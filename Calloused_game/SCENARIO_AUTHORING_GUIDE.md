@@ -134,6 +134,8 @@ voices:
 
 `python app/voice_play.py --game <package> --profile eu` plays the game by voice. While a roll waits, the loop listens for the game's `window_ms`, and silence lets the roll go. With one microphone and several player characters it cannot hear who is speaking, so it asks when the line needs a player: "Vem var det som sa det, Hanna eller Bo?".
 
+The recognizer is told which names to listen for: the player characters, the cast members present, the rooms, the items and, in a fight, everyone in it and its zones, each with its `spoken_aliases`. It also gets the phrases the engine answers by itself. Write the names as the players will say them, and give what they say for short as an alias.
+
 #### A button for each player
 
 `--buttons` gives each player a button: a key, a pedal or a USB button that sends one. The evening begins with a roll call, in which each player presses and says whom they play. After that a press opens the microphone for that player and silence closes it, and nobody is asked who spoke. A press while a roll waits holds the roll until the player's line has been read; a press without a word lets it go.
@@ -873,6 +875,8 @@ A game says what happens; a runtime profile says what it runs on. A profile is a
 | `speech.recognition` | mapping or `null` | The speech recognizer; `null` means none, and the voice loop then refuses the profile. |
 | `speech.recognition.provider` | `azure_speech` or `console` | `console` reads each line from the keyboard; it makes no call and has no price. |
 | `speech.recognition.region` | text | The Azure Speech region. Only and always for `azure_speech`. |
+| `speech.recognition.silence_ms` | 100 to 5000, or left out | The silence that ends a player's line, in milliseconds. Left out, the recognizer decides. Only for `azure_speech`. |
+| `speech.recognition.free_line_silence_ms` | 100 to 5000, or left out | The same for a line that a scene takes as it is (`match: any`), such as a speech with pauses in it. |
 | `narration` | mapping | Values around the narrator's answer. |
 | `narration.token_floor` | whole number above 0 | The narrator's token limit is never below this, however short the scene's word cap. |
 | `narration.tokenizer_percent` | whole number above 0 | The narrate model's tokens per word against the language package's `tokens_per_word`, in percent. 100 is the tokenizer the packages assume; a model that needs more tokens for the same words gets more, so its answers reach the scene's word cap before its token limit. |

@@ -47,6 +47,7 @@ from galdr.core.saves import CheckpointError
 from galdr.core.state import PARTY_OF_ONE, Character, GameState
 from galdr.core.turn import (
     Cue,
+    Expected,
     GuardEvent,
     InputEvent,
     InputKind,
@@ -66,7 +67,7 @@ from galdr.core.turn import (
 )
 from galdr.core.window import Read, Waiting, hear, hear_die
 from galdr.geo.geofence import GeoPoint, calculate_reverb, check_proximity
-from galdr.pkg.lang import Lang, load_lang, normalize_phrase
+from galdr.pkg.lang import SAID_ALONE, Lang, load_lang, normalize_phrase
 from galdr.pkg.schemas import Matcher
 from galdr.regi.composer import (
     GameDirection,
@@ -671,6 +672,29 @@ class GaldrEngine:
                 and meta != "meta.status_self":
             return []
         return [pc.name for pc in state.party.values()]
+
+    def expects(self, state: GameState, seat: str = "") -> Expected:
+        """What the group may well say next, for a speech recognizer to listen for.
+
+        Args:
+            state: The session.
+            seat: Who is about to speak, when a button says so.
+
+        Returns:
+            The names and phrases, each once; nothing for a scenario file.
+        """
+        if self.rules is None:
+            return Expected()
+        node = self.scenario.nodes[state.current_node_id]
+        pack = self.lang.pack
+        said = [*self.rules.spoken_names(state, node.id), *pack.yes_words, *pack.no_words,
+                *(phrase for key in (*SAID_ALONE, "meta.inspiration_words")
+                  for phrase in self.lang.phrases(key))]
+        waits = state.session_id in self._windows or state.session_id in self._pending
+        event = InputEvent.say("-").model_copy(update={"seat": seat})
+        return Expected(
+            phrases=list({normalize_phrase(phrase): phrase for phrase in reversed(said)}.values())[::-1],
+            free_line=not waits and self._takes_any_line(state, node, event) is not None)
 
     def speaker_in(self, line: str) -> str:
         """The one player character an answer to "who says that?" names, by id.

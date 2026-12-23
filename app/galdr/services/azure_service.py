@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Any
 from xml.sax.saxutils import quoteattr
 
@@ -200,6 +200,7 @@ class AzureSpeechTTSService:
         # Cached synthesizers — avoids WebSocket reconnect overhead (~3-5s) on each call.
         self._speaker_synth = None
         self._bytes_synth = None
+        self._connections: list[Any] = []
         # synthesize() and synthesize_stream() share the bytes synthesizer, one call at a time.
         self._bytes_lock = asyncio.Lock()
 
@@ -228,14 +229,21 @@ class AzureSpeechTTSService:
         return self._bytes_synth
 
     def warmup(self) -> None:
-        """Initialize both synthesizer WebSocket connections before the first real call.
+        """Open both synthesizers' connections before the first line is spoken.
 
-        Azure Speech SDK lazy-connects on first synthesize — typically 3-5s.
-        Calling this at startup hides that cost before player interaction begins.
+        The SDK connects at the first synthesis, which took 3 to 5 seconds.
+        Making the synthesizer opens nothing, so the connection is asked for
+        by name here.
         """
+        import azure.cognitiveservices.speech as speechsdk
+
         t0 = time.perf_counter()
-        self._get_speaker_synth()
-        self._get_bytes_synth()
+        self._connections = [
+            speechsdk.Connection.from_speech_synthesizer(synth)
+            for synth in (self._get_speaker_synth(), self._get_bytes_synth())
+        ]
+        for connection in self._connections:
+            connection.open(True)
         logger.info("[TTS WARMUP] synthesizers ready in %.0fms", (time.perf_counter() - t0) * 1000)
 
     # Maps VoiceParams.emotion to Azure SSML mstts:express-as style.
@@ -407,12 +415,24 @@ class AzureSpeechSTTService:
     listen_from_mic() one line from the microphone, until silence (voice loop).
     """
 
-    def __init__(self, key: str, region: str, language: str = "en-US") -> None:
+    def __init__(self, key: str, region: str, language: str = "en-US",
+                 silence_ms: int | None = None, free_line_silence_ms: int | None = None) -> None:
+        """Create the recognizer.
+
+        Args:
+            key: The Azure Speech key.
+            region: The Azure Speech region.
+            language: The language the players speak.
+            silence_ms: The silence that ends a line; None is Azure's own.
+            free_line_silence_ms: The same for a line that may hold pauses.
+        """
         self._key = key
         self._region = region
         self._language = language
+        self._silence_ms = silence_ms
+        self._free_line_silence_ms = free_line_silence_ms
 
-    def _make_speech_config(self, within_ms: int = 0):
+    def _make_speech_config(self, within_ms: int = 0, free_line: bool = False):
         import azure.cognitiveservices.speech as speechsdk
         cfg = speechsdk.SpeechConfig(subscription=self._key, region=self._region)
         cfg.speech_recognition_language = self._language
@@ -420,6 +440,10 @@ class AzureSpeechSTTService:
             cfg.set_property(
                 speechsdk.PropertyId.SpeechServiceConnection_InitialSilenceTimeoutMs,
                 str(within_ms))
+        silence = self._free_line_silence_ms if free_line else None
+        if silence := silence or self._silence_ms:
+            cfg.set_property(
+                speechsdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, str(silence))
         return cfg
 
     async def transcribe(self, audio_data: bytes) -> str:
@@ -429,10 +453,12 @@ class AzureSpeechSTTService:
         logger.info("[STT] bytes=%d chars=%d latency_ms=%.0f", len(audio_data), len(text), (time.perf_counter() - t0) * 1000)
         return text
 
-    async def listen_from_mic(self, within_ms: int = 0) -> str:
+    async def listen_from_mic(self, within_ms: int = 0, phrases: Sequence[str] = (),
+                              free_line: bool = False) -> str:
         t0 = time.perf_counter()
         loop = asyncio.get_event_loop()
-        text = await loop.run_in_executor(None, self._from_mic_sync, within_ms)
+        text = await loop.run_in_executor(
+            None, self._from_mic_sync, within_ms, phrases, free_line)
         logger.info("[STT<-mic] chars=%d latency_ms=%.0f", len(text), (time.perf_counter() - t0) * 1000)
         return text
 
@@ -447,12 +473,18 @@ class AzureSpeechSTTService:
         )
         return self._get_result(recognizer)
 
-    def _from_mic_sync(self, within_ms: int = 0) -> str:
+    def _from_mic_sync(self, within_ms: int = 0, phrases: Sequence[str] = (),
+                       free_line: bool = False) -> str:
         import azure.cognitiveservices.speech as speechsdk
         audio_config = speechsdk.audio.AudioConfig(use_default_microphone=True)
         recognizer = speechsdk.SpeechRecognizer(
-            speech_config=self._make_speech_config(within_ms), audio_config=audio_config
+            speech_config=self._make_speech_config(within_ms, free_line),
+            audio_config=audio_config,
         )
+        if phrases:
+            likely = speechsdk.PhraseListGrammar.from_recognizer(recognizer)
+            for phrase in phrases:
+                likely.addPhrase(phrase)
         return self._get_result(recognizer)
 
     @staticmethod

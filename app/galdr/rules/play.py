@@ -364,6 +364,21 @@ class PackageRules:
             return None
         return runner.spoken(self.context(state, node_id, speaker=state.mode.seat))
 
+    def spoken_names(self, state: GameState, node_id: str) -> list[str]:
+        """Every name a player can say on a node, with its other spoken names.
+
+        The player characters, the cast members present, the rooms and the
+        items; in an encounter everyone in it, its zones and the items.
+        """
+        if state.mode is not None:
+            fight = self.spoken(state, node_id, state.mode.seat)
+            return [name for thing in fight.things for name in thing.names] if fight else []
+        compiled = self.book.compiled
+        party = compiled.party.pcs.values() if compiled.party is not None else ()
+        spoken = [(one.name, *one.spoken_aliases)
+                  for one in (*party, *compiled.game.rooms.values(), *self.book.items.values())]
+        return [name for names in (*spoken, *self.addressees(node_id).values()) for name in names]
+
     def walk(self, state: GameState, node_id: str, line: str,
              offered: Collection[str] = ()) -> tuple[bool, str | None]:
         """Whether a line walks the group, and the node it walks to (decision 38).

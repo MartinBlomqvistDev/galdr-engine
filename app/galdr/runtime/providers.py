@@ -14,6 +14,7 @@ that needs a key which is not there stops with the name of the key.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -33,12 +34,15 @@ class MissingKeyError(RuntimeError):
 class MicrophoneSTT(Protocol):
     """A speech recognizer that listens on the microphone for one line."""
 
-    async def listen_from_mic(self, within_ms: int = 0) -> str:
+    async def listen_from_mic(self, within_ms: int = 0, phrases: Sequence[str] = (),
+                              free_line: bool = False) -> str:
         """Listen until the player stops speaking.
 
         Args:
             within_ms: How long to wait for somebody to begin; 0 waits as
                 long as the recognizer does by itself.
+            phrases: Names and phrases that are likely to be said.
+            free_line: The line may be long and hold pauses, as a speech does.
 
         Returns:
             The recognized line, or an empty string when nothing was heard.
@@ -255,7 +259,9 @@ def build_services(
 
         assert recognition.region is not None
         stt = AzureSpeechSTTService(
-            key=settings.azure_speech_key, region=recognition.region, language=stt_language
+            key=settings.azure_speech_key, region=recognition.region, language=stt_language,
+            silence_ms=recognition.silence_ms,
+            free_line_silence_ms=recognition.free_line_silence_ms,
         )
     return Services(profile=profile, narrate=narrate, intent=intent_model, tts=tts, stt=stt,
                     written=KeptSpeech(tts) if hasattr(tts, "recipe")

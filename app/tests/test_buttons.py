@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +52,8 @@ class Table(Buttons):
             assert await super().next() == key
         return key
 
-    async def listen_from_mic(self, within_ms: int = 0) -> str:
+    async def listen_from_mic(self, within_ms: int = 0, phrases: Sequence[str] = (),
+                              free_line: bool = False) -> str:
         assert within_ms == 0  # the press has already been waited for
         return self.line
 

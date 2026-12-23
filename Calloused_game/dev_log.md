@@ -1946,6 +1946,22 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: The recognizer knows what the game is about
+
+**Why:** a speech recognizer guesses at names it has never heard, and it ends a line at the first pause, also in the middle of a speech.
+
+**Change:**
+
+- Before every line the voice loop tells the recognizer what may well be said: the player characters, the cast members present, the rooms, the items, in a fight everyone in it and its zones, and the phrases the engine answers by itself ("vänta", "med inspiration", "en gång till"). The engine makes the list (`engine.expects`), and Azure gets it as a phrase list. The ship gives 77 names and phrases. A scenario file is heard as before.
+- `speech.recognition.silence_ms` in the runtime profile sets the silence that ends a line, and `free_line_silence_ms` the longer one for a line a scene takes as it is (`match: any`). The Azure profiles set the second to 2 seconds and leave the first to Azure.
+- The warm-up opened no connection, it only made the synthesizers. It now opens both.
+
+**Checks:** 8 new tests, with a stand-in for Azure's recognizer that keeps the phrases and the silences it was given.
+
+**Not yet:** whether the phrase list helps in Swedish, whether 2 seconds suits a speech, and what the open connection saves on the first line all need a real call to Azure. The latency is counted from when the recognizer hands over the line, not from the last word said.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

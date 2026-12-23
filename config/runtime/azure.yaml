@@ -34,6 +34,7 @@ speech:
   recognition:
     provider: azure_speech
     region: swedencentral
+    free_line_silence_ms: 2000  # a pause in a speech is not its end; not tried at a table
 narration:
   token_floor: 80
   tokenizer_percent: 100   # the tokenizer the language packages' tokens_per_word assumes

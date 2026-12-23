@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TextIO
 
 from galdr.services.interfaces import VoiceParams
@@ -76,12 +76,15 @@ class ConsoleSTT:
         self.reads_keyboard = read is None
         self._out = out
 
-    async def listen_from_mic(self, within_ms: int = 0) -> str:
+    async def listen_from_mic(self, within_ms: int = 0, phrases: Sequence[str] = (),
+                              free_line: bool = False) -> str:
         """Read one typed line.
 
         Args:
             within_ms: Not used: nobody hears how long a typist waits, so
                 Enter alone says that nothing was said.
+            phrases: Not used; typed words need no help.
+            free_line: Not used; Enter ends the line.
 
         Returns:
             The line without surrounding whitespace; empty when the player

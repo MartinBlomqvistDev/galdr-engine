@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -36,9 +37,12 @@ class Microphone:
     def __init__(self, lines: list[str]) -> None:
         self.lines = list(lines)
         self.waited: list[int] = []
+        self.expected: list[tuple[Sequence[str], bool]] = []
 
-    async def listen_from_mic(self, within_ms: int = 0) -> str:
+    async def listen_from_mic(self, within_ms: int = 0, phrases: Sequence[str] = (),
+                              free_line: bool = False) -> str:
         self.waited.append(within_ms)
+        self.expected.append((phrases, free_line))
         return self.lines.pop(0) if self.lines else "Avsluta."
 
 
@@ -260,10 +264,10 @@ def test_a_no_begins_the_game_again_with_the_characters_as_they_came(tmp_path, s
 
 def test_an_evening_that_breaks_off_goes_on_from_its_last_turn(tmp_path, saves_dir):
     class Unplugged(Microphone):
-        async def listen_from_mic(self, within_ms: int = 0) -> str:
+        async def listen_from_mic(self, *args: Any, **kwargs: Any) -> str:
             if not self.lines:
                 raise RuntimeError("the microphone is gone")
-            return await super().listen_from_mic(within_ms)
+            return await super().listen_from_mic(*args, **kwargs)
 
     ai = MockAIService()
     with pytest.raises(RuntimeError, match="microphone"):

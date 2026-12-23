@@ -253,10 +253,16 @@ class Recognition(StrictModel):
         provider: ``azure_speech``, or ``console``, which reads each line
             from the keyboard.
         region: The Azure Speech region. Only and always for ``azure_speech``.
+        silence_ms: The silence that ends a line, in milliseconds; None leaves
+            it to the recognizer. Only for ``azure_speech``.
+        free_line_silence_ms: The same for a line that a scene takes as it is
+            (``match: any``), such as a speech with pauses in it.
     """
 
     provider: RecognitionProvider
     region: str | None = Field(default=None, min_length=1)
+    silence_ms: int | None = Field(default=None, ge=100, le=5000)
+    free_line_silence_ms: int | None = Field(default=None, ge=100, le=5000)
 
     @model_validator(mode="after")
     def _region_fits_the_provider(self) -> Recognition:
@@ -264,6 +270,8 @@ class Recognition(StrictModel):
             raise ValueError("azure_speech needs region")
         if self.provider == "console" and self.region is not None:
             raise ValueError("console takes no region")
+        if self.provider == "console" and (self.silence_ms or self.free_line_silence_ms):
+            raise ValueError("console takes no silence: Enter ends a typed line")
         return self
 
 

@@ -203,6 +203,8 @@ The split exists because prompt instructions are probabilistic (the LLM can igno
 
 Playback runs at the sample rate each synthesizer states. With `audio.keep_written_lines` in the runtime profile, the voice loop reads written lines from `app/speech` once they have been spoken (`galdr/runtime/speech_cache.py`). The synthesizer's `recipe` lists everything that decides how a line sounds, and a hash of it names the file. The narrator model's words and written lines that insert a player's words always go to the synthesizer. A voice's `min_delay_ms` holds audio that is ready until that long after the player's line, and the journal writes the holding (`timing.held_ms`) apart from the latency.
 
+Before each line the voice loop asks the engine what may well be said (`engine.expects`): the names a player can say where the session stands and the phrases the engine answers by itself. Azure gets them as a phrase list. The engine also says when the scene takes the next line as it is, and the recognizer then waits out longer pauses.
+
 `geofence.py` calculates the Haversine distance to the GPS anchor of the node being narrated. With `sources.geo` on and a position sent over REST or WebSocket, the distance gives the narrator a proximity line from the language package (`prompt.geo.arrived` inside the radius, `prompt.geo.approaching` while the signal is above the threshold) and the reverb passed to TTS. The thresholds are game data under `sources.geofence`. GPS triggering is planned and not built: no position activates a node or advances the story. The voice loop sends no position. Linear reverb falloff was chosen over exponential because outdoor performance is unpredictable and linear is easier to tune during field testing.
 
 ---
