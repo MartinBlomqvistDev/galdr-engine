@@ -728,6 +728,16 @@ class Announcer(StrictModel):
         default_factory=Confirm,
         description="How a roll the player chose to make waits after it has been read back.",
     )
+    physical_dice: list[Id] | None = Field(default=None, min_length=1, description=(
+        "The ruleset's check kinds whose die the players roll at the table and read out, such as "
+        "`attack_roll`. The engine rolls every other die: damage, the turn order and what nobody "
+        "plays."
+    ))
+
+    @model_validator(mode="after")
+    def _one_each(self) -> Announcer:
+        _unique(self.physical_dice or [], "the check kind")
+        return self
 
 
 class Limits(StrictModel):
@@ -2260,6 +2270,19 @@ class OrderWords(StrictModel):
                 ("goes_off", self.goes_off, {"who", "name"})]
 
 
+class DiceWords(StrictModel):
+    """The words for a die that a player rolls and reads out."""
+
+    names: dict[int, Text] = Field(description="What a die is called, by its number of sides.")
+    also: dict[int, list[Text]] = Field(default_factory=dict, description=(
+        "What a face is called besides its word in `numbers`, by the number."
+    ))
+    beside: list[Text] = Field(default_factory=list, description=(
+        "The words that can stand beside the number when a player says what a die shows. A line "
+        "with any other word gives no number."
+    ))
+
+
 class LangPackFile(StrictModel):
     """`packages/lang/<locale>/lang.yaml`: every word the engine itself says or matches."""
 
@@ -2292,6 +2315,10 @@ class LangPackFile(StrictModel):
     prompt: PromptText = Field(description="The narrator prompt's fixed text.")
     announcer: dict[Id, Text] = Field(default_factory=dict, description=(
         "What the announcer says, by key: the engine's own lines, and those a ruleset announces."
+    ))
+    dice: DiceWords | None = Field(default=None, description=(
+        "The words for dice the players roll themselves; needed only by a game with "
+        "`announcer.physical_dice`."
     ))
     odds_bands: dict[Id, Text] = Field(
         min_length=1,
@@ -3585,6 +3612,10 @@ class PlayStep(StrictModel):
         "What is said while a roll waits after its read-back, in order. The window closes when "
         "nothing more is said."
     ))
+    dice: list[WindowSaid] = Field(default_factory=list, description=(
+        "What is said while the announcer waits for a die that a player rolls, in order. In a "
+        "game with `announcer.physical_dice` each such die needs its number here."
+    ))
     force: ForcedDice | None = Field(
         default=None, description="The dice of the step; without it the seed decides.",
     )
@@ -3621,7 +3652,8 @@ class PlaythroughFile(StrictModel):
             raise ValueError(f"seats names the seats 1 to {self.players}, one line each")
         _unique(list(self.seats.values()), "the player character")
         for number, step in enumerate(self.steps, start=1):
-            for seat in (step.seat, *(line.seat or step.seat for line in step.window)):
+            for seat in (step.seat, *(line.seat or step.seat
+                                      for line in (*step.window, *step.dice))):
                 if seat > self.players:
                     raise ValueError(f"step {number} is said by seat {seat} of {self.players}")
         return self

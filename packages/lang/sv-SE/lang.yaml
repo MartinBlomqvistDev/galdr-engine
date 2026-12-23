@@ -7,6 +7,28 @@ stt: {locale: sv-SE}
 tts: {language: sv-SE}
 tokens_per_word: 18       # tenths, an estimate: 1.8 tokens per Swedish word; measure with the narrate model's tokenizer
 list_join: {and: "och", or: "eller", sep: ", "}
+# Talen som utroparen säger dem. Används när spelarna slår egna tärningar.
+numbers: {1: ett, 2: två, 3: tre, 4: fyra, 5: fem, 6: sex, 7: sju, 8: åtta, 9: nio, 10: tio, 11: elva, 12: tolv, 13: tretton, 14: fjorton, 15: femton, 16: sexton, 17: sjutton, 18: arton, 19: nitton, 20: tjugo}
+dice:
+  names: {20: tjugosidig}   # efter antalet sidor
+  also:                     # andra ord för talen
+    1: [etta, ettan]
+    2: [tvåa, tvåan]
+    3: [trea, trean]
+    4: [fyran]
+    5: [femma, femman]
+    6: [sexa, sexan]
+    7: [sjua, sjuan]
+    8: [åttan]
+    9: [nia, nian]
+    10: [tia, tian]
+    11: [elvan]
+    12: [tolvan]
+    18: [aderton]
+    20: [tjuge, tjuga, tjugan]
+  # Bara de här orden, och ja-orden, får stå bredvid talet. Annars frågar utroparen igen, för
+  # ett tal som hörts fel går inte att ta tillbaka när utfallet är sagt.
+  beside: [jag, fick, slog, det, blev, var, är, en, den, tärningen, visade, visar, högsta, lägsta, högst, lägst, bara, naturlig, tyvärr]
 engine_lines:
   listen: "Jag lyssnar."
   resume_question: "Det finns ett sparat spel. Vill du fortsätta där du sparade senast? Svara ja eller nej."
@@ -21,6 +43,7 @@ engine_lines:
   confirm: "{{ slot.action }}, stämmer det?"
   confirm_no: "Då låter vi bli."
   roll_call_wait: "Läser jag upp något ni inte sa, säg vänta innan tärningen slås."
+  roll_call_dice: "Läser jag upp något ni inte sa, säg vänta innan jag ber er slå."
   which_addressee: "Till vem, {{ slot.names }}?"
   # Svaret när det en spelare vill göra i en strid inte går just nu; skälet står under reason_words.
   illegal: "Det går inte just nu: {{ slot.reason }}."
@@ -45,6 +68,7 @@ engine_lines:
   play_options: "val: {{ slot.options }}"
   play_who: "vem säger det? Börja raden med namn och kolon: {{ slot.names }}"
   play_window: "slaget väntar, tryck Enter för att slå"
+  play_die: 'skriv vad tärningen visar, eller "slå du"'
   play_action: "handling: {{ slot.label }}"
   play_no_action: "ingen handling"
   play_check: "slag för {{ slot.ability }}: {{ slot.tier }}"
@@ -88,6 +112,8 @@ meta:
   # ett av orden under den får frågan "Med inspiration?".
   spend_inspiration: [med inspiration, jag använder min inspiration, jag använder inspirationen, jag använder inspiration]
   inspiration_words: [inspiration, inspirationen]
+  # Sagt av den som ska slå men inte har någon tärning: motorn slår i stället.
+  roll_for_me: [slå du, slå den du, kan du slå, slå åt mig, slå den åt mig, du får slå, jag har ingen tärning]
 enum_words:
   hp_band: {unhurt: oskadd, hurt: skadad, badly_hurt: svårt skadad, down: medvetslös}
 yes_words: [ja, japp, jajamän, kör, absolut, precis, okej, ok]
@@ -367,6 +393,13 @@ conditions:
 # med samma namn som en rad i prompt.encounter säger det som berättaren får veta där.
 announcer:
   name: "Utroparen"
+  # När spelarna slår själva: utroparen ber om tärningen och upprepar vad den visade.
+  die_ask: "{{ slot.name }}, slå en {{ slot.die }}."
+  die_ask_high: "{{ slot.name }}, slå två och säg den högsta."
+  die_ask_low: "{{ slot.name }}, slå två och säg den lägsta."
+  die_face: "{{ slot.face_word }}."
+  die_refused: "Det finns inte på en {{ slot.die }}. Vad blev det?"
+  die_unheard: "Säg bara siffran."
   readback: "{{ slot.action }}."
   attack: "{{ slot.name }} anfaller {{ slot.target }} med {{ slot.weapon }}."
   odds: "{{ slot.odds }} odds."

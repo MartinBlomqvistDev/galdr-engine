@@ -7,6 +7,13 @@ stt: {locale: en-GB}
 tts: {language: en-GB}
 tokens_per_word: 15       # tenths: 1.5 model tokens per English word
 list_join: {and: "and", or: "or", sep: ", "}
+# The numbers as the announcer says them. Used when the players roll dice of their own.
+numbers: {1: one, 2: two, 3: three, 4: four, 5: five, 6: six, 7: seven, 8: eight, 9: nine, 10: ten, 11: eleven, 12: twelve, 13: thirteen, 14: fourteen, 15: fifteen, 16: sixteen, 17: seventeen, 18: eighteen, 19: nineteen, 20: twenty}
+dice:
+  names: {20: d20}   # by the number of sides
+  # Only these words, and the yes words, may stand beside the number. Otherwise the announcer
+  # asks again, since a number heard wrong cannot be taken back once the outcome has been said.
+  beside: [i, it, s, that, a, an, the, got, rolled, was, is, die, showed, shows, says, highest, lowest, just, only, natural, nat, sadly]
 engine_lines:
   listen: "What do you do?"
   resume_question: "A previous session was found. Do you want to continue from your last checkpoint? Say yes or no."
@@ -21,6 +28,7 @@ engine_lines:
   confirm: "{{ slot.action }}, is that right?"
   confirm_no: "Then we leave it."
   roll_call_wait: "If I read back something you did not say, say wait before the die is rolled."
+  roll_call_dice: "If I read back something you did not say, say wait before I ask you to roll."
   which_addressee: "To whom, {{ slot.names }}?"
   # The answer when what a player asks for in a fight is not possible now; reason_words has the reason.
   illegal: "That can't be done right now: {{ slot.reason }}."
@@ -46,6 +54,7 @@ engine_lines:
   play_options: "options: {{ slot.options }}"
   play_who: "who says it? Start the line with a name and a colon: {{ slot.names }}"
   play_window: "the roll waits, press Enter to roll"
+  play_die: 'type what the die shows, or "you roll"'
   play_action: "action: {{ slot.label }}"
   play_no_action: "no action"
   play_check: "{{ slot.ability }} check: {{ slot.tier }}"
@@ -89,6 +98,8 @@ meta:
   # only mentions one of the words below it is answered "With inspiration?".
   spend_inspiration: [with inspiration, i use my inspiration, i'll use my inspiration, i use inspiration]
   inspiration_words: [inspiration]
+  # Said by the one who is to roll but has no die: the engine rolls instead.
+  roll_for_me: [you roll, you roll it, can you roll, roll for me, roll it for me, i have no die, i don't have a die]
 enum_words:
   hp_band: {unhurt: unhurt, hurt: hurt, badly_hurt: badly hurt, down: down}
 yes_words: [yes, yeah, yep, yup, y, ok, okay, sure, alright]
@@ -371,6 +382,13 @@ conditions:
 # A line with the name of one in prompt.encounter says what the narrator is told there.
 announcer:
   name: "Announcer"
+  # When the players roll: the announcer asks for the die and repeats what it showed.
+  die_ask: "{{ slot.name }}, roll a {{ slot.die }}."
+  die_ask_high: "{{ slot.name }}, roll two and tell me the highest."
+  die_ask_low: "{{ slot.name }}, roll two and tell me the lowest."
+  die_face: "{{ slot.face_word }}."
+  die_refused: "That's not on a {{ slot.die }}. What did you get?"
+  die_unheard: "Just the number, please."
   readback: "{{ slot.action }}."
   attack: "{{ slot.name }} attacks {{ slot.target }} with {{ slot.weapon }}."
   odds: "The odds are {{ slot.odds }}."

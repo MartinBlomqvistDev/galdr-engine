@@ -64,7 +64,7 @@ from galdr.core.turn import (
     WindowLine,
     WrittenLine,
 )
-from galdr.core.window import Read, Waiting, hear
+from galdr.core.window import Read, Waiting, hear, hear_die
 from galdr.geo.geofence import GeoPoint, calculate_reverb, check_proximity
 from galdr.pkg.lang import Lang, load_lang, normalize_phrase
 from galdr.pkg.schemas import Matcher
@@ -770,7 +770,8 @@ class GaldrEngine:
             )
         if output.saved:
             result.checkpoint = True
-        result.rolls += [NamedRoll(name=roll.name, sides=roll.sides, faces=list(roll.faces))
+        result.rolls += [NamedRoll(name=roll.name, sides=roll.sides, faces=list(roll.faces),
+                                   source=roll.source)
                          for roll in output.rolls]
         if output.left is not None:
             result.left.append(output.left)
@@ -1064,13 +1065,20 @@ class GaldrEngine:
         return self._play_on(state, node, Waiting(
             event=event, read=read, player_line=player_line, player_index=player_index,
             desk=Desk(declared=read.action.label if read.action is not None else "",
-                      confirm=self._confirm()),
+                      confirm=self._confirm(), physical=self._physical()),
         ), result)
 
     def _confirm(self) -> str:
         """How a roll the player chose waits when it has been read back."""
         announcer = self.package.compiled.game.announcer if self.package is not None else None
         return announcer.confirm.mode if announcer is not None and self.waits else "none"
+
+    def _physical(self) -> frozenset[str]:
+        """The kinds of check whose die the players roll themselves."""
+        announcer = self.package.compiled.game.announcer if self.package is not None else None
+        if announcer is None or not self.waits:
+            return frozenset()
+        return frozenset(announcer.physical_dice or ())
 
     def _play_on(self, state: GameState, node: NarrativeNode, waiting: Waiting,
                  result: TurnResult) -> Telling:
@@ -1161,8 +1169,13 @@ class GaldrEngine:
         assert waiting.roll is not None
         meta = self._meta_command(state, event)
         by = self._seat_key(state, event.seat) if event.seat.strip() else waiting.roll.by
+        if waiting.roll.phase == "dice":
+            return self._at_die(state, node, waiting, event, result, by, meta)
         meant = event.meant or hear(self.lang, waiting.roll, event, own=by == waiting.roll.by,
                                     command=meta in ANSWERED_META, asked=waiting.asked)
+        if meant == Meant.NEXT and waiting.roll.use in waiting.desk.physical \
+                and self.lang.face(event.text) is not None:
+            meant = Meant.GO  # rolled before anybody asked: the announcer asks now
         result.heard = WindowLine(meant=meant, text=event.text, seat=event.seat, roll=waiting.roll)
         match meant:
             case Meant.LATER:
@@ -1201,6 +1214,45 @@ class GaldrEngine:
             if meant == Meant.SPEND:
                 waiting.desk.spends.add(waiting.desk.let_go)
         return self._play_on(state, node, waiting, result)
+
+    def _at_die(self, state: GameState, node: NarrativeNode, waiting: Waiting, event: InputEvent,
+                result: TurnResult, by: str, meta: str | None) -> Telling:
+        """Take what is said while the announcer waits for a die that a player rolls.
+
+        Only a face, or having the engine roll, takes the turn further. A
+        signal never does, so nobody's silence rolls the die.
+        """
+        roll = waiting.roll
+        assert roll is not None and self.lang.pack.dice is not None
+        if event.meant is None or event.kind == InputKind.SIGNAL:
+            meant, face = hear_die(self.lang, roll, event, own=by == roll.by,
+                                   command=meta in ANSWERED_META, spendable=self._spends)
+        else:
+            meant, face = event.meant, event.face
+        if meant == Meant.FACE and not 1 <= face <= roll.sides:  # a client can send any
+            meant = Meant.NO_FACE
+        result.heard = WindowLine(meant=meant, text=event.text, seat=event.seat, face=face, roll=roll)
+        match meant:
+            case Meant.FACE | Meant.ENGINE_ROLLS:
+                del self._windows[state.session_id]
+                result.event = waiting.event
+                waiting.desk.faces.append(face if meant == Meant.FACE else None)
+                return self._play_on(state, node, waiting, result)
+            case Meant.NO_FACE:
+                return self._answer(node, "die_refused", die=self.lang.pack.dice.names[roll.sides])
+            case Meant.UNHEARD:
+                return self._answer(node, "die_unheard")
+            case Meant.TOO_LATE:
+                return self._answer(node, "inspiration_too_late")
+            case Meant.AGAIN:
+                return Telling([_Beat(node=node, kind="lines", lines=waiting.lines)])
+            case Meant.COMMAND:
+                return Telling(said=self._meta_answer(state, node, meta, event.seat.strip() or by)
+                               if meta is not None else [], remember=False)
+            case Meant.LATER | Meant.WRONG_SEAT:
+                waiting.later.append(event if meant == Meant.LATER
+                                     else event.model_copy(update={"meant": meant}))
+        return Telling()
 
     def _answer(self, node: NarrativeNode, key: str, **slots: Any) -> Telling:
         """A line of the announcer's that answers a player, and is no part of a turn."""

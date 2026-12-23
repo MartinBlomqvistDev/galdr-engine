@@ -225,7 +225,8 @@ async def play(
 
     announcer = game.package.compiled.game.announcer if game.package is not None else None
     if announcer is not None and announcer.confirm.mode != "none":
-        out.write("[" + lang.text("engine_lines.roll_call_wait") + "]\n")
+        line = "roll_call_dice" if announcer.physical_dice else "roll_call_wait"
+        out.write("[" + lang.text(f"engine_lines.{line}") + "]\n")
     separator = lang.pack.list_join.sep
     queue: list[InputEvent] = []  # said while a roll waited, and played after it
     result = await engine.process_turn(state.session_id, InputEvent.start(), sink=sink)
@@ -236,7 +237,8 @@ async def play(
             event = queue.pop(0)
         else:
             if result.window is not None:
-                out.write("[" + lang.text("engine_lines.play_window") + "]\n")
+                hint = "play_die" if result.window.phase == "dice" else "play_window"
+                out.write("[" + lang.text(f"engine_lines.{hint}") + "]\n")
             elif result.available_actions:
                 options = separator.join(a["label"] for a in result.available_actions)
                 out.write("  " + lang.text("engine_lines.play_options", options=options) + "\n")

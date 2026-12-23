@@ -17,6 +17,8 @@ this module was not there.
   drawn until that player has let it go (``Waits``, ``galdr.core.window``).
   So does every roll of a player character who has what the ruleset lets a
   player spend for advantage (``actor.spent_for_advantage``).
+- A roll of a kind the game's players make with dice of their own then waits
+  until its player has said what the die shows (``ask_die``).
 - A ruleset's rules and modes, and a game's own effects, say more lines with
   the effect ``announce``, such as the order of a fight and whose turn it is.
 
@@ -28,7 +30,7 @@ narrator this way.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from galdr.core.turn import RollWindow
 from galdr.expr.evaluator import Value, evaluate
@@ -44,8 +46,8 @@ if TYPE_CHECKING:
     from galdr.rules.context import Frame, LiveContext, SpokenLine
     from galdr.rules.rng import Rng
 
-__all__ = ["Counted", "Desk", "Waits", "action_over", "announce", "read_back", "say", "say_so",
-           "show_dice", "sound", "spend"]
+__all__ = ["Counted", "Desk", "Waits", "action_over", "announce", "ask_die", "read_back", "say",
+           "say_so", "show_dice", "sound", "spend"]
 
 
 class Waits(Exception):
@@ -92,6 +94,10 @@ class Desk:
         waited: The rolls that have waited in this attempt.
         spendable: A player could have spent something on one of its rolls,
             had they had it.
+        physical: The kinds of check whose die the players roll themselves.
+        faces: What their dice have shown, in the order they were asked
+            for; None for one the player had the engine roll.
+        asked: The dice asked for in this attempt.
     """
 
     declared: str = ""
@@ -103,10 +109,13 @@ class Desk:
     drawn: int = 0
     waited: int = 0
     spendable: bool = False
+    physical: frozenset[str] = frozenset()
+    faces: list[int | None] = field(default_factory=list)
+    asked: int = 0
 
     def again(self) -> None:
         """Start an attempt."""
-        self.read, self.drawn, self.waited = False, 0, 0
+        self.read, self.drawn, self.waited, self.asked = False, 0, 0, 0
 
 
 class Counted:
@@ -257,7 +266,7 @@ def read_back(ctx: LiveContext, use: str, ability: str | None, by: str, roller: 
         return False
     seated, desk, since = by in ctx.state.party, ctx.desk, len(ctx.output.said)
     own = seated and desk is not None and bool(desk.declared) and by == ctx.speaker \
-        and not desk.read and not desk.drawn
+        and not desk.read and not desk.drawn and not desk.asked
     spent = book.ruleset.info.actor.spent_for_advantage
     holds = seated and spent is not None and ctx.mark(by, spent)
     taken = seated and desk is not None and desk.confirm != "none" and not roller.fails
@@ -302,6 +311,52 @@ def read_back(ctx: LiveContext, use: str, ability: str | None, by: str, roller: 
     return True
 
 
+def ask_die(ctx: LiveContext, use: str, ability: str | None, by: str, roller: Roller, *,
+            target: str | None = None, name: str = "", advantage: bool = False,
+            disadvantage: bool = False) -> int | None:
+    """Ask a player to roll the die and say what it shows, in a game played with real dice.
+
+    With advantage or disadvantage the player rolls two and says the one
+    that counts.
+
+    Args:
+        ctx: The rules context, after the read-back and before the die.
+        use: The check kind.
+        ability: The ability it adds; None for a kind without one.
+        by: Who rolls.
+        roller: Who rolls, as the check takes it.
+        target: Whom an attack roll is made against.
+        name: The roll's name in the ruleset's rules.
+        advantage: With advantage, whatever was spent for it included.
+        disadvantage: With disadvantage.
+
+    Returns:
+        The face; None for a die the engine draws.
+
+    Raises:
+        Waits: The player has not said it yet.
+    """
+    desk, book = ctx.desk, ctx.book
+    if desk is None or use not in desk.physical or by not in ctx.state.party or roller.fails:
+        return None
+    desk.asked += 1
+    keep: Literal["", "highest", "lowest"] = \
+        "" if advantage == disadvantage else "highest" if advantage else "lowest"
+    die, since = book.ruleset.checks.die, len(ctx.output.said)
+    assert book.lang.pack.dice is not None
+    # Said when the face is known too, since what the table has heard is told by its number.
+    say(ctx, {"": "die_ask", "highest": "die_ask_high", "lowest": "die_ask_low"}[keep],
+        name=_name(ctx, by), die=book.lang.pack.dice.names[die])
+    if desk.asked <= len(desk.faces):
+        face = desk.faces[desk.asked - 1]
+        if face is not None:
+            say(ctx, "die_face", face_word=book.lang.number(face))
+        return face
+    raise Waits(RollWindow(by=by, use=use, ability=ability or "", name=name, target=target or "",
+                           stoppable=False, mode=desk.confirm, phase="dice", sides=die, keep=keep),
+                ctx.output.said, since, ctx.output.shown)
+
+
 def spend(ctx: LiveContext, by: str) -> None:
     """Take from a player character what gives their roll advantage, and say so."""
     spent = ctx.book.ruleset.info.actor.spent_for_advantage
@@ -325,9 +380,9 @@ def action_over(ctx: LiveContext) -> None:
 def show_dice(ctx: LiveContext, by: str, result: CheckResult) -> None:
     """Keep what a die at the table showed, and say it in a game that always does.
 
-    The sound of the dice comes first, for whoever rolls.
+    The sound of the dice comes first, for whoever rolls; a die on the table makes its own.
     """
-    if result.faces and (heard := ctx.book.ruleset.checks.cue) is not None:
+    if result.faces and not result.declared and (heard := ctx.book.ruleset.checks.cue) is not None:
         sound(ctx, heard)
     if ctx.book.announcer is None or by not in ctx.state.party or not result.faces:
         return

@@ -31,6 +31,12 @@ it. That player cannot stop it, since what led to it has happened.
 
 With ``announcer.confirm.mode`` set to ``explicit`` the roll goes only on a
 yes, and anything else has the action read back again.
+
+In a game whose players roll dice of their own (``announcer.physical_dice``)
+the one who rolls is then asked for the die, and the turn goes on when they
+have said what it shows (``hear_die``). By then the roll has been let go: it
+can no longer be stopped, nothing more can be spent on it, and silence never
+rolls it. A player without a die has the engine roll with ``meta.roll_for_me``.
 """
 
 from __future__ import annotations
@@ -42,7 +48,7 @@ from galdr.core.turn import InputEvent, InputKind, Meant, RollWindow, WrittenLin
 from galdr.pkg.lang import Lang, normalize_phrase
 from galdr.rules.announcer import Desk
 
-__all__ = ["Read", "Waiting", "hear"]
+__all__ = ["Read", "Waiting", "hear", "hear_die"]
 
 
 @dataclass(frozen=True)
@@ -150,6 +156,46 @@ def hear(lang: Lang, roll: RollWindow, event: InputEvent, *, own: bool, command:
     if roll.mode == "explicit" and roll.stoppable:
         return Meant.AGAIN
     return Meant.GO if refuses else Meant.NEXT
+
+
+def hear_die(lang: Lang, roll: RollWindow, event: InputEvent, *, own: bool,
+             command: bool, spendable: bool) -> tuple[Meant, int]:
+    """What an input means while the announcer waits for a die that a player rolls.
+
+    Args:
+        lang: The game's language package.
+        roll: The roll.
+        event: The input.
+        own: It comes from the player whose roll it is.
+        command: It is one of the engine's own commands, which it answers itself.
+        spendable: The game has something a player can spend for advantage.
+
+    Returns:
+        What to do with it, and the number it gives; 0 when it gives none.
+    """
+    said = event.text if event.kind == InputKind.SAY else ""
+    if not said.strip():
+        return Meant.NOTHING, 0
+    spends = spendable and lang.is_phrase(said, "meta.spend_inspiration")
+    words = f" {normalize_phrase(said)} "
+    waits = any(f" {normalize_phrase(phrase)} " in words for phrase in lang.phrases("meta.retract"))
+    face = lang.face(said)
+    if not own:
+        bare = face is not None or (waits and _besides(lang, said, "meta.retract") < 2)
+        return (Meant.WRONG_SEAT if spends else Meant.NOTHING if bare else Meant.LATER), 0
+    if spends:
+        return Meant.TOO_LATE, 0
+    if waits:
+        return Meant.NOTHING, 0
+    if lang.is_phrase(said, "meta.roll_for_me"):
+        return Meant.ENGINE_ROLLS, 0
+    if lang.is_phrase(said, "meta.again") or lang.is_phrase(said, "meta.repeat"):
+        return Meant.AGAIN, 0
+    if command:
+        return Meant.COMMAND, 0
+    if face is None:
+        return Meant.UNHEARD, 0
+    return (Meant.FACE if 1 <= face <= roll.sides else Meant.NO_FACE), face
 
 
 def _besides(lang: Lang, said: str, key: str) -> int:

@@ -552,7 +552,7 @@ class PackageRules:
         ctx = self.context(state, node_id, speaker=self.speaker(seat), line=line,
                            addressee=addressee)
         ctx.desk = desk
-        waits = desk is not None and desk.confirm != "none"
+        waits = desk is not None and (desk.confirm != "none" or bool(desk.physical))
         if desk is not None:
             desk.again()
         try:

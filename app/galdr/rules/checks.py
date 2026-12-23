@@ -69,6 +69,7 @@ class CheckResult(BaseModel):
         dc: The difficulty, or the armour class; None for a contest.
         faces: Every face the roller drew, in order; none for one who fails without a roll.
         face: The face kept.
+        declared: A player rolled the die and said the face.
         modifier: The ability modifier with any proficiency bonus, penalty and other bonus.
         total: Face plus modifier.
         margin: Total minus difficulty; for a contest total minus the
@@ -93,6 +94,7 @@ class CheckResult(BaseModel):
     dc: int | None = None
     faces: list[int]
     face: int
+    declared: bool = False
     modifier: int
     total: int
     margin: int
@@ -321,7 +323,8 @@ def resolve_check(ruleset: Ruleset, kind: str, ability: str | None, rollers: Seq
                   rng: Rng, *, skill: str | None = None, dc: int | None = None,
                   opponent: int | None = None, advantage: bool = False,
                   disadvantage: bool = False, crits: bool = False,
-                  options: Mapping[str, str | bool] | None = None) -> CheckResult:
+                  options: Mapping[str, str | bool] | None = None,
+                  declared: int | None = None) -> CheckResult:
     """Resolve a check: draw, add the modifier, read the tier.
 
     Args:
@@ -337,13 +340,16 @@ def resolve_check(ruleset: Ruleset, kind: str, ability: str | None, rollers: Seq
         disadvantage: With disadvantage.
         crits: An attack roll that hits is a critical hit, whatever the die shows.
         options: The game's ruleset options.
+        declared: The face a player's own die showed, in place of a draw; with
+            advantage or disadvantage the one of two that counts.
 
     Returns:
         The result, with the odds it had before the draw and their band.
 
     Raises:
         CheckError: The ruleset has no such kind, ability or skill, has no
-            advantage, or the kind lacks its difficulty or opponent.
+            advantage, or the kind lacks its difficulty or opponent; or the
+            declared face is not on the die, or the kind is more than one roll.
     """
     options = options or {}
     dc = ruleset.kind(kind).dc if dc is None and kind in ruleset.checks.kinds else dc
@@ -375,7 +381,9 @@ def resolve_check(ruleset: Ruleset, kind: str, ability: str | None, rollers: Seq
     if roller.fails and versus != "opponent":
         return CheckResult(**shared, dc=dc, faces=[], face=0, modifier=modifier, total=0,
                            margin=-dc, tier=ruleset.checks.tiers[-1].id, success=False)
-    faces = _draw(rng, die, advantage, disadvantage)
+    if declared is not None and (versus not in ("dc", "ac") or not 1 <= declared <= die):
+        raise CheckError(f"the declared face {declared} does not fit a {kind} on a d{die}")
+    faces = [declared] if declared is not None else _draw(rng, die, advantage, disadvantage)
     face = _keep(faces, advantage, disadvantage)
     total = face + modifier
     if versus == "opponent":
@@ -393,6 +401,7 @@ def resolve_check(ruleset: Ruleset, kind: str, ability: str | None, rollers: Seq
     success = tier.group == "success"
     return CheckResult(**shared, dc=dc, faces=faces, face=face, modifier=modifier, total=total,
                        margin=margin, tier=tier.id, success=success, natural=natural,
+                       declared=declared is not None,
                        crit=versus == "ac" and success and (crits or natural == "highest"))
 
 

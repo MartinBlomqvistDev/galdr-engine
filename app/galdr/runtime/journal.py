@@ -31,6 +31,7 @@ import asyncio
 from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -59,6 +60,8 @@ class JournalDraw(BaseModel):
         dc: The difficulty.
         modifier: The ability modifier added.
         total: Face plus modifier.
+        source: ``declared`` for a die a player rolled and read out, ``rng``
+            for one the engine rolled.
     """
     sides: int = 20
     face: int
@@ -66,6 +69,7 @@ class JournalDraw(BaseModel):
     dc: int
     modifier: int
     total: int
+    source: Literal["rng", "declared"] = "rng"
 
 
 class JournalEncounter(BaseModel):
@@ -126,6 +130,7 @@ class TurnRecord(BaseModel):
         waited: The roll that waited as the line was said, which ``meant`` is about.
         meant: What a line said while a roll waited was read as, such as
             ``stop``; None for every other input.
+        face: What the player's own die showed, when the line said it.
         confidence: The intent model's confidence, when it decided and gave one.
         declined: The action the intent model named below the confidence
             floor, which the turn did not take; empty otherwise.
@@ -173,6 +178,7 @@ class TurnRecord(BaseModel):
     window: RollWindow | None = None
     waited: RollWindow | None = None
     meant: Meant | None = None
+    face: int = 0
     confidence: float | None = None
     declined: str = ""
     draws: list[JournalDraw] = Field(default_factory=list)
@@ -221,6 +227,7 @@ def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRec
             JournalDraw(
                 face=face, ability=dice.ability or "", dc=dice.dc or 0,
                 modifier=dice.modifier, total=dice.total,
+                source="declared" if dice.declared else "rng",
             )
             for face in dice.faces
         ]
@@ -245,6 +252,7 @@ def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRec
         window=result.window,
         waited=heard.roll if heard is not None else None,
         meant=heard.meant if heard is not None else None,
+        face=heard.face if heard is not None else 0,
         confidence=resolution.confidence if resolution else None,
         declined=resolution.declined if resolution else "",
         draws=draws,
@@ -361,7 +369,7 @@ def replay_event(record: TurnRecord) -> InputEvent:
     """
     if record.meant is not None:
         return InputEvent.say(record.text).model_copy(
-            update={"seat": record.seat, "meant": record.meant})
+            update={"seat": record.seat, "meant": record.meant, "face": record.face})
     if record.kind == InputKind.SIGNAL.value:
         return InputEvent.start()
     if record.matched:

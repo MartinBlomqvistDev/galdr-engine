@@ -2,7 +2,7 @@
 
 A lint names something the dramatist probably wants to fix but that the
 engine can play as it stands. ``galdr validate`` and ``galdr migrate`` print
-every warning and still compile. There are twelve:
+every warning and still compile. There are thirteen:
 
 - An action without ``examples``, which is what ``galdr migrate`` writes for
   a format 1 action that has none.
@@ -29,6 +29,8 @@ every warning and still compile. There are twelve:
 - In a game with something to spend, a check whose ``advantage_when`` reads a flag or a counter
   that is hidden from the narrator: a player who spends in vain hears that it
   changes nothing, and learns from it what the table has not been told.
+- In a game whose players roll dice of their own, a check of a kind they roll
+  that no action makes: nothing waits there, so the engine rolls it.
 """
 
 from __future__ import annotations
@@ -122,7 +124,26 @@ def lint(package: CompiledPackage) -> list[str]:
     warnings += _unsaid(package, ruleset)
     if spent := spent_in(package, ruleset):
         warnings += _spending(package, spent)
+    warnings += _rolled_by_the_engine(package)
     return warnings
+
+
+def _rolled_by_the_engine(package: CompiledPackage) -> Iterator[str]:
+    """The checks a game's players would roll themselves if an action made them."""
+    announcer = package.game.announcer
+    physical = (announcer.physical_dice if announcer is not None else None) or ()
+    hooks = package.state.hooks
+    places = [("state.yaml, hooks", [*hooks.on_session_start, *hooks.on_scene_enter,
+                                     *hooks.after_turn])]
+    for ref, scene in package.scenes.items():
+        places.append((f"scene {ref}, on_enter", scene.on_enter))
+        places += [(f"scene {ref}, trigger {trigger.id}", trigger.do)
+                   for trigger in scene.triggers]
+    for where, listed in places:
+        for effect in nested(listed):
+            if effect.check is not None and effect.check.use in physical:
+                yield (f"{where}: the engine rolls this {effect.check.use}, though the players "
+                       "roll their own; only a roll that an action leads to waits for a die")
 
 
 def _said_of_two(package: CompiledPackage, ident: str, encounter: EncounterFile) -> Iterator[str]:
@@ -177,9 +198,10 @@ def _unsaid(package: CompiledPackage, ruleset: Ruleset) -> Iterator[str]:
 
 def _taken(package: CompiledPackage) -> list[str]:
     """The phrase lists the engine answers itself in a game, by key."""
-    # A walk back is one where no action takes the line, two need an announcer, and what is
-    # asked of an encounter is heard in no scene.
-    left_out = {"meta.back", "meta.status_self", "meta.status_all", "meta.whose_turn"}
+    # A walk back is one where no action takes the line, two need an announcer, what is asked
+    # of an encounter is heard in no scene, and what is said of a die only while it waits.
+    left_out = {"meta.back", "meta.roll_for_me", "meta.status_self", "meta.status_all",
+                "meta.whose_turn"}
     if package.game.announcer is None:
         left_out |= {"meta.numbers", "meta.spend_inspiration"}
     return [key for key in SAID_ALONE if key not in left_out]

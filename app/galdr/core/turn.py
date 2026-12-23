@@ -44,6 +44,12 @@ class Meant(str, Enum):
     SPEND = "spend"      # what gives the roll advantage is spent and the die drawn, if it can be
     ASK = "ask"          # it only names that, so the player is asked, and the roll waits on
     WRONG_SEAT = "wrong_seat"  # another player says it, and is answered after the roll
+    # While the announcer waits for a die that a player rolls:
+    FACE = "face"        # what it showed, and the turn goes on
+    ENGINE_ROLLS = "engine_rolls"  # the player has the engine roll it, and the turn goes on
+    NO_FACE = "no_face"  # a number that is not on the die, which is asked for again
+    UNHEARD = "unheard"  # no one number, and the player is asked for one
+    TOO_LATE = "too_late"  # it would have given the roll advantage before the die was asked for
 
 
 class InputEvent(BaseModel):
@@ -71,6 +77,7 @@ class InputEvent(BaseModel):
             engine's question.
         walk_to: The node a line walked the group to, by a journal's record.
         meant: What a line said while a roll waited was read as, by a journal's record.
+        face: What the player's own die showed, by a journal's record.
         asked: What the engine answered in place of playing the line, by a journal's record.
         rest: The words of what else a line declared in an encounter, for the
             choice that answers which of several it meant.
@@ -89,6 +96,7 @@ class InputEvent(BaseModel):
     refused: bool = False
     walk_to: str = ""
     meant: Meant | None = None
+    face: int = 0
     asked: str = ""
     rest: str = ""
     lat: float | None = None
@@ -388,6 +396,10 @@ class RollWindow(BaseModel):
         inspiration: What the ruleset lets a player spend for advantage, on
             this roll: ``held``, ``none`` for one who has none, ``no_change``
             when the roll has advantage already; empty in a ruleset without.
+        phase: ``confirm`` after the read-back; ``dice`` when the player has
+            been asked to roll the die and say what it shows.
+        sides: How many sides that die has.
+        keep: Which of two dice the player is asked for; empty for one die.
     """
     by: str
     action: str = ""
@@ -400,6 +412,9 @@ class RollWindow(BaseModel):
     mode: str = "implicit"
     window_ms: int = 0
     inspiration: Literal["", "held", "none", "no_change"] = ""
+    phase: Literal["confirm", "dice"] = "confirm"
+    sides: int = 0
+    keep: Literal["", "highest", "lowest"] = ""
 
 
 class WindowLine(BaseModel):
@@ -409,12 +424,14 @@ class WindowLine(BaseModel):
         meant: What it was read as.
         text: The line; empty for the signal that nobody said anything.
         seat: Who said it.
+        face: The number it gave, when a die was asked for.
         roll: The roll; None once it has been made, for a player who is
             then answered.
     """
     meant: Meant
     text: str = ""
     seat: str = ""
+    face: int = 0
     roll: RollWindow | None = None
 
 
@@ -426,10 +443,13 @@ class NamedRoll(BaseModel):
             attack roll in the ruleset's rules.
         sides: How many sides each die has.
         faces: The faces, in order.
+        source: ``declared`` for a die a player rolled and read out, ``rng``
+            for one the engine rolled.
     """
     name: str
     sides: int
     faces: list[int]
+    source: Literal["rng", "declared"] = "rng"
 
 
 class TurnResult(BaseModel):

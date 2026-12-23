@@ -40,6 +40,7 @@ The voice that says what the rules decide, before the narrator tells it (decisio
 | `numbers_aloud` | `never` or `on_request` or `always` | `on_request` | When a player's roll is said in numbers: never, when a player asks for it, or with every roll. The narrator never has them. |
 | `odds` | `before_roll` or `never` | `before_roll` | Whether a player hears how good the odds are before the die is rolled, in the ruleset's bands and never in numbers. |
 | `confirm` | [Confirm] | see the model | How a roll the player chose to make waits after it has been read back. |
+| `physical_dice` | list of id | none | The ruleset's check kinds whose die the players roll at the table and read out, such as `attack_roll`. The engine rolls every other die: damage, the turn order and what nobody plays. |
 
 ### Budget
 
@@ -1341,6 +1342,7 @@ One line at the table.
 | `seat` | whole number | `1` | Who says it, from `seats`. |
 | `say` | text | required | The line. |
 | `window` | list of [WindowSaid] | empty | What is said while a roll waits after its read-back, in order. The window closes when nothing more is said. |
+| `dice` | list of [WindowSaid] | empty | What is said while the announcer waits for a die that a player rolls, in order. In a game with `announcer.physical_dice` each such die needs its number here. |
 | `force` | [ForcedDice] | none | The dice of the step; without it the seed decides. |
 | `mock_reply` | text | none | What the mock narrator answers, before the guards. |
 | `expect` | [StepExpect] | see the model | What the step gives. |
@@ -1415,6 +1417,7 @@ One line said while a roll waits.
 | `sentence_split` | [SentenceSplit] | required | The sentence splitter's abbreviations. |
 | `prompt` | [PromptText] | required | The narrator prompt's fixed text. |
 | `announcer` | map from id to text | empty | What the announcer says, by key: the engine's own lines, and those a ruleset announces. |
+| `dice` | [DiceWords] | none | The words for dice the players roll themselves; needed only by a game with `announcer.physical_dice`. |
 | `odds_bands` | map from id to text | required | The word for each odds band, by the band's id; the ruleset sets the bands' limits. |
 | `actions` | map from id to [RuleActionWords] | empty | The words for each action of a ruleset's modes, by the action's id. They may name the action's slots, as in `{{ slot.target }}`. |
 | `orders` | map from id to [OrderWords] | empty | The words for each moment of a ruleset's that a player can give a standing order for. |
@@ -1435,6 +1438,16 @@ What the outcome guards look for.
 | `hit` | list of text | required | Whole words, checked in a game with an announcer when a roll it read out failed and nothing else it read out was a success or did anybody harm. |
 | `death` | list of text | required | Whole words, checked in a game with an announcer in an encounter where nobody is dead. |
 | `otherwise` | list of text | empty | Words that make a word of ``hit`` or ``death`` right beside them say something else, as in ``only air`` after ``hits``. The matcher's negations count too. |
+
+### DiceWords
+
+The words for a die that a player rolls and reads out.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `names` | map from key to text | required | What a die is called, by its number of sides. |
+| `also` | map from key to list of text | empty | What a face is called besides its word in `numbers`, by the number. |
+| `beside` | list of text | empty | The words that can stand beside the number when a player says what a die shows. A line with any other word gives no number. |
 
 ### Guards
 

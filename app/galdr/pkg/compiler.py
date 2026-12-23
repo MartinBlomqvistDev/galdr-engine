@@ -109,6 +109,7 @@ from galdr.pkg.expressions import (
     with_combatants,
 )
 from galdr.pkg.lang import (
+    dice_issues,
     load_lang,
     normalize_phrase,
     override_issues,
@@ -608,6 +609,22 @@ class _Resolver:
                     f"not {_yaml(value)}.",
                 ))
 
+    def physical_dice(self, doc: SourceDoc) -> None:
+        """Check the kinds of check whose die the players roll themselves."""
+        announcer = self.game.announcer
+        if self.ruleset is None or announcer is None:
+            return
+        kinds = self.ruleset.checks.kinds
+        for index, kind in enumerate(announcer.physical_dice or ()):
+            here = ("announcer", "physical_dice", index)
+            if kind not in kinds:
+                self._unknown(doc, here, f"the check kind of {self.game.ruleset.use}", kind,
+                              {name for name, one in kinds.items() if one.versus in ("dc", "ac")})
+            elif kinds[kind].versus not in ("dc", "ac"):
+                self.issues.append(_issue(doc, here, "err.invalid_ref", (
+                    f"a {kind} is more than one roll, so no one player can say its die; "
+                    "leave it out and the engine rolls it.")))
+
     def words(self) -> TemplateWords | None:
         """The words of the game's language, its overrides included; None when it has no package."""
         own = next((o for _, o in self.loaded.lang.values() if o.locale == self.game.language), None)
@@ -625,6 +642,9 @@ class _Resolver:
         except PackageError:
             return  # the issues on the language and its override say why
         plain = load_ruleset(self.game.ruleset.use)
+        if self.game.announcer is not None and self.game.announcer.physical_dice:
+            self.issues += [_issue(doc, ("announcer", "physical_dice"), "err.missing_lang_key",
+                                   f"{message}.") for message in dice_issues(lang, plain)]
         for message in ruleset_word_issues(lang, plain):
             self.issues.append(_issue(doc, ("language",), "err.missing_lang_key", f"{message}."))
         lang = with_rule_words(lang, self.loaded.rules)
@@ -1307,6 +1327,7 @@ class _Resolver:
         game_doc = docs["game.yaml"]
         game_pack = self._game_pack(game_doc)
         self.resolve_ruleset(game_doc)
+        self.physical_dice(game_doc)
         game["start"] = self.scene_ref(game_doc, ("start",), game["start"], "")
         for index, evening in enumerate(game["evenings"]):
             path = ("evenings", index, "start")

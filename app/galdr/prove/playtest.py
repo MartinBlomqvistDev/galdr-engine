@@ -259,12 +259,15 @@ class _Player:
         if faces is not None:
             engine.rules.book.dice = lambda state, mode: faces
         left = [self._line(line.seat or step.seat, line.say) for line in step.window]
+        dice = [self._line(line.seat or step.seat, line.say) for line in step.dice]
         try:
-            result = await self._said(state, self._line(step.seat, step.say), left)
+            result = await self._said(state, self._line(step.seat, step.say), left, dice)
         finally:
             engine.rules.book.dice = session_rng
         for event in left:
             yield f"no roll waited, so nobody could say {_said(event.text)} before it"
+        for event in dice:
+            yield f"nobody was asked to roll, so nobody could say {_said(event.text)}"
         if tier is not None and not tier.used:
             hint = "; an encounter's rolls are forced with faces" \
                 if state.mode is not None or result.left else ""
@@ -282,7 +285,7 @@ class _Player:
         return InputEvent.say(text).model_copy(update={"seat": self.seats[seat]})
 
     async def _said(self, state: GameState, event: InputEvent,
-                    window: list[InputEvent]) -> TurnResult:
+                    window: list[InputEvent], dice: list[InputEvent]) -> TurnResult:
         """Play a line with what is said while its rolls wait, and what that leaves to be played.
 
         Args:
@@ -305,6 +308,12 @@ class _Player:
             spoken += result.segments
             announced += result.announced
             guards += result.guard_events
+            if result.window is not None and result.window.phase == "dice":
+                if not dice:
+                    raise LookupError(f"{result.window.by} is asked to roll a d{result.window.sides} "
+                                      "and the step has nothing more under dice")
+                queue.insert(0, dice.pop(0))
+                continue
             if result.window is not None:
                 queue.insert(0, window.pop(0) if window else InputEvent.let_go())
                 continue

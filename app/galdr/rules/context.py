@@ -45,7 +45,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from galdr.core.nodes import EffectEvent
 from galdr.core.state import GameState
@@ -171,6 +171,7 @@ class Rolled:
     name: str
     sides: int
     faces: tuple[int, ...]
+    source: Literal["rng", "declared"] = "rng"
 
 
 @dataclass
@@ -816,8 +817,11 @@ class LiveContext:
         roller, terms = self.terms(args, frame)
         assert args.ability is not None
         terms["advantage"] |= self.read_back(args, roller, terms)
+        declared = announcer.ask_die(
+            self, args.use, args.ability, self.acting(), roller,
+            advantage=terms["advantage"], disadvantage=terms["disadvantage"])
         result = resolve_check(self.book.ruleset, args.use, args.ability, [roller], self.port(),
-                               **terms)
+                               declared=declared, **terms)
         self.output.checks.append(result)
         self.verdict(result)
         return result
@@ -866,11 +870,15 @@ class LiveContext:
         terms["advantage"] |= announcer.read_back(
             self, args.use, ability, by, roller, target=aimed,
             weapon=str(held) if held is not None else None, name=args.name, **terms)
-        result = resolve_check(
-            book.ruleset, args.use, ability, [roller], self.port(), crits=total.crits, **terms)
+        declared = announcer.ask_die(
+            self, args.use, ability, by, roller, target=aimed, name=args.name,
+            advantage=terms["advantage"], disadvantage=terms["disadvantage"])
+        result = resolve_check(book.ruleset, args.use, ability, [roller], self.port(),
+                               crits=total.crits, declared=declared, **terms)
         announcer.show_dice(self, by, result)
         self.output.checks.append(result)
-        self.output.rolls.append(Rolled(args.name, book.ruleset.checks.die, tuple(result.faces)))
+        self.output.rolls.append(Rolled(args.name, book.ruleset.checks.die, tuple(result.faces),
+                                        "rng" if declared is None else "declared"))
         self.named[args.name] = result
         return result
 

@@ -1799,6 +1799,24 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: Dice on the table
+
+**Why:** some groups want to roll for themselves. The engine drew every die, so a real one on the table counted for nothing.
+
+**Change:** `announcer.physical_dice` in `game.yaml` lists the kinds of check the players roll. When such a roll has been let go the announcer asks: "Hanna, slå en tjugosidig." Hanna says "fjorton", hears it repeated, and the turn goes on. With advantage or disadvantage the announcer asks for two dice and the one that counts. The engine still rolls damage, the turn order and everything for those nobody plays.
+
+- A number that is not on the die is asked for again, and so is a line with something else in it than a number. Only words the language package lists may stand beside the number, since a face heard wrong cannot be taken back once the outcome is said.
+- Silence never rolls the die. "Slå du" has the engine roll it.
+- Once the die has been asked for, "vänta" stops nothing and inspiration cannot be spent. A number said before the question only lets the roll go, since the player does not know yet whether to roll one die or two.
+- The journal keeps each face and that a player declared it (`source: declared`), and a replay comes to the same evening. `galdr validate` warns about a check of a listed kind that no action leads to, since the engine rolls that one.
+- In a playthrough, `dice` holds what the players say when they are asked.
+
+**Checks:** 76 new tests. One plays a copy of `fixture_ship` where the players roll their own attacks. The game itself keeps the engine's dice, or every playthrough of it would have to say each number.
+
+**Not yet:** only `galdr play` can ask for a die until the voice loop plays packages. Damage, contests and group checks stay with the engine. No die has been read aloud to a microphone, so how often a number is heard wrong is not known.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

@@ -593,6 +593,24 @@ When what a player has chosen to do needs a roll, the announcer first says the a
 
 "En gång till" has it said again. With `implicit` any other line lets the roll go and is played after it, also a yes that goes on to say what comes next. Only the player who acts can stop the roll, and what the others say is played after it too, apart from a "vänta" with nothing more in it. Once the die has been rolled nothing can be taken back. A roll the player did not choose, such as a saving throw, is read out but does not wait, unless its player has something to spend on it. In `galdr play` an empty line lets the roll go.
 
+#### Dice on the table
+
+A game can have its players roll dice of their own. `physical_dice` lists the check kinds of the ruleset they roll:
+
+```yaml
+announcer:
+  physical_dice: [attack_roll, saving_throw, death_save]
+```
+
+When such a roll has been let go the announcer asks for the die: "Hanna, slå en tjugosidig." With Advantage or Disadvantage it asks for two and the one that counts: "Hanna, slå två och säg den högsta." The player says what it shows, the announcer repeats it, and the turn goes on from there. The engine rolls everything else: damage, the turn order and every die of those nobody plays. A contest or a group check is more than one roll and cannot be listed.
+
+- A number that is not on the die, or a line with something else in it than a number, is asked for again. A face heard wrong cannot be taken back once the outcome is said, so a line gives a face only when the words around the number are ones the language package lists under `dice.beside`.
+- Silence never rolls the die. A player without one says "slå du", and the engine rolls.
+- From the moment the die is asked for, "vänta" stops nothing and inspiration can no longer be spent.
+- A number somebody says before the question only lets the roll go. The player does not know yet whether to roll one die or two.
+
+A check in a trigger, in `on_enter` or in a hook of `state.yaml` has no action behind it, so nothing waits there and the engine rolls it. `galdr validate` warns about each. The journal says which dice a player rolled (`source: declared`). In a playthrough, `dice` holds what is said while the announcer waits for a die.
+
 #### Inspiration
 
 Under `srd521` each player character has `heroic_inspiration` or not. A scene gives it by calling a rule of the ruleset:
@@ -704,7 +722,7 @@ A persona is a tactics table (Tactics tables above) for the player characters. I
   ```
 
   `actor` is the player character whose turn it is. Everyone stands where the encounter puts them unless `zones` says otherwise, and `hp`, `conditions`, `state` and `last_target` change the rest. `expect` is a choice as a playthrough names it, and one of that encounter's. The things in it stand in the order the action has its slots; for an action the game has written itself, that is the order of the slots' names. It is a list when the line says several things, `clarify` when the player must be asked, `not_now` when it cannot be done, or `none`. Every one of them must be right.
-- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats and what each line must give: the action, the tier, the scene, flags and counters, what someone has of the game's own numbers (`numbers: {hanna: {kraft: 4}}`), what a player character has (`fields: {hanna: {heroic_inspiration: true}}`), the written lines, the announcer's lines by their keys (`announce`), the sounds (`cues`), the guards that stopped a sentence. `window` holds what is said while a roll waits, line by line, and the roll goes when nothing more is said. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; what is rolled in an encounter is forced with faces only, for an attack the d20 first and then the damage. The step holds the turns of the others that follow too: when a creature's table finds two targets equally good, the draw between them takes a face. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
+- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats and what each line must give: the action, the tier, the scene, flags and counters, what someone has of the game's own numbers (`numbers: {hanna: {kraft: 4}}`), what a player character has (`fields: {hanna: {heroic_inspiration: true}}`), the written lines, the announcer's lines by their keys (`announce`), the sounds (`cues`), the guards that stopped a sentence. `window` holds what is said while a roll waits, line by line, and the roll goes when nothing more is said. `dice` holds what is said while the announcer waits for a player's own die. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; what is rolled in an encounter is forced with faces only, for an attack the d20 first and then the damage. The step holds the turns of the others that follow too: when a creature's table finds two targets equally good, the draw between them takes a face. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
 
 The fields are in the package reference, and `packages/games/fixture_ship` has one of each. A new game needs no test file in the engine: `app/tests/test_packages.py` validates, proves and tests every folder in `packages/games`.
 

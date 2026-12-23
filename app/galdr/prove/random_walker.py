@@ -656,6 +656,11 @@ class _Runner:
 
     def _at_roll(self, roll: RollWindow, persona: Persona, luck: _Luck) -> InputEvent:
         """What is said while a roll waits: nothing, or what spends something on it."""
+        if roll.phase == "dice":
+            faces = [luck.below(roll.sides) + 1 for _ in range(2 if roll.keep else 1)]
+            face = min(faces) if roll.keep == "lowest" else max(faces)
+            seat = next(seat for seat in self.seats if self.engine.rules.speaker(seat) == roll.by)
+            return Move("line", seat).event().model_copy(update={"text": str(face)})
         if roll.inspiration != "held" or not luck.chance(persona.spends):
             return InputEvent.let_go()
         seat = next(seat for seat in self.seats if self.engine.rules.speaker(seat) == roll.by)

@@ -36,7 +36,7 @@ needs that a package lacks, and loading a game stops on any.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -111,6 +111,8 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.confirm_no": _NONE,
     # Said once as the evening begins, in a game whose rolls wait after their read-back.
     "engine_lines.roll_call_wait": _NONE,
+    # Said in place of it in a game whose players roll dice of their own.
+    "engine_lines.roll_call_dice": _NONE,
     "engine_lines.which_addressee": _slots("names"),
     # Said when what a player asks for in an encounter is not possible now; the
     # reason is the ``reason_words`` a ruleset's or a device's action names.
@@ -136,6 +138,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.play_options": _slots("options"),
     "engine_lines.play_who": _slots("names"),
     "engine_lines.play_window": _NONE,
+    "engine_lines.play_die": _NONE,
     "engine_lines.play_action": _slots("label"),
     "engine_lines.play_no_action": _NONE,
     "engine_lines.play_check": _slots("ability", "tier"),
@@ -255,6 +258,13 @@ REGISTRY: dict[str, frozenset[str]] = {
     "announcer.inspiration_given": _slots("name"),
     "announcer.inspiration_passed_on": _slots("name", "next"),
     "announcer.inspiration_lost": _NONE,
+    # A die that a player rolls: asked for, repeated, and asked for again.
+    "announcer.die_ask": _slots("name", "die"),
+    "announcer.die_ask_high": _slots("name", "die"),
+    "announcer.die_ask_low": _slots("name", "die"),
+    "announcer.die_face": _slots("face_word"),
+    "announcer.die_refused": _slots("die"),
+    "announcer.die_unheard": _NONE,
     "announcer.name": _NONE,
     "prompt.geo.arrived": _slots("distance"),
     "prompt.geo.approaching": _slots("distance"),
@@ -310,7 +320,7 @@ REGISTRY: dict[str, frozenset[str]] = {
 PHRASE_KEYS: frozenset[str] = frozenset({
     "meta.quit", "meta.repeat", "meta.retract", "meta.menu", "meta.menu_more", "meta.again",
     "meta.back", "meta.go", "meta.numbers", "meta.spend_inspiration", "meta.inspiration_words",
-    "meta.status_self", "meta.status_all", "meta.whose_turn",
+    "meta.roll_for_me", "meta.status_self", "meta.status_all", "meta.whose_turn",
     "matcher.descriptors.hurt", "matcher.descriptors.unhurt", "matcher.descriptors.worst_hurt",
     "matcher.descriptors.nearest", "matcher.descriptors.other", "matcher.descriptors.ranged",
 })
@@ -319,7 +329,7 @@ PHRASE_KEYS: frozenset[str] = frozenset({
 # said them (``galdr mask``).
 SAID_ALONE = ("meta.quit", "meta.repeat", "meta.retract", "meta.menu", "meta.menu_more",
               "meta.again", "meta.back", "meta.numbers", "meta.spend_inspiration",
-              "meta.status_self", "meta.status_all", "meta.whose_turn")
+              "meta.roll_for_me", "meta.status_self", "meta.status_all", "meta.whose_turn")
 
 # What the announcer says before a roll somebody has to make is ``announcer.roll_<check kind>``.
 ROLL_LINE = "roll_"
@@ -545,8 +555,28 @@ def check_pack(doc: SourceDoc, pack: LangPackFile) -> None:
         PackageError: With every missing key, unknown key and broken template.
     """
     issues = _registry_issues(pack.model_dump(mode="json", by_alias=True), doc, doc.file)
+    issues += _number_issues(pack, doc)
     if issues:
         raise PackageError(issues)
+
+
+def _number_issues(pack: LangPackFile, doc: SourceDoc) -> Iterator[PackageIssue]:
+    """The words that would have a die show two things, or something and nothing."""
+    dice = pack.dice
+    if dice is None:
+        return
+    said = number_words(pack)
+    for value, words in dice.also.items():
+        for word in words:
+            if said[normalize_phrase(word)] != value:
+                yield PackageIssue(
+                    code="err.invalid", file=doc.file, line=doc.line_of(("dice", "also", value)),
+                    message=f"'{word}' stands for both {value} and {said[normalize_phrase(word)]}.")
+    for index, word in enumerate(dice.beside):
+        if (value := said.get(normalize_phrase(word))) is not None:
+            yield PackageIssue(
+                code="err.invalid", file=doc.file, line=doc.line_of(("dice", "beside", index)),
+                message=f"'{word}' stands for {value}, so it cannot stand beside a number.")
 
 
 def validate_lang_pack(pack_dir: Path) -> LangPackFile:
@@ -741,6 +771,35 @@ class Lang:
         """
         said = normalize_phrase(line)
         return any(said == normalize_phrase(phrase) for phrase in self._phrases[key])
+
+    def number(self, value: int) -> str:
+        """A number as a word."""
+        return self.pack.numbers[value]
+
+    def face(self, line: str) -> int | None:
+        """The number a player says that a die shows, or None.
+
+        A face cannot be taken back once the outcome has been heard, so a line
+        gives one only when it says one number and every other word in it is
+        known to stand beside a number (``dice.beside``) or is a yes word.
+        """
+        dice = self.pack.dice
+        if dice is None:
+            return None
+        words = normalize_phrase(line).split()
+        said = number_words(self.pack)
+        beside = {normalize_phrase(word) for word in (*dice.beside, *self.pack.yes_words)}
+        found: set[int] = set()
+        for word in words:
+            if word.isdecimal():
+                found.add(int(word) if len(word) < 4 else 0)  # no die has that many sides
+            elif word in said:
+                found.add(said[word])
+            elif word not in beside:
+                return None
+        if len(found) != 1 or (line.rstrip().endswith("?") and len(words) > 1):
+            return None
+        return found.pop()
 
     def is_no(self, answer: str) -> bool:
         """True when an answer holds a no word, a no phrase or a negation anywhere.
@@ -945,6 +1004,27 @@ def announcer_issues(lines: Mapping[str, str], key: str, slots: Collection[str])
     if key not in lines:
         return [f"there is no line announcer.{key} in the language package"]
     return [f"announcer.{key}: {message}" for message in slot_issues(lines[key], slots)]
+
+
+def number_words(pack: LangPackFile) -> dict[str, int]:
+    """The number each word stands for: those in ``numbers`` and those in ``dice.also``."""
+    also = pack.dice.also if pack.dice is not None else {}
+    return {normalize_phrase(word): value
+            for value in {*pack.numbers, *also}
+            for word in (*([pack.numbers[value]] if value in pack.numbers else ()),
+                         *also.get(value, ()))}
+
+
+def dice_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
+    """The words a language package lacks for a game whose players roll the ruleset's die."""
+    die, dice = ruleset.checks.die, lang.pack.dice
+    needs = "which announcer.physical_dice needs"
+    if dice is None or die not in dice.names:
+        return [f"the language package {lang.locale} has no word for dice.names.{die}, {needs}"]
+    lacks = next((face for face in range(1, die + 1) if face not in lang.pack.numbers), None)
+    return [] if lacks is None else [(
+        f"the language package {lang.locale} has no word for numbers.{lacks}, {needs}: "
+        f"every face from 1 to {die}")]
 
 
 def ruleset_word_keys(ruleset: Ruleset) -> list[str]:
