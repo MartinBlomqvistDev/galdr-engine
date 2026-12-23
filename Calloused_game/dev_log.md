@@ -1888,6 +1888,25 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: A group's evening is saved and goes on
+
+**Why:** a package played by voice was not saved. An evening that broke off was gone, and a group could not keep its characters from one game to the next.
+
+**Change:** the voice loop saves a package after every turn in `app/saves/groups/<group>.json`. `--group` names the group, and `galdr play --group` plays on from the same file.
+
+- The next evening the loop asks whether to go on. After a yes it says the scene's opening again, as the session makes it now. In an encounter it also says how the player characters are and whose turn it is.
+- Silence or an unclear answer is asked about once more and then counts as a yes, so that nobody loses an evening by not being heard. A scenario file still takes anything but a yes as a no.
+- Saving after every turn also means that nothing said can be taken back by starting the program again.
+- The characters follow the group between packages. When a package is begun anew they come back as they first came to it, and the earlier file is kept beside the new one.
+- A save that cannot be read is moved aside when the group chooses a new game. A file that cannot be written is logged as an error, and the evening goes on.
+- "Avsluta" now ends the evening also when the loop has asked who spoke. The new line `engine_lines.quit` says that the game is saved.
+
+**Checks:** 13 new tests. An evening on the ship is divided at three places, one of them in the middle of a fight. Each divided evening draws the same dice as the unbroken one and leaves the same save, apart from ids and times.
+
+**Not yet:** the narrator's history is not saved, so the model starts the next evening from the scene and the state alone. The server does not save packages, since it does not play them.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

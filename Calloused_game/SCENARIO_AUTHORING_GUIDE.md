@@ -132,7 +132,13 @@ voices:
 
 `galdr validate <package> --profile eu` finds every voice without a name at the profile's speech provider. The voice loop does the same before it starts, and plays no game with such a voice.
 
-`python app/voice_play.py --game <package> --profile eu` plays the game by voice. While a roll waits, the loop listens for the game's `window_ms`, and silence lets the roll go. With one microphone and several player characters it cannot hear who is speaking, so it asks when the line needs a player: "Vem var det som sa det, Hanna eller Bo?". A package is not saved yet, and quitting ends the evening.
+`python app/voice_play.py --game <package> --profile eu` plays the game by voice. While a roll waits, the loop listens for the game's `window_ms`, and silence lets the roll go. With one microphone and several player characters it cannot hear who is speaking, so it asks when the line needs a player: "Vem var det som sa det, Hanna eller Bo?".
+
+#### Saving an evening
+
+The voice loop saves a package after every turn, in `app/saves/groups/<group>.json`. `--group` names the group and is `table` when it is left out. `galdr play --group <name>` uses the same file, so an evening begun by voice can go on at the keyboard. The next time, the loop asks whether to go on. On a yes it says the scene's opening again, as the session makes it now, and in an encounter also how the player characters are and whose turn it is. Silence or an unclear answer gets the question once more and then counts as a yes. The dice go on from where they were.
+
+The player characters belong to the group: they follow it from one package to the next as they were last saved. A group that begins a package anew gets them back as they first came to that package, and the file as it was is kept beside the new one, as `<group>.before-<date>-<time>.json`. The narrator's history is not saved. The model starts the next evening from the scene and the state alone.
 
 ### Encounters
 

@@ -207,7 +207,7 @@ The split exists because prompt instructions are probabilistic (the LLM can igno
 
 ## What's deliberately missing
 
-**No database.** Sessions live in memory. Checkpoints are JSON files written atomically by `saves.py`, and turn journals are JSONL files.
+**No database.** Sessions live in memory. Saves are JSON files written atomically by `saves.py`, and turn journals are JSONL files. A scenario file is saved at its checkpoints. A package is saved after every turn, in a file per group that holds the player characters once and each package's part under its id.
 
 **No authentication.** Sessions are identified by UUID. The server refuses any other session id. The server binds to 127.0.0.1 by default and allows no other browser origin unless `CORS_ORIGINS` lists it. An auth layer would sit in FastAPI middleware and not touch the engine.
 

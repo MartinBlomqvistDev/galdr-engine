@@ -17,7 +17,10 @@ spoken in the voice of whoever says it, and the game's language package says
 which language is spoken and listened for. While a roll waits for its player
 the loop listens for as long as the game sets, and silence then lets the
 roll go. In a game with several player characters the loop asks who spoke
-when it needs to know. A package is not saved yet.
+when it needs to know.
+
+A package is saved after every turn, under the name ``--group`` gives. The
+next evening the loop asks whether to go on, and says again where the group is.
 
 ``--profile`` names a runtime profile in ``config/runtime/`` or the path to
 one; the default is ``azure``. ``build_services`` builds every service from
@@ -75,19 +78,11 @@ if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
 
 from galdr.config import SettingsError
 from galdr.core.engine import GaldrEngine
-from galdr.core.nodes import Scenario
-from galdr.core.saves import (
-    CheckpointError,
-    checkpoint_exists,
-    delete_checkpoint,
-    load_checkpoint,
-    save_checkpoint,
-)
-from galdr.core.state import GameState
+from galdr.core.saves import names_a_group
 from galdr.core.turn import InputEvent, Segment, SegmentKind
 from galdr.pkg.game import Game, load_game
 from galdr.pkg.loader import PackageError
-from galdr.runtime.evening import Evening
+from galdr.runtime.evening import Evening, GroupSave, Save, ScenarioSave, take_up
 from galdr.runtime.journal import TurnJournal, read_journal
 from galdr.runtime.metering import Metering, TurnClock, mark
 from galdr.runtime.profiles import RuntimeProfile, load_profile
@@ -379,23 +374,6 @@ async def narrate_sentences(tts, text: str, voice: VoiceParams, play: Player | N
     return await narrate_stream(tts, _one(text), voice, play=play)
 
 
-async def _checkpoint(
-    tts: TTSService, state: GameState, scenario: Scenario, save: bool = True
-) -> None:
-    """Save the session and say the scenario's ``checkpoint_line``, if it has one.
-
-    Args:
-        tts: The speech synthesizer used for playback.
-        state: The session to save.
-        scenario: The scenario; its id names the save file.
-        save: False to only say the line, as when lines are heard from a journal.
-    """
-    if save:
-        save_checkpoint(state, scenario.id)
-    if scenario.checkpoint_line:
-        await speak(tts, scenario.checkpoint_line, _NARRATOR_VOICE)
-
-
 @dataclass
 class _Live:
     """The speech services and chunk size the loop plays with; the budget guard may replace them."""
@@ -477,6 +455,7 @@ async def voice_loop(
     metering: Metering | None = None,
     rng_seed: int | None = None,
     saves: bool = True,
+    group: str | None = None,
 ) -> None:
     """Play a game by voice until its end, a quit word or Ctrl+C.
 
@@ -504,12 +483,16 @@ async def voice_loop(
         rng_seed: The dice seed of a new session, or None to draw one.
         saves: False to start a new session without reading or writing the
             save file, as when the lines are heard from a journal.
+        group: Whose evening it is in a package, which names the save its
+            characters are kept in; None saves nothing. A scenario file has
+            one save of its own.
     """
     game = source if isinstance(source, Game) else load_game(source)
     scenario = game.scenario
-    # A package says itself, in its turn policy, when the group is asked what it does, and its
-    # save would share a scenario's file.
-    asks, saves = game.package is None, saves and game.package is None
+    # A package says itself, in its turn policy, when the group is asked what it does, and has
+    # a narrator of its own.
+    asks = game.package is None
+    narrator = _NARRATOR_VOICE if asks else scenario.nodes[scenario.start_node].voice
     # Initialize Engine: NullTTS prevents double-billing on synthesize()
     engine = GaldrEngine(
         scenario=scenario,
@@ -557,68 +540,69 @@ async def voice_loop(
     print(scenario.title.center(50).rstrip())
     print("=" * 50)
 
-    # 3. Resume from checkpoint or start fresh
     # Seconds the recognizer listened with no turn to bill them on, such as a
     # resume answer or two silent listens; the next player turn carries them.
     carried = 0.0
-    saved_state = None
-    if saves and checkpoint_exists(scenario.id):
-        try:
-            saved_state = load_checkpoint(scenario.id, node_ids=scenario.nodes)
-        except CheckpointError as exc:
-            # A damaged or outdated save is never replaced by a new game silently.
-            logger.error("[RESUME] %s", exc)
-            await speak(live.tts, lang.text("engine_lines.broken_save_question"), _NARRATOR_VOICE)
-            print("\n[Listening for new-game choice...]")
-            answer, seconds = await _listen(live)
-            carried += seconds
-            if not lang.is_yes(answer):
-                logger.info("Session ended; the save file was kept.")
-                return
-            delete_checkpoint(scenario.id)
 
-    resumed = False
-    if saved_state is not None:
-        await speak(live.tts, lang.text("engine_lines.resume_question"), _NARRATOR_VOICE)
-        print("\n[Listening for resume choice...]")
-        resume_answer, seconds = await _listen(live)
+    async def ask(key: str) -> str:
+        """Ask one of the engine's own questions and listen for the answer."""
+        nonlocal carried
+        await speak(live.tts, lang.text(f"engine_lines.{key}"), narrator)
+        print("\n[Listening for an answer...]")
+        answer, seconds = await _listen(live)
         carried += seconds
-        if lang.is_yes(resume_answer):
-            state = engine.resume(saved_state)
-            logger.info(
-                "[RESUME] Continuing as %s at node %s, seed %s",
-                state.pc().name, state.current_node_id, state.rng_seed,
-            )
-            welcome = lang.text("engine_lines.resume", name=state.pc().name)
-            await speak(live.tts, welcome, _NARRATOR_VOICE)
-            resumed = True
-        else:
-            delete_checkpoint(scenario.id)
-            state = engine.create_session(rng_seed=rng_seed)
-    else:
-        state = engine.create_session(rng_seed=rng_seed)
+        return answer
 
-    evening = Evening(engine, state, sink)
+    # 3. Go on from the save, or start anew
+    save: Save | None = None
+    if saves and game.package is None:
+        save = ScenarioSave(engine)
+    elif saves and group is not None:
+        save = GroupSave(engine, group)
+    if save is None:
+        state, resumed = engine.create_session(rng_seed=rng_seed), False
+    else:
+        taken = await take_up(save, ask, lang, rng_seed)
+        if taken is None:
+            logger.info("Session ended; the save file was kept.")
+            return
+        state, resumed = taken
+    if resumed:
+        names = lang.words.join([pc.name for pc in state.party.values()], lang.words.and_)
+        logger.info("[RESUME] Continuing as %s at node %s, seed %s",
+                    names, state.current_node_id, state.rng_seed)
+        await speak(live.tts, lang.text("engine_lines.resume", name=names), narrator)
+        for segment in engine.where(state):
+            await sink(segment, None)
+
+    evening = Evening(engine, state, sink, save)
 
     async def take(event: InputEvent, clock: TurnClock | None = None) -> None:
-        """Play one turn, and save where the engine reports a checkpoint."""
+        """Play one turn, and say the checkpoint line where the evening was saved."""
         result = await evening.take(event, clock)
         if result.error:
             logger.error("[TURN ERROR] %s", result.error)
-        elif result.checkpoint:
-            await _checkpoint(live.tts, engine.get_session(state.session_id), scenario, saves)
+        elif result.checkpoint and evening.saved and scenario.checkpoint_line:
+            await speak(live.tts, scenario.checkpoint_line, narrator)
 
-    async def who(names: list[str]) -> str:
-        """Ask who spoke, once more if nobody is named; empty when that did not help."""
+    async def who(names: list[str]) -> str | None:
+        """Ask who spoke, twice at most: the seat, "" when nobody is named, None to quit."""
         nonlocal carried
         asked = engine.line(state, "which_speaker", names=lang.words.join(names, lang.words.or_))
         for _ in range(2):
             await sink(asked, None)
             answer, seconds = await _listen(live)
             carried += seconds
+            if lang.is_phrase(answer, "meta.quit"):
+                return None
             if seat := engine.speaker_in(answer):
                 return seat
         return ""
+
+    async def leave() -> None:
+        """Stop for the night, and say so where the evening was saved."""
+        if (goodbye := evening.leave()) is not None:
+            await sink(goodbye, None)
 
     # 4. Opening: the start signal enters the first node
     if not resumed:
@@ -659,6 +643,7 @@ async def voice_loop(
                 continue
 
             if lang.is_phrase(user_input, "meta.quit"):
+                await leave()
                 break
             logger.info("[USER INPUT]: %s", user_input)
             event = InputEvent.say(user_input)
@@ -667,6 +652,9 @@ async def voice_loop(
             carried += heard_seconds
             heard_seconds = 0.0
             seat = await who(names)
+            if seat is None:
+                await leave()
+                break
             if not seat:
                 continue
             event = event.model_copy(update={"seat": seat})
@@ -686,6 +674,7 @@ async def _run(
     profile: RuntimeProfile,
     profile_name: str = "azure",
     heard: tuple[int, list[str]] | None = None,
+    group: str | None = None,
 ) -> None:
     """Build the services a runtime profile names and play the game.
 
@@ -697,6 +686,7 @@ async def _run(
             names it on every turn so that ``galdr cost`` can price it.
         heard: A journal's dice seed and player lines to hear instead of the
             microphone (``journal_lines``), or None to listen.
+        group: Whose evening it is in a package; None saves nothing.
     """
     game = load_game(game_path)
     if game.package is not None and (unbound := unbound_voices(
@@ -721,6 +711,7 @@ async def _run(
         metering=metering,
         rng_seed=None if heard is None else heard[0],
         saves=heard is None,
+        group=group,
     )
 
 
@@ -757,7 +748,15 @@ def main(argv: list[str] | None = None) -> None:
         help="Hear the player's lines from this turn journal instead of the microphone, "
         "with its dice seed; the save file is neither read nor written",
     )
+    parser.add_argument(
+        "--group",
+        default="table",
+        help="whose evening it is: a package is saved under this name, and the group's "
+        "characters go with it from game to game (default: table)",
+    )
     args = parser.parse_args(argv)
+    if not names_a_group(args.group):
+        parser.error("--group takes letters, digits, - and _ only")
     game_path = args.game.expanduser().resolve()
     if not game_path.exists():
         parser.error(f"game not found: {game_path}")
@@ -794,7 +793,7 @@ def main(argv: list[str] | None = None) -> None:
             parser.error(f"cannot read the lines from {lines_path}: {exc}")
 
     try:
-        asyncio.run(_run(game_path, journal_path, profile, args.profile, heard))
+        asyncio.run(_run(game_path, journal_path, profile, args.profile, heard, args.group))
     except (MissingKeyError, SettingsError, PackageError) as exc:
         parser.exit(2, f"{parser.prog}: error: {exc}\n")
     except KeyboardInterrupt:

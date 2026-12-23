@@ -102,6 +102,8 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.resume_question": _NONE,
     "engine_lines.broken_save_question": _NONE,
     "engine_lines.resume": _slots("name"),
+    # Said when a group stops for the night and its save has been written.
+    "engine_lines.quit": _NONE,
     "engine_lines.fallback": _NONE,
     # Lines the engine says to a meta command (decision 36).
     "engine_lines.repeat": _NONE,

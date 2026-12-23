@@ -701,6 +701,29 @@ class GaldrEngine:
         return self._engine_segment(self.scenario.nodes[state.current_node_id],
                                     self.lang.text(f"engine_lines.{key}", **slots))
 
+    def where(self, state: GameState) -> list[Segment]:
+        """Where a resumed session stands, for the group to hear before it goes on.
+
+        Returns:
+            The written opening of the scene, as the session makes it now. In
+            an encounter whose turn it is and how each player character is
+            come after it. A package only; a scenario file has nothing here.
+        """
+        node = self.scenario.nodes[state.current_node_id]
+        if self.rules is None:
+            return []
+        said = [
+            Segment(source=SegmentSource.AUTHORED, node_id=node.id, speaker=voice.character_name,
+                    voice=voice, text=text)
+            for voice, written in self._opening_lines(node)
+            if (text := self.rules.opening(state, node.id, written).strip())
+        ]
+        if state.mode is not None and state.mode.seat in state.party:
+            said += [self._engine_segment(node, self._how_it_stands(state, node, meta, ""))
+                     for meta in ("meta.status_all", "meta.whose_turn")]
+        self._last_spoken[state.session_id] = said
+        return said
+
     def roll_call(self, state: GameState) -> Segment | None:
         """What the announcer tells the group before it begins: how a misheard roll is stopped.
 

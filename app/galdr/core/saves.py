@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
+import shutil
 from collections.abc import Collection
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -99,7 +102,14 @@ def checkpoint_exists(scenario_id: str) -> bool:
 # writing its own, as it always has.
 
 
+def names_a_group(group: str) -> bool:
+    """Whether a group can have the name, which names its file: letters, digits, - and _."""
+    return re.fullmatch(r"[\w-]+", group) is not None
+
+
 def _group_path(group: str) -> Path:
+    if not names_a_group(group):
+        raise ValueError(f"a group's name is letters, digits, - and _ only, not {group!r}")
     return _SAVES_DIR / "groups" / f"{group}.json"
 
 
@@ -122,7 +132,8 @@ def save_group(state: GameState, group: str, package: str) -> None:
     The session's characters go into the common part, which every package of
     the group shares; a character of the group who does not play in this
     package stays there as it was. The rest of the session goes into the
-    package's part under its id, with the ids of its characters. The dialogue
+    package's part under its id, with the ids of its characters and, from the
+    first save there on, the characters as they came to it. The dialogue
     history is left out and stays in memory untouched.
 
     Args:
@@ -133,9 +144,12 @@ def save_group(state: GameState, group: str, package: str) -> None:
     data = _read_group(group)
     state.capture_rng()
     session = state.model_dump(mode="json", exclude={"party", "dialog_history"})
+    came = data["packages"].get(package, {}).get("came")
+    if came is None:
+        came = {actor: data["party"][actor] for actor in state.party if actor in data["party"]}
     data["party"].update(
         {actor: pc.model_dump(mode="json") for actor, pc in state.party.items()})
-    data["packages"][package] = {**session, "actors": list(state.party)}
+    data["packages"][package] = {**session, "actors": list(state.party), "came": came}
     path = _group_path(group)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -148,21 +162,54 @@ def save_group(state: GameState, group: str, package: str) -> None:
     logger.info("[CHECKPOINT] Saved group %s, package %s", group, package)
 
 
-def group_party(group: str) -> dict[str, Character]:
-    """A group's player characters as last saved, for a session in a new package.
+def _beside(group: str, why: str) -> Path:
+    return _group_path(group).with_name(f"{group}.{why}-{datetime.now():%Y%m%d-%H%M%S}.json")
+
+
+def keep_group_copy(group: str) -> None:
+    """Copy a group save as it stands, before a package it has played is begun anew.
 
     Args:
         group: The group's id.
+    """
+    shutil.copy2(_group_path(group), _beside(group, "before"))
+
+
+def set_group_aside(group: str) -> None:
+    """Give a group save that cannot be read another name, so that a new one can be written.
+
+    A save that can be read is left as it is.
+
+    Args:
+        group: The group's id.
+    """
+    try:
+        _read_group(group)
+    except CheckpointError:
+        path, aside = _group_path(group), _beside(group, "unread")
+        os.replace(path, aside)
+        logger.warning("[CHECKPOINT] Kept the unreadable %s as %s", path.name, aside.name)
+
+
+def group_party(group: str, package: str | None = None) -> dict[str, Character]:
+    """A group's player characters, for a new session in a package.
+
+    Args:
+        group: The group's id.
+        package: The package's id. In one the group has saved in before, the
+            characters are as they first came to it.
 
     Returns:
-        Each character by actor id; none when the group has no save.
+        Each character by actor id as last saved; none when the group has no save.
 
     Raises:
         CheckpointError: The save cannot be read or is out of date.
     """
     try:
+        data = _read_group(group)
+        came = data["packages"].get(package, {}).get("came")
         return {actor: Character.model_validate(pc)
-                for actor, pc in _read_group(group)["party"].items()}
+                for actor, pc in (data["party"] if came is None else came).items()}
     except ValueError as exc:
         raise CheckpointError(f"the group save of {group} cannot be read: {exc}") from exc
 
@@ -189,6 +236,7 @@ def load_group(group: str, package: str) -> GameState | None:
         return None
     part = dict(part)
     actors = part.pop("actors", list(data["party"]))
+    part.pop("came", None)
     try:
         party = {actor: data["party"][actor] for actor in actors}
         state = GameState.model_validate({**part, "party": party})

@@ -54,6 +54,7 @@ from pathlib import Path
 from typing import TextIO
 
 from galdr.config import SettingsError
+from galdr.core.saves import names_a_group
 from galdr.pkg.compiler import (
     CheckedPackage,
     CompiledPackage,
@@ -294,6 +295,9 @@ def _play(args: argparse.Namespace) -> int:
         profile = load_profile(args.profile)
     except PackageError as exc:
         return _issues(exc.issues, "the game was not played.")
+    if args.group is not None and not names_a_group(args.group):
+        _write(sys.stderr, "--group takes letters, digits, - and _ only\n")
+        return 2
     if args.mock_reply and profile.roles.narrate.provider != "mock":
         _write(sys.stderr, "--mock-reply needs a profile with the mock narrator\n")
         return 2
@@ -305,7 +309,7 @@ def _play(args: argparse.Namespace) -> int:
         asyncio.run(play(
             path, read_stdin, sys.stdout, seed=args.seed, profile=args.profile,
             show_direction=args.show_direction, journal_path=journal,
-            mock_replies=args.mock_reply,
+            mock_replies=args.mock_reply, group=args.group,
         ))
     except PackageError as exc:
         return _issues(exc.issues, "the game was not played.")
@@ -653,6 +657,11 @@ def build_parser() -> argparse.ArgumentParser:
     play_.add_argument(
         "--journal", type=Path, default=None,
         help="write every turn to this JSONL file (holds the players' lines in full)",
+    )
+    play_.add_argument(
+        "--group", default=None,
+        help="whose evening it is: a package is saved under this name after every turn, and the "
+             "group's characters go with it from game to game (default: not saved)",
     )
     play_.set_defaults(run=_play)
 

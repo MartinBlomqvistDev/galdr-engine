@@ -1,15 +1,17 @@
-"""Game packages played by voice: a scripted microphone and a synthesizer that keeps what it says."""
+"""Game packages played by voice, with a scripted microphone and a synthesizer that keeps lines."""
 
 from __future__ import annotations
 
 import asyncio
 import io
+import json
 import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
 import voice_play
+from galdr import cli
 from galdr.core import saves
 from galdr.pkg.game import load_game
 from galdr.pkg.lang import load_lang
@@ -189,3 +191,161 @@ def test_a_game_with_an_unbound_voice_is_stopped_before_anybody_hears_it(capsys)
         voice_play.main(["--game", str(SHIP), "--profile", "eu"])
     assert stopped.value.code == 2
     assert "voices.marta has no voice at azure" in capsys.readouterr().err
+
+
+def _group_file(saves_dir: Path, group: str = "table") -> dict[str, Any]:
+    return json.loads((saves_dir / "groups" / f"{group}.json").read_text(encoding="utf-8"))
+
+
+def test_an_evening_goes_on_where_the_group_stopped(tmp_path, saves_dir):
+    speaker, _ = _evening(_ship(tmp_path, "Bo"), ["Vi går till däcket", "Bo"],
+                          tmp_path / "first.jsonl", group="table")
+    assert speaker.texts[-1] == SWEDISH.text("engine_lines.quit")
+    speaker, _ = _evening(tmp_path / "fixture_ship", ["Ja", "Vi går till däcket", "Bo"],
+                          tmp_path / "second.jsonl", group="table")
+    opening = load_game(SHIP).package.openings["dacket"]
+    assert speaker.texts[:2 + len(opening)] == [
+        SWEDISH.text("engine_lines.resume_question"),
+        SWEDISH.text("engine_lines.resume", name="Hanna och Bo"),
+        *(line.text for line in opening)]
+    first, second = (read_journal(tmp_path / f"{name}.jsonl") for name in ("first", "second"))
+    assert second[0].text == "Vi går till däcket"
+    assert (second[0].session_id, second[0].player_turns) == (
+        first[0].session_id, first[-1].player_turns + 1)
+
+
+def test_an_evening_in_two_parts_draws_what_an_unbroken_one_does(tmp_path, saves_dir):
+    lines = ["Jag bänder upp luckan", "", "Vi går till däcket", "Vi går till däcket",
+             "Vi ställer oss vid relingen mot tullarna", "Jag ryter åt tullaren Holm", "",
+             "Jag ryter åt tullaren Holm", "", "Jag ryter åt tullaren Ek", ""]
+    _evening(SHIP, lines, tmp_path / "whole.jsonl", group="whole")
+    for stop in (2, 5, 7):  # on the quay, as the fight has begun, and in the middle of it
+        _evening(SHIP, lines[:stop], tmp_path / f"{stop}.jsonl", group=f"at-{stop}")
+        _evening(SHIP, ["Ja", *lines[stop:]], tmp_path / f"{stop}.jsonl", group=f"at-{stop}")
+        assert _drawn(read_journal(tmp_path / f"{stop}.jsonl")) == _drawn(
+            read_journal(tmp_path / "whole.jsonl"))
+        parts, whole = _group_file(saves_dir, f"at-{stop}"), _group_file(saves_dir, "whole")
+        for data in (parts, whole):
+            data["party"]["hanna"].pop("id")
+            for mine in ("session_id", "created_at", "updated_at"):
+                data["packages"]["fixture_ship"].pop(mine)
+        assert parts == whole
+
+
+def test_a_group_that_stopped_in_a_fight_hears_how_it_stands(tmp_path, saves_dir):
+    lines = ["Vi går till däcket", "Vi ställer oss vid relingen mot tullarna"]
+    _evening(SHIP, lines, group="table")
+    speaker, _ = _evening(SHIP, ["Ja"], group="table")
+    assert speaker.texts[-3].startswith("Du är ")
+    assert speaker.texts[-2:] == [
+        SWEDISH.text("engine_lines.your_turn"), SWEDISH.text("engine_lines.quit")]
+
+
+def test_a_no_begins_the_game_again_with_the_characters_as_they_came(tmp_path, saves_dir):
+    _evening(SHIP, ["Vi går till däcket"], group="table")
+    path = saves_dir / "groups" / "table.json"
+    data = _group_file(saves_dir)
+    assert data["packages"]["fixture_ship"]["came"] == {}
+    came = {**data["party"]["hanna"], "hp": 9}
+    data["packages"]["fixture_ship"]["came"] = {"hanna": came}
+    data["party"]["hanna"]["hp"] = 3
+    path.write_text(json.dumps(data), encoding="utf-8")
+    speaker, _ = _evening(SHIP, ["Nej"], group="table")
+    assert SWEDISH.text("engine_lines.roll_call_wait") in speaker.texts
+    assert _group_file(saves_dir)["party"]["hanna"]["hp"] == 9
+    assert _group_file(saves_dir)["packages"]["fixture_ship"]["came"] == {"hanna": came}
+    [before] = saves_dir.glob("groups/table.before-*.json")
+    assert json.loads(before.read_text(encoding="utf-8")) == data
+
+
+def test_an_evening_that_breaks_off_goes_on_from_its_last_turn(tmp_path, saves_dir):
+    class Unplugged(Microphone):
+        async def listen_from_mic(self, within_ms: int = 0) -> str:
+            if not self.lines:
+                raise RuntimeError("the microphone is gone")
+            return await super().listen_from_mic(within_ms)
+
+    ai = MockAIService()
+    with pytest.raises(RuntimeError, match="microphone"):
+        asyncio.run(voice_play.voice_loop(
+            SHIP, ai, Unplugged(["Vi går till däcket"]), Speaker(), group="table"))
+    assert _group_file(saves_dir)["packages"]["fixture_ship"]["current_node_id"] == "dacket"
+
+
+def test_a_save_that_cannot_be_written_does_not_end_the_evening(tmp_path, saves_dir, monkeypatch):
+    def locked(*args: Any) -> None:
+        raise PermissionError("another program has the file open")
+
+    monkeypatch.setattr(saves, "save_group", locked)
+    speaker, _ = _evening(SHIP, ["Vi går till däcket", "Sluta"], group="table")
+    assert load_game(SHIP).package.openings["dacket"][0].text in speaker.texts
+    assert SWEDISH.text("engine_lines.quit") not in speaker.texts
+
+
+def test_silence_never_costs_a_group_its_evening(tmp_path, saves_dir):
+    _evening(SHIP, ["Vi går till däcket"], group="table")
+    speaker, _ = _evening(SHIP, ["", "vad sa du"], group="table")
+    question = SWEDISH.text("engine_lines.resume_question")
+    assert speaker.texts[:3] == [
+        question, question, SWEDISH.text("engine_lines.resume", name="Hanna")]
+    assert _group_file(saves_dir)["packages"]["fixture_ship"]["current_node_id"] == "dacket"
+    narrator = load_game(SHIP).package.openings["kajen"][0].voice.bind["mock"]
+    assert {voice for voice, _ in speaker.said[:3]} == {narrator}
+
+
+def test_a_group_that_quits_at_the_question_changes_nothing(tmp_path, saves_dir):
+    _evening(SHIP, ["Vi går till däcket"], group="table")
+    before = (saves_dir / "groups" / "table.json").read_bytes()
+    speaker, _ = _evening(SHIP, ["Sluta"], group="table")
+    assert speaker.texts == [SWEDISH.text("engine_lines.resume_question")]
+    assert [path.read_bytes() for path in saves_dir.glob("groups/*")] == [before]
+
+
+def test_the_group_can_quit_when_it_is_asked_who_spoke(tmp_path, saves_dir):
+    speaker, _ = _evening(_ship(tmp_path, "Bo"), ["Vi går till däcket", "Sluta"], group="table")
+    assert speaker.texts[-2:] == [
+        SWEDISH.text("engine_lines.which_speaker", names="Hanna eller Bo"),
+        SWEDISH.text("engine_lines.quit")]
+
+
+def test_a_game_that_has_ended_is_saved_and_not_gone_on_with(tmp_path, saves_dir):
+    _evening(SHIP, TO_VISBY, group="table")
+    assert _group_file(saves_dir)["packages"]["fixture_ship"]["current_node_id"] == "pa_drift"
+    speaker, _ = _evening(SHIP, [], group="table")
+    assert speaker.texts[0] == SWEDISH.text("engine_lines.roll_call_wait")
+
+
+def test_a_group_save_that_cannot_be_read_is_never_replaced_without_asking(tmp_path, saves_dir):
+    broken = saves_dir / "groups" / "table.json"
+    broken.parent.mkdir(parents=True)
+    broken.write_text("{ not json", encoding="utf-8")
+    speaker, _ = _evening(SHIP, ["Nej"], group="table")
+    assert speaker.texts == [SWEDISH.text("engine_lines.broken_save_question")]
+    assert broken.read_text(encoding="utf-8") == "{ not json"
+    _evening(SHIP, ["Ja"], group="table")
+    assert _group_file(saves_dir)["packages"]["fixture_ship"]["current_node_id"] == "kajen"
+    [aside] = saves_dir.glob("groups/table.unread-*.json")
+    assert aside.read_text(encoding="utf-8") == "{ not json"
+
+
+def test_the_text_runner_goes_on_with_an_evening_begun_by_voice(tmp_path, saves_dir, capsys):
+    _evening(SHIP, ["Vi går till däcket"], group="table")
+    typed, out = iter(["ja", "sluta"]), io.StringIO()
+
+    async def read_line() -> str | None:
+        return next(typed, None)
+
+    asyncio.run(play(SHIP, read_line, out, group="table"))
+    assert load_game(SHIP).package.openings["dacket"][0].text in out.getvalue()
+    assert f"[{SWEDISH.text('engine_lines.quit')}]" in out.getvalue()
+    assert "Läser jag upp" not in out.getvalue()
+
+
+def test_a_groups_name_cannot_lead_out_of_the_folder(capsys):
+    with pytest.raises(SystemExit):
+        voice_play.main(["--game", str(SHIP), "--profile", "mock_voice", "--group", "../me"])
+    assert "--group takes letters" in capsys.readouterr().err
+    assert cli.main(["play", str(SHIP), "--group", "../me"]) == 2
+    assert "--group takes letters" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="a group's name"):
+        saves.load_group("../me", "fixture_ship")

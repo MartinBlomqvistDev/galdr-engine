@@ -19,6 +19,8 @@ engine_lines:
   resume_question: "A previous session was found. Do you want to continue from your last checkpoint? Say yes or no."
   broken_save_question: "The saved session could not be loaded. It is damaged or from an older version. Do you want to start a new game instead? Say yes or no."
   resume: "Welcome back, {{ slot.name }}."
+  # When the group stops for the night and the game is saved.
+  quit: "We'll stop here. The game is saved."
   # Said in place of a generated sentence a guard stopped, and when the narrator model fails.
   fallback: "Sorry, I lost the thread."
   # The answer to "repeat" when nothing has been said yet.

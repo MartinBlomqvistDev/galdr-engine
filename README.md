@@ -12,12 +12,13 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - A game sets how its fights go in its own files: tactics, the clock, the ruleset's options and a `rules.yaml` that gives everyone in a fight numbers of the game's own, such as mana or morale, and adds to or replaces the ruleset's actions, rules, conditions and turn order. None of it needs engine code.
 - Between the fights a scene can rest the player characters, for an hour or a night, and raise their level. What a rest gives and what a level adds are the ruleset's data, and a game can change both.
 - A game can have an announcer that says what the rules decide before the narrator tells it: turn order, hits and misses, wounds and conditions. It reads a player's roll back with the odds in words, and the roll waits until the player has let it go or stopped it. Under `srd521` a player can then spend Heroic Inspiration for advantage. The players can also roll real dice and say what they show. A game chooses how its fights are told: one reply to a turn, one to the player and one to what the opponents do, or written lines without a model call. `galdr prove` lists the odds of each roll with and without it.
+- The voice loop saves a package after every turn, one file per group of players. The next evening goes on from there with the same dice, and the characters follow the group to its next game.
 - Turns can be written to a JSONL journal, one line per turn. A journal replays to the same state from the session's dice seed. `galdr mask` copies a journal without the players' words, and `galdr replay` checks a journal against the game, masked or not.
 - `galdr prove` checks a package before anyone plays it. It plays every action, walk and unmatched line in every state the group can reach, with every tier a check can give, and judges what the package's `proofs.yaml` says must hold. When a game has too many states for that, each condition gets a walk of its own that follows only what can touch it. Four personas play whole evenings with seeded dice, and a run that fails is written as a journal that replays to the same failure. A fight can be played thousands of times by a persona the package describes, and the package says how often it may be won, lost or cost a life. `galdr test` plays the package's own playthroughs and scores the lines players may say. Neither calls a model unless a profile is named.
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. A format 1 node without a voice name gets the English default `Narrator` as its cast name.
 - Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening. `galdr eval` measures candidate models on labelled intent lines and played turns and writes their answers for a blind test.
-- 3074 tests in 99 modules. Without the game files kept outside the repository, 3067 pass and 7 are skipped.
+- 3087 tests in 99 modules. Without the game files kept outside the repository, 3080 pass and 7 are skipped.
 
 **What is being built next**
 
@@ -101,7 +102,7 @@ app/
 │   │   ├── window.py              # What is said while a roll waits, and what it means
 │   │   ├── nodes.py               # Scenario (format 1), NarrativeNode, Condition, Consequence
 │   │   ├── state.py               # GameState, its party of Characters, World: all Pydantic
-│   │   └── saves.py               # Checkpoints, written atomically
+│   │   └── saves.py               # Checkpoints and group saves, written atomically
 │   ├── expr/                      # GEL: lexer, parser, type check, evaluator, templates, dice strings
 │   ├── story/
 │   │   ├── runner.py              # An encounter played from its start to an exit, state by state
@@ -127,7 +128,7 @@ app/
 │   │   ├── profiles.py            # Runtime profiles: the schema and load_profile
 │   │   ├── voices.py              # A game's spoken languages, and whether a provider has its voices
 │   │   ├── providers.py           # build_services: every model and speech client from a profile
-│   │   ├── evening.py             # The order of an evening's turns, for the text runner and the voice loop
+│   │   ├── evening.py             # An evening's turns and its save, for the text runner and the voice loop
 │   │   └── text_runner.py         # galdr play: a game as text at the keyboard
 │   ├── prove/
 │   │   ├── table.py               # The engine as the prover plays it: real rules, chosen dice
@@ -325,7 +326,7 @@ RUNTIME_PROFILE=mock
 python -m pytest app/tests
 ```
 
-3074 tests in 99 modules: 3067 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 3074 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 13 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr`.
+3087 tests in 99 modules: 3080 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 3087 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 13 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr`.
 
 ---
 

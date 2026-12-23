@@ -35,7 +35,7 @@ from galdr.core.engine import GaldrEngine
 from galdr.core.turn import InputEvent, Segment, TurnResult
 from galdr.pkg.game import load_game
 from galdr.pkg.lang import Lang
-from galdr.runtime.evening import Evening
+from galdr.runtime.evening import Evening, GroupSave, take_up
 from galdr.runtime.journal import TurnJournal
 from galdr.runtime.metering import Metering
 from galdr.runtime.profiles import RuntimeProfile, load_profile
@@ -161,7 +161,8 @@ async def play(
     show_direction: bool = False,
     journal_path: Path | None = None,
     mock_replies: list[str] | None = None,
-) -> TurnResult:
+    group: str | None = None,
+) -> TurnResult | None:
     """Play a game as text until its end, a quit word or the end of input.
 
     Args:
@@ -176,9 +177,12 @@ async def play(
         journal_path: A JSONL file for the turn journal, or None. Each turn
             names the profile, so ``galdr cost`` can price the journal.
         mock_replies: The mock narrator's written replies, in order.
+        group: Whose evening it is, for a package: it is saved under this
+            name, and the group's characters go with it from game to game.
+            None saves nothing.
 
     Returns:
-        The last turn's result.
+        The last turn's result; None when the group kept a save that cannot be read.
 
     Raises:
         PackageError: The game or the profile cannot be loaded.
@@ -211,7 +215,17 @@ async def play(
     lang = engine.lang
     if isinstance(narrator, MockAIService):
         narrator.next_response = lang.text("engine_lines.play_mock_reply")
-    state = engine.create_session(rng_seed=seed)
+
+    async def ask(key: str) -> str:
+        out.write("[" + lang.text(f"engine_lines.{key}") + "]\n")
+        return await read_line() or ""
+
+    save = GroupSave(engine, group) if group is not None and game.package is not None else None
+    taken = await take_up(save, ask, lang, seed) if save is not None \
+        else (engine.create_session(rng_seed=seed), False)
+    if taken is None:
+        return None
+    state, resumed = taken
     out.write(lang.text("engine_lines.play_title", title=game.scenario.title, seed=state.rng_seed))
     out.write("\n")
 
@@ -224,11 +238,16 @@ async def play(
             out.write(sentence + " ")
         out.write("\n")
 
-    if (told := engine.roll_call(state)) is not None:
-        out.write(f"[{told.text}]\n")
     separator = lang.pack.list_join.sep
-    evening = Evening(engine, state, sink)
-    result = await evening.take(InputEvent.start())
+    evening = Evening(engine, state, sink, save)
+    result = evening.result
+    if resumed:
+        for segment in engine.where(state):
+            await sink(segment, None)
+    else:
+        if (told := engine.roll_call(state)) is not None:
+            out.write(f"[{told.text}]\n")
+        result = await evening.take(InputEvent.start())
     while not evening.over:
         event = evening.said_meanwhile()
         if event is None:
@@ -240,6 +259,8 @@ async def play(
                 out.write("  " + lang.text("engine_lines.play_options", options=options) + "\n")
             line = await read_line()
             if line is None or lang.is_phrase(line, "meta.quit"):
+                if (goodbye := evening.leave()) is not None:
+                    out.write(f"[{goodbye.text}]\n")
                 break
             if line.strip():
                 event = parse_line(line)
