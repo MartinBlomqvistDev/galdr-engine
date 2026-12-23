@@ -1080,27 +1080,27 @@ class _Reader:
                     declared = others  # the one it goes to stands here already
                     self.memory = replace(self.memory, target=near)
                     continue
-            turned, _ = self.turned.get(action.id, (self.softer(action, clause, others), None))
-            found = self.fill(self.actions[turned], clause, sets, action)
+            until = others[0][0].begins if others else len(line.split())
+            becomes = self.becomes(action.id, [
+                one for one in self.said if clause.begins <= one.at < until])
+            found = self.fill(self.actions[becomes], clause, sets, action)
             return replace(found, said=said, rest=rest, target=near or "")
         return NOTHING
 
-    def softer(self, action: Known, clause: _Clause,
-               others: list[tuple[_Clause, list[_Meant]]]) -> str:
-        """The action that takes another's place where a verb of its own tells how it is to end.
+    def becomes(self, action: str, said: Sequence[_Word]) -> str:
+        """The action that one is with what is said of how it is to end; often the same one.
 
-        "I hit him so he drops" is that action also when somebody else is the
-        one who does it there, up to the next thing the speaker does.
+        A verb of the action that takes its place says so whoever does it
+        there: "I hit him so he drops".
         """
-        last = others[0][0].begins if others else len(self.said) and self.said[-1].at + 1
-        said = [one for one in self.said if clause.begins <= one.at < last]
+        if action in self.turned:
+            return self.turned[action][0]
         for places, ids in self.verbs_in([one.word for one in said]):
-            found = next((ident for ident in ids - {action.id}
-                          if self.actions[ident].instead_of == action.id), None)
-            if found is not None and action.id not in ids \
+            found = next((one for one in sorted(ids) if self.actions[one].instead_of == action), None)
+            if found is not None and action not in ids \
                     and self.denied(said, places.start) is None:
                 return found
-        return action.id
+        return action
 
     def possible(self, declared: list[tuple[_Clause, list[_Meant]]]) -> bool:
         """Whether the first of some declarations is what the speaker went to do, and stands by."""
@@ -1142,7 +1142,8 @@ class _Reader:
         """Which of those asked about some clauses mean; None when they tell nothing of it."""
         words = self.words
         no = [one for one in clauses if _find(one.words, words.negations) is not None]
-        clause = _Clause([word for one in clauses if one not in no for word in one.said])
+        yes = [one for one in clauses if one not in no]
+        clause = _Clause([word for one in yes for word in one.said])
         if not asked.slot:
             picked = self.picks(clause, [one.action for one in among])
             if len(picked) != 1:
@@ -1152,8 +1153,11 @@ class _Reader:
         action = self.actions[among[0].action]
         kind, held = action.slots[asked.slot], frozenset(one.slots[asked.slot] for one in among)
         there = {self.fight.speaker, *(ident for one in among for ident in one.slots.values())}
-        if any(word in words.persons for word in clause.words) or any(
-                ids and not ids & there for ids in (one.of(ACTOR) for one in self.mentions(clause))):
+        # In "the guard, so he drops" he is the guard.
+        others = any(word in words.persons for one in yes if self.names(one.said)
+                     for word in one.words)
+        if others or any(ids and not ids & there
+                         for ids in (one.of(ACTOR) for one in self.mentions(clause))):
             return None  # "Bo takes the guard"
         out = {ident for one in no for ids in self.sets(action, one)[kind] for ident in ids}
         held -= out  # "not the guard"
@@ -1226,11 +1230,11 @@ def answer(line: str, fight: Fight, words: Words, memory: Memory, asked: Reading
     found = reader.answered(head, asked, among)
     if found is None:
         return None
-    turned = turning.turned.get(reader.actions[among[0].action].id)
-    if turned is not None and asked.slot:  # "Ek, but not to kill him"
+    becomes = turning.becomes(among[0].action, [word for one in head for word in one.said])
+    if becomes != among[0].action and asked.slot:  # "Ek, but not to kill him"
         slot, held = asked.slot, {option.slots[asked.slot] for option in among
                                   if option.id in (found.option, *found.among)}
-        action = reader.actions[turned[0]]
+        action = reader.actions[becomes]
         options = [option for option in fight.options
                    if option.action == action.id and option.slots.get(slot) in held]
         found = turning.settled(action, options) if options else IMPOSSIBLE
@@ -1260,7 +1264,7 @@ def settle(line: str, action_id: str, held: Mapping[str, str], fight: Fight, wor
     """
     reader = _Reader(fight, words, memory)
     said = _Clause(reader.turn(_words_of(line)))
-    action = reader.actions.get(reader.turned.get(action_id, (action_id,))[0])
+    action = reader.actions.get(reader.becomes(action_id, said.said))
     if action is None:
         return NOTHING
     options = [option for option in fight.options if option.action == action.id

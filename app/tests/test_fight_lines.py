@@ -234,10 +234,11 @@ def test_a_line_with_a_no_in_it_can_still_say_what_is_done(tmp_path, line, done)
     assert _done(table.say(line, seat="Ada")) == done
 
 
-def test_an_answer_that_spares_him_does(tmp_path):
+@pytest.mark.parametrize("line", ["Ek, utan att döda honom", "Ek så han däckar"])
+def test_an_answer_that_spares_him_does(tmp_path, line):
     table = _alone(tmp_path, [19, 8, 2, 2])
     table.say("jag anfaller", seat="Ada")
-    assert _done(table.say("Ek, utan att döda honom", seat="Ada")) == "subdue/varja/ek"
+    assert _done(table.say(line, seat="Ada")) == "subdue/varja/ek"
     assert "dead" not in {held.id for held in _mode(table).combatants["ek"].conditions}
 
 

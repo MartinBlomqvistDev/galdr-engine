@@ -423,11 +423,15 @@ def test_a_question_is_answered_with_what_tells_them_apart():
     ("ta klingan", "attack/hammer/blade"),
     ("klingan, men inte för att döda", "subdue/hammer/blade"),
     ("klingan, och slå den medvetslös", "subdue/hammer/blade"),
+    ("klingan så den däckar", "subdue/hammer/blade"),
+    ("klingan men den ska inte däcka", "attack/hammer/blade"),
+    ("klingan, hon är farligast", "attack/hammer/blade"),
     # What asks something back, or tells of another, is no answer.
     ("Vilken är mest skadad?", None),
     ("hur mår klingan", None),
     ("är klingan farlig", None),
     ("Lina tar klingan", None),
+    ("nej, hon tar klingan", None),
     ("den som slog Lina", None),
     ("båda", None),
     ("nej", None),
@@ -511,6 +515,8 @@ def test_an_answer_with_a_part_for_each_slot_goes_through_the_same_checks():
     assert settled(line, "sing") == NOTHING
     # What the line says for itself still counts.
     assert settled("dräkten ska få, men inte dö, inte döda den", "attack",
+                   target="suit").option == "subdue/hammer/suit"
+    assert settled("nu ska dräkten få så den däckar", "attack",
                    target="suit").option == "subdue/hammer/suit"
     assert settled("nu ska den få", "attack", ON_BLADE).option == "attack/hammer/blade"
 
