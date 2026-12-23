@@ -413,6 +413,9 @@ guards:
   # min_share_permille thousandths of its words are marker words.
   language_check:
     marker_words: [och, att, det, är, inte, som, på, en, ett, jag, med, ni, er, i, av, för, till, den, de, han, hon, du, vi, om, har, hade, var, sig, sin, sina, sitt, så, när, från, där, här, mot, kan, ska]
+    # Two different ones, and more of them than marker words, are enough in a sentence of any length.
+    # None of them is a Swedish word, so "is", "in", "not", "from" and "just" are left out.
+    foreign_words: [the, and, you, your, that, this, with, what, they, their, are, was, were, have, of, she, his, there, here, into, know, will, would]
     min_share_permille: 80
     min_words: 8
   # Words in a row that make a sentence an overlap with a never_reveal text.

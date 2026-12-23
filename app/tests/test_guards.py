@@ -104,6 +104,27 @@ def test_a_short_sentence_is_not_judged_by_language():
     assert result.guard_events == []
 
 
+@pytest.mark.parametrize(("sentence", "stopped"), [
+    ("I don't know, just open the hatch.", True),  # its "I" is a Swedish word too
+    ("Are you there?", True),
+    ("Open the hatch.", False),  # one word is not enough
+    ("Hon nynnar på The Lord of the Rings.", False),
+    ("Måsarna skriker över isen.", False),
+])
+def test_a_short_answer_in_english_is_told_by_the_english_words_in_it(sentence, stopped):
+    result, heard = _turn([f"Luckan sitter fast. {sentence}"])
+    assert _kinds(result) == (["language"] if stopped else [])
+    assert (heard[1] == SV_FALLBACK) == stopped
+
+
+def test_no_foreign_word_is_a_word_of_the_language_it_is_foreign_to():
+    for locale in ("sv-SE", "en-GB"):
+        pack = load_lang(locale).pack
+        own = {*pack.guards.language_check.marker_words, *pack.matcher.stopwords,
+               *pack.matcher.small_words, *pack.matcher.asking_words}
+        assert not own & set(pack.guards.language_check.foreign_words), locale
+
+
 def test_words_in_a_row_from_the_direction_are_replaced():
     leak = "Spelarna står vid lastluckan på kajen i Visby medan stormen drar in."
     result, heard = _turn([f"{leak} Märta väntar."])

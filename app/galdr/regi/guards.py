@@ -20,7 +20,9 @@ The narrator's answer is checked sentence by sentence, in this order:
    value that does not count);
 6. ``language``: a sentence of at least ``guards.language_check.min_words``
    words whose share of the language's marker words is below
-   ``min_share_permille``, which is the answer in another language;
+   ``min_share_permille``, or one of any length with two or more different
+   ``foreign_words`` and fewer marker words, which is the answer in another
+   language;
 7. ``unresolved_outcome``: when the player's input resolved no action, a
    sentence that holds both a word starting with a content word of one of
    the scene's action labels, shortened as a forbidden topic's words are,
@@ -225,6 +227,7 @@ class ReplyGuard:
             self._direction_grams |= _grams(words_of(text), self._overlap_size)
         check = guards.language_check
         self._markers = {word.lower() for word in check.marker_words}
+        self._foreign = {word.lower() for word in check.foreign_words}
         self._min_share = check.min_share_permille
         self._min_words = check.min_words
         self._label_stems = {
@@ -300,11 +303,13 @@ class ReplyGuard:
         return any(token not in allowed for token in _NUMBER.findall(sentence))
 
     def _wrong_language(self, sentence: str) -> bool:
-        """True when a long enough sentence holds too few of the language's marker words."""
+        """True when too few of a sentence's words are the language's, or too many another's."""
         words = [word for word in words_of(sentence) if not word.isdigit()]
+        markers = sum(1 for word in words if word in self._markers)
+        if len(self._foreign.intersection(words)) > max(markers, 1):
+            return True
         if len(words) < self._min_words:
             return False
-        markers = sum(1 for word in words if word in self._markers)
         return markers * 1000 < self._min_share * len(words)
 
     def _tells_an_outcome(self, sentence: str, words: Sequence[str]) -> bool:

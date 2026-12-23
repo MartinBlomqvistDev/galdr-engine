@@ -2127,6 +2127,11 @@ class LanguageCheck(StrictModel):
     """How the language guard recognizes this language."""
 
     marker_words: list[Text] = Field(min_length=1, description="Common words of the language.")
+    foreign_words: list[Text] = Field(default_factory=list, description=(
+        "Common words of other languages that are no words of this one. A sentence with two "
+        "different ones or more, and more of them than marker words, is in another language "
+        "however short it is."
+    ))
     min_share_permille: int = Field(ge=0, le=1000, description="Lowest share of marker words.")
     min_words: int = Field(
         ge=1, description="Fewest words in a sentence before its language is judged.",

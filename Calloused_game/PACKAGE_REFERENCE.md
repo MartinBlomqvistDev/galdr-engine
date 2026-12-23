@@ -1401,6 +1401,7 @@ How the language guard recognizes this language.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `marker_words` | list of text | required | Common words of the language. |
+| `foreign_words` | list of text | empty | Common words of other languages that are no words of this one. A sentence with two different ones or more, and more of them than marker words, is in another language however short it is. |
 | `min_share_permille` | whole number | required | Lowest share of marker words. |
 | `min_words` | whole number | required | Fewest words in a sentence before its language is judged. |
 
