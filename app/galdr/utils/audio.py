@@ -9,8 +9,6 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-_WAV_HEADER_BYTES = 44  # Standard RIFF WAV header size for Riff16Khz16BitMonoPcm
-
 
 def apply_reverb(
     pcm_int16: np.ndarray,
@@ -103,12 +101,3 @@ def _mix(dry: np.ndarray, wet: np.ndarray, reverb: float) -> np.ndarray:
     dry_gain = 1.0 - wet_gain * 0.3
     mixed = dry_gain * dry + wet_gain * wet
     return (np.clip(mixed, -1.0, 1.0) * 32767).astype(np.int16)
-
-
-def wav_bytes_to_pcm_int16(wav_bytes: bytes) -> np.ndarray:
-    """Strip the 44-byte RIFF WAV header and return a raw int16 PCM array.
-
-    Only valid for Riff16Khz16BitMonoPcm output — the format Azure TTS uses
-    when synthesize() is called. Do not use on arbitrary WAV files.
-    """
-    return np.frombuffer(wav_bytes[_WAV_HEADER_BYTES:], dtype=np.int16)

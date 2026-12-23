@@ -181,8 +181,7 @@ app/
 │   │   └── weather.py             # Current weather from Open-Meteo
 │   ├── utils/
 │   │   ├── sentence_splitter.py   # Async token stream -> sentence iterator
-│   │   ├── audio.py               # Reverb post-processing (scipy fftconvolve)
-│   │   └── vad.py                 # Microphone recording until silence
+│   │   └── audio.py               # Reverb post-processing (scipy fftconvolve)
 │   ├── cli.py                     # The galdr command: validate, prove, test, schema, migrate, play
 │   ├── config.py                  # Keys and server settings from app/.env; writes .env.example
 │   └── main.py                    # FastAPI app entry point

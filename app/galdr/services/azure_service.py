@@ -2,12 +2,7 @@
 
 LLM:   Azure OpenAI (AsyncAzureOpenAI)
 TTS:   Azure AI Speech (HD narrator voice, SSML, 24 kHz PCM, streamed in pieces)
-STT:   Azure AI Speech (recognize_once for normal input; PCM transcription for VAD barge-in)
-
-Barge-in flow: sounddevice VAD detects speech onset (~20ms), stops TTS immediately,
-captures utterance via galdr.utils.vad.record_until_silence, then transcribes
-the captured PCM via _transcribe_pcm_sync. Much lower interrupt latency than
-Azure continuous recognition (~300-500ms after utterance).
+STT:   Azure AI Speech (recognize_once from the microphone, or from audio bytes)
 
 All three log per-call latency and token counts.
 """
@@ -16,17 +11,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import threading
 import time
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from openai import AsyncAzureOpenAI
-from galdr.services.interfaces import LLMService, LLMStop, LLMUsage, TTSService, STTService, VoiceParams
+from galdr.services.interfaces import LLMService, LLMStop, LLMUsage, VoiceParams
 from galdr.services.openai_service import chat_answer, chat_request, stream_chat
-
-if TYPE_CHECKING:
-    pass
 
 logger = logging.getLogger(__name__)
 
@@ -142,9 +133,8 @@ class AzureOpenAIService:
 class AzureSpeechTTSService:
     """TTS via Azure AI Speech (neural voice, SSML).
 
-    synthesize()           returns WAV bytes (Protocol contract).
-    speak()                plays to speaker, blocks until done.
-    speak_with_barge_in()  plays to speaker while STT listens; cancels on speech.
+    synthesize()  returns raw PCM at ``sample_rate`` (Protocol contract).
+    speak()       plays to speaker, blocks until done.
     """
 
     # Narrator voice candidates (swap _NARRATOR for A/B testing):
@@ -387,79 +377,11 @@ class AzureSpeechTTSService:
         if result.reason != speechsdk.ResultReason.SynthesizingAudioCompleted:
             logger.error("TTS (speaker) failed: %s", result.reason)
 
-    async def speak_with_barge_in(
-        self,
-        text: str,
-        params: VoiceParams,
-        stt: "AzureSpeechSTTService",
-    ) -> str:
-        voice = self._VOICE_MAP.get(params.style, self._DEFAULT_VOICE)
-        ssml = self._build_ssml(text, voice, params.emotion, params.tempo)
-        t0 = time.perf_counter()
-        loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(None, self._speak_barge_in_sync, ssml, stt, params.reverb)
-        latency_ms = (time.perf_counter() - t0) * 1000
-        if result:
-            logger.info("[TTS->barge-in] chars=%d latency_ms=%.0f text=%r", len(text), latency_ms, result[:40])
-        else:
-            logger.info("[TTS->speaker] voice=%s chars=%d latency_ms=%.0f", voice, len(text), latency_ms)
-        return result
-
-    def _speak_barge_in_sync(self, ssml: str, stt: "AzureSpeechSTTService", reverb: float = 0.0) -> str:
-        """Play TTS while monitoring mic via sounddevice VAD.
-
-        Stops TTS within ~20ms of speech onset (energy threshold) rather than
-        waiting for Azure recognition to complete (~300-500ms).
-
-        When reverb is enabled, synthesizes to PCM first so sounddevice can be
-        interrupted via sd.stop() — same mechanism as ElevenLabs barge-in.
-        """
-        import azure.cognitiveservices.speech as speechsdk
-        from galdr.utils.vad import record_until_silence
-
-        speak_done = threading.Event()
-
-        if self.reverb and reverb > 0.0:
-            import sounddevice as sd
-            from galdr.utils.audio import apply_reverb, wav_bytes_to_pcm_int16
-            wav = self._synth_to_bytes(ssml)
-            audio_array = apply_reverb(wav_bytes_to_pcm_int16(wav), reverb, self.sample_rate)
-
-            def do_speak():
-                sd.play(audio_array, samplerate=self.sample_rate)
-                sd.wait()
-                speak_done.set()
-
-            threading.Thread(target=do_speak, daemon=True).start()
-            pcm = record_until_silence(on_speech_start=sd.stop)
-        else:
-            synthesizer = self._get_speaker_synth()
-
-            def do_speak():
-                synthesizer.speak_ssml_async(ssml).get()
-                speak_done.set()
-
-            threading.Thread(target=do_speak, daemon=True).start()
-            def _stop_synth() -> None:
-                synthesizer.stop_speaking_async()
-            pcm = record_until_silence(on_speech_start=_stop_synth)
-
-        if not pcm:
-            speak_done.wait(timeout=2.0)
-            return ""
-
-        t0 = time.perf_counter()
-        text = stt._transcribe_pcm_sync(pcm)
-        logger.info("[BARGE-IN] interrupt->transcribe=%.0fms text=%r", (time.perf_counter() - t0) * 1000, text[:40])
-        return text
-
-
-
 class AzureSpeechSTTService:
     """STT via Azure AI Speech.
 
     transcribe()      transcribes WAV bytes (Protocol contract).
-    listen_from_mic() VAD-based mic capture (voice loop).
+    listen_from_mic() one line from the microphone, until silence (voice loop).
     """
 
     def __init__(self, key: str, region: str, language: str = "en-US") -> None:
@@ -505,26 +427,6 @@ class AzureSpeechSTTService:
             speech_config=self._make_speech_config(), audio_config=audio_config
         )
         return self._get_result(recognizer)
-
-    def _transcribe_pcm_sync(self, pcm_bytes: bytes, sample_rate: int = 16000) -> str:
-        """Transcribe raw PCM int16 bytes via Azure STT. Used after VAD barge-in capture."""
-        import azure.cognitiveservices.speech as speechsdk
-        t0 = time.perf_counter()
-        fmt = speechsdk.audio.AudioStreamFormat(
-            samples_per_second=sample_rate,
-            bits_per_sample=16,
-            channels=1,
-        )
-        stream = speechsdk.audio.PushAudioInputStream(stream_format=fmt)
-        stream.write(pcm_bytes)
-        stream.close()
-        audio_cfg = speechsdk.audio.AudioConfig(stream=stream)
-        recognizer = speechsdk.SpeechRecognizer(
-            speech_config=self._make_speech_config(), audio_config=audio_cfg
-        )
-        text = self._get_result(recognizer)
-        logger.info("[STT<-vad] bytes=%d chars=%d latency_ms=%.0f", len(pcm_bytes), len(text), (time.perf_counter() - t0) * 1000)
-        return text
 
     @staticmethod
     def _get_result(recognizer) -> str:
