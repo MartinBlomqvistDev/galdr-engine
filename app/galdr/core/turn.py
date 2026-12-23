@@ -71,6 +71,9 @@ class InputEvent(BaseModel):
             engine's question.
         walk_to: The node a line walked the group to, by a journal's record.
         meant: What a line said while a roll waited was read as, by a journal's record.
+        asked: What the engine answered in place of playing the line, by a journal's record.
+        rest: The words of what else a line declared in an encounter, for the
+            choice that answers which of several it meant.
         lat: Player latitude when on location, else None.
         lon: Player longitude when on location, else None.
     """
@@ -86,6 +89,8 @@ class InputEvent(BaseModel):
     refused: bool = False
     walk_to: str = ""
     meant: Meant | None = None
+    asked: str = ""
+    rest: str = ""
     lat: float | None = None
     lon: float | None = None
 
@@ -273,7 +278,7 @@ class WrittenLine(BaseModel):
         text: The words.
         history: The words as the dialog history holds them, with the marker
             ``prompt.player_text`` in place of a player's words. The history
-            holds none of the announcer's.
+            holds none of the announcer's, nor a line for which this is empty.
         player_text: The line inserts a player's words.
         announced: The key of a line the announcer says; empty for others.
         last: Said when the turn has been told.
@@ -296,7 +301,8 @@ class TurnResolution(BaseModel):
         action: The matched action, or None when the input matched nothing.
         method: How the action was found: ``choose``, ``exact`` (a digit,
             an id or a written example, without a model), ``intent``,
-            ``offline``, ``any`` (``match: any``), ``move`` (a walk to a
+            ``offline``, ``grammar`` (a line in an encounter, read by
+            ``galdr.story.combat_grammar``), ``any`` (``match: any``), ``move`` (a walk to a
             room among the scene's exits, with no action), ``no`` (a no to
             the engine's question, which is not counted as a turn), ``wait``
             (the player stopped the roll), or ``none`` when nothing matched.
@@ -328,7 +334,8 @@ class TurnResolution(BaseModel):
         stopped: The action a no stopped before it ran, or whose roll was stopped.
         asked: What the engine said in place of running the action: the
             read-back of a ``confirm`` or of a roll that waits, whom a line
-            is for, or why what the player chose in an encounter is not possible now. The action
+            is for, which of several a line in an encounter means, or that or why what the
+            player chose there is not possible now. The action
             did not run and the turn did not count.
         ruled_out: What the turn's outcome rules out, in a game with an
             announcer: ``hit`` or ``death`` (``guards.contradiction``).

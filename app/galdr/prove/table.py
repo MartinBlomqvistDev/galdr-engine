@@ -682,7 +682,7 @@ class ProofEngine(GaldrEngine):
     def forget(self, session_id: str) -> None:
         """Drop a session that has been played to its end, and what the mock was asked."""
         for kept in (self.sessions, self._last_spoken, self._menu_shown, self._pending,
-                     self._windows, self._seats, self._locks):
+                     self._windows, self._seats, self._aimed, self._locks):
             kept.pop(session_id, None)
         self.ai.requests.clear()
         self.ai.replies.clear()

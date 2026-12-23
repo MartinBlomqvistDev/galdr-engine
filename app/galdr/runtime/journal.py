@@ -113,8 +113,8 @@ class TurnRecord(BaseModel):
         confirmed: The answer was the yes to a read-back.
         action_id: The action id a ``choose`` input named.
         matched: The action the turn resolved to, or empty.
-        method: How it was found: ``choose``, ``exact``, ``intent``, ``offline``,
-            ``any``, ``move`` for a walk, ``no`` for a no to the engine's
+        method: How it was found: ``choose``, ``exact``, ``grammar``, ``intent``,
+            ``offline``, ``any``, ``move`` for a walk, ``no`` for a no to the engine's
             question, or ``none``.
         addressee: The cast member the line talked to, by id.
         asked: What the engine said in place of running the action, its
@@ -378,7 +378,8 @@ def replay_event(record: TurnRecord) -> InputEvent:
         )
     return InputEvent(
         kind=InputKind.SAY, text=record.text, seat=record.seat, match_input=False,
-        addressee=record.addressee, walk_to=record.walk_to, refused=bool(record.stopped),
+        addressee=record.addressee, walk_to=record.walk_to, refused=record.method == "no",
+        asked=record.asked,
     )
 
 

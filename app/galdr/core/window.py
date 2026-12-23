@@ -57,6 +57,12 @@ class Read:
         walk_to: The node the line walks the group to.
         addressee: The cast member it talks to.
         stopped: The action whose roll the player stopped.
+        asked: What the engine says in place of playing it: which of several
+            it means, or that it is not possible now.
+        said: The part of the line that says this, when a line in an
+            encounter declares more than one thing.
+        rest: The part that says the others, to be read once this has been
+            played.
     """
 
     action: NodeAction | None = None
@@ -66,6 +72,9 @@ class Read:
     walk_to: str = ""
     addressee: str | None = None
     stopped: str = ""
+    asked: str = ""
+    said: str = ""
+    rest: str = ""
 
 
 @dataclass

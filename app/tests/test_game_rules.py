@@ -14,7 +14,7 @@ from galdr.rules.modes import rule_issues
 from galdr.rules.rulesets import Ruleset, game_ruleset, load_ruleset
 
 from tests.small_game import Table, spoken
-from tests.test_combat import BLOCKS, FACES, STRID, _menu, _path, _told
+from tests.test_combat import BLOCKS, FACES, ITEMS, STRID, _menu, _path, _told
 from tests.test_encounter_clock import (
     AFTER,
     CLOCK,
@@ -522,6 +522,46 @@ def test_an_action_without_words_that_the_ruleset_lacks_stops_the_load(tmp_path)
            "narration of its own." in _refused(tmp_path, bare)
     half = RUSH.replace('    narration: "Rollpersonen rusar vrålande mot {{ slot.target }}."\n', "")
     assert "give all three or none" in " ".join(_refused(tmp_path / "b", half))
+
+
+def test_an_action_of_a_games_own_has_its_own_words_in_a_fight(tmp_path):
+    # Without the word a line that says no more than "I bull him" tells the engine nothing.
+    line = "jag tjurar på vakten"
+    table = _fight(_game(tmp_path / "a", RUSH), [])
+    assert table.say(line, seat="Ada").resolution.action is None
+    words = RUSH.replace("    slots:\n", "    verbs: [tjurar, tjura]\n    slots:\n")
+    table = _fight(_game(tmp_path / "b", words), [])
+    assert table.say(line, seat="Ada").resolution.action.id == "rusa/vakt"
+
+
+def test_an_action_of_a_games_own_can_take_the_place_of_another_when_a_line_says_so(tmp_path):
+    words = RUSH.replace("    slots:\n", "    instead_of: attack\n    when_said: [allt jag har]\n"
+                                         "    slots:\n")
+    table = _fight(_game(tmp_path / "a", words), [])
+    said = table.say("jag slår vakten med allt jag har", seat="Ada")
+    assert said.resolution.action.id == "rusa/vakt"
+
+
+def test_words_for_a_fight_that_cannot_be_used_stop_the_load(tmp_path):
+    for number, (found, given, message) in enumerate((
+            ("    slots:\n", "    when_said: [allt jag har]\n    slots:\n",
+             "instead_of and when_said go together"),
+            ("    slots:\n", "    instead_of: slag\n    when_said: [allt jag har]\n    slots:\n",
+             "instead_of names slag, which is no action of the rules"))):
+        refused = _refused(tmp_path / str(number), RUSH.replace(found, given))
+        assert message in " ".join(refused)
+    refused = _refused(tmp_path / "bare", HEAD + (
+        "actions: {dodge: {verbs: [duckar], do: [{apply: {target: current, condition: dodging}}]}}\n"))
+    assert "verbs and instead_of go with a label" in " ".join(refused)
+
+
+def test_a_device_has_its_own_words_in_a_fight(tmp_path):
+    line = "jag skvätter på vakten"
+    table = _fight(_game(tmp_path / "a", FLAT), [])
+    assert table.say(line, seat="Ada").resolution.action is None
+    items = ITEMS.replace("    - id: kasta\n", "    - id: kasta\n      verbs: [skvätter]\n")
+    table = _fight(_game(tmp_path / "b", FLAT, items=items), [])
+    assert table.say(line, seat="Ada").resolution.action.id == "flaska/kasta/vakt"
 
 
 def test_a_games_own_table_takes_the_place_of_the_rulesets_when_its_menu_changes(tmp_path):

@@ -47,6 +47,7 @@ from galdr.rules.conditions import held_by
 from galdr.rules.context import Frame, LiveContext, RuleBook, TurnOutput
 from galdr.rules.effects import outcome_effects, run
 from galdr.story import runner
+from galdr.story.combat_grammar import Fight
 from galdr.story.triggers import due, trigger_key
 from galdr.story.walk import group_goes
 
@@ -309,6 +310,12 @@ class PackageRules:
         return {choice.id: (runner.worded(ctx, choice), lang.text(
                     "engine_lines.illegal", reason=lang.reason(choice.reason)))
                 for choice in runner.barred(ctx)}
+
+    def spoken(self, state: GameState, node_id: str, seat: str = "") -> Fight | None:
+        """The encounter as the player whose turn it is can speak of it; None for anyone else."""
+        if state.mode is None or self.speaker(seat) != state.mode.seat:
+            return None
+        return runner.spoken(self.context(state, node_id, speaker=state.mode.seat))
 
     def walk(self, state: GameState, node_id: str, line: str,
              offered: Collection[str] = ()) -> tuple[bool, str | None]:

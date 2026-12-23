@@ -85,6 +85,7 @@ from galdr.pkg.schemas import (
     ModeSpec,
     ModeState,
     RuleAction,
+    RuleActionWords,
     TurnOrder,
 )
 from galdr.rules.announcer import action_over, announce
@@ -101,10 +102,12 @@ from galdr.rules.effects import (
     tell_so,
 )
 from galdr.rules.modes import START
+from galdr.rules.spatial import distance
 from galdr.rules.tactics import CHOICE, drawn, fitting, plan
+from galdr.story.combat_grammar import ACTOR, ITEM, ZONE, Fight, Known, Option, Thing, without_slots
 
 __all__ = ["CHARGES", "CHOICE", "TIMEOUT", "TURN_ORDER", "Choice", "act", "barred", "begin",
-           "leave", "left_by_exit", "lost", "menu", "stand", "worded"]
+           "leave", "left_by_exit", "lost", "menu", "spoken", "stand", "worded"]
 
 # The exit an encounter leaves by when its rounds are spent; every mode has it.
 TIMEOUT = "timeout"
@@ -201,10 +204,79 @@ def worded(ctx: LiveContext, choice: Choice) -> NodeAction:
     )
 
 
+def spoken(ctx: LiveContext) -> Fight:
+    """The encounter as the player who is waited for can speak of it (``combat_grammar``)."""
+    fight, state = _standing(ctx)
+    assert state.await_ is not None
+    known: list[Known] = []
+    for name in ctx.book.ruleset.menus[state.await_.menu]:
+        action, words = ctx.book.ruleset.actions[name], ctx.book.lang.action(name)
+        if action.expand is None:
+            known.append(Known(
+                id=name, lines=_lines(words), verbs=tuple(words.verbs or ()),
+                slots=_slot_kinds(ctx, action, MODE), instead_of=words.instead_of or "",
+                when_said=tuple(words.when_said or ())))
+            continue
+        for item in _carried(ctx):
+            known += [Known(id=f"{item}/{one.id}", lines=_lines(one),
+                            verbs=(*(one.verbs or ()), *(words.verbs or ())),
+                            slots=_slot_kinds(ctx, one, MODE), item=item)
+                      for one in ctx.book.items[item].actions]
+    known += [Known(id=one.id, lines=_lines(one), verbs=tuple(one.verbs or ()),
+                    slots=_slot_kinds(ctx, one, TURN))
+              for one in ctx.book.extra_actions[fight.id]]
+    return Fight(
+        speaker=_acting(ctx), things=tuple(_things(ctx, fight)), actions=tuple(known),
+        options=tuple(Option(id=one.id, slots=one.slots, reason=one.reason,
+                             action=f"{one.item}/{one.name}" if one.item else one.name)
+                      for one in _awaited(ctx)))
+
+
+def _lines(words: RuleActionWords | ItemAction | EncounterAction) -> tuple[str, ...]:
+    """What names an action: its label and its written lines."""
+    return without_slots((words.label, *words.examples))
+
+
+def _slot_kinds(ctx: LiveContext, action: RuleAction | ItemAction | EncounterAction,
+                place: str) -> dict[str, str]:
+    """What each of an action's slots holds the id of, by the slot's name."""
+    frame, kinds = Frame(place), {}
+    for name, slot in action.slots.items():
+        decl = ctx.book.item_decl(ctx.book.expression(slot.from_, frame, None))
+        frame = frame.bind(Param(name, decl), "")
+        kinds[name] = frame.kind(name)
+    return kinds
+
+
+def _things(ctx: LiveContext, fight: EncounterState) -> Iterator[Thing]:
+    """Everyone in an encounter, its zones and the game's items, as a player can name them."""
+    book, zones, me = ctx.book, ctx.book.zones(fight.id), _acting(ctx)
+    for ident, one in fight.combatants.items():
+        hp, most = ctx.field("actor", ident, "hp"), ctx.field("actor", ident, "hp_max")
+        assert isinstance(hp, int) and isinstance(most, int)
+        ranks = {"nearest": -distance(zones, fight, me, ident)} if zones else {}
+        if 0 < hp < most:
+            ranks["worst_hurt"] = (most - hp) * 1000 // most
+        yield Thing(id=ident, kind=ACTOR, zone=one.zone or "", ranks=ranks,
+                    names=(str(ctx.field("actor", ident, "name")), *_called(ctx, ident)),
+                    marks=frozenset({"unhurt"} if hp >= most else {"hurt"} if hp > 0 else ()))
+    for ident, zone in zones.items():
+        yield Thing(id=ident, kind=ZONE, names=(zone.name, *zone.spoken_aliases))
+    for ident, item in book.items.items():
+        yield Thing(id=ident, kind=ITEM, names=(item.name, *item.spoken_aliases),
+                    marks=frozenset({"ranged"} if item.ranged else ()))
+
+
+def _called(ctx: LiveContext, ident: str) -> list[str]:
+    """What else a player may call someone."""
+    party, cast = ctx.book.compiled.party, ctx.book.compiled.cast.members
+    listed = party.pcs.get(ident) if party is not None else None
+    return (listed or cast[ident]).spoken_aliases if listed is not None or ident in cast else []
+
+
 def _slot_words(ctx: LiveContext, choice: Choice) -> tuple[dict[str, Value], dict[str, list[str]]]:
     """The name of what each of a choice's slots holds, and what else a player may call it."""
     book, fight = ctx.book, ctx.state.mode
-    party, cast = book.compiled.party, book.compiled.cast.members
     assert fight is not None
     zones = book.zones(fight.id)
     slots: dict[str, Value] = {}
@@ -214,10 +286,8 @@ def _slot_words(ctx: LiveContext, choice: Choice) -> tuple[dict[str, Value], dic
             spec = book.items[held] if kind == "item" else zones[held]
             slots[name], others[name] = spec.name, spec.spoken_aliases
         else:
-            listed = party.pcs.get(held) if party is not None else None
             slots[name] = ctx.field("actor", held, "name")
-            others[name] = (listed or cast[held]).spoken_aliases \
-                if listed is not None or held in cast else []
+            others[name] = _called(ctx, held)
     return slots, others
 
 
@@ -359,11 +429,16 @@ def _open(ctx: LiveContext, name: str) -> Iterator[Choice]:
         if action.expand is None:
             yield from _choices(ctx, action, action_id)
         elif ctx.holds(action.available_when, Frame(MODE)):
-            carried = ctx.field("actor", _acting(ctx), "items")
-            assert isinstance(carried, tuple)
-            for item in map(str, carried):
+            for item in _carried(ctx):
                 for one in ctx.book.items[item].actions:
                     yield from _choices(ctx, one, one.id, item)
+
+
+def _carried(ctx: LiveContext) -> list[str]:
+    """What the one whose turn it is carries."""
+    carried = ctx.field("actor", _acting(ctx), "items")
+    assert isinstance(carried, tuple)
+    return list(map(str, carried))
 
 
 def _choices(ctx: LiveContext, action: RuleAction | ItemAction | EncounterAction, name: str,

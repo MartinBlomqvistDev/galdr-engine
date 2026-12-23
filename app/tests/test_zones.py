@@ -184,12 +184,12 @@ def test_a_line_about_someone_out_of_reach_is_not_taken_for_someone_within_it(tm
     assert table.say("jag slår Ek", seat="Ada").resolution.action.id == "attack/bage/ek"
 
 
-def test_a_line_that_fits_two_choices_within_reach_is_neither_of_them(tmp_path):
-    # Words alone do not tell a blow from one meant to knock out.
-    table = _fight(tmp_path, [], TWO)
-    result = table.say("jag hugger vakten med värjan så hårt jag kan", seat="Ada")
-    assert result.effects == [] and _mode(table).combatants["vakt"].hp == 7
-    assert _mode(table).combatants["ada"].budget["action"] == 1
+@pytest.mark.parametrize(("line", "action"), [
+    ("jag hugger vakten med värjan så hårt jag kan", "attack/varja/vakt"),
+    ("jag hugger vakten med värjan utan att döda", "subdue/varja/vakt")])
+def test_only_a_line_that_says_so_is_a_blow_meant_to_knock_out(tmp_path, line, action):
+    table = _fight(tmp_path, [2], TWO)
+    assert table.say(line, seat="Ada").resolution.action.id == action
 
 
 def test_the_intent_model_reads_what_is_out_of_reach_too(tmp_path):
