@@ -104,6 +104,8 @@ matcher:
   # point back to the one last aimed at, those that begin the next thing done, and those
   # that tell nothing of what is done.
   doer_words: [i, we, imma]
+  # How a verb ends when a player says their own character's name in place of "I".
+  name_endings: [es, s]
   self_words: [myself, me]
   pronouns: [him, her, it, them, that one, again]
   joiners: [and, then, but]
@@ -112,15 +114,15 @@ matcher:
   # Before a verb these make of it something only thought of, or something somebody else does.
   maybe_words: [can, could, should, would, may, might, had, have, was, were, been, got, hope, wish, wonder, refuse, pretend, let, being, maybe, perhaps, you that, instead of, rather than, before, while, until, without, hold off, think of, think about, thought, looks like, feels like, seems like]
   # Says that it happens on a condition, at another time or to nobody. Then nothing happens now.
-  supposing_words: [nobody, neither, "if", when, unless, otherwise, or else, as soon as, next turn, next round, next time, last turn, last round, last time]
+  supposing_words: [nobody, neither, "if", when, unless, otherwise, or else, as soon as, next turn, next round, next time, last turn, last round, last time, soon, later, ago, earlier, in a minute, in a second, in a sec, in a moment, in a bit, some day, someday, one day, sometime, some time, tomorrow]
   # Sounds like something done, and is not.
-  sayings: [would like to, d like to, d love to, have to, ve got to, got to, let's go, lets go, here we go, here goes, my go, your go, my move, your move, until next turn, until next round, until my next turn, good to go, off we go, way to go, go for it, heads up, m hit, am hit, m shot, am shot, as fast as i can, as soon as i can, go ahead, go on, no go]
+  sayings: [would like to, if that's all right, if that's alright, if that's okay, if that's ok, if that's fine, if possible, if i can, if i may, if i'm allowed, d like to, d love to, have to, ve got to, got to, let's go, lets go, here we go, here goes, my go, your go, my move, your move, until next turn, until next round, until my next turn, good to go, off we go, way to go, go for it, heads up, m hit, am hit, m shot, am shot, as fast as i can, as soon as i can, go ahead, go on, no go, go again, going again, moving on, backing you up, back you up, pass the dice, pass me the, passing the dice, pass you the]
   # Takes back what has been said so far.
   taking_back: ["no", no wait, no actually, no hold on, or no, scratch that, never mind]
   or_words: [or]
   with_words: [with]
   from_words: [from, out of, off]
-  small_words: [a, an, the, to, at, on, in, of, up, down, out, over, under, through, for, by, towards, toward, onto, beside, behind, between, near, my, his, its, is, am, are, as, so, now, m, ll, ve, d, s, t, will, would, can, going, gonna, want, try, trying, take, give, get, make, "no", all, hard, quickly, fast, right, straight, go, just, wildly, around, forward, first, okay, ok, yes, yeah, well, think, guess, carefully, slowly, quietly, actually, strength, force, might, power, hands, hand, everything, got, have, full, whole, way, turn, time, once, then, please, really, bloody, enough, wanna, gonna, gotta, gimme, uh, um, er, like, keep, leave, continue, start]
+  small_words: [a, an, the, to, at, on, in, of, up, down, out, over, under, through, for, by, towards, toward, onto, beside, behind, between, near, my, his, its, is, am, are, as, so, now, m, ll, ve, d, s, t, will, would, can, going, gonna, want, try, trying, take, give, get, make, "no", all, hard, quickly, fast, right, straight, go, just, wildly, around, forward, first, okay, ok, yes, yeah, well, think, guess, carefully, slowly, quietly, actually, strength, force, might, power, hands, hand, everything, got, have, full, whole, way, turn, time, once, then, please, really, bloody, enough, wanna, gonna, gotta, gimme, uh, um, er, like, keep, leave, continue, start, safe, safety, action]
   # What tells which one is meant, by what it is like.
   descriptors:
     hurt: [hurt, wounded, injured, bleeding, bloodied]
@@ -277,7 +279,7 @@ actions:
     examples: ["I attack {{ slot.target }}", "I attack {{ slot.target }} with {{ slot.weapon }}", "I strike {{ slot.target }} with {{ slot.weapon }}", "I go for {{ slot.target }}"]
     narration: "The character attacks {{ slot.target }} with {{ slot.weapon }}."
     # Words that name this action on their own in a fight.
-    verbs: [attack, attacking, strike, striking, hit, hitting, hit back, strike back, fight back, stab, stabbing, slash, slashing, swing, swinging, swing at, swinging at, shoot, shooting, fire at, firing at, let fly at, put a bolt in, put an arrow in, kick, kicking, punch, punching, smash, smashing, bash, bashing, whack, whacking, smack, smacking, bonk, bonking, clobber, clobbering, thump, thumping, pummel, pummelling, batter, battering, slam, slamming, lay into, laying into, take down, taking down, go for, going for, lunge, lunging, kill, killing]
+    verbs: [attack, attacking, strike, striking, hit, hitting, hit back, strike back, fight back, stab, stabbing, slash, slashing, swing, swinging, swing at, swinging at, shoot, shooting, fire at, firing at, let fly at, put a bolt in, put an arrow in, kick, kicking, punch, punching, smash, smashing, bash, bashing, whack, whacking, smack, smacking, bonk, bonking, clobber, clobbering, thump, thumping, pummel, pummelling, batter, battering, slam, slamming, lay into, laying into, take down, taking down, go for, going for, lunge, lunging, kill, killing, finish off, finishing off, finish it, finish him, finish her, finish them, finish it off, finish him off, finish her off, finish them off, flatten, flattening, clock, clocking, have a go at, having a go at, let one fly at, bop, bopping, wallop, walloping, execute, executing, loose a bolt, loosing a bolt, loose an arrow, loosing an arrow]
   subdue:
     label: "Knock {{ slot.target }} out with {{ slot.weapon }} without killing"
     examples: ["I knock {{ slot.target }} out", "I hit {{ slot.target }} but not to kill"]
@@ -286,7 +288,7 @@ actions:
     # A line about an attack that says one of these means this action. Small words may stand
     # between: "not kill" is also "not to kill" and "not trying to kill".
     instead_of: attack
-    when_said: [not kill, not killing, without killing, no killing, don't kill, not to death, not fatally, nobody dies, no one dies, nobody die, pull my punch, pull my punches, pulling my punches, sleeps, asleep, to sleep, not die, doesn't die, alive, unconscious, non lethal, non lethally, nonlethal, nonlethally, not lethal, not lethally, shouldn't die, won't die, don't dead, not dead, breathing, passes out, pass out, spare]
+    when_said: [not kill, not killing, without killing, no killing, don't kill, not to death, not fatally, nobody dies, no one dies, nobody die, pull my punch, pull my punches, pulling my punches, sleeps, asleep, to sleep, not die, doesn't die, alive, unconscious, non lethal, non lethally, nonlethal, nonlethally, not lethal, not lethally, shouldn't die, won't die, don't dead, not dead, short of killing, not murder, not murdering, not allowed to die, breathing, passes out, pass out, spare, so it lives, so he lives, so she lives, so they live, so it survives, so he survives, so she survives, so they survive, sure it lives, sure he lives, sure she lives, sure they live, sure it survives, sure he survives, sure she survives, sure they survive, let it live, let him live, let her live, let them live, want it to live, want him to live, want her to live, want them to live, don't want it to die, don't want him to die, don't want her to die, don't want them to die, don't let it die, don't let him die, don't let her die, don't let them die, don't finish it, don't finish him, don't finish her, don't finish them, pull the blow, pulling the blow, pull my blow, pulling my blow, pull the punch, not destroy, not destroying, don't destroy, don't want to destroy, without destroying, out cold, take it prisoner, take him prisoner, take her prisoner, take them prisoner, take prisoners]
   # Replaced in the menu by what the character's devices can be used for.
   use_item:
     label: "Use a device"
@@ -297,12 +299,12 @@ actions:
     label: "Move to {{ slot.to }}"
     examples: ["I move to {{ slot.to }}", "I go to {{ slot.to }}", "I run to {{ slot.to }}", "I head for {{ slot.to }}"]
     narration: "The character sets off for {{ slot.to }}."
-    verbs: [move, go, go back, run back, going into, going over, going up, going down, going back, head for, head to, head over, head into, head up, head down, head back, heading for, heading to, heading over, heading into, heading up, heading down, heading back, moving, run, running, walk, walking, sneak, sneaking, step, stepping, climb, climbing, jump, jumping, hop, hopping, leap, leaping, sprint, sprinting, dash, dashing, crawl, crawling, rush, rushing, charge, charging, back away, backing away, back off, backing off, withdraw, withdrawing, fall back, falling back, retreat, retreating]
+    verbs: [move, go, go back, run back, going into, going over, going up, going down, going back, head for, head to, head over, head into, head up, head down, head back, heading for, heading to, heading over, heading into, heading up, heading down, heading back, moving, run, running, walk, walking, sneak, sneaking, step, stepping, climb, climbing, jump, jumping, hop, hopping, leap, leaping, sprint, sprinting, dash, dashing, crawl, crawling, rush, rushing, charge, charging, back away, backing away, back off, backing off, withdraw, withdrawing, fall back, falling back, retreat, retreating, drop back, dropping back, drop down, dropping down, dive, diving, slide, sliding, get down to, get down into, get up to, get back to, make my way, making my way, take the stairs, take the ladder, i back up, back up to, backing up to]
   withdraw:
     label: "Withdraw to {{ slot.to }}"
     examples: ["I withdraw to {{ slot.to }}", "I back away to {{ slot.to }}", "I back off to {{ slot.to }}", "I fall back to {{ slot.to }}", "I retreat to {{ slot.to }}"]
     narration: "The character backs away to {{ slot.to }} with their guard up."
-    verbs: [withdraw, withdrawing, back away, backing away, back off, backing off, fall back, falling back, retreat, retreating, disengage, disengaging]
+    verbs: [withdraw, withdrawing, back away, backing away, back off, backing off, fall back, falling back, retreat, retreating, disengage, disengaging, drop back, dropping back, i back up, back up to, backing up to]
   # Only a creature does this, by its tactics table; no player is offered it.
   multiattack:
     label: "Attack {{ slot.target }} several times"
@@ -312,12 +314,12 @@ actions:
     label: "Dodge"
     examples: [I dodge, I defend myself, I keep my guard up]
     narration: "The character spends the turn avoiding blows."
-    verbs: [dodge, dodging, parry, parrying, defend myself, defending myself, keep my guard up, keeping my guard up, guard myself, dive aside, roll aside, jump aside]
+    verbs: [dodge, dodging, parry, parrying, defend myself, defending myself, keep my guard up, keeping my guard up, guard myself, dive aside, roll aside, jump aside, duck, ducking, get out of the way, getting out of the way, stay out of the way, staying out of the way, keep my head down, keeping my head down, stay moving]
   pass_turn:
     label: "Pass"
     examples: [I pass, I do nothing, I hold back]
     narration: "The character holds back and does nothing this turn."
-    verbs: [do nothing, doing nothing, hold back, holding back, skip, skipping, sit this one out, sit this out, sit it out, sitting this one out, i wait, i'll wait, i'm waiting]
+    verbs: [do nothing, doing nothing, hold back, holding back, skip, skipping, sit this one out, sit this out, sit it out, sitting this one out, i wait, i'll wait, i'm waiting, not doing anything, not do anything, don't do anything, nothing from me, nothing for me, stay put, staying put, hang back, hanging back]
 # Why something in a fight cannot be done, by the reason's id, as it is said after a colon.
 reason_words:
   out_of_range: "it is out of reach from here"

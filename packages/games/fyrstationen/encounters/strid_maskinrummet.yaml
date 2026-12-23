@@ -3,7 +3,7 @@ id: strid_maskinrummet
 mode: combat
 zones:
   gangbanan: {name: gångbanan, spoken_aliases: [gallret, uppe, upp], adjacent: [reaktorgropen]}
-  reaktorgropen: {name: reaktorgropen, spoken_aliases: [gropen, nere, ner, konsolen], adjacent: [gangbanan]}
+  reaktorgropen: {name: reaktorgropen, spoken_aliases: [gropen, nere, ner, ned, konsolen], adjacent: [gangbanan]}
 combatants:
   - {ref: servicedrakten, zone: reaktorgropen}
   # The drone is already up on the walkway when it has heard them come.
@@ -23,7 +23,7 @@ clock:
 extra_actions:
   - id: nodstopp
     label: Slå på nödstoppet vid konsolen
-    examples: [jag slår på nödstoppet, nödstopp, jag slår av strömmen, jag stänger av dräkten vid konsolen, jag drar i spaken]
+    examples: [jag slår på nödstoppet, nödstopp, jag slår av strömmen, jag stänger av dräkten vid konsolen, jag drar i spaken, jag trycker på knappen]
     narration: "Rollpersonen försöker slå på nödstoppet vid konsolen."
     available_when: flag.draktens_strom == 'pa'
     legal_when: {out_of_range: "zone(current) == 'reaktorgropen'"}

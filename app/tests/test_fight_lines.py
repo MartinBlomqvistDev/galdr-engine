@@ -502,6 +502,47 @@ def test_the_model_cannot_make_a_blow_deadly_that_is_not_to_be(tmp_path):
     assert _done(result) == "subdue/varja/ek"
 
 
+def test_the_model_tells_the_first_half_and_the_words_the_second(tmp_path):
+    line = "Jag snubblar bort från Ek och hugger vakten"
+    table = _alone(tmp_path, [2, 2, 2], options=GOES_ON)
+    _model(table, "move", to="bro")
+    result = table.say(line, seat="Ada")
+    assert _done(result) == "move/bro" and _player(table)[-1] == "Jag snubblar bort från Ek"
+    assert [one.text for one in result.next] == ["hugger vakten"]
+
+
+@pytest.mark.parametrize(("told", "done", "method"), [
+    ("subdue", "subdue/varja/ek", "intent"),
+    ("attack", "attack/varja/ek", "grammar"),
+    ("dodge", "attack/varja/ek", "grammar"),  # it is asked which of the two, not what else
+    ("none", "attack/varja/ek", "grammar"),
+])
+def test_the_model_says_which_blow_is_meant_when_the_words_cannot(tmp_path, told, done, method):
+    table = _alone(tmp_path, [2, 2, 2])
+    model = _model(table, told)
+    result = table.say("Jag slår Ek, men snällt", seat="Ada")
+    assert len(model.calls) == 1
+    assert (_done(result), result.resolution.method) == (done, method)
+
+
+def test_without_a_model_it_is_the_blow_that_was_said(tmp_path):
+    table = _alone(tmp_path, [2, 2, 2])
+    assert _done(table.say("Jag slår Ek, men snällt", seat="Ada")) == "attack/varja/ek"
+
+
+def test_the_first_half_can_leave_out_who_does_it(tmp_path):
+    table = _alone(tmp_path, [2, 2, 2])
+    assert table.say("En spark på Ek och sen duckar jag", seat="Ada").resolution.action is None
+
+
+def test_what_the_model_takes_for_the_first_half_is_not_done_twice(tmp_path):
+    line = "Jag snubblar bort från Ek och hugger vakten"
+    table = _alone(tmp_path, [2, 2, 2], options=GOES_ON)
+    _model(table, "attack", target="vakt")
+    result = table.say(line, seat="Ada")
+    assert _done(result) == "attack/varja/vakt" and result.next == []
+
+
 @pytest.mark.parametrize(("action", "confidence", "slots", "misses"), [
     ("none", 0.9, {}, 0),
     ("attack", 0.2, {"target": "ek"}, 0),  # below the floor

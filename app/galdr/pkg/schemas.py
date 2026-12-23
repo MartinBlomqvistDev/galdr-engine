@@ -1997,6 +1997,11 @@ class Matcher(StrictModel):
     doer_words: list[Text] = Field(min_length=1, description=(
         "What a player says of the one who acts when it is their own character, such as `I`."
     ))
+    name_endings: list[Text] = Field(default_factory=list, description=(
+        "What a verb ends in when a player says what their own character does by its name in "
+        "place of `I`: the `s` of `Bo hits the guard`. Such a verb is read as it stands, or "
+        "without the ending."
+    ))
     self_words: list[Text] = Field(min_length=1, description=(
         "What a player says of their own character as the one something is done to, such as "
         "`myself`."

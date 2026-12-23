@@ -1445,6 +1445,7 @@ The offline matcher's words and the intent prompt.
 | `min_prefix` | whole number | required | Shortest prefix that counts as a match. |
 | `descriptors` | map from id to list of text | empty | What a line in an encounter says of the one it means, by what the engine knows of them: `hurt`, `unhurt`, `worst_hurt` and `nearest`, `other` for another than the last one, and `ranged` for a weapon. |
 | `doer_words` | list of text | required | What a player says of the one who acts when it is their own character, such as `I`. |
+| `name_endings` | list of text | empty | What a verb ends in when a player says what their own character does by its name in place of `I`: the `s` of `Bo hits the guard`. Such a verb is read as it stands, or without the ending. |
 | `self_words` | list of text | required | What a player says of their own character as the one something is done to, such as `myself`. |
 | `asking_words` | list of text | required | Words or phrases a line in an encounter begins with when it asks or supposes something, such as `can`, and does nothing. |
 | `maybe_words` | list of text | required | Words before a verb that make of what is done in an encounter something only thought of, or done by somebody else, such as `should` and `hope`. |

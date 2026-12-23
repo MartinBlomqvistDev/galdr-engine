@@ -153,10 +153,16 @@ class Fight:
 
 @dataclass
 class Memory:
-    """Whom a player last aimed at, and the item it was last done with."""
+    """Whom a player last aimed at, with what, and whom they have just walked up to.
+
+    ``near`` holds until they do anything else: "I run up to the guard", and then "I hit".
+    ``rest`` is what is left to read of a line whose first part has been played.
+    """
 
     target: str = ""
     item: str = ""
+    near: str = ""
+    rest: str = ""
 
     def keep(self, fight: Fight, option: Option, target: str = "") -> None:
         """Remember what a choice held.
@@ -169,6 +175,7 @@ class Memory:
         action = next((one for one in fight.actions if one.id == option.action), None)
         if action is None:
             return
+        self.near = target
         for name, kind in action.slots.items():
             if kind == ACTOR and option.slots[name] != fight.speaker:
                 target = option.slots[name]
@@ -198,6 +205,8 @@ class Reading:
         said: The part of the line that holds the first declaration, when it holds more.
         rest: The part of the line that holds the others.
         target: Someone the line named without aiming at, such as whom it walks to.
+        other: The choice that could take this one's place, when the line says more of how it is
+            done than these words can tell: "I hit him, but gently".
     """
 
     outcome: Outcome
@@ -207,6 +216,7 @@ class Reading:
     said: str = ""
     rest: str = ""
     target: str = ""
+    other: str = ""
 
 
 NOTHING = Reading(Outcome.NOTHING)
@@ -225,6 +235,8 @@ class Words:
         self.endings = tuple(sorted(map(str.lower, matcher.suffixes), key=len, reverse=True))
         self.others = _all_words(matcher.other_words)
         self.doer = _all_words(matcher.doer_words)
+        self.me = normalize_phrase(matcher.doer_words[0])
+        self.named = tuple(matcher.name_endings)
         self.myself = _phrases(matcher.self_words)
         self.back = _phrases(matcher.pronouns)
         self.joiners = _all_words(matcher.joiners)
@@ -373,6 +385,7 @@ class _Clause:
         opens: It is the first of a sentence.
         unsays: It takes back what was said before it: "no, I dodge".
         either: It is another way than the one before it: "or I dodge".
+        joined: It goes on from the one before it: "and I dodge".
     """
 
     said: list[_Word]
@@ -380,6 +393,7 @@ class _Clause:
     opens: bool = False
     unsays: bool = False
     either: bool = False
+    joined: bool = False
 
     @property
     def words(self) -> list[str]:
@@ -405,7 +419,7 @@ def _clauses(said: Sequence[_Word], words: Words) -> list[_Clause]:
             found.append(_Clause([one], opens=True, unsays=True))
         elif one.word in words.joiners or one.word in words.either:
             found.append(_Clause([], opens=found[-1].opens and not found[-1].said,
-                                 either=one.word in words.either))
+                                 either=one.word in words.either, joined=one.word in words.joiners))
         else:
             found[-1].said.append(one)
     return [clause for clause in found if clause.said]
@@ -474,6 +488,17 @@ class _Meant:
     rank: tuple[int, bool, int, int, int]
 
 
+def _whole(line: str, told: Sequence[str], action: Known, words: Words) -> _Phrase:
+    """What has to be said of a written line that only one word tells anything of.
+
+    It is all of the line but who does it, since "I cut myself" is not "I cut
+    the power"; nothing more than that word when it is a verb of the action's.
+    """
+    if len(set(told)) != 1 or (told[0],) in _phrases(action.verbs):
+        return tuple(told[:1])
+    return tuple(word for word in normalize_phrase(line).split() if word not in words.doer)
+
+
 class _Reader:
     """Reads the clauses of one line against an encounter."""
 
@@ -487,6 +512,9 @@ class _Reader:
         self.lines = {action.id: [] if action.instead_of in self.actions else [
             told for line in action.lines if (told := words.telling(line))]
                       for action in fight.actions}
+        self.whole = {action.id: [_whole(line, told, action, words) for line, told in (
+            (line, words.telling(line)) for line in action.lines) if told]
+                      for action in fight.actions if self.lines[action.id]}
         self.verbs: dict[_Phrase, frozenset[str]] = {}
         for action in fight.actions:
             for verb in _phrases(action.verbs):
@@ -496,6 +524,7 @@ class _Reader:
         self.named: dict[_Phrase, list[_Mention]] = {}
         self.undone = (*words.maybe, *words.supposing)
         self.said: list[_Word] = []  # the line, without what only sounds like something done
+        self.after = 0  # where a declaration begins that something untold comes before
         # By what the line said: an action, what it becomes, and the words that said so.
         self.turned: dict[str, tuple[str, range]] = {}
 
@@ -514,7 +543,8 @@ class _Reader:
         while start < len(said):
             many = next((many for many in range(len(said) - start, 0, -1)
                          if tuple(said[start:start + many]) in self.verbs), 0)
-            if many:
+            if many and not any(len(phrase) > many and tuple(said[start:start + len(phrase)])
+                                == phrase for phrase in self.words.maybe):
                 places = range(start, start + many)
                 found.append((places, self.verbs[tuple(said[start:start + many])]))
             start += max(many, 1)
@@ -528,7 +558,7 @@ class _Reader:
         what makes it something not done: "I run up so you can hit him".
         """
         found = []
-        self.said = self.turn(_words_of(line))
+        self.said = self.turn(self.by_name(_words_of(line)))
         for clause in _clauses(self.said, self.words):
             said, cuts, whose = clause.words, [0], frozenset[str]()
             before = 0
@@ -547,9 +577,28 @@ class _Reader:
                 whose, before = whose & ids or ids, places.stop
             found += [clause if last - first == len(said) else replace(
                 clause, said=clause.said[first:last], opens=clause.opens and not first,
-                unsays=clause.unsays and not first, either=clause.either and not first)
+                unsays=clause.unsays and not first, either=clause.either and not first,
+                joined=clause.joined and not first)
                       for first, last in pairwise([*cuts, len(said)])]
         return found
+
+    def by_name(self, said: list[_Word]) -> list[_Word]:
+        """A line with "I hit" in place of "Bo hits" where Bo is the one who speaks."""
+        words, heard = self.words, [one.word for one in said]
+        me = [name for key, name in self.called if key == (ACTOR, self.fight.speaker)]
+        for at in sorted(_all(heard, me), key=lambda at: -at.start):
+            if at.stop == len(said) or at.start and heard[at.start - 1] != _BREAK \
+                    and heard[at.start - 1] not in words.joiners | words.either:
+                continue
+            said_so = heard[at.stop]
+            forms = [form for end in words.named if said_so.endswith(end) and said_so != end
+                     for form in (said_so, said_so.removesuffix(end))]
+            does = next((form for form in forms if any(verb[0] == form for verb in self.verbs)),
+                        next((form for form in forms if form in words.small - words.doer), None))
+            if does is not None:
+                said[at.start:at.stop + 1] = [replace(said[at.start], word=words.me),
+                                              replace(said[at.stop], word=does)]
+        return said
 
     def anew(self, said: Sequence[str], first: int, verb: range) -> int | None:
         """Where something begins that a verb after another one is part of; None for the verb."""
@@ -594,16 +643,40 @@ class _Reader:
         hits = [{place: word for place, spoken in enumerate(said)
                  if spoken not in words.small and place not in beside
                  for word in line if self.alike(spoken, word)} for line in self.lines[action.id]]
+        named = {place for one in mentions for place in one.places}
+        between = words.small | {said[place] for place in named}  # "I give Bo the gel"
         # A line of one word is not enough about somebody when the action is aimed at nobody.
         alone = bool(action.slots) or not any(one.of(ACTOR) or one.of(ZONE) for one in mentions)
         enough = bool(places) or any(
             len(set(hit.values())) > 1 or hit and alone and len(set(line)) == 1
-            for hit, line in zip(hits, self.lines[action.id], strict=True))
+            and _spread(said, whole, between) is not None
+            for hit, line, whole in zip(hits, self.lines[action.id], self.whole.get(action.id, ()),
+                                        strict=True))
+        if not enough and action.fixed:
+            # What belongs to a place is one deed, whichever of its lines the words are from.
+            whom = {place for one in mentions if one.of(ACTOR) for place in one.places}
+            enough = len({place for hit in hits for place in hit} - whom) > 1
         if not enough:
-            named = {place for one in mentions for place in one.places}
-            enough = bool(device) and all(
-                word in words.small or place in named for place, word in enumerate(said))
+            told = all(word in words.small or place in named for place, word in enumerate(said))
+            enough = bool(device) and told
+            if not enough and told and not verbs and (tool := self.wielded(action, clause)):
+                return tool
         return places | device | {place for hit in hits for place in hit} if enough else set()
+
+    def wielded(self, action: Known, clause: _Clause) -> set[int]:
+        """The places of what a clause without a verb aims at somebody: "the hammer at the guard"."""
+        said, words, mentions = clause.words, self.words, self.mentions(clause)
+        if action.instead_of or {ITEM, ACTOR} - set(action.slots.values()) or any(
+                (word,) in (*words.asking, *words.no) for word in said):
+            return set()
+        held = {ident for option in self.fight.options if option.action == action.id
+                for ident in option.slots.values()}
+        tool = next((one for one in mentions if one.of(ITEM) & held), None)
+        whom = [one for one in mentions if one.of(ACTOR)]
+        if tool is None or len(whom) != 1 or not whom[0].of(ACTOR) & held \
+                or whom[0].places.start < tool.places.stop:
+            return set()
+        return set(tool.places)
 
     def meant(self, clause: _Clause) -> list[_Meant]:
         """The actions a clause can mean, those that fit it best; more than one when they tie."""
@@ -640,13 +713,18 @@ class _Reader:
         most = max(hits.values())
         return [name for name, many in hits.items() if many == most] if most else []
 
-    def declares(self, clause: _Clause, meant: list[_Meant]) -> bool:
+    def declares(self, clause: _Clause, meant: list[_Meant], goes_on: bool = False) -> bool:
         """Whether a clause says that the speaker does it now.
 
         A question, a refusal, something only thought of and what somebody
         else does are none. The words round the verb tell: "I hit the guard",
         "the guard I hit" and "hit the guard", but neither "the guard hits me",
         "you hit the guard" nor "I wonder what to hit".
+
+        Args:
+            clause: The clause.
+            meant: The actions it can mean.
+            goes_on: Whether it goes on from something the speaker does.
         """
         said, words, ids = clause.words, self.words, {one.action.id for one in meant}
         verb = next((at for at, whose in self.verbs_in(said) if whose & ids), None)
@@ -680,13 +758,26 @@ class _Reader:
                 or any(word in back for word in (before if verb is not None else before[:1])):
             return False
         aimed = {one.things for one in mentions if one.of(ACTOR)}
+        if verb is not None and aimed and _find(said, words.back) is not None \
+                and self.told_to(meant[0].action, mentions):
+            return False  # "hit him Bo"
         if len(aimed) > max(1, list(meant[0].action.slots.values()).count(ACTOR)):
             return False  # "Bo hits the guard" where the verb comes first, or "hit him, Bo"
         if verb is not None and stop in others and self.goes(meant[0].action):
             return False  # "go Bo"
+        if goes_on and verb is None and meant[0].action.item:
+            known |= others  # "I run up and give Bo the gel"
         # A verb needs only the word before it to fit; without one, all that comes before does.
         return all(place in known or word in words.small
                    for place, word in enumerate(before) if verb is None or place == start - 1)
+
+    def told_to(self, action: Known, mentions: list[_Mention]) -> bool:
+        """Whether an action cannot be done to somebody whom a clause names all the same."""
+        held = {self.fight.speaker, *(ident for option in self.fight.options
+                                      if option.action == action.id
+                                      for ident in option.slots.values())}
+        return ACTOR in action.slots.values() and any(
+            one.of(ACTOR) and not one.of(ACTOR) & held for one in mentions)
 
     def supposes(self, clause: _Clause) -> bool:
         """Whether a clause says when or whether something is done: "if he moves"."""
@@ -713,6 +804,9 @@ class _Reader:
                 continue
             # A word for two kinds of things means the one that can be chosen.
             one = replace(one, things=one.things & held or one.things)
+            if one.of(ZONE) and not self.goes(action) and all(
+                    clause.words[place] in self.words.small for place in one.places):
+                continue  # "I shoot down the drone" says nothing of where it is
             for kind, listed in found.items():
                 ids = one.of(kind)
                 if ids and not (kind == ITEM and ids == {action.item}):
@@ -796,6 +890,10 @@ class _Reader:
                 if not named and kind == ACTOR and again and self.memory.target in there \
                         and not self.described(clause):
                     named = [frozenset({self.memory.target})]
+                if not named and kind == ACTOR and self.memory.near in there and not vague \
+                        and not self.described(clause) \
+                        and not self.unexplained(said or action, clause):
+                    named = [frozenset({self.memory.near})]  # "I run up to him and hit"
                 if not named and kind != ITEM \
                         and (self.goes(action) or not again and not vague) \
                         and not self.described(clause) \
@@ -811,6 +909,9 @@ class _Reader:
         mentions = self.mentions(clause)
         known = self.own(action, clause, mentions) | {
             place for one in mentions for place in one.places}
+        if self.goes(action):  # one way can be told in the words of two actions
+            known |= {place for at, ids in self.verbs_in(clause.words)
+                      if any(self.goes(self.actions[ident]) for ident in ids) for place in at}
         return [place for place, word in enumerate(clause.words)
                 if word not in self.words.small and place not in known]
 
@@ -944,7 +1045,8 @@ class _Reader:
                 continue
             anew = any(word in self.words.doer for word in clause.words)
             called = bool(ahead) and self.calls(_Clause(ahead), (clause, meant))  # "Bo, hit him"
-            if called or not self.declares(clause, meant) or (shut and not anew):
+            goes_on = not shut and (len(found) > begun or self.memory.rest == line)
+            if called or not self.declares(clause, meant, goes_on) or (shut and not anew):
                 shut, ahead = True, [] if called else ahead
                 if clause.asks and not anew:
                     del found[begun:]  # the whole sentence asks: "do I run up and hit him?"
@@ -956,6 +1058,9 @@ class _Reader:
                 del found[max(begun, len(found) - 1):]  # "I hit him or I dodge"
                 shut = unsure = True
                 continue
+            if ahead and not found and self.untold(_Clause(ahead), clause, meant):
+                self.after = clause.begins
+                return []
             if ahead:
                 clause = _Clause([*ahead, *clause.said])
                 meant, ahead = self.meant(clause) or meant, []
@@ -965,6 +1070,35 @@ class _Reader:
         if taken and ahead and not found:
             found = self.instead(taken[0][0], _Clause(ahead))
         return found
+
+    def untold(self, first: _Clause, then: _Clause, meant: list[_Meant]) -> bool:
+        """Whether the speaker does something first that these words cannot tell.
+
+        It holds a word that is no name. Either it also says who does it and
+        that word is one of another action's, or what follows goes on from it
+        and is not aimed at whom it names: "I bandage Bo and hit the guard". Or
+        it only says where to: "Up on the walkway, and then I hit the guard".
+        """
+        ids, mentions = {one.action.id for one in meant}, self.mentions(first)
+        if then.joined and mentions and not any(self.goes(one.action) for one in meant) \
+                and all(one.of(ZONE) - self.where({self.fight.speaker}) for one in mentions) \
+                and not self.unexplained(meant[0].action, first):
+            return True
+        strange = [first.words[place] for place in self.strange(meant[0].action, first)]
+        if not strange:
+            return False
+        others = [own for ident, lines in self.lines.items() if ident not in ids
+                  for line in lines for own in line]
+        if any(word in self.words.doer for word in first.words) \
+                and any(self.words.same(word, own) for word in strange for own in others):
+            return True
+        whom = {ident for one in mentions for ident in one.of(ACTOR)} - {self.fight.speaker}
+        if _find(first.words, self.words.myself) is not None:
+            whom.add(self.fight.speaker)
+        aimed = {ident for one in self.mentions(then) for ident in one.of(ACTOR)}
+        takes = any(ACTOR in one.action.slots.values() for one in meant)
+        return then.joined and bool(whom) and not whom & aimed \
+            and (bool(aimed) or not takes)
 
     def wonders(self, clause: _Clause) -> bool:
         """Whether a clause only asks if what was said can be done: "I hit him, can I do that"."""
@@ -1017,6 +1151,9 @@ class _Reader:
         """Whether a clause only says more of the last thing found, which then holds it too."""
         last, before = found[-1]
         ids = [one.action.id for one in meant]
+        if self.same_way(last, before, clause, meant):
+            last.said.extend(clause.said)  # "I back away and go up on the walkway"
+            return True
         aimed = {one.things for one in self.mentions(last) if one.of(ACTOR)}
         same = not aimed or aimed >= {
             one.things for one in self.mentions(clause) if one.of(ACTOR)}
@@ -1036,6 +1173,23 @@ class _Reader:
                 ids[0], range(clause.begins, max(one.at for one in clause.said) + 1))
             last.said.extend(clause.said)
         return turns
+
+    def same_way(self, last: _Clause, before: list[_Meant], clause: _Clause,
+                 meant: list[_Meant]) -> bool:
+        """Whether two clauses that only take the speaker somewhere tell of one way.
+
+        They do when one of them does not say where to.
+        """
+        if len(meant) != 1 or len(before) != 1 or not self.goes(meant[0].action) \
+                or not self.goes(before[0].action):
+            return False
+        return not self.to(last) or not self.to(clause)
+
+    def to(self, clause: _Clause) -> list[_Mention]:
+        """What a clause says that somebody goes to."""
+        left = self.left(clause)
+        return [one for one in self.mentions(clause)
+                if one not in left and (one.of(ZONE) or one.of(ACTOR))]
 
     def parted(self, line: str, others: list[tuple[_Clause, list[_Meant]]]) -> tuple[str, str]:
         """The part of a line before the second declaration, and the part from it on.
@@ -1057,6 +1211,9 @@ class _Reader:
     def read(self, line: str) -> Reading:
         """What a line declares."""
         declared = self.declared(line)
+        if self.after:
+            return replace(NOTHING, said=_written(line, 0, self.after, self.words),
+                           rest=_written(line, self.after, None, self.words))
         while declared:
             (clause, meant), *others = declared
             said, rest = self.parted(line, others)
@@ -1078,13 +1235,15 @@ class _Reader:
                 sets[ZONE] = [self.where({near})]
                 if others and sets[ZONE] == [here]:
                     declared = others  # the one it goes to stands here already
-                    self.memory = replace(self.memory, target=near)
+                    self.memory = replace(self.memory, target=near, near=near)
                     continue
             until = others[0][0].begins if others else len(line.split())
-            becomes = self.becomes(action.id, [
-                one for one in self.said if clause.begins <= one.at < until])
+            whole = [one for one in self.said if clause.begins <= one.at < until]
+            becomes = self.becomes(action.id, whole)
             found = self.fill(self.actions[becomes], clause, sets, action)
-            return replace(found, said=said, rest=rest, target=near or "")
+            other = self.other(found, _Clause([one for one in whole if one.word != _BREAK])) \
+                if becomes == action.id else ""
+            return replace(found, said=said, rest=rest, target=near or "", other=other)
         return NOTHING
 
     def becomes(self, action: str, said: Sequence[_Word]) -> str:
@@ -1101,6 +1260,21 @@ class _Reader:
                     and self.denied(said, places.start) is None:
                 return found
         return action
+
+    def other(self, found: Reading, whole: _Clause) -> str:
+        """The choice that takes another's place, when what is said may be meant for it.
+
+        It may when a word is left that names nothing in the fight and does
+        not say who somebody is, as "the wounded one" does.
+        """
+        taken = self.fight.option(found.option)
+        told = {place for phrases in self.words.descriptors.values()
+                for at in _all(whole.words, phrases) for place in range(at.start, at.stop)}
+        if taken is None or told.issuperset(self.strange(self.actions[taken.action], whole)):
+            return ""
+        return next((option.id for option in self.fight.options if not option.reason
+                     and self.actions[option.action].instead_of == taken.action
+                     and option.slots == taken.slots), "")
 
     def possible(self, declared: list[tuple[_Clause, list[_Meant]]]) -> bool:
         """Whether the first of some declarations is what the speaker went to do, and stands by."""

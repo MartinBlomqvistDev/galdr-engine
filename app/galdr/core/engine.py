@@ -1110,6 +1110,7 @@ class GaldrEngine:
             acting: Whose turn in the encounter it was when the line was said.
         """
         if acting is not None and acting == self._acting(state) and not result.left:
+            self._aim(state, waiting.event.seat).rest = waiting.read.rest
             result.next = [InputEvent.say(waiting.read.rest).model_copy(update={
                 "seat": waiting.event.seat}), *waiting.later]
         elif state.mode is not None and not result.left:
@@ -2621,7 +2622,8 @@ class GaldrEngine:
         place grammar (``galdr.story.combat_grammar``), which asks when several
         fit and never picks one. A line that declares nothing it can tell goes
         to the intent model, when there is one; the word matcher has no say in
-        a fight.
+        a fight. The model also says which of two forms an action has, when the
+        line holds words the grammar cannot tell: "I hit him, but gently".
         """
         assert self.rules is not None
         barred = {action.id: action for action, _ in self.rules.barred(
@@ -2644,10 +2646,23 @@ class GaldrEngine:
                 self._read_fight_llm(event.text, fight, state, event.seat), node, result)
             method, confidence = "intent", verdict.confidence
             if verdict.outcome == IntentOutcome.MATCH:
-                found = combat_grammar.settle(event.text, verdict.action.action,
+                first = combat_grammar.settle(found.said or event.text, verdict.action.action,
                                               verdict.action.held, fight, self._words, memory)
+                # What follows is played too, unless the model took that for the first thing said.
+                if found.rest and first.outcome == Outcome.TAKEN and first.option != \
+                        combat_grammar.read(found.rest, fight, self._words, memory).option:
+                    first = replace(first, said=found.said, rest=found.rest)
+                found = first
             if found.outcome == Outcome.NOTHING:
                 return Read(method="none", confidence=confidence, declined=declined)
+        elif found.other and self.intent_llm is not None:
+            verdict, _ = await self._weighed(
+                self._read_fight_llm(found.said or event.text, fight, state, event.seat),
+                node, result)
+            if verdict.outcome == IntentOutcome.MATCH \
+                    and verdict.action.action == fight.option(found.other).action:
+                method, confidence = "intent", verdict.confidence
+                found = replace(found, option=found.other)
         if found.outcome != Outcome.TAKEN:
             return Read(method=method, confidence=confidence, asked=self._which(
                 state, node, fight, found, event.text, event.seat))
