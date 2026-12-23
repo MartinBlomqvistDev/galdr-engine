@@ -161,6 +161,16 @@ class HeldCondition(BaseModel):
     source: str = ""
 
 
+class StandingOrder(BaseModel):
+    """What a player has said that their character does at a moment to come."""
+    moment: str
+    # Who sets it off; empty for whoever does.
+    who: str = ""
+    action: str
+    # What the action's other slots hold.
+    slots: dict[str, str] = Field(default_factory=dict)
+
+
 class CombatantState(BaseModel):
     """Someone in an encounter, as long as it lasts.
 
@@ -183,6 +193,7 @@ class CombatantState(BaseModel):
     numbers: dict[str, int] = Field(default_factory=dict)
     # Where it stands; None in an encounter without zones.
     zone: str | None = None
+    order: StandingOrder | None = None
 
 
 class EncounterState(BaseModel):

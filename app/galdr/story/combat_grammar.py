@@ -134,13 +134,47 @@ class Option:
 
 
 @dataclass(frozen=True)
+class Moment:
+    """Something a player can say in advance what they do at.
+
+    Attributes:
+        id: Its id.
+        verbs: What a line calls it.
+        whom: The slot that whoever sets it off fills.
+        actions: What can be ordered.
+        options: The orders on offer; one for whoever it is lacks ``whom`` among its slots.
+    """
+
+    id: str
+    verbs: tuple[str, ...]
+    whom: str
+    actions: tuple[Known, ...]
+    options: tuple[Option, ...]
+
+
+@dataclass(frozen=True)
 class Fight:
-    """An encounter as the player whose turn it is can speak of it."""
+    """An encounter as the player whose turn it is can speak of it.
+
+    Attributes:
+        speaker: The one who speaks.
+        things: Everyone and everything that can be named.
+        actions: What can be done, whether or not it can be chosen now.
+        options: The choices.
+        moments: What the speaker can say in advance that they do something at.
+    """
 
     speaker: str
     things: tuple[Thing, ...]
     actions: tuple[Known, ...]
     options: tuple[Option, ...]
+    moments: tuple[Moment, ...] = ()
+
+    def about(self, among: Collection[str]) -> Fight:
+        """The fight with some moment's orders in place of its choices, when they are asked about."""
+        return next((ordering(self, moment, None if moment.whom in option.slots else ())
+                     for moment in self.moments for option in moment.options
+                     if option.id in among), self)
 
     def thing(self, kind: str, ident: str) -> Thing | None:
         """Someone or something by kind and id."""
@@ -190,6 +224,7 @@ class Outcome(StrEnum):
     TAKEN = "taken"  # one choice, which may be one that is not possible now
     ASK = "ask"  # several fit, and the player has to say which
     IMPOSSIBLE = "impossible"  # an action, but nothing that fits what the line names
+    NO_ORDER = "no_order"  # something done on a condition, and no moment the game knows
     NOTHING = "nothing"  # no declaration that these words can tell
 
 
@@ -221,6 +256,7 @@ class Reading:
 
 NOTHING = Reading(Outcome.NOTHING)
 IMPOSSIBLE = Reading(Outcome.IMPOSSIBLE)
+NO_ORDER = Reading(Outcome.NO_ORDER)
 
 
 class Words:
@@ -250,6 +286,9 @@ class Words:
         self.either = _all_words(matcher.or_words)
         self.tools = _all_words(matcher.with_words)
         self.leaving = _phrases(matcher.from_words)
+        self.whenever = _phrases(matcher.order_words)
+        self.anyone = _phrases(matcher.anyone_words)
+        self.ready = _phrases(matcher.ready_words)
         # Someone else, as the one who does it; "her" and "it" can be whom it is done to.
         self.persons = self.others - {word for phrase in self.back for word in phrase}
         self.descriptors = {name: _phrases(said) for name, said in matcher.descriptors.items()}
@@ -1363,7 +1402,192 @@ def read(line: str, fight: Fight, words: Words, memory: Memory) -> Reading:
     Returns:
         What it was read as.
     """
+    ordered = _InAdvance(line, fight, words, memory).read() if fight.moments else None
+    if ordered is not None:
+        return ordered
     return _Reader(fight, words, memory).read(line)
+
+
+def ordering(fight: Fight, moment: Moment, ids: Collection[str] | None) -> Fight:
+    """The fight with a moment's orders in place of its choices.
+
+    Args:
+        fight: The fight.
+        moment: The moment.
+        ids: Who can set it off; None for the orders about somebody in particular, whoever it is,
+            and empty for those about whoever it is.
+    """
+    whoever = ids is not None and not ids
+    options = tuple(one for one in moment.options if (moment.whom not in one.slots) == whoever
+                    and (not ids or one.slots[moment.whom] in ids))
+    actions = tuple(replace(one, slots={
+        name: kind for name, kind in one.slots.items() if name != moment.whom}) if whoever else one
+        for one in moment.actions)
+    return Fight(fight.speaker, fight.things, actions, options)
+
+
+@dataclass(frozen=True)
+class _Condition:
+    """When something that is said in advance is to be done.
+
+    Attributes:
+        begins: Which word begins it.
+        ends: Where what is done then begins, if that is said after it.
+        moment: The moment; None for one the game knows nothing of.
+        who: Who can set it off; empty for whoever it is.
+        back: It is somebody whom a word like "he" points back to.
+        alone: Nothing that tells anything is said after it.
+    """
+
+    begins: int
+    ends: int
+    moment: Moment | None = None
+    who: frozenset[str] = frozenset()
+    back: bool = False
+    alone: bool = False
+
+
+class _InAdvance:
+    """Reads a line that says what somebody does at a moment to come."""
+
+    def __init__(self, line: str, fight: Fight, words: Words, memory: Memory) -> None:
+        self.line, self.fight, self.words, self.memory = line, fight, words, memory
+        self.reader = _Reader(fight, words, memory)
+        self.said = _words_of(line)
+        self.plain = [one.word for one in self.said]
+        while (at := _find(self.plain, words.sayings)) is not None:
+            del self.said[at.start:at.stop], self.plain[at.start:at.stop]
+
+    def read(self) -> Reading | None:
+        """The order a line gives; None when it says nothing on a condition."""
+        start, end = 0, len(self.said)
+        for stop in [*(place for place, one in enumerate(self.said)
+                       if any(mark in _STOPS for mark in one.mark)), end]:
+            asks = stop < end and "?" in self.said[stop].mark
+            condition = self.condition(start, stop) if not asks else None
+            found = self.order(start, stop, condition) if condition is not None else None
+            if found is not None:
+                return found
+            start = stop + 1
+        return None
+
+    def condition(self, start: int, stop: int) -> _Condition | None:
+        """The first condition in a sentence that is about somebody or something else."""
+        said = self.plain[start:stop]
+        when = min(_all(said, self.words.whenever), key=lambda at: (at.start, -at.stop),
+                   default=None)
+        if when is None or when.start and (
+                self.words.asks(said) or (said[0],) in self.words.questions):
+            return None
+        begins, ends, after = start + when.start, start + when.stop, said[when.stop:]
+        for moment in self.fight.moments:
+            verbs = _phrases(moment.verbs)
+            verb = min(_all(after, verbs), key=lambda at: (at.start, -at.stop), default=None)
+            if verb is None or _find(after[:verb.stop + 2], (
+                    *self.words.negations, *self.words.questions)) is not None:
+                continue
+            who = self.who(said[when.start:when.stop], after[:verb.start])
+            if who is not None:
+                left = after[verb.stop:]
+                return _Condition(
+                    begins, ends + verb.stop + self.deed_in(left, verbs), moment, *who,
+                    alone=all(word in self.words.small or word == _BREAK for word in left))
+        about = after[:after.index(_BREAK)] if _BREAK in after else after
+        if len(about) < 2 or about[0] in self.words.doer or about[0] in self.words.joiners:
+            return None  # "if I can", "I turn round and hit him" in a language where "round" is "if"
+        return _Condition(begins, ends + self.deed_in(after, ()))
+
+    def who(self, when: Sequence[str],
+            subject: Sequence[str]) -> tuple[frozenset[str], bool] | None:
+        """``who`` and ``back`` of a condition; None when it does not tell whom it is about."""
+        words = self.words
+        if _BREAK in subject or any(word in words.doer for word in subject):
+            return None
+        for one in self.reader.mentions(_Clause([_Word(word, 0) for word in subject])):
+            if ids := one.of(ACTOR):
+                return ids, False
+        if _find([*when, *subject], words.anyone) is not None:
+            return frozenset(), False
+        back = any(word in words.others or (word,) in words.back for word in subject)
+        return (frozenset(), True) if back else None
+
+    def deed_in(self, said: Sequence[str], but: Collection[_Phrase]) -> int:
+        """Where the words after a condition begin to say what the speaker does."""
+        verbs = [places.start for places, _ in self.reader.verbs_in(said)
+                 if tuple(said[places.start:places.stop]) not in but]
+        doers = [place for place, word in enumerate(said) if word in self.words.doer]
+        return min([*verbs, *doers], default=len(said))
+
+    def declared(self, line: str) -> list[tuple[_Clause, list[_Meant]]]:
+        """What some of the line declares when it stands alone."""
+        return _Reader(self.fight, self.words, self.memory).declared(line) if line else []
+
+    def readied(self, line: str) -> str:
+        """Some of the line without what only says that the speaker is ready for it."""
+        said = [one.word for one in _words_of(line)]
+        while (at := _find(said, self.words.ready)) is not None:
+            del said[at.start:at.stop]
+        return " ".join("," if word == _BREAK else word for word in said)
+
+    def deed(self, start: int, last: int, condition: _Condition) -> tuple[str, int]:
+        """What is to be done, and which of the line's words the order begins with.
+
+        It is said after the condition, or as the last thing before it: "I go
+        up and hit him if he leaves".
+        """
+        begins = self.said[condition.begins].at
+        after = _written(self.line, self.said[condition.ends].at, last, self.words) \
+            if condition.ends < len(self.said) and self.said[condition.ends].at < last else ""
+        if self.declared(after):
+            return after, begins
+        first = self.said[start].at
+        before = _written(self.line, first, begins, self.words)
+        declared = self.declared(before)
+        if len(declared) > 1:
+            first += declared[-1][0].begins
+            before = _written(self.line, first, begins, self.words)
+        elif not declared and not self.declared(before := self.readied(before)):
+            return "", begins
+        return before, first
+
+    def order(self, start: int, stop: int, condition: _Condition) -> Reading | None:
+        """What a sentence with a condition orders; None when nothing is said to be done at it."""
+        last = self.said[stop - 1].at + 1
+        deed, own = self.deed(start, last, condition)
+        if not deed and (condition.alone or condition.moment is None):
+            return None  # "if he leaves", "imagine if he sneezes"
+        front = _written(self.line, 0, own, self.words)
+        ids = self.set_off(condition, deed, front) if condition.moment is not None else None
+        if not deed or ids is None:
+            return NO_ORDER
+        assert condition.moment is not None
+        found = _Reader(ordering(self.fight, condition.moment, ids), self.words,
+                        self.memory).read(deed)
+        if found.outcome in (Outcome.NOTHING, Outcome.IMPOSSIBLE):
+            return NO_ORDER
+        # An order takes nothing of the turn, and what is done can end it, so the order goes first.
+        written = self.line.split()
+        rest = " ".join([*([front] if self.declared(front) else ()), *written[last:]])
+        return replace(found, said=" ".join(written[own:last]) if rest else self.line, rest=rest)
+
+    def aimed(self, line: str) -> list[frozenset[str]]:
+        """Whom some of the line names, in order."""
+        return [ids for one in self.reader.mentions(_Clause(_words_of(line)))
+                if (ids := one.of(ACTOR))]
+
+    def set_off(self, condition: _Condition, deed: str, front: str) -> frozenset[str] | None:
+        """Who sets the order off, empty for whoever it is; None when it can be nobody."""
+        moment, who = condition.moment, condition.who
+        assert moment is not None
+        there = {one.slots[moment.whom] for one in moment.options if moment.whom in one.slots}
+        aimed = frozenset().union(*self.aimed(deed))
+        if condition.back:
+            # "He" is the one it is done to, the last one named or aimed at, or the only one there.
+            before = self.aimed(front)[-1:] or [frozenset({self.memory.target})]
+            return frozenset(aimed & there or before[0] & there or there)
+        if aimed and not aimed & who or who and not who & there:
+            return None  # "if Ek leaves I hit Holm"
+        return who & there
 
 
 def answer(line: str, fight: Fight, words: Words, memory: Memory, asked: Reading) -> Reading | None:
@@ -1380,6 +1604,7 @@ def answer(line: str, fight: Fight, words: Words, memory: Memory, asked: Reading
         What is meant now, which can be another question; None when the line
         names none of those asked about, or declares something else.
     """
+    fight = fight.about(asked.among)
     among = tuple(option for option in fight.options if option.id in asked.among)
     if not among:
         return None

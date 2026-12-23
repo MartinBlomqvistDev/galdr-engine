@@ -29,6 +29,8 @@ engine_lines:
   rest_undone: "Resten hann du inte med."
   # Till den som gör något i en strid när det är någon annans tur, och svaren på meta.whose_turn,
   # meta.status_self och meta.status_all.
+  # Till den som bestämmer något i förväg som ingen stående order kan vara, före orders.<id>.hint.
+  no_order: "Det kan du inte bestämma i förväg."
   not_your_turn: "Vänta, nu är det {{ slot.name }} som står på tur."
   your_turn: "Det är din tur."
   whose_turn: "Det är {{ slot.name }} som står på tur."
@@ -132,6 +134,12 @@ matcher:
     ranged: [skjuter, skjuta, skjut, avfyrar, avfyra]
   suffixes: [arna, erna, orna, ande, ende, heten, en, et, na, ar, er, or, s]
   min_prefix: 4             # a word shorter than this never counts
+  # Ord som inleder ett villkor, i en strid där något kan bestämmas i förväg: "om han går slår jag".
+  order_words: [den som, den första som, alla som, om, ifall, i fall, när, så fort, så fort som, så snart, så snart som]
+  # När villkoret gäller vem som helst.
+  anyone_words: [den som, den första som, alla som, någon, nån, vem som helst, en av dem, en av dom, någon av dem, någon av dom, nån av dom, dom, de]
+  # Det som bara säger att någon är beredd på det som följer.
+  ready_words: [är beredd att, är redo att, gör mig beredd att, gör mig redo att, står beredd att, står redo att, håller mig redo att, förbereder mig på att, väntar på att få]
   intent_prompt: |-
     Du hjälper ett röststyrt spel att förstå vad en spelare menar.
     Talare: {{ slot.speaker }}
@@ -276,12 +284,14 @@ actions:
   attack:
     label: "Slå {{ slot.target }} med {{ slot.weapon }}"
     examples: ["jag slår {{ slot.target }}", "jag slår {{ slot.target }} med {{ slot.weapon }}", "jag anfaller {{ slot.target }} med {{ slot.weapon }}", "jag hugger mot {{ slot.target }}"]
+    ordered: "slår du till med {{ slot.weapon }}"
     narration: "Rollpersonen anfaller {{ slot.target }} med {{ slot.weapon }}."
     # Ord som ensamma säger att det är den här handlingen man menar i en strid.
     verbs: [slår, slå, slår till, slår mot, går till anfall, gå till anfall, går till attack, gå till attack, rusar på, rusa på, hugger, hugga, hugg, anfaller, anfalla, anfall, attackerar, attackera, skjuter, skjuta, skjut, avfyrar, avfyra, klubbar, klubba, drämmer, drämma, drämmer till, drämma till, smäller, smälla, smäller till, smälla till, klipper till, klippa till, klappar till, klappa till, drar till, dra till, bankar, banka, dunkar, dunka, nitar, nita, mosar, mosa, krossar, krossa, svingar, svinga, stöter, stöta, boxar, boxa, pangar, panga, trycker av, trycka av, skickar en bult, skicka en bult, skickar en pil, skicka en pil, sparkar, sparka, ger mig på, ge mig på, går lös på, gå lös på, går loss på, gå loss på, tar ner, ta ner, dödar, döda, slår ihjäl, slå ihjäl, har ihjäl, ha ihjäl, tar livet av, ta livet av, tar kål på, ta kål på, träffa, lappar till, lappa till, klonkar, klonka, pepprar, peppra, avslutar, avsluta, förstör, förstöra, gör sönder, göra sönder, har sönder, ha sönder, slår sönder, slå sönder, sätter en pil, sätta en pil, sätter en bult, sätta en bult, bränner av, bränna av, pang på, bam på, prickar, pricka, bonkar, bonka, måttar ett slag, måtta ett slag, lägger ett skott, lägga ett skott, lägger en bult, lägga en bult, kör på, köra på]
   subdue:
     label: "Slå ner {{ slot.target }} med {{ slot.weapon }} utan att döda"
     examples: ["jag slår ner {{ slot.target }} men inte för att döda", "jag slår ner {{ slot.target }} utan att döda", "jag vill slå {{ slot.target }} medvetslös"]
+    ordered: "slår du till med {{ slot.weapon }}, men inte för att döda"
     narration: "Rollpersonen anfaller {{ slot.target }} med {{ slot.weapon }} för att slå ner, utan att döda."
     verbs: [golvar, golva, däckar, däcka, knockar, knocka, slår ut, slå ut, bedövar, bedöva, söver, söva, söv, oskadliggör, oskadliggöra]
     # En rad om ett anfall som säger något av detta menar den här handlingen. Små ord får stå
@@ -326,6 +336,17 @@ reason_words:
   held: "du sitter fast"
   moved_already: "du har redan förflyttat dig den här turen"
   too_far: "det är för långt att gå på en gång"
+# Orden för en stående order: något spelaren säger i förväg att rollpersonen gör när något händer.
+# verbs är vad det kallas i "om han går", given är svaret när ordern ges och goes_off sägs när den
+# löser ut. hint säger vad som går att bestämma, till den som försökte med något annat. anyone är
+# who när det gäller vem som helst. does är handlingens ordered.
+orders:
+  leaves:
+    verbs: [går, gå, springer, springa, sticker, sticka, drar, dra, lämnar, lämna, flyr, fly, smiter, smita, tar sig förbi, ta sig förbi, kommer förbi, komma förbi, rusar, rusa, försvinner, försvinna, flyttar sig, flytta sig, rör sig, röra sig, backar, backa, ger sig av, ge sig av, drar sig undan, dra sig undan]
+    anyone: någon
+    given: "Okej. Om {{ slot.who }} ger sig av {{ slot.does }}."
+    goes_off: "{{ slot.name }} är beredd när {{ slot.who }} ger sig av."
+    hint: "Det du kan bestämma är att slå till om någon ger sig av."
 # Ordet för varje tillstånd i ett regelpaket, efter dess id, så som det sägs om någon.
 conditions:
   prone: "på marken"

@@ -136,6 +136,18 @@ def test_srd521_has_a_combat_mode_that_leaves_by_three_exits():
     (ACTIONS, PASS, f"{PASS}    match: any\n",
      "match: any cannot stand on an action in a mode (decision 36)"),
     ("ruleset.yaml", 'expr: "self.hp == 0', 'expr: "self.out', "read each other: actor.out"),
+    # What can be ordered in advance.
+    (ACTIONS, "    menu: order_actions\n", "    menu: orders\n", "the menu 'orders' does not exist."),
+    (ACTIONS, "order_actions: [attack, subdue]", "order_actions: [attack, use_item]",
+     "the action use_item on the menu order_actions stands for other actions"),
+    (ACTIONS, "    whom: target\n", "    whom: weapon\n",
+     ("the action attack, on the menu order_actions, has no slot 'weapon' for whoever sets the "
+      "order off; its slots over actors are: target.")),
+    (ACTIONS, "    cost: {reaction: 1}\n", "    cost: {reactions: 1}\n",
+     "the part of a turn 'reactions' does not exist."),
+    (ACTIONS, "    where: not weapon.ranged\n", "    where: not weapon.heavy\n", "heavy"),
+    ("rules/move.yaml", "moment: {id: leaves,", "moment: {id: leave,",
+     "the order 'leave' does not exist."),
     ("ruleset.yaml", "    out: {", "    is_pc: {type: bool, expr: 'true'}\n    out: {",
      "every actor already has is_pc"),
 ], ids=lambda value: value if isinstance(value, str) and len(value) < 14 else "")
@@ -167,6 +179,29 @@ def test_the_words_of_an_action_name_its_slots_and_nothing_else(action, narratio
     lang = Lang(pack.model_copy(update={"actions": {**pack.actions, action: words}}))
     [issue] = ruleset_word_issues(lang, load_ruleset("srd521@1.0.0"))
     assert issue.startswith(f"sv-SE: actions.{action}: '{narration}'") and message in issue
+
+
+def test_a_language_needs_words_for_what_can_be_ordered_in_advance():
+    pack, ruleset = validate_lang_pack(RULESET_ROOT.parent / "lang" / "sv-SE"), load_ruleset(
+        "srd521@1.0.0")
+
+    def issues(actions=None, orders=None) -> list[str]:
+        changed = {"actions": {**pack.actions, **(actions or {})}}
+        if orders is not None:
+            changed["orders"] = orders
+        return [one.partition(", which")[0] for one in ruleset_word_issues(
+            Lang(pack.model_copy(update=changed)), ruleset)]
+
+    assert issues(orders={}) == ["the language package sv-SE has no words for orders.leaves"]
+    assert issues({"attack": pack.actions["attack"].model_copy(update={"ordered": None})}) == [
+        "the language package sv-SE has no word for actions.attack.ordered"]
+    # Whoever sets it off is named by the order, not by the action.
+    [found] = issues({"attack": pack.actions["attack"].model_copy(
+        update={"ordered": "slår du {{ slot.target }}"})})
+    assert found.startswith("sv-SE: actions.attack.ordered: ") and "'target'" in found
+    leaves = pack.orders["leaves"].model_copy(update={"given": "Om {{ slot.name }} går."})
+    [found] = issues(orders={"leaves": leaves})
+    assert found.startswith("sv-SE: orders.leaves.given: ") and "'name'" in found
 
 
 def test_a_language_needs_a_word_for_every_condition_of_the_ruleset():

@@ -70,6 +70,8 @@ _NAMES = 0.5
 _YES = 0.75
 # How often the one who speaks in an encounter is the player whose turn it is.
 _IN_TURN = 0.9
+# How often a player who can give a standing order does.
+_IN_ADVANCE = 0.2
 
 
 class _Luck:
@@ -674,6 +676,10 @@ class _Runner:
         seat = luck.one(self.seats)
         if state.mode is not None and luck.chance(_IN_TURN):
             seat = state.mode.seat
+        orders = list(engine.rules.orders(state, node, seat))
+        if orders and luck.chance(_IN_ADVANCE):
+            return Move("line", seat).event().model_copy(update={
+                "kind": InputKind.CHOOSE, "action_id": luck.one(orders), "text": ""})
         member = luck.one(present) if present and luck.chance(_NAMES) else ""
         menu = engine.menu(engine.position(state), seat, member)
         moves = engine.moves(state, menu, seat, member, self.texts)

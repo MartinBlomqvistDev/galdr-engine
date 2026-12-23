@@ -10,6 +10,8 @@ menus:
   # What someone no player plays can do. Which of it they do is for their
   # tactics table to say (tactics.yaml, and a game's content/tactics.yaml).
   npc_actions: [attack, multiattack, subdue, move, withdraw, dodge, pass_turn]
+  # What a player can order in advance (orders, below).
+  order_actions: [attack, subdue]
 actions:
   attack:
     slots:
@@ -78,3 +80,11 @@ actions:
   pass_turn:
     do:
       - spend: {target: current, keep: [reaction]}
+orders:
+  leaves:
+    available_when: "ruleset.pc_reactions == 'standing_orders' and any(z in zones: distance(current, z) > 0)"
+    menu: order_actions
+    whom: target
+    where: not weapon.ranged
+    when: "current.can_act and not has(current, 'blinded')"
+    cost: {reaction: 1}

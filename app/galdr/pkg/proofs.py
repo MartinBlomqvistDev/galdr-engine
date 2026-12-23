@@ -153,6 +153,11 @@ class _Checker:
                     for action in item.actions]
         actions += [((action.id,), action.slots) for one in encounters
                     for action in one.extra_actions or ()]
+        for moment, order in self.ruleset.orders.items():
+            for name in self.ruleset.menus[order.menu]:
+                slots = self.ruleset.actions[name].slots
+                actions += [(("order", moment, name), slots),
+                            (("order", moment, name), [one for one in slots if one != order.whom])]
         return ["/".join([*path, *held]) for path, slots in actions
                 for held in product(dict.fromkeys(there), repeat=len(slots))]
 

@@ -339,6 +339,8 @@ class TurnResolution(BaseModel):
             is for, which of several a line in an encounter means, or that or why what the
             player chose there is not possible now. The action
             did not run and the turn did not count.
+        ordered: What the player heard of the standing order they gave,
+            which is ``action``. It is kept, and the turn did not count.
         ruled_out: What the turn's outcome rules out, in a game with an
             announcer: ``hit`` or ``death`` (``guards.contradiction``).
     """
@@ -362,6 +364,7 @@ class TurnResolution(BaseModel):
     walk_to: str = ""
     stopped: str = ""
     asked: str = ""
+    ordered: str = ""
     ruled_out: list[str] = Field(default_factory=list)
 
 

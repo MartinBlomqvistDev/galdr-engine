@@ -48,11 +48,18 @@ from galdr.pkg.expressions import (
     rule_declarations,
 )
 from galdr.pkg.loader import DataPath, PackageIssue, SourceDoc
-from galdr.pkg.schemas import Condition, ConditionModifier, ModeSpec, RuleAction, nested
+from galdr.pkg.schemas import (
+    Condition,
+    ConditionModifier,
+    ModeSpec,
+    RuleAction,
+    RuleOrder,
+    nested,
+)
 
 if TYPE_CHECKING:
     from galdr.expr.templates import TemplateWords
-    from galdr.rules.rulesets import Ruleset
+    from galdr.rules.rulesets import Entry, Ruleset
 
 __all__ = ["START", "always_there", "rule_issues"]
 
@@ -132,6 +139,7 @@ class _Check:
         self.numbers()
         self.rules()
         self.actions()
+        self.orders()
         for mode in self.files.modes.values():
             self.mode(mode.doc, mode.path, mode.value)
         for name, table in self.files.tactics.items():
@@ -264,6 +272,44 @@ class _Check:
             self.walker.legal(doc, (*here, "legal_when"), action.legal_when, slots)
             self.walker.effects(doc, action.do, (*here, "do"), MODE, slots)
 
+    def orders(self) -> None:
+        """What can be ordered in advance: its menu, what it costs and what it reads."""
+        ruleset = self.ruleset
+        for entry in self.files.orders.values():
+            doc, here, order = entry.doc, entry.path, entry.value
+            self.known(doc, (*here, "menu"), "the menu", order.menu, ruleset.menus)
+            for part in order.cost:
+                self.known(doc, (*here, "cost", part), "the part of a turn", part,
+                           ruleset.info.actor.budget)
+            self.walker.condition(doc, (*here, "available_when"), order.available_when, MODE)
+            for listed in ruleset.menus.get(order.menu, ()):
+                if (action := ruleset.actions.get(listed)) is None:
+                    continue  # reported where the menu is
+                if action.expand is not None:
+                    self.issue(doc, (*here, "menu"), "err.invalid_ref", (
+                        f"the action {listed} on the menu {order.menu} stands for other actions, "
+                        "which an order cannot name."))
+                    continue
+                self.ordered(entry, listed, action)
+
+    def ordered(self, entry: Entry[RuleOrder], name: str, action: RuleAction) -> None:
+        """What an order reads of one of the actions that can be ordered."""
+        doc, here, order = entry.doc, entry.path, entry.value
+        # The action itself is checked where it stands, so its faults are not told twice.
+        walker = RuleWalker(self.walker.decls, None, ruleset=self.ruleset)
+        slots = walker.slots(doc, here, action.slots)
+        whom = next((one for one in slots if one.name == order.whom), None)
+        if whom is None or whom.decl.type != PARAM_TYPES["actor"]:
+            actors = [one.name for one in slots if one.decl.type == PARAM_TYPES["actor"]]
+            self.issue(doc, (*here, "whom"), "err.invalid_ref", (
+                f"the action {name}, on the menu {order.menu}, has no slot '{order.whom}' for "
+                f"whoever sets the order off; its slots over actors are: "
+                f"{', '.join(actors) or 'none'}. Take it off that menu if it is not to be ordered."
+            ))
+            return
+        for key in ("where", "when"):
+            self.walker.condition(doc, (*here, key), getattr(order, key), MODE, rolls=slots)
+
     # -- modes --------------------------------------------------------------
 
     def mode(self, doc: SourceDoc, path: DataPath, mode: ModeSpec) -> None:
@@ -316,10 +362,10 @@ class _Check:
     def menu(self, doc: SourceDoc, path: DataPath, name: str, *, awaited: bool) -> None:
         """A menu someone acts from: a player always has a choice, and nobody else needs one."""
         self.known(doc, path, "the menu", name, self.ruleset.menus)
-        listed = [action for action in self.ruleset.menus.get(name, [])
-                  if action in self.ruleset.actions]
+        menu = self.ruleset.menus.get(name)
+        listed = [action for action in menu or () if action in self.ruleset.actions]
         always = [action for action in listed if always_there(self.ruleset.actions[action])]
-        if awaited and listed and not always:
+        if awaited and not always and (listed or menu == []):
             self.issue(doc, path, "err.dead_end", (
                 f"every action in {name} has an available_when, slots, a legal_when, a cost or "
                 "expands, or does nothing; a player whose turn it is needs one that is always "

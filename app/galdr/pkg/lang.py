@@ -60,6 +60,7 @@ from galdr.pkg.schemas import (
     GameRulesFile,
     LangOverrideFile,
     LangPackFile,
+    OrderWords,
     RuleActionWords,
 )
 
@@ -120,6 +121,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.rest_undone": _NONE,
     # Said to a player who does something while the encounter waits for another.
     "engine_lines.not_your_turn": _slots("name"),
+    "engine_lines.no_order": _NONE,
     # The answers to ``meta.whose_turn``, ``meta.status_self`` and ``meta.status_all``.
     "engine_lines.your_turn": _NONE,
     "engine_lines.whose_turn": _slots("name"),
@@ -707,6 +709,14 @@ class Lang:
         """
         return self.pack.actions[action_id]
 
+    def order(self, moment: str) -> OrderWords:
+        """The words for a moment that a standing order waits for.
+
+        Raises:
+            KeyError: The package has none for it.
+        """
+        return self.pack.orders[moment]
+
     def reason(self, reason_id: str) -> str:
         """Why something is not possible now, as ``engine_lines.illegal`` says it.
 
@@ -856,16 +866,16 @@ def load_lang(
 
 
 def with_rule_words(lang: Lang, rules: GameRulesFile | None) -> Lang:
-    """A language with the words a game gives its own actions and conditions.
+    """A language with the words a game gives its own actions, conditions and orders.
 
     Args:
         lang: The game's language.
         rules: The game's ``rules.yaml``, if it has one.
 
     Returns:
-        The language. What the game does not say of an action or a condition
-        is as the language has it, and the verbs it gives an action come
-        beside the language's.
+        The language. What the game does not say of an action, a condition or
+        an order is as the language has it, and the verbs it gives an action
+        come beside the language's.
     """
     if rules is None:
         return lang
@@ -875,15 +885,19 @@ def with_rule_words(lang: Lang, rules: GameRulesFile | None) -> Lang:
         if there is None and action.label is None:
             continue  # reported where the file is checked
         words = there.model_dump() if there is not None else {}
-        words |= {key: said for key in ("label", "examples", "narration", "instead_of", "when_said")
-                  if (said := getattr(action, key))}
+        words |= {key: said for key in (
+            "label", "examples", "narration", "instead_of", "when_said", "ordered")
+            if (said := getattr(action, key))}
         words["verbs"] = list(dict.fromkeys(
             [*(words.get("verbs") or ()), *(action.verbs or ())])) or None
         actions[name] = RuleActionWords.model_validate(words)
     conditions = {name: one.word for name, one in rules.conditions.items() if one.word is not None}
+    orders = {name: one.words for name, one in (rules.orders or {}).items()
+              if one.words is not None}
     return Lang(lang.pack.model_copy(update={
         "actions": {**lang.pack.actions, **actions},
-        "conditions": {**lang.pack.conditions, **conditions}}))
+        "conditions": {**lang.pack.conditions, **conditions},
+        "orders": {**lang.pack.orders, **orders}}))
 
 
 def slot_issues(text: str, slots: Collection[str]) -> list[str]:
@@ -993,6 +1007,7 @@ def ruleset_word_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
         f"the language package {lang.locale} has no word for conditions.{condition}, which {needs}"
         for condition in ruleset.conditions if condition not in lang.pack.conditions
     ]
+    issues += _order_issues(lang, ruleset, needs)
     # The rules say these words of someone, so they stand as they are.
     issues += [
         f"{lang.locale}: conditions.{condition} cannot hold {{{{ }}}}: '{word}'"
@@ -1011,6 +1026,34 @@ def ruleset_word_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
             reason for spec in ruleset.actions.values() for reason in spec.legal_when))
     ]
     return issues
+
+
+def _order_issues(lang: Lang, ruleset: Ruleset, needs: str) -> list[str]:
+    """The words that a ruleset's standing orders lack, or that have a hole of their own."""
+    issues = []
+    for moment, spec in ruleset.orders.items():
+        words = lang.pack.orders.get(moment)
+        if words is None:
+            issues.append(f"the language package {lang.locale} has no words for orders.{moment}, "
+                          f"which {needs}")
+        else:
+            issues += [f"{lang.locale}: orders.{moment}.{key}: {message}"
+                       for key, text, slots in words.texts() for message in slot_issues(text, slots)]
+            issues += [f"{lang.locale}: orders.{moment}.{key} cannot hold {{{{ }}}}: '{text}'"
+                       for key, text in (("anyone", words.anyone), ("hint", words.hint))
+                       if "{{" in text]
+        for name in ruleset.menus.get(spec.menu, ()):
+            said = lang.pack.actions.get(name)
+            if said is None or name not in ruleset.actions:
+                continue  # reported as a missing action
+            if said.ordered is None:
+                issues.append(f"the language package {lang.locale} has no word for "
+                              f"actions.{name}.ordered, which {needs}")
+            else:
+                issues += [
+                    f"{lang.locale}: actions.{name}.ordered: {message}" for message in slot_issues(
+                        said.ordered, set(ruleset.actions[name].slots) - {spec.whom})]
+    return list(dict.fromkeys(issues))
 
 
 def reason_issues(lang: Lang, reasons: Iterable[str]) -> list[str]:

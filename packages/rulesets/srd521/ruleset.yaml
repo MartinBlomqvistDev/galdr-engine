@@ -29,7 +29,7 @@ source:
     - Movement and distance are counted in zones, where the SRD counts feet. A turn's movement takes someone to the next zone, a melee weapon reaches whoever stands in the same zone, a ranged weapon the next zone too, and two are within 5 feet of each other from the moment one attacks the other with a melee weapon until one of them moves.
     - A player character's turn ends when its action is taken, so whoever wants to move does it first, unless turn_ends_with_action is false; the SRD lets the movement come before the action, after it or on both sides of it.
     - Whoever withdraws gives up its action and its movement for one move that draws no Opportunity Attack; under the SRD the Disengage action covers all movement for the rest of the turn.
-    - Only creatures make Opportunity Attacks, and only with a melee weapon they carry; the SRD gives them to player characters too, and lets them be Unarmed Strikes.
+    - A creature makes an Opportunity Attack only at one it is in melee with, and a player character only as a standing order, which its player gives beforehand and which waits for one or for whoever leaves the zone without withdrawing; both use a melee weapon they carry, while the SRD lets it be an Unarmed Strike too. The option pc_reactions set to off leaves the player characters' out.
     - Whoever cannot act does not move, and whoever is grappled or restrained stays where it is but can still dodge; a grapple lasts until an effect ends it or the encounter does, while the SRD also ends it when the grappler is incapacitated or out of range, and lets the one held try to escape; whoever is frightened can move closer to what it fears; whoever is prone moves as far as others and does not stand up; exhaustion does not lower Speed.
     - A creature with Multiattack makes all its attacks at one target, and those left when the target falls are lost; the SRD lets each attack have a target of its own.
     - Heroic Inspiration is spent before a d20 Test that the announcer reads back and grants Advantage instead of a reroll; a second Heroic Inspiration passes to the next character without one.
@@ -66,6 +66,10 @@ options:
     values: [true, false]
     default: true
     description: Whether a creature strikes at someone who leaves its reach. Without them nobody has to withdraw.
+  pc_reactions:
+    values: [off, standing_orders]
+    default: standing_orders
+    description: Whether a player can say in advance that their character strikes at someone who leaves its zone. It takes the reaction, as in the SRD, and nobody is asked about it when it is there.
 damage_types: [acid, bludgeoning, cold, fire, force, lightning, necrotic, piercing, poison, psychic, radiant, slashing, thunder]
 weapon_categories: [simple, martial]
 # How many zones away something reaches, and how far each kind of weapon does

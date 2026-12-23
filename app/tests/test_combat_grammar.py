@@ -21,6 +21,7 @@ from galdr.story.combat_grammar import (
     Fight,
     Known,
     Memory,
+    Moment,
     Option,
     Outcome,
     Thing,
@@ -115,6 +116,20 @@ def _fight(locale: str = "sv-SE", speaker: str = "kestrel", *, items: tuple[str,
     if zone[speaker] == "pit":
         add("stop", {}, [()])
     return Fight(speaker, tuple(things), tuple(known), tuple(options))
+
+
+def _with_orders(fight: Fight, locale: str = "sv-SE") -> Fight:
+    """The encounter with a blow at whoever leaves as something that can be ordered."""
+    options = {}
+    for one in fight.options:
+        if one.action in ("attack", "subdue") and one.slots["weapon"] != "bow":
+            for slots in (one.slots, {"weapon": one.slots["weapon"]}):
+                ident = "/".join(["order", one.action, *slots.values()])
+                options[ident] = Option(ident, one.action, slots)
+    return replace(fight, moments=(Moment(
+        "leaves", tuple(load_lang(locale).order("leaves").verbs), "target",
+        tuple(one for one in fight.actions if one.id in ("attack", "subdue")),
+        tuple(options.values())),))
 
 
 def _words(locale: str = "sv-SE") -> Words:
@@ -665,6 +680,95 @@ def test_an_answer_with_a_part_for_each_slot_goes_through_the_same_checks():
     assert settled("nu ska dräkten få så den däckar", "attack",
                    target="suit").option == "subdue/hammer/suit"
     assert settled("nu ska den få", "attack", ON_BLADE).option == "attack/hammer/blade"
+
+
+REFUSED = "no_order"
+ORDERS = {
+    "sv-SE": [
+        ("Om drönaren går slår jag den", "order/attack/hammer/blade", ""),
+        ("Om dräkten sticker så slår jag till med hammaren", "order/attack/hammer/suit", ""),
+        ("Jag slår dräkten om den springer", "order/attack/hammer/suit", ""),
+        ("Så fort dräkten går hugger jag", "order/attack/hammer/suit", ""),
+        ("Om drönaren går, slå den!", "order/attack/hammer/blade", ""),
+        ("Jag är beredd att slå om dräkten går", "order/attack/hammer/suit", ""),
+        ("Jag håller ett öga på dräkten och slår om den går", "order/attack/hammer/suit", ""),
+        ("Om dräkten försöker smita, slår jag ner den utan att döda",
+         "order/subdue/hammer/suit", ""),
+        # Whoever it is.
+        ("Den som går härifrån slår jag", "order/attack/hammer", ""),
+        ("Slå den första som springer", "order/attack/hammer", ""),
+        ("Om nån av dom drar så smäller jag till", "order/attack/hammer", ""),
+        ("Om han går slår jag honom", "which target", ""),
+        # What is done now, beside it.
+        ("Jag slår dräkten, och om den går slår jag igen", "order/attack/hammer/suit",
+         "Jag slår dräkten"),
+        ("Jag går upp på gångbanan och om någon går slår jag", "order/attack/hammer",
+         "Jag går upp på gångbanan"),
+        # Nothing there is an order for, and a blow then is none now.
+        ("Om dräkten går slår jag drönaren", REFUSED, ""),
+        ("Om Lina går slår jag henne", REFUSED, ""),
+        ("Om dräkten hostar slår jag den", REFUSED, ""),
+        ("Om dräkten inte går slår jag den", REFUSED, ""),
+        # No condition, or nothing that is done on one.
+        ("Jag vänder mig om och slår dräkten", "nothing", ""),
+        ("Jag går upp på gångbanan så fort jag kan", "move/gangway", ""),
+        ("Kan jag slå den om den går?", "nothing", ""),
+        ("Vad händer om jag går upp?", "nothing", ""),
+        ("Jag är redo att slå dräkten", "nothing", ""),
+    ],
+    "en-GB": [
+        ("If the drone leaves I hit it", "order/attack/hammer/blade", ""),
+        ("If the suit runs, I hit it with the hammer", "order/attack/hammer/suit", ""),
+        ("I hit the suit if it runs", "order/attack/hammer/suit", ""),
+        ("As soon as the suit moves I hit it", "order/attack/hammer/suit", ""),
+        ("If the drone leaves, hit it!", "order/attack/hammer/blade", ""),
+        ("I'm ready to hit it if the suit leaves", "order/attack/hammer/suit", ""),
+        ("If the suit tries to get away I knock it out without killing it",
+         "order/subdue/hammer/suit", ""),
+        ("Whoever leaves gets hit", "order/attack/hammer", ""),
+        ("I strike if anyone leaves", "order/attack/hammer", ""),
+        ("If it leaves I hit it", "which target", ""),
+        ("I hit the suit, and if it leaves I hit it again", "order/attack/hammer/suit",
+         "I hit the suit"),
+        ("I dodge. If the drone goes, I hit it", "order/attack/hammer/blade", "I dodge."),
+        ("If the suit leaves I hit the drone", REFUSED, ""),
+        ("If the suit coughs I hit it", REFUSED, ""),
+        ("If the suit doesn't leave I hit it", REFUSED, ""),
+        ("I turn round and hit the suit", "attack/hammer/suit", ""),
+        ("I go up on the walkway as fast as I can", "move/gangway", ""),
+        ("Can I hit it if it leaves?", "nothing", ""),
+        ("I am ready to hit the suit", "nothing", ""),
+    ],
+}
+
+
+@pytest.mark.parametrize(("locale", "line", "expected", "rest"), [
+    (locale, *row) for locale, rows in ORDERS.items() for row in rows])
+def test_what_is_said_of_a_moment_to_come_is_an_order_and_never_done_now(
+        locale, line, expected, rest):
+    found = read(line, _with_orders(_fight(locale), locale), _words(locale), Memory())
+    said = f"which {found.slot or 'action'}" if found.outcome == Outcome.ASK \
+        else found.option or found.outcome.value
+    assert (said, found.rest) == (expected, rest)
+
+
+def test_he_in_an_order_is_the_one_last_aimed_at_and_an_answer_picks_the_order():
+    fight, words = _with_orders(_fight()), _words()
+    line = "Om han går slår jag honom"
+    assert read(line, fight, words, ON_BLADE).option == "order/attack/hammer/blade"
+    asked = read(line, fight, words, Memory())
+    assert answer("dräkten", fight.about(asked.among), words, Memory(), asked).option == "order/attack/hammer/suit"
+
+
+@pytest.mark.parametrize(("locale", "line"), [
+    ("sv-SE", "Jag slår klingan med hammaren"), ("sv-SE", "Jag slår klingan och springer ner i gropen"),
+    ("sv-SE", "Jag springer ner i gropen"), ("sv-SE", "Vad gör dräkten?"), ("sv-SE", "Jag anfaller"),
+    ("en-GB", "I hit the drone with the hammer"), ("en-GB", "I run down into the pit"),
+    ("en-GB", "I hit the suit but I don't want to kill it")])
+def test_a_line_without_a_condition_is_read_as_where_nothing_can_be_ordered(locale, line):
+    fight, words = _fight(locale), _words(locale)
+    assert read(line, _with_orders(fight, locale), words, Memory()) \
+        == read(line, fight, words, Memory())
 
 
 def test_a_long_line_is_read_in_a_few_milliseconds():

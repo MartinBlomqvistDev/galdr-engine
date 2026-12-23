@@ -29,6 +29,9 @@ engine_lines:
   rest_undone: "You didn't get to the rest of it."
   # Said to someone who does something in a fight on another's turn, and the answers to
   # meta.whose_turn, meta.status_self and meta.status_all.
+  # To someone who decides something in advance that no standing order can be, before
+  # orders.<id>.hint.
+  no_order: "You can't decide that ahead of time."
   not_your_turn: "Hold on, it's {{ slot.name }}'s turn."
   your_turn: "It's your turn."
   whose_turn: "It's {{ slot.name }}'s turn."
@@ -133,6 +136,13 @@ matcher:
     ranged: [shoot, shooting, fire at]
   suffixes: [ing, ed, es, s]
   min_prefix: 4             # a word shorter than this never counts
+  # What begins a condition, in a fight where something can be decided in advance: "if he leaves I
+  # hit him".
+  order_words: [whoever, anyone who, the first one who, "if", when, whenever, as soon as, the moment]
+  # When the condition is about whoever it is.
+  anyone_words: [whoever, the first one who, anyone, anybody, someone, somebody, any of them, one of them, they]
+  # What only says that somebody is ready for what follows.
+  ready_words: [am ready to, m ready to, get ready to, stand ready to, m standing ready to, am prepared to, m prepared to, prepare to, ready an attack to, ready myself to]
   intent_prompt: |-
     You help a voice-driven game understand what a player means.
     Speaker: {{ slot.speaker }}
@@ -277,12 +287,14 @@ actions:
   attack:
     label: "Attack {{ slot.target }} with {{ slot.weapon }}"
     examples: ["I attack {{ slot.target }}", "I attack {{ slot.target }} with {{ slot.weapon }}", "I strike {{ slot.target }} with {{ slot.weapon }}", "I go for {{ slot.target }}"]
+    ordered: "you strike with {{ slot.weapon }}"
     narration: "The character attacks {{ slot.target }} with {{ slot.weapon }}."
     # Words that name this action on their own in a fight.
     verbs: [attack, attacking, strike, striking, hit, hitting, hit back, strike back, fight back, stab, stabbing, slash, slashing, swing, swinging, swing at, swinging at, shoot, shooting, fire at, firing at, let fly at, put a bolt in, put an arrow in, kick, kicking, punch, punching, smash, smashing, bash, bashing, whack, whacking, smack, smacking, bonk, bonking, clobber, clobbering, thump, thumping, pummel, pummelling, batter, battering, slam, slamming, lay into, laying into, take down, taking down, go for, going for, lunge, lunging, kill, killing, finish off, finishing off, finish it, finish him, finish her, finish them, finish it off, finish him off, finish her off, finish them off, flatten, flattening, clock, clocking, have a go at, having a go at, let one fly at, bop, bopping, wallop, walloping, execute, executing, loose a bolt, loosing a bolt, loose an arrow, loosing an arrow]
   subdue:
     label: "Knock {{ slot.target }} out with {{ slot.weapon }} without killing"
     examples: ["I knock {{ slot.target }} out", "I hit {{ slot.target }} but not to kill"]
+    ordered: "you strike with {{ slot.weapon }}, but not to kill"
     narration: "The character attacks {{ slot.target }} with {{ slot.weapon }} to knock them out without killing them."
     verbs: [knock, knocking, stun, stunning, subdue, subduing, incapacitate, incapacitating, disable, disabling, ko]
     # A line about an attack that says one of these means this action. Small words may stand
@@ -327,6 +339,18 @@ reason_words:
   held: "you are held fast"
   moved_already: "you have already moved this turn"
   too_far: "it is too far to go in one move"
+# The words of a standing order: what a player says in advance that their character does when
+# something happens. verbs is what it is called in "if he leaves", given is the answer when the
+# order is given, and goes_off is said when it is carried out. hint says what can be decided, to
+# someone who tried something else. anyone is who when it is about whoever it is. does is the
+# action's ordered.
+orders:
+  leaves:
+    verbs: [leaves, leave, leaving, goes, go, runs, run, walks, walk, flees, flee, bolts, bolt, moves, move, backs, back, gets away, get away, gets past, get past, takes off, slips past, slip past]
+    anyone: anyone
+    given: "All right. If {{ slot.who }} leaves, {{ slot.does }}."
+    goes_off: "{{ slot.name }} is ready when {{ slot.who }} starts to leave."
+    hint: "What you can decide is to strike if somebody leaves."
 # The word for each of a ruleset's conditions, by its id, as it is said of someone.
 conditions:
   prone: "on the ground"

@@ -26,7 +26,9 @@ PACKAGES = [
 
 def _prove(path, capsys):
     """Prove a package with a few random evenings and fights; every scene and end must be reached."""
-    code = main(["prove", str(path), "--runs", "20", "--fights", "40"])
+    # Random choices win its fight in one or two evenings of a hundred, and a run is four evenings.
+    runs = "40" if path.name == "engine_room" else "20"
+    code = main(["prove", str(path), "--runs", runs, "--fights", "40"])
     out = capsys.readouterr().out
     assert code == 0, out
     assert "Shortest way to each end" in out

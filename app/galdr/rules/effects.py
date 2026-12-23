@@ -37,7 +37,8 @@ A ruleset's rules and an item's actions also have ``apply`` and ``remove``,
 which give and take a condition (``galdr.rules.conditions``), ``spend`` and
 ``restore``, which change what is left of an actor's turn, ``place`` and
 ``engage``, which move an actor between zones and put two in melee
-(``galdr.rules.spatial``), ``call``, and
+(``galdr.rules.spatial``), ``moment``, which a standing order can wait for
+(``galdr.rules.standing_orders``), ``call``, and
 ``set`` on an actor's hit points, initiative and death saves. What they decide
 is reported twice: as the changes a client shows and the journal keeps, with
 numbers, and as facts in words for the narrator, without any.
@@ -84,15 +85,15 @@ from galdr.pkg.expressions import (
     is_literal_value,
     needs_encounter,
 )
-from galdr.pkg.lang import as_sentence
 from galdr.pkg.schemas import CheckArgs, Effect, RestoreArgs, SpendArgs, effect_name, nested
 from galdr.rules.actors import SPEAKER, hp_band
-from galdr.rules.announcer import announce, say, say_so, sound
+from galdr.rules.announcer import announce, say, sound, tell
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import beyond_healing, effective, give, take
 from galdr.rules.context import Frame, LiveContext, SpokenLine
 from galdr.rules.rulesets import Ruleset
 from galdr.rules.spatial import engage, place
+from galdr.rules.standing_orders import occurs
 from galdr.rules.store import TIME_FLAG, VISIT_PREFIX, WEIGHT_PREFIX
 
 __all__ = [
@@ -104,7 +105,6 @@ __all__ = [
     "report",
     "run",
     "set_number",
-    "tell",
     "unplayable",
 ]
 
@@ -148,27 +148,6 @@ def outcome_effects(outcomes: dict[str, list[Effect]], quality: str,
 def report(ctx: LiveContext, kind: str, **slots: Any) -> None:
     """Report a state change, which ``effects.<kind>`` in the language package words."""
     ctx.output.events.append(EffectEvent(kind=kind, slots=slots))
-
-
-def tell(ctx: LiveContext, key: str, **slots: Any) -> None:
-    """Give the narrator a fact from an encounter, in the words of ``prompt.encounter.<key>``.
-
-    In a game with an announcer, the announcer says it first, in the words of
-    ``announcer.<key>``.
-    """
-    _fact(ctx, ctx.book.lang.text(f"prompt.encounter.{key}", **slots))
-    say(ctx, key, **slots)
-
-
-def tell_so(ctx: LiveContext, fact: str) -> None:
-    """Give the narrator a fact from an encounter as a game words it, which the announcer says."""
-    _fact(ctx, fact)
-    say_so(ctx, "told", fact)
-
-
-def _fact(ctx: LiveContext, fact: str) -> None:
-    """Keep a fact for the narrator."""
-    ctx.output.facts.append(as_sentence(fact))
 
 
 def _value(ctx: LiveContext, target: str, value: Any, frame: Frame) -> Any:
@@ -548,6 +527,13 @@ def _engage(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     return frame
 
 
+def _moment(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    args = effect.moment
+    assert args is not None
+    occurs(ctx, args.id, _actor(ctx, args.who, frame))
+    return frame
+
+
 def _announce(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     assert effect.announce is not None
     announce(ctx, effect.announce, frame)
@@ -720,7 +706,7 @@ def _words(line: str) -> Iterator[tuple[int, int]]:
 
 
 # The effects only a ruleset's rules and an item's actions have.
-RULES_ONLY = ("apply", "remove", "spend", "place", "engage")
+RULES_ONLY = ("apply", "remove", "spend", "place", "engage", "moment")
 # The effects that act on one actor, which their ``target`` names; ``speaker`` by default.
 ACTOR_EFFECTS = ("grant", "damage", "heal", "crystallize")
 
@@ -740,6 +726,7 @@ REGISTRY: dict[str, Handler] = {
     "restore": _restore,
     "place": _place,
     "engage": _engage,
+    "moment": _moment,
     "save": _save,
     "line": _line,
     "direct": _direct,

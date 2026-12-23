@@ -38,8 +38,9 @@ from typing import TYPE_CHECKING
 from galdr.core.nodes import NodeAction
 from galdr.core.state import Character, GameState
 from galdr.pkg.expressions import ACTION, OUTCOME, STATE
-from galdr.pkg.lang import normalize_phrase
+from galdr.pkg.lang import as_sentence, normalize_phrase
 from galdr.pkg.schemas import Action, Effect, SceneFile, Trigger, effect_name, nested
+from galdr.rules import standing_orders
 from galdr.rules.actors import party_actors
 from galdr.rules.announcer import Desk, Waits
 from galdr.rules.checks import CheckResult
@@ -323,6 +324,39 @@ class PackageRules:
         return {choice.id: (runner.worded(ctx, choice), lang.text(
                     "engine_lines.illegal", reason=lang.reason(choice.reason)))
                 for choice in runner.barred(ctx)}
+
+    def orders(self, state: GameState, node_id: str, seat: str = "") -> dict[str, NodeAction]:
+        """The standing orders the player whose turn it is can give, by id.
+
+        Each is labelled with what the player hears of it. They are not on
+        the menu.
+        """
+        if state.mode is None or self.speaker(seat) != state.mode.seat:
+            return {}
+        ctx = self.context(state, node_id, speaker=state.mode.seat)
+        return {one.id: NodeAction(id=one.id, label=as_sentence(standing_orders.words(ctx, one)))
+                for one in standing_orders.offered(ctx)}
+
+    def give_order(self, state: GameState, node_id: str, order_id: str, seat: str = "") -> str:
+        """Keep the standing order of the player whose turn it is, in place of the one it had.
+
+        Args:
+            state: The session.
+            node_id: The node it stands on.
+            order_id: What the player asked for, as ``orders`` has it.
+            seat: Who asked.
+
+        Returns:
+            What the player hears; empty for what is no order they can give.
+        """
+        if state.mode is None or self.speaker(seat) != state.mode.seat:
+            return ""
+        ctx = self.context(state, node_id, speaker=state.mode.seat)
+        found = next((one for one in standing_orders.offered(ctx) if one.id == order_id), None)
+        if found is None:
+            return ""
+        state.mode.combatants[state.mode.seat].order = found.order
+        return as_sentence(standing_orders.words(ctx, found))
 
     def spoken(self, state: GameState, node_id: str, seat: str = "") -> Fight | None:
         """The encounter as the player whose turn it is can speak of it; None for anyone else."""

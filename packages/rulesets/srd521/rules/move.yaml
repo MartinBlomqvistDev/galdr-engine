@@ -18,6 +18,9 @@ rules:
                   then:
                     - spend: {target: foe, resource: reaction}
                     - call: {rule: attack, with: {attacker: foe, target: mover, weapon: foe.reaction_weapon, nonlethal: false}}
+      - if: not withdrawing and not mover.out
+        then:
+          - moment: {id: leaves, who: mover}
       - if: not mover.out
         then:
           - place: {target: mover, zone: to}

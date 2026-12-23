@@ -172,7 +172,7 @@ start_positions:                      # read once, as the encounter begins
 
 Under `srd521` a turn holds one move to an adjacent zone and an action, in that order, since the turn ends when the action is taken; with the option `turn_ends_with_action: false` the move can come after the action too. A melee weapon reaches whoever stands in the same zone and a ranged weapon the next zone too, unless `range` on the weapon in `content/items.yaml` names another of the ruleset's `range_bands`: `engaged` for the same zone, `far` for the next one. An attack with a melee weapon puts two who stand in the same zone in melee with each other, and they stay in it until one of them moves. Then three things apply:
 
-- Whoever moves out of melee gets an attack from each opponent there that can act and see, has a melee weapon that does not reach the new zone and has not used its reaction since its own last turn began. The attack comes before the move, and one who is struck down stays where they were. `reaction_weapon` on a stat block says which of its weapons it uses; without it, the first melee weapon among its `items`. Player characters do not make such attacks in this version.
+- Whoever moves out of melee gets an attack from each opponent there that can act and see, has a melee weapon that does not reach the new zone and has not used its reaction since its own last turn began. The attack comes before the move, and one who is struck down stays where they were. `reaction_weapon` on a stat block says which of its weapons it uses; without it, the first melee weapon among its `items`. A player character makes one only when its player has said so in advance (What a player decides in advance, below).
 - Whoever withdraws instead ("Dra dig undan till kajen") gives up the action and the move and gets no attack.
 - A shot has disadvantage while an opponent in melee with the one who shoots can act and see.
 
@@ -213,7 +213,7 @@ plunta:
 
 The menu holds one choice for each thing the player can do to each one it can be done to: with one weapon and two opponents there are two attacks. A `name` is therefore written as it stands in the middle of a sentence. A device's `do` uses the effects of a ruleset's rules (`roll`, `check`, `call`, `set`, `apply`, `remove`, `spend`, `restore`, `place`, `engage`, `if`, `for_each`) and can call the ruleset's rules. `place` puts someone in a zone and takes them out of melee, without the attacks a move can give, and `engage` puts two in the same zone in melee; without zones neither does anything. A device can be used in any encounter, so it names no zone by its id: `zone(current)` is where the one who uses it stands, and a slot can go over `zones`. In an encounter without zones everyone counts as standing in the same one, and `zones` is empty. Under `srd521` the useful ones are `restore_hp` with `target` and `amount`, `stabilise` with `who`, which puts someone at 0 hit points out of danger, and `apply_damage` with `target`, `amount`, `type`, `crit` and `nonlethal`, which takes the damage through immunity, resistance and vulnerability. Use them and not `set` on `hp`: a rule also decides what happens to someone who reaches 0 or leaves it. A damage type is quoted, since the value is an expression: `type: "'fire'"`. A player's turn lasts as long as the character has its action left, and with `turn_ends_with_action: false` also while there is a zone it could still move to.
 
-What the rules do is the SRD's, with the changes listed in `packages/rulesets/srd521/ATTRIBUTION.md`: an attack roll against the armour class, a natural 20 that doubles the damage dice, and death saves for a player character at 0 hit points. When every player character is down the encounter ends in defeat at once. Six `options` under `ruleset` in `game.yaml` change the most common things, and `rules.yaml` changes the rest:
+What the rules do is the SRD's, with the changes listed in `packages/rulesets/srd521/ATTRIBUTION.md`: an attack roll against the armour class, a natural 20 that doubles the damage dice, and death saves for a player character at 0 hit points. When every player character is down the encounter ends in defeat at once. Seven `options` under `ruleset` in `game.yaml` change the most common things, and `rules.yaml` changes the rest:
 
 | Option | Values | Without the option |
 | --- | --- | --- |
@@ -223,6 +223,7 @@ What the rules do is the SRD's, with the changes listed in `packages/rulesets/sr
 | `nonlethal_melee` | `true`: a melee attack can be made to knock out; or `false` | `true` |
 | `turn_ends_with_action` | `true`, or `false`: after the action the turn goes on for as long as there is a zone the character could still move to | `true` |
 | `opportunity_attacks` | `true`: whoever leaves melee is struck at; or `false`, and then nobody can withdraw either, since there is nothing to gain by it | `true` |
+| `pc_reactions` | `standing_orders`: a player can say in advance that their character strikes at someone who leaves; or `off` | `standing_orders` |
 
 The narrator is told what happened in words and never in numbers: who hit whom with what, whether any other roll was made or failed, how hurt the target now looks, that a hit did no harm, who went where, which conditions came or went, what an opponent did with an action the game has written, and when one of the game's own numbers has come to another of its words. In an encounter with zones it is also told, every turn, who stands in each zone. `galdr play` prints the same facts after the turn. Conditions end with the encounter. Only death stays, on a player character and on a cast member with a stat block, and `heal` in a scene does not wake the dead. What a player character has left of a number that is `lasting` stays too.
 
@@ -286,6 +287,48 @@ A slot the line leaves open is filled when only one choice fits. "Den skadade" a
 A line from somebody whose turn it is not is answered with whose turn it is, and nothing else happens. "Hur mår jag", "hur mår vi" and "vems tur är det" can be asked by anybody there, also when it is not their turn.
 
 A game that wants other words for one of the ruleset's actions writes the action again in its `rules.yaml`. Its `verbs` come beside the language package's, and any other words it leaves out are the language package's. Write lines from the table as `combat` cases in `tests/intents.yaml` (Proofs and tests below).
+
+#### What a player decides in advance
+
+A player can say what their character does if something happens later in the fight. Nobody is asked about it when it does, so the opponents' turns go on without a pause. In an encounter with zones under `srd521` it is one thing: a blow at someone who leaves the zone.
+
+> Om snokaren sticker slår jag honom med båtshaken.
+>
+> *Okej. Om snokaren ger sig av slår du till med båtshaken.*
+
+- The order is given in the player's own turn and takes nothing of it. "Jag slår snokaren, och om han går slår jag igen" is a blow and an order.
+- It is about one opponent, or about whoever leaves first: "den som går härifrån slår jag".
+- It takes the character's reaction, so it is carried out once between two of their turns. It costs nothing when it cannot be done, as when the character is down, stands in another zone or cannot see.
+- A character has one order. It stands until the player gives another, or the fight ends.
+- Whoever withdraws sets nothing off, and neither does one the rules move by `place`.
+- A condition that no order waits for is refused, "Det kan du inte bestämma i förväg.", and nothing is done.
+
+`pc_reactions: off` under `ruleset.options` in `game.yaml` takes it out of a game. `orders` in `rules.yaml` changes it, or adds a moment of the game's own:
+
+```yaml
+# rules.yaml
+orders:
+  kommer:
+    menu: order_actions                # the actions that can be ordered
+    whom: target                       # the slot that whoever sets it off fills
+    where: not weapon.ranged           # which of the choices can be ordered
+    when: current.can_act              # read as the moment is there
+    cost: {reaction: 1}
+    words:
+      verbs: [kommer, kommer fram]     # after "om": "om han kommer slår jag honom"
+      anyone: någon
+      given: "Okej. Om {{ slot.who }} kommer fram {{ slot.does }}."
+      goes_off: "{{ slot.name }} är beredd när {{ slot.who }} kommer fram."
+      hint: "Det du kan bestämma är att slå till om någon kommer fram."
+rules:
+  move:                                # in place of the ruleset's, with the moment last
+    params: {mover: actor, to: zone, withdrawing: bool}
+    do:
+      - place: {target: mover, zone: to}
+      - moment: {id: kommer, who: mover}
+```
+
+`slot.does` is the action's `ordered`: "slår du till med {{ slot.weapon }}". The language package has it for the ruleset's two blows, and an action of the game's own that stands on the menu `order_actions` gives it under `actions`. A game that writes `move` again without `moment: {id: leaves, who: mover}` has orders that never go off, and nothing warns about that; `menus: {order_actions: []}` then takes them out.
 
 #### What a condition can read in a fight
 

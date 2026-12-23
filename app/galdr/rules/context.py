@@ -81,6 +81,7 @@ from galdr.pkg.expressions import (
     SELF,
     SURPRISED,
     Local,
+    Param,
     as_compiled,
     declarations,
     local_scope,
@@ -94,6 +95,7 @@ from galdr.pkg.schemas import (
     EncounterAction,
     Item,
     Proficiencies,
+    Slot,
     TacticTable,
     Zone,
 )
@@ -749,6 +751,22 @@ class LiveContext:
             over = ()
         assert isinstance(over, tuple)
         return self.book.item_decl(checked), over
+
+    def slot_ways(self, slots: Mapping[str, Slot],
+                  frame: Frame) -> list[tuple[dict[str, str], Frame]]:
+        """Every combination of what an action's slots go over, with the frame that holds it."""
+        found: list[tuple[dict[str, str], Frame]] = [({}, frame)]
+        for name, slot in slots.items():
+            longer = []
+            for held, at in found:
+                decl, over = self.each(slot.from_, at)
+                local = Param(name, decl)
+                for value in dict.fromkeys(map(str, over)):
+                    bound = at.bind(local, value)
+                    if self.holds(slot.where, bound):
+                        longer.append(({**held, name: value}, bound))
+            found = longer
+        return found
 
     def holds(self, source: str | None, frame: Frame) -> bool:
         """Whether a condition holds; no condition holds, and an unset flag does not."""

@@ -258,6 +258,16 @@ class CompiledPackage(StrictModel):
         return self
 
 
+def _raised(content: JsonData) -> Iterator[str]:
+    """The moment of every effect ``moment`` anywhere in some content."""
+    for name, part in content.items() if isinstance(content, dict) else enumerate(content):
+        # Something else can be called moment too, such as a counter.
+        if name == "moment" and isinstance(part, dict) and part.keys() == {"id", "who"}:
+            yield part["id"]
+        elif isinstance(part, (dict, list)):
+            yield from _raised(part)
+
+
 def _cues_in(data: JsonData, path: DataPath = ()) -> Iterator[tuple[DataPath, str]]:
     """Every sound the effects in a file ask for, with where each stands."""
     if isinstance(data, list):
@@ -658,6 +668,13 @@ class _Resolver:
                 elif action.instead_of not in self.ruleset.actions:
                     self._unknown(doc, here, "the action", action.instead_of,
                                   set(self.ruleset.actions))
+        for name, order in (own.orders or {}).items():
+            if name not in base.orders and order.words is None:
+                self.issues.append(_issue(doc, ("orders", name), "err.missing_field", (
+                    f"the ruleset has no order {name}, so it needs words of its own.")))
+            for key, text, slots in order.words.texts() if order.words is not None else ():
+                self.issues += [_issue(doc, ("orders", name, "words", key), "err.template",
+                                       f"{message}.") for message in slot_issues(text, slots)]
         for name, condition in own.conditions.items():
             if name not in base.conditions and condition.word is None:
                 self.issues.append(_issue(doc, ("conditions", name), "err.missing_field", (
@@ -678,6 +695,13 @@ class _Resolver:
         if own is None:
             return
         base = load_ruleset(self.game.ruleset.use)
+        # A moment's words can hold its name, so only an effect that raises it counts.
+        raised = set(_raised(content))
+        for name in (one for one in own.orders or () if one not in {*base.orders, *raised}):
+            self.issues.append(_issue(
+                self.loaded.docs[GAME_RULES], ("orders", name), "err.unknown_ref",
+                f"nothing in the game has the effect moment with {name}, so an order for it can "
+                "never be carried out.", suggestion=suggest(name, {*base.orders, *raised})))
         parts: dict[DataPath, tuple[str, Collection[str], Collection[str]]] = {
             ("damage_types",): ("kind of damage", own.damage_types, base.info.damage_types),
             ("weapon_categories",): (
@@ -1059,10 +1083,12 @@ class _Resolver:
     def slot_words(self, doc: SourceDoc, here: DataPath,
                    action: ItemAction | EncounterAction | GameRuleAction) -> None:
         """The slots an action's own words name are slots it has."""
-        told = action.told if isinstance(action, GameRuleAction) else None
+        own = isinstance(action, GameRuleAction)
+        told, ordered = (action.told, action.ordered) if own else (None, None)
         for key, texts, slots in (("label", [action.label], action.slots),
                                   ("examples", action.examples, action.slots),
                                   ("narration", [action.narration], action.slots),
+                                  ("ordered", [ordered], action.slots),
                                   ("told", [told], {*action.slots, "name"})):
             for text in texts:
                 self.issues += [_issue(doc, (*here, key), "err.template", f"{message}.")

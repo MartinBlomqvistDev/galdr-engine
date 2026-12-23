@@ -108,7 +108,7 @@ def test_the_effect_list_is_closed_and_every_name_is_a_field():
     schema = Effect.model_json_schema()
     names = set(schema["$defs"]["Effect"]["properties"]) - {"then", "else"}
     assert names == set(EFFECT_NAMES)
-    assert len(EFFECT_NAMES) == 29
+    assert len(EFFECT_NAMES) == 30
 
 
 def test_set_and_add_name_a_variable_by_its_namespace():

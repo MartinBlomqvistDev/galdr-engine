@@ -67,7 +67,7 @@ def test_a_broken_invariant_gives_a_journal_that_comes_to_the_same_failure(tmp_p
             GaldrEngine(game.scenario, ai, ai, package=game.package), records))
         assert state.current_node_id == records[-1].to_node
 
-    assert main(["prove", str(path), "--runs", "2"]) == 1
+    assert main(["prove", str(path), "--runs", "10"]) == 1
     out = capsys.readouterr().out
     assert "FAILED never in kvall1/kajen: counter.larar == 2" in out
     assert "1 failure in random play" in out
@@ -108,7 +108,7 @@ def test_a_trigger_chain_the_engine_stops_fails_the_run(tmp_path):
 
 def test_a_journal_from_before_a_change_is_not_called_the_same(tmp_path, capsys):
     path = _ship(tmp_path, "never: [counter.larar == 2]\n")
-    assert main(["prove", str(path), "--runs", "3"]) == 1
+    assert main(["prove", str(path), "--runs", "10"]) == 1
     journal = capsys.readouterr().out.split("--replay ")[1].splitlines()[0]
     scene = path / "scenes" / "kvall1" / "kajen.yaml"
     scene.write_text(scene.read_text(encoding="utf-8").replace(

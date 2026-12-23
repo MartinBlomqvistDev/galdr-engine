@@ -243,7 +243,7 @@ CHARGES = "charges"
 NUMBERS = "numbers."
 # The effects a ruleset's rules, actions and modes can use, and an item's actions.
 RULE_EFFECTS = frozenset({"set", "if", "for_each", "roll", "call", "check", "apply", "remove",
-                          "spend", "restore", "place", "engage", "announce", "cue"})
+                          "spend", "restore", "place", "engage", "moment", "announce", "cue"})
 # Those of a rule a scene calls.
 _CALLED_BY_A_SCENE = frozenset({"set", "if", "for_each", "call", "announce", "cue"})
 # The effects of an encounter's clock and of its own actions.
@@ -1102,14 +1102,17 @@ class RuleWalker(_Walker):
             for held in (effect.apply, effect.remove):
                 if held is not None:
                     self.condition_of(doc, here, held)
+            if effect.moment is not None:
+                self.known(doc, (*here, "moment", "id"), "the order", effect.moment.id,
+                           self.rules.orders)
         super().effects(doc, effects, path, place, rolls)
 
     def targets(self, doc: SourceDoc, path: DataPath, effect: Effect, place: str,
                 rolls: tuple[Local, ...]) -> None:
         """The expressions of an effect on an actor's conditions or turn."""
-        for name in ("apply", "remove", "spend", "restore", "place", "engage"):
+        for name in ("apply", "remove", "spend", "restore", "place", "engage", "moment"):
             args = getattr(effect, name)
-            for key in ("target", "of", "source", "a", "b"):
+            for key in ("target", "of", "source", "a", "b", "who"):
                 source = getattr(args, key, None)
                 if source is not None:
                     self.argument(doc, (*path, name, key), source, PARAM_TYPES["actor"], place,

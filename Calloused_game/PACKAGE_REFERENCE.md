@@ -326,6 +326,7 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 | `cue` | [CueArgs] | none | A sound for the client to play. |
 | `place` | [PlaceArgs] | none | Put an actor in a zone of the encounter; in a rule or an item's action. |
 | `engage` | [EngageArgs] | none | Put two actors in melee with each other; in a rule or an item's action. |
+| `moment` | [MomentArgs] | none | Something happens that a player can have given a standing order for; in a rule or an item's action. Everyone whose order it is carries it out before the effects after this. |
 | `save` | [SaveArgs] | none | Save the session. |
 | `crystallize` | map from key to any value | none | Crystallize the ability scores of `target`: `speaker` (the default) or a player character's id. |
 | `level_up` | map from key to any value | none | Raise a character's level. |
@@ -404,6 +405,15 @@ Written words for one cast member, spoken as written.
 | `cast` | id | required | The cast member who speaks; any declared member. |
 | `text` | text | required | The words, spoken verbatim. May hold `{{ }}` templates. |
 | `fallback` | text | none | Written words said instead when `text` inserts player text and the rendered line breaks the safety floor or a forbidden topic; needed exactly then (decision 34). |
+
+### MomentArgs
+
+Something happens that a player can have given a standing order for.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | id | required | The moment, one of the `orders` in the ruleset's `actions.yaml` or the game's `rules.yaml`. |
+| `who` | text | required | Who sets it off, an actor. |
 
 ### PlaceArgs
 
@@ -955,10 +965,11 @@ Whom a row of a tactics table is aimed at: one on the other side, or one of ``fr
 | `tiers` | list of [Tier] | none | How a check against a difficulty can go, the best first, in place of the ruleset's tiers. Where the ruleset lets the die's highest and lowest face decide, they give the first and the last. A tier no language package knows needs words in the game's `lang/<locale>.yaml`: `prompt.tiers.<id>` and `engine_lines.play_tier_<id>`. |
 | `conditions` | map from id to [GameCondition] | empty | States someone can be in, by id. |
 | `numbers` | map from id to [OwnNumber] | empty | Numbers of the game's own that everyone in an encounter has, by id, such as mana, armour that wears down or morale. An action can cost them. |
-| `menus` | map from id to list of id | empty | The actions each menu offers, in order. |
+| `menus` | map from id to list of id | empty | The actions each menu offers, in order. One that a player chooses from in their turn holds something; an empty one of what can be ordered in advance lets nobody give orders. |
 | `actions` | map from id to [GameRuleAction] | empty | What an actor can do on its turn, by id. |
 | `rules` | map from id to [RuleSpec] | empty | Named rules. |
 | `modes` | map from id to [ModeSpec] | empty | The modes encounters are played in, by id, such as `combat`. |
+| `orders` | map from id to [GameRuleOrder] | none | The moments a player can say in advance what their character does at, by id. One of the game's rules says when each is there, with the effect `moment`. |
 
 ### ActorField
 
@@ -1048,6 +1059,21 @@ An action of the game's own, or one it puts in place of the ruleset's. The words
 | `examples` | list of text | empty | Lines that mean the action; they may name a slot. |
 | `narration` | text | none | What the action means, told to the narrator; it may name a slot. |
 | `told` | text | none | What is told when someone no player plays does it, as in `{{ slot.name }} throws fire at {{ slot.target }}.`; `slot.name` is the one who does it. The label is told without it. |
+| `ordered` | text | none | What a player hears that their character does when the action is a standing order: `you throw fire`. It may name the action's slots but the one whoever sets it off fills. Needed for an action on an order's menu. |
+
+### GameRuleOrder
+
+A moment of the game's own that can be given an order for, or one in place of the ruleset's. The words are needed for one the ruleset does not have, and one that replaces the ruleset's keeps the language package's when they are left out.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `available_when` | text | none | The order can be given only where this holds. |
+| `menu` | id | required | The menu with the actions that can be ordered. |
+| `whom` | id | required | The slot of those actions that whoever sets the order off fills, such as `target`. |
+| `where` | text | none | Only what this holds for can be ordered; it may name the action's slots. |
+| `when` | text | none | It is carried out only when this holds as the moment is there; it may name the action's slots. The action's own `available_when` and `legal_when` have to hold as well. |
+| `cost` | map from id to whole number | required | What it takes each time it is carried out, in parts of a turn, such as `reaction: 1`. What the action costs in a turn is not taken. |
+| `words` | [OrderWords] | none | What is said of it. |
 
 ### ModeAwait
 
@@ -1112,6 +1138,18 @@ What the narrator is told of someone whose number is at least so high.
 | --- | --- | --- | --- |
 | `at_least` | whole number | required | The lowest value the word stands for. |
 | `word` | text | required | What someone there is said to be, as in `vid god kraft`. |
+
+### OrderWords
+
+The words of a moment that a player can give a standing order for.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `verbs` | list of text | required | What a player calls it after one of `matcher.order_words`: `leaves`, `runs`. |
+| `anyone` | text | required | What an order for nobody in particular calls whoever sets it off, such as `anyone`. |
+| `given` | text | required | Said back to the player who gives the order. `slot.who` is whoever sets it off and `slot.does` the action's `ordered`. |
+| `goes_off` | text | required | Told as the order is carried out: `slot.who` sets it off and `slot.name` gave it. |
+| `hint` | text | required | What can be ordered, said to a player who decides something in advance that cannot be. |
 
 ### OwnNumber
 
@@ -1379,6 +1417,7 @@ One line said while a roll waits.
 | `announcer` | map from id to text | empty | What the announcer says, by key: the engine's own lines, and those a ruleset announces. |
 | `odds_bands` | map from id to text | required | The word for each odds band, by the band's id; the ruleset sets the bands' limits. |
 | `actions` | map from id to [RuleActionWords] | empty | The words for each action of a ruleset's modes, by the action's id. They may name the action's slots, as in `{{ slot.target }}`. |
+| `orders` | map from id to [OrderWords] | empty | The words for each moment of a ruleset's that a player can give a standing order for. |
 | `conditions` | map from id to text | empty | The word for each of a ruleset's conditions, by its id, as said of someone who has it. |
 | `weather` | [WeatherWords] | required | The weather in words. |
 | `guards` | [Guards] | required | The output guards' words. |
@@ -1458,6 +1497,9 @@ The offline matcher's words and the intent prompt.
 | `pronouns` | list of text | required | Words that point back to whoever a player last aimed at in an encounter, such as `him` and `again`. |
 | `joiners` | list of text | required | Words that begin the next thing a player does in an encounter, such as `then`. |
 | `small_words` | list of text | required | Words that tell nothing of what is done in an encounter, beside `stopwords`. |
+| `order_words` | list of text | required | What begins a condition in something a player says in advance: `if`, `as soon as`, `whoever`. |
+| `anyone_words` | list of text | required | What a player says of whoever sets off a standing order, when it is nobody in particular: `anyone`, `whoever`. |
+| `ready_words` | list of text | required | What a player says of being ready for something, before what it is: `am ready to` in `I am ready to hit him if he leaves`. It tells nothing in a standing order. |
 | `intent_prompt` | text | required | The intent model's prompt, with `slot.` templates. |
 | `fight_prompt` | text | required | The intent model's prompt for a line in an encounter that the words above do not tell, with `slot.` templates. |
 | `intent_menu_line` | text | required | One available action in the intent prompt's menu, with `slot.` templates. |
@@ -1500,6 +1542,7 @@ What the menu, the matcher and the narrator read of a ruleset's action.
 | `label` | text | required | The menu's words for the action. |
 | `examples` | list of text | required | Lines that mean the action. |
 | `narration` | text | required | What the action means, told to the narrator. |
+| `ordered` | text | none | What a player hears that their character does, in `orders.<id>.given`, when the action is a standing order: `you strike with {{ slot.weapon }}`. It may name the action's slots but the one whoever sets it off fills. Needed for an action on an order's menu. |
 
 ### SentenceSplit
 
@@ -1761,6 +1804,7 @@ A state someone can be in, and what it does.
 | `schema` | `galdr/actions@1` | required | Always `galdr/actions@1`. |
 | `menus` | map from id to list of id | required | The actions each menu offers, in order. |
 | `actions` | map from id to [RuleAction] | required | The actions by id. |
+| `orders` | map from id to [RuleOrder] | empty | The moments a player can say in advance what their character does at, by id. |
 
 ### RuleAction
 
@@ -1774,6 +1818,19 @@ Something an actor can do on its turn in a mode; its words are in the language p
 | `legal_when` | map from id to text | empty | What must hold for a choice to be possible, by the reason said when it does not: a key of the language package's `reason_words`, such as `out_of_range`. A choice that is not possible is left out of the menu, and a player who asks for it is told why. Where more than one fails, a game's own actions give the one first in the alphabet. |
 | `cost` | map from id to whole number | empty | What it costs of `actor.budget` or of the game's own `numbers`; it is offered only while there is enough. |
 | `do` | list of [Effect] | empty | The action's effects. |
+
+### RuleOrder
+
+A moment that a player can say in advance what their character does at. A rule says when it is there, with the effect `moment`. The player gives the order in their own turn, and it takes nothing of that turn. Each character has one order, until another takes its place or the encounter ends. It is carried out every time the moment is there and it can be paid for.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `available_when` | text | none | The order can be given only where this holds. |
+| `menu` | id | required | The menu with the actions that can be ordered. |
+| `whom` | id | required | The slot of those actions that whoever sets the order off fills, such as `target`. |
+| `where` | text | none | Only what this holds for can be ordered; it may name the action's slots. |
+| `when` | text | none | It is carried out only when this holds as the moment is there; it may name the action's slots. The action's own `available_when` and `legal_when` have to hold as well. |
+| `cost` | map from id to whole number | required | What it takes each time it is carried out, in parts of a turn, such as `reaction: 1`. What the action costs in a turn is not taken. |
 
 ## `packages/rulesets/<id>/rules/<name>.yaml`
 

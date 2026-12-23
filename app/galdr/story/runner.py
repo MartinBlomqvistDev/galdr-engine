@@ -55,7 +55,7 @@ leads to as a ``goto`` does.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import groupby
@@ -88,7 +88,8 @@ from galdr.pkg.schemas import (
     RuleActionWords,
     TurnOrder,
 )
-from galdr.rules.announcer import action_over, announce
+from galdr.rules import standing_orders
+from galdr.rules.announcer import action_over, announce, tell, tell_so
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import beyond_healing, expire
 from galdr.rules.context import Frame, LiveContext, RuleBook
@@ -98,8 +99,6 @@ from galdr.rules.effects import (
     outcome_effects,
     report,
     set_number,
-    tell,
-    tell_so,
 )
 from galdr.rules.modes import START
 from galdr.rules.spatial import distance
@@ -110,6 +109,7 @@ from galdr.story.combat_grammar import (
     ZONE,
     Fight,
     Known,
+    Moment,
     Option,
     Thing,
     with_slot_names,
@@ -254,16 +254,7 @@ def spoken(ctx: LiveContext) -> Fight:
                           if one not in menu and lang.action(one).instead_of in menu)):
         action, words = actions[name], lang.action(name)
         if action.expand is None:
-            # Where it is alone on the menu, the other's words mean it too.
-            other = lang.action(words.instead_of) if words.instead_of in actions \
-                and words.instead_of not in menu else None
-            known.append(Known(
-                id=name, lines=(*_lines(words), *(_lines(other) if other is not None else ())),
-                label=with_slot_names(words.label),
-                verbs=(*(words.verbs or ()),
-                       *(other.verbs or () if other is not None else ())),
-                slots=_slot_kinds(ctx, action, MODE), instead_of=words.instead_of or "",
-                when_said=tuple(words.when_said or ())))
+            known.append(_known(ctx, name, menu))
             continue
         for item in _carried(ctx):
             known += [Known(id=f"{item}/{one.id}", lines=_lines(one),
@@ -274,11 +265,35 @@ def spoken(ctx: LiveContext) -> Fight:
     known += [Known(id=one.id, lines=_lines(one), label=with_slot_names(one.label),
                     verbs=tuple(one.verbs or ()), slots=_slot_kinds(ctx, one, TURN), fixed=True)
               for one in ctx.book.extra_actions[fight.id]]
+    orders = standing_orders.offered(ctx)
     return Fight(
         speaker=_acting(ctx), things=tuple(_things(ctx, fight)), actions=tuple(known),
+        moments=tuple(Moment(
+            id=moment, verbs=tuple(lang.order(moment).verbs), whom=spec.whom,
+            actions=tuple(_known(ctx, name, ctx.book.ruleset.menus[spec.menu])
+                          for name in ctx.book.ruleset.menus[spec.menu]),
+            options=tuple(Option(id=one.id, action=one.order.action, slots=one.slots)
+                          for one in orders if one.order.moment == moment))
+            for moment, spec in ctx.book.ruleset.orders.items()
+            if any(one.order.moment == moment for one in orders)),
         options=tuple(Option(id=one.id, slots=one.slots, reason=one.reason,
                              action=f"{one.item}/{one.name}" if one.item else one.name)
                       for one in _awaited(ctx)))
+
+
+def _known(ctx: LiveContext, name: str, menu: Collection[str]) -> Known:
+    """An action of the rules that a menu offers, as a line can name it."""
+    actions, lang = ctx.book.ruleset.actions, ctx.book.lang
+    words = lang.action(name)
+    # Where it is alone on the menu, the other's words mean it too.
+    other = lang.action(words.instead_of) if words.instead_of in actions \
+        and words.instead_of not in menu else None
+    return Known(
+        id=name, lines=(*_lines(words), *(_lines(other) if other is not None else ())),
+        label=with_slot_names(words.label),
+        verbs=(*(words.verbs or ()), *(other.verbs or () if other is not None else ())),
+        slots=_slot_kinds(ctx, actions[name], MODE), instead_of=words.instead_of or "",
+        when_said=tuple(words.when_said or ()))
 
 
 def _lines(words: RuleActionWords | ItemAction | EncounterAction) -> tuple[str, ...]:
@@ -417,6 +432,11 @@ def lost(book: RuleBook, state: GameState) -> str:
             if held.id not in ruleset.conditions:
                 return (f"the encounter {fight.id} with the condition {held.id}, which its "
                         "ruleset no longer has")
+        if (order := one.order) is not None and (
+                (spec := ruleset.orders.get(order.moment)) is None
+                or order.action not in ruleset.menus[spec.menu]
+                or {*order.slots, spec.whom} != set(ruleset.actions[order.action].slots)):
+            return f"the encounter {fight.id} with a standing order its rules no longer have"
     return ""
 
 
@@ -509,18 +529,7 @@ def _choices(ctx: LiveContext, action: RuleAction | ItemAction | EncounterAction
     if not ctx.holds(action.available_when, Frame(place)):
         return
     paid = all(_left(ctx, part, item) >= cost for part, cost in action.cost.items())
-    ways: list[tuple[dict[str, str], Frame]] = [({}, Frame(place))]
-    for slot_name, slot in action.slots.items():
-        longer = []
-        for held, frame in ways:
-            item_decl, over = ctx.each(slot.from_, frame)
-            local = Param(slot_name, item_decl)
-            for value in dict.fromkeys(map(str, over)):
-                bound = frame.bind(local, value)
-                if ctx.holds(slot.where, bound):
-                    longer.append(({**held, slot_name: value}, bound))
-        ways = longer
-    for held, frame in ways:
+    for held, frame in ctx.slot_ways(action.slots, Frame(place)):
         path = [item, name] if item else [name]
         reason = next((reason for reason, source in action.legal_when.items()
                        if not ctx.holds(source, frame)), "")

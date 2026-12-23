@@ -84,7 +84,7 @@ LangKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(?:\.[a-z0-
 EFFECT_NAMES: tuple[str, ...] = (
     "set", "add", "grant", "take", "apply", "remove", "damage", "heal", "spend",
     "restore", "roll", "check", "if", "for_each", "call", "goto", "start", "exit",
-    "schedule", "line", "direct", "announce", "cue", "place", "engage", "save",
+    "schedule", "line", "direct", "announce", "cue", "place", "engage", "moment", "save",
     "crystallize", "level_up", "keep_line",
 )
 
@@ -248,6 +248,16 @@ class EngageArgs(StrictModel):
 
     a: Expr = Field(description="The one, an actor.")
     b: Expr = Field(description="The other, an actor.")
+
+
+class MomentArgs(StrictModel):
+    """Something happens that a player can have given a standing order for."""
+
+    id: Id = Field(description=(
+        "The moment, one of the `orders` in the ruleset's `actions.yaml` or the game's "
+        "`rules.yaml`."
+    ))
+    who: Expr = Field(description="Who sets it off, an actor.")
 
 
 class CallArgs(StrictModel):
@@ -477,6 +487,10 @@ class Effect(StrictModel):
     ))
     engage: EngageArgs | None = Field(default=None, description=(
         "Put two actors in melee with each other; in a rule or an item's action."
+    ))
+    moment: MomentArgs | None = Field(default=None, description=(
+        "Something happens that a player can have given a standing order for; in a rule or an "
+        "item's action. Everyone whose order it is carries it out before the effects after this."
     ))
     save: SaveArgs | None = Field(default=None, description="Save the session.")
     crystallize: dict[str, JsonValue] | None = Field(
@@ -2044,6 +2058,18 @@ class Matcher(StrictModel):
     small_words: list[Text] = Field(min_length=1, description=(
         "Words that tell nothing of what is done in an encounter, beside `stopwords`."
     ))
+    order_words: list[Text] = Field(min_length=1, description=(
+        "What begins a condition in something a player says in advance: `if`, `as soon as`, "
+        "`whoever`."
+    ))
+    anyone_words: list[Text] = Field(min_length=1, description=(
+        "What a player says of whoever sets off a standing order, when it is nobody in "
+        "particular: `anyone`, `whoever`."
+    ))
+    ready_words: list[Text] = Field(min_length=1, description=(
+        "What a player says of being ready for something, before what it is: `am ready to` in `I "
+        "am ready to hit him if he leaves`. It tells nothing in a standing order."
+    ))
     intent_prompt: Text = Field(description="The intent model's prompt, with `slot.` templates.")
     fight_prompt: Text = Field(description=(
         "The intent model's prompt for a line in an encounter that the words above do not tell, "
@@ -2201,6 +2227,37 @@ class RuleActionWords(FightWords):
     label: Text = Field(description="The menu's words for the action.")
     examples: list[Text] = Field(min_length=1, description="Lines that mean the action.")
     narration: Text = Field(description="What the action means, told to the narrator.")
+    ordered: Text | None = Field(default=None, description=(
+        "What a player hears that their character does, in `orders.<id>.given`, when the action "
+        "is a standing order: `you strike with {{ slot.weapon }}`. It may name the action's slots "
+        "but the one whoever sets it off fills. Needed for an action on an order's menu."
+    ))
+
+
+class OrderWords(StrictModel):
+    """The words of a moment that a player can give a standing order for."""
+
+    verbs: list[Text] = Field(min_length=1, description=(
+        "What a player calls it after one of `matcher.order_words`: `leaves`, `runs`."
+    ))
+    anyone: Text = Field(description=(
+        "What an order for nobody in particular calls whoever sets it off, such as `anyone`."
+    ))
+    given: Text = Field(description=(
+        "Said back to the player who gives the order. `slot.who` is whoever sets it off and "
+        "`slot.does` the action's `ordered`."
+    ))
+    goes_off: Text = Field(description=(
+        "Told as the order is carried out: `slot.who` sets it off and `slot.name` gave it."
+    ))
+    hint: Text = Field(description=(
+        "What can be ordered, said to a player who decides something in advance that cannot be."
+    ))
+
+    def texts(self) -> list[tuple[str, str, set[str]]]:
+        """Each text that has slots, by its key, with their names."""
+        return [("given", self.given, {"who", "does"}),
+                ("goes_off", self.goes_off, {"who", "name"})]
 
 
 class LangPackFile(StrictModel):
@@ -2247,6 +2304,9 @@ class LangPackFile(StrictModel):
             "the action's slots, as in `{{ slot.target }}`."
         ),
     )
+    orders: dict[Id, OrderWords] = Field(default_factory=dict, description=(
+        "The words for each moment of a ruleset's that a player can give a standing order for."
+    ))
     conditions: dict[Id, Text] = Field(default_factory=dict, description=(
         "The word for each of a ruleset's conditions, by its id, as said of someone who has it."
     ))
@@ -2871,6 +2931,36 @@ class RuleAction(StrictModel):
         return data
 
 
+class RuleOrder(StrictModel):
+    """A moment that a player can say in advance what their character does at.
+
+    A rule says when it is there, with the effect `moment`. The player gives
+    the order in their own turn, and it takes nothing of that turn. Each
+    character has one order, until another takes its place or the encounter
+    ends. It is carried out every time the moment is there and it can be paid
+    for.
+    """
+
+    available_when: Expr | None = Field(default=None, description=(
+        "The order can be given only where this holds."
+    ))
+    menu: Id = Field(description="The menu with the actions that can be ordered.")
+    whom: Id = Field(description=(
+        "The slot of those actions that whoever sets the order off fills, such as `target`."
+    ))
+    where: Expr | None = Field(default=None, description=(
+        "Only what this holds for can be ordered; it may name the action's slots."
+    ))
+    when: Expr | None = Field(default=None, description=(
+        "It is carried out only when this holds as the moment is there; it may name the action's "
+        "slots. The action's own `available_when` and `legal_when` have to hold as well."
+    ))
+    cost: dict[Id, Annotated[int, Field(ge=1)]] = Field(min_length=1, description=(
+        "What it takes each time it is carried out, in parts of a turn, such as `reaction: 1`. "
+        "What the action costs in a turn is not taken."
+    ))
+
+
 class ActionsFile(StrictModel):
     """`actions.yaml`: what actors can do in a mode, and the menus that offer it."""
 
@@ -2881,6 +2971,9 @@ class ActionsFile(StrictModel):
         min_length=1, description="The actions each menu offers, in order.",
     )
     actions: dict[Id, RuleAction] = Field(min_length=1, description="The actions by id.")
+    orders: dict[Id, RuleOrder] = Field(default_factory=dict, description=(
+        "The moments a player can say in advance what their character does at, by id."
+    ))
 
 
 class TurnOrder(StrictModel):
@@ -3054,6 +3147,11 @@ class GameRuleAction(RuleAction, FightWords):
         "What is told when someone no player plays does it, as in `{{ slot.name }} throws fire at "
         "{{ slot.target }}.`; `slot.name` is the one who does it. The label is told without it."
     ))
+    ordered: Text | None = Field(default=None, description=(
+        "What a player hears that their character does when the action is a standing order: `you "
+        "throw fire`. It may name the action's slots but the one whoever sets it off fills. "
+        "Needed for an action on an order's menu."
+    ))
 
     @model_validator(mode="after")
     def _worded(self) -> GameRuleAction:
@@ -3064,6 +3162,16 @@ class GameRuleAction(RuleAction, FightWords):
         if self.told is not None and self.label is None:
             raise ValueError("told goes with a label, examples and a narration")
         return self
+
+
+class GameRuleOrder(RuleOrder):
+    """A moment of the game's own that can be given an order for, or one in place of the ruleset's.
+
+    The words are needed for one the ruleset does not have, and one that
+    replaces the ruleset's keeps the language package's when they are left out.
+    """
+
+    words: OrderWords | None = Field(default=None, description="What is said of it.")
 
 
 class NumberWord(StrictModel):
@@ -3159,15 +3267,20 @@ class GameRulesFile(StrictModel):
         "Numbers of the game's own that everyone in an encounter has, by id, such as mana, armour "
         "that wears down or morale. An action can cost them."
     ))
-    menus: dict[Id, Annotated[list[Id], Field(min_length=1)]] = Field(
-        default_factory=dict, description="The actions each menu offers, in order.",
-    )
+    menus: dict[Id, list[Id]] = Field(default_factory=dict, description=(
+        "The actions each menu offers, in order. One that a player chooses from in their turn "
+        "holds something; an empty one of what can be ordered in advance lets nobody give orders."
+    ))
     actions: dict[Id, GameRuleAction] = Field(
         default_factory=dict, description="What an actor can do on its turn, by id.",
     )
     rules: dict[Id, RuleSpec] = Field(default_factory=dict, description="Named rules.")
     modes: dict[Id, ModeSpec] = Field(default_factory=dict, description=(
         "The modes encounters are played in, by id, such as `combat`."
+    ))
+    orders: dict[Id, GameRuleOrder] | None = Field(default=None, min_length=1, description=(
+        "The moments a player can say in advance what their character does at, by id. One of the "
+        "game's rules says when each is there, with the effect `moment`."
     ))
 
     @model_validator(mode="after")

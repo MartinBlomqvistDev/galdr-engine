@@ -8,7 +8,7 @@ package's section ``announcer``, by key, which a game can put in words of
 its own. No model takes part, and a game without the setting is played as if
 this module was not there.
 
-- Every fact an encounter gives the narrator (``galdr.rules.effects.tell``)
+- Every fact an encounter gives the narrator (``tell``)
   is also said by the announcer, under the same key.
 - A roll someone at the table makes is read back before its die is drawn:
   the action the player chose as the menu says it, or what the character has
@@ -147,6 +147,27 @@ def say_so(ctx: LiveContext, key: str, text: str, *, last: bool = False) -> None
     """
     if ctx.book.announcer is not None and text:
         ctx.output.announce(key, as_sentence(text), last=last)
+
+
+def tell(ctx: LiveContext, key: str, **slots: Any) -> None:
+    """Give the narrator a fact from an encounter, in the words of ``prompt.encounter.<key>``.
+
+    In a game with an announcer, the announcer says it first, in the words of
+    ``announcer.<key>``.
+    """
+    _fact(ctx, ctx.book.lang.text(f"prompt.encounter.{key}", **slots))
+    say(ctx, key, **slots)
+
+
+def tell_so(ctx: LiveContext, fact: str) -> None:
+    """Give the narrator a fact from an encounter as a game words it, which the announcer says."""
+    _fact(ctx, fact)
+    say_so(ctx, "told", fact)
+
+
+def _fact(ctx: LiveContext, fact: str) -> None:
+    """Keep a fact for the narrator."""
+    ctx.output.facts.append(as_sentence(fact))
 
 
 def announce(ctx: LiveContext, args: AnnounceArgs, frame: Frame) -> None:

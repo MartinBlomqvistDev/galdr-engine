@@ -53,6 +53,7 @@ from galdr.pkg.schemas import (
     ModeSpec,
     OwnNumber,
     RuleAction,
+    RuleOrder,
     RulesetFile,
     RulesetTestsFile,
     RulesFile,
@@ -114,6 +115,7 @@ class RuleFiles:
     rules: Mapping[str, Entry[RuleSpec]]
     modes: Mapping[str, Entry[ModeSpec]]
     tactics: Mapping[str, Entry[TacticTable]]
+    orders: Mapping[str, Entry[RuleOrder]] = field(default_factory=dict)
     own: SourceDoc | None = None
     tables: frozenset[str] = frozenset()
     numbers: Mapping[str, Entry[OwnNumber]] = field(default_factory=dict)
@@ -159,6 +161,7 @@ class Ruleset:
         self.modes: Mapping[str, ModeSpec] = _values(files.modes)
         self.tactics: Mapping[str, TacticTable] = _values(files.tactics)
         self.numbers: Mapping[str, OwnNumber] = _values(files.numbers)
+        self.orders: Mapping[str, RuleOrder] = _values(files.orders)
 
     def changed_by(self, rules: GameRulesFile, doc: SourceDoc | None = None,
                    tables: Collection[str] = ()) -> Ruleset:
@@ -197,6 +200,7 @@ class Ruleset:
             actions={**files.actions, **_entries(doc, "actions", rules.actions)},
             rules={**files.rules, **_entries(doc, "rules", rules.rules)},
             modes={**files.modes, **_entries(doc, "modes", rules.modes)},
+            orders={**files.orders, **_entries(doc, "orders", rules.orders or {})},
             tactics={name: entry for name, entry in files.tactics.items() if name not in tables},
             own=doc,
             tables=frozenset(tables),
@@ -395,10 +399,12 @@ def _rule_files(info: SourceDoc, folder: Path, label: str) -> tuple[RuleFiles, l
         conditions = _entries(doc, "conditions", states.conditions)
     menus: dict[str, Entry[list[str]]] = {}
     actions: dict[str, Entry[RuleAction]] = {}
+    orders: dict[str, Entry[RuleOrder]] = {}
     if (path := folder / "actions.yaml").is_file():
         doc, listed = load(path, ActionsFile)
         menus = _entries(doc, "menus", listed.menus)
         actions = _entries(doc, "actions", listed.actions)
+        orders = _entries(doc, "orders", listed.orders)
     rules: dict[str, Entry[RuleSpec]] = {}
     for path in sorted((folder / "rules").glob("*.yaml")):
         doc, file = load(path, RulesFile)
@@ -420,7 +426,7 @@ def _rule_files(info: SourceDoc, folder: Path, label: str) -> tuple[RuleFiles, l
     if (path := folder / "tactics.yaml").is_file():
         doc, tables = load(path, TacticsFile)
         tactics = {name: Entry(doc, (name,), table) for name, table in tables.tables.items()}
-    return RuleFiles(info, conditions, menus, actions, rules, modes, tactics), issues
+    return RuleFiles(info, conditions, menus, actions, rules, modes, tactics, orders), issues
 
 
 def _issue(file: str, message: str) -> PackageIssue:

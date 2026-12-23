@@ -266,7 +266,7 @@ actions:
     slots: {vem: {from: combatants, where: vem.side != current.side and not vem.out}}
     cost: {action: 1}
     do: [{call: {rule: stabilise, with: {who: vem}}}]
-menus: {npc_actions: [dodge, pass_turn, multiattack, attack]}
+menus: {npc_actions: [dodge, pass_turn, multiattack, attack], order_actions: [subdue]}
 """
     path = _game(tmp_path, rules)
     (path / "content" / "tactics.yaml").write_text(
@@ -456,7 +456,8 @@ def test_the_rulesets_cases_are_tried_on_the_ruleset_and_not_on_what_a_game_make
     (RUSH.replace("    cost: {action: 1}\n", "    legal_when: {trott: current.hp > 3}\n"),
      ("rules.yaml: the language package sv-SE has no word for reason_words.trott, which the game's "
      "own rules need.")),
-    (HEAD + "actions: {attack: {do: [{call: {rule: stabilise, with: {who: current}}}]}}\n",
+    (HEAD + "menus: {order_actions: []}\n"
+     "actions: {attack: {do: [{call: {rule: stabilise, with: {who: current}}}]}}\n",
      "rules.yaml: sv-SE: actions.attack: 'Slå {{ slot.target }} med {{ slot.weapon }}' has no slot"),
     # A key and a word in a text are no use of a name, and neither are the lists of kinds.
     (HEAD + "actor: {budget: {actions: 2}}\n",
@@ -477,6 +478,12 @@ def test_the_rulesets_cases_are_tried_on_the_ruleset_and_not_on_what_a_game_make
      "rulesets/srd521/actions.yaml: with what rules.yaml changes, "),
     (HEAD + "menus: {npc_actions: [dodge, pass_turn]}\n",
      "rulesets/srd521/tactics.yaml: with what rules.yaml changes, "),
+    (HEAD + "actions: {attack: {do: [{call: {rule: stabilise, with: {who: current}}}]}}\n",
+     ("rulesets/srd521/actions.yaml: with what rules.yaml changes, the action attack, on the "
+      "menu order_actions, has no slot 'target' for whoever sets the order off")),
+    (HEAD + "menus: {combat_actions: []}\n",
+     ("rulesets/srd521/modes/combat.yaml: with what rules.yaml changes, every action in "
+      "combat_actions has an available_when")),
     (HEAD + "menus: {combat_actions: [attack, dodge]}\n",
      ("rulesets/srd521/modes/combat.yaml: with what rules.yaml changes, every action in "
      "combat_actions has an available_when")),

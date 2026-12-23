@@ -1086,6 +1086,10 @@ class GaldrEngine:
         if resolution.asked:
             self._spendable.pop(state.session_id, None)  # "again" is about the question now
             return Telling(said=[self._engine_segment(node, resolution.asked)])
+        if resolution.ordered:
+            if waiting.read.rest:
+                self._go_on(state, waiting, node, result, acting)
+            return Telling(said=[self._engine_segment(node, resolution.ordered)])
         self._spendable[state.session_id] = waiting.desk.spendable
         beats = _last_said(self._turn_beats(state, legs, resolution))
         if waiting.read.rest:
@@ -1339,10 +1343,15 @@ class GaldrEngine:
         """The question which of several a line means, kept until it is answered.
 
         A line that names what cannot be chosen gets no question, but that it
-        is not possible now.
+        is not possible now. One that decides something in advance that no
+        order can be given for is told what can.
         """
+        if found.outcome == Outcome.NO_ORDER:
+            return " ".join([self.lang.text("engine_lines.no_order"),
+                             *(self.lang.order(one.id).hint for one in fight.moments)])
         if found.outcome != Outcome.ASK:
             return self.lang.text("engine_lines.not_now")
+        fight = fight.about(found.among)
         among = [option for option in fight.options if option.id in found.among]
         action = next(one for one in fight.actions if one.id == among[0].action)
         kind = action.slots[found.slot] if found.slot else "action"
@@ -1350,7 +1359,8 @@ class GaldrEngine:
             held = dict.fromkeys(option.slots[found.slot] for option in among)
             names = [thing.names[0] for ident in held if (thing := fight.thing(kind, ident))]
         else:
-            names = [one.label for one in self.available_actions(state, node, seat)
+            names = [one.label for one in (*self.available_actions(state, node, seat),
+                                           *self.rules.orders(state, node.id, seat).values())
                      if one.id in found.among][:MENU_SIZE]
         self._pending[state.session_id] = _Pending(
             seat=self._seat_key(state, seat), action_id="", text=text, which=found)
@@ -1698,7 +1708,8 @@ class GaldrEngine:
         elif self.rules is not None:
             known = [*self.available_actions(state, node, state.mode.seat), *(
                 action for action, _ in self.rules.barred(
-                    state, node.id, state.mode.seat).values())]
+                    state, node.id, state.mode.seat).values()),
+                *self.rules.orders(state, node.id, state.mode.seat).values()]
         for action in known:
             if action.id == event.action_id:
                 return action.label
@@ -2588,7 +2599,9 @@ class GaldrEngine:
                 if self.rules is not None else {}
             matched_action = next(
                 (a for a in (*self.available_actions(state, node, event.seat),
-                             *(action for action, _ in barred.values()))
+                             *(action for action, _ in barred.values()),
+                             *(self.rules.orders(state, node.id, event.seat).values()
+                               if self.rules is not None else ()))
                  if a.id == event.action_id),
                 None,
             )
@@ -2630,6 +2643,7 @@ class GaldrEngine:
             state, node.id, event.seat).values()}
         available = {action.id: action
                      for action in self.available_actions(state, node, event.seat)}
+        orders = self.rules.orders(state, node.id, event.seat)
         fight = self.rules.spoken(state, node.id, event.seat)
         assert fight is not None
         method, confidence = "grammar", None
@@ -2659,18 +2673,18 @@ class GaldrEngine:
             verdict, _ = await self._weighed(
                 self._read_fight_llm(found.said or event.text, fight, state, event.seat),
                 node, result)
-            if verdict.outcome == IntentOutcome.MATCH \
-                    and verdict.action.action == fight.option(found.other).action:
+            if verdict.outcome == IntentOutcome.MATCH and verdict.action.action \
+                    == fight.about((found.other,)).option(found.other).action:
                 method, confidence = "intent", verdict.confidence
                 found = replace(found, option=found.other)
         if found.outcome != Outcome.TAKEN:
             return Read(method=method, confidence=confidence, asked=self._which(
                 state, node, fight, found, event.text, event.seat))
-        self._keep_aim(state, fight, found, event.seat)
+        self._keep_aim(state, fight.about((found.option,)), found, event.seat)
         if found.option in barred:  # the line is answered whole: nothing of it is played
             return Read(action=barred[found.option], method=method, confidence=confidence)
-        return Read(action=available[found.option], method=method,
-                    confidence=confidence, said=found.said, rest=found.rest)
+        return Read(action=(orders if found.option in orders else available)[found.option],
+                    method=method, confidence=confidence, said=found.said, rest=found.rest)
 
     def _resolve_turn(
         self,
@@ -2741,10 +2755,12 @@ class GaldrEngine:
             asked, addressee = self._ask_first(state, node, event, matched_action, addressee)
             if not asked and matched_action.id in barred:
                 asked = barred[matched_action.id][1]
-            if asked:
+            ordered = "" if asked else self.rules.give_order(
+                state, node.id, matched_action.id, event.seat)
+            if asked or ordered:
                 return TurnResolution(
                     action=matched_action, method=read.method, confidence=read.confidence,
-                    from_node=node.id, node_id=node.id, asked=asked,
+                    from_node=node.id, node_id=node.id, asked=asked, ordered=ordered,
                     addressee_id=addressee or "",
                 ), []
             resolved = self.rules.resolve(
