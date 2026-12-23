@@ -98,6 +98,23 @@ def test_english_output_is_replaced_by_the_fallback_line():
     assert _kinds(result) == ["language"]
 
 
+@pytest.mark.parametrize("sentence", [
+    "Därför måste lårarna vara tomma innan båten kommer.",
+    "Någon annan får ligga ute vid kanten under tiden.",
+    "Märta säger aldrig något innan alla sitter ner.",
+])
+def test_an_ordinary_swedish_sentence_is_swedish_without_its_smallest_words(sentence):
+    result, heard = _turn([f"Luckan sitter fast. {sentence}"])
+    assert heard == ["Luckan sitter fast.", sentence]
+    assert result.guard_events == []
+
+
+def test_the_languages_share_no_marker_word():
+    swedish, english = (
+        load_lang(locale).pack.guards.language_check.marker_words for locale in ("sv-SE", "en-GB"))
+    assert not set(swedish) & set(english)
+
+
 def test_a_short_sentence_is_not_judged_by_language():
     result, heard = _turn(["Luckan sitter fast. Måsarna skriker."])
     assert heard == ["Luckan sitter fast.", "Måsarna skriker."]

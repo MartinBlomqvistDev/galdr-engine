@@ -2111,6 +2111,16 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+### Swedish sentences the language guard took for another language
+
+**The fault:** the guard stops a sentence of eight words or more that holds almost none of the language's common words. The Swedish list was so short that ordinary sentences fell outside it, such as "Därför måste lårarna vara tomma innan båten kommer." The players then heard the fallback line instead of the narrator.
+
+**Change:** the Swedish pack lists 136 common words instead of 39. None of the new ones is a common English word.
+
+**Measured** on sentences of eight words or more: of 4,025 in the Swedish game documents 51 were stopped before and 6 now. Of 1,289 English ones in the repository's documents 1,222 were stopped before and 1,218 now.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

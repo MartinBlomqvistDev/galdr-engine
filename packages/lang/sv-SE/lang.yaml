@@ -486,9 +486,10 @@ guards:
     # Right before or after one of those, these make it say something else.
     otherwise: [ingen, inga, inget, ingenting, varken, nästan, bara luft, tomma luften, luften, bort]
   # A sentence of at least min_words words is in another language when fewer than
-  # min_share_permille thousandths of its words are marker words.
+  # min_share_permille thousandths of its words are marker words. The words have to be common
+  # enough that an ordinary sentence of that length holds one, but not common in English.
   language_check:
-    marker_words: [och, att, det, är, inte, som, på, en, ett, jag, med, ni, er, i, av, för, till, den, de, han, hon, du, vi, om, har, hade, var, sig, sin, sina, sitt, så, när, från, där, här, mot, kan, ska]
+    marker_words: [och, att, det, är, inte, som, på, en, ett, jag, med, ni, er, i, av, för, till, den, de, han, hon, du, vi, om, har, hade, var, sig, sin, sina, sitt, så, när, från, där, här, mot, kan, ska, vid, eller, alla, allt, allting, hela, hans, hennes, deras, dem, oss, mig, dig, ert, era, vår, våra, mitt, mina, ditt, dina, denna, detta, dessa, ingen, inget, inga, någon, något, några, annan, annat, andra, varje, två, tre, hur, vad, vem, varför, därför, eftersom, då, nu, sedan, redan, aldrig, alltid, också, bara, utan, efter, innan, medan, mellan, genom, hos, ur, ut, upp, ner, fram, tillbaka, dit, därifrån, finns, får, fick, går, gick, står, stod, ligger, låg, sitter, satt, säger, sa, ser, såg, ger, gav, tar, tog, kommer, kom, gör, gjorde, blir, blev, vara, varit, måste, vill, ville, kunde, skulle]
     # Two different ones, and more of them than marker words, are enough in a sentence of any length.
     # None of them is a Swedish word, so "is", "in", "not", "from" and "just" are left out.
     foreign_words: [the, and, you, your, that, this, with, what, they, their, are, was, were, have, of, she, his, there, here, into, know, will, would]
