@@ -579,8 +579,11 @@ class LiveContext:
         if name == "budget" and combatant is not None:
             return {part: combatant.budget.get(part, 0)
                     for part in self.book.ruleset.info.actor.budget}
+        if name == "level":
+            return self.level(ident)
         if name == "numbers":
-            return {number: self.number(ident, number) for number in self.book.ruleset.numbers}
+            return {number: value for number in self.book.ruleset.numbers
+                    if (value := self.number_now(ident, number)) is not None}
         if name == "ac":
             return self._armour_class(ident)
         if name == "hp_band":
@@ -644,6 +647,13 @@ class LiveContext:
             self.output.events.append(EffectEvent(
                 kind="inspiration_gained" if value else "inspiration_spent",
                 slots={"name": pc.name}))
+
+    def level(self, ident: str) -> int:
+        """A player character's level: what it has been raised to, else its file's; 1 for others."""
+        pc, party = self.state.party.get(ident), self.book.compiled.party
+        if pc is not None and pc.level is not None:
+            return pc.level
+        return 1 if pc is None or party is None else party.level
 
     def number(self, ident: str, name: str) -> int:
         """Someone's number of the game's own: what it has come to, else what it began with."""
@@ -905,7 +915,6 @@ class LiveContext:
             "skill": skill in known.skills, "save": ability in known.saves,
             "weapon": weapon is not None and weapon.category in known.weapons, "none": False,
         }[book.ruleset.kind(use).proficiency]
-        party = book.compiled.party
         fight = state.mode.combatants if state.mode is not None else {}
         # A shot at someone in melee with the shooter is made from as near as a blow,
         # and a blow that reaches into the next zone from as far as a shot.
@@ -920,7 +929,7 @@ class LiveContext:
         )
         return Roller(
             score=0 if ability is None else book.ruleset.score(self._scores(ident), ability),
-            proficient=proficient, level=party.level if party is not None and block is None else 1,
+            proficient=proficient, level=self.level(ident),
             bonus=block.proficiency_bonus if block is not None else None,
             penalty=total.penalty, fails=total.fails,
             plus=total.bonus + ((weapon.attack_bonus or 0) if weapon is not None else 0),

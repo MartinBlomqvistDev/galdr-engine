@@ -46,7 +46,7 @@ class Everything(Ahead):
         self.all = Kept(
             scenes=frozenset(checked.package.scenes), variables=frozenset(found.variables),
             visited=frozenset(found.visited), turns=True, hp=True, conditions=True, exact=True,
-            speaker=True)
+            speaker=True, rests=True)
 
     def of(self, scene, encounter=""):
         return self.all
@@ -67,7 +67,8 @@ def _effect(dice: random.Random, fight: bool) -> str:
         "{set: {flag.a: true}}", "{set: {flag.b: true}}", "{set: {flag.c: true}}",
         "{set: {flag.a: false}}", "{add: {counter.x: 1}}", "{add: {counter.y: 1}}",
         "{set: {counter.y: 0}}",
-        *(["{damage: {amount: 3, target: ada}}", "{heal: {amount: 6, target: bo}}"]
+        *(["{damage: {amount: 3, target: ada}}", "{heal: {amount: 6, target: bo}}",
+           "{call: {rule: long_rest}}"]
           if fight else [])])
 
 

@@ -1,0 +1,34 @@
+schema: galdr/playthrough@2
+# The snooper's knife finds Hanna on the gangway. She rests on the quay, once with
+# a hit die left and once without, and comes up a level when the evening ends.
+seed: 7
+steps:
+  - say: Jag hejdar snokaren
+    force: {faces: [15]}
+  - say: Jag går till landgången
+  - say: Jag avstår
+    # He comes down to her: the attack roll and the damage.
+    force: {faces: [14, 4]}
+  - say: Jag slår snokaren
+    force: {faces: [16, 5]}
+    expect: {scene: kvall1/kajen, hp: {hanna: 11}, numbers: {hanna: {hit_dice: 1}}, level: {hanna: 1}}
+  - say: Vi vilar en stund
+    force: {faces: [3]}
+    expect:
+      action: vila
+      announce: [short_rest, healed]
+      hp: {hanna: 14}
+      numbers: {hanna: {hit_dice: 0}}
+  - say: Vi vilar en stund
+    expect: {announce: [short_rest, needs_long_rest], hp: {hanna: 14}}
+  - say: Vi går till däcket
+    expect: {scene: kvall1/dacket}
+  - say: Vi kastar loss skutan
+    expect: {confirm_prompt: true}
+  - say: Ja
+    expect:
+      scene: kvall1/pa_drift
+      announce: [level_gained]
+      hp: {hanna: 19}
+      numbers: {hanna: {hit_dice: 1}}
+      level: {hanna: 2}

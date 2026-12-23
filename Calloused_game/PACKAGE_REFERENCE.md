@@ -330,7 +330,7 @@ One effect: a mapping with exactly one effect name from the closed list. `if` al
 | `moment` | [MomentArgs] | none | Something happens that a player can have given a standing order for; in a rule or an item's action. Everyone whose order it is carries it out before the effects after this. |
 | `save` | [SaveArgs] | none | Save the session. |
 | `crystallize` | map from key to any value | none | Crystallize the ability scores of `target`: `speaker` (the default) or a player character's id. |
-| `level_up` | map from key to any value | none | Raise a character's level. |
+| `level_up` | [LevelUpArgs] | none | Raise the player characters to a level of the ruleset's `progression.yaml`. |
 | `keep_line` | [KeepLineArgs] | none | Keep the line that triggered the action word for word, and its speaker. |
 
 ### EngageArgs
@@ -397,6 +397,14 @@ Keep the line that triggered the action, word for word, and who said it (decisio
 | `text` | text | required | A `player_text` flag; it keeps the line's first words up to its `max_words`, cut at a word boundary. |
 | `speaker` | text | required | An `actor` flag; it keeps who said the line. |
 
+### LevelUpArgs
+
+Raise the player characters one level, or to one.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `to` | whole number | none | The level they come to; whoever is there already, or above it, stays. One level more for each of them when left out. |
+
 ### LineArgs
 
 Written words for one cast member, spoken as written.
@@ -456,6 +464,7 @@ Roll dice and name the result for the effects that follow.
 | `weapon` | text | none | In a rule: roll this weapon's damage dice, in place of `dice`. |
 | `plus` | whole number or text | none | A modifier: a number or an expression. |
 | `crit` | text | none | In a rule: while this holds, twice as many dice are rolled; `plus` is added once. |
+| `times` | text | none | In a rule: how many times `dice` is rolled, all of it in one roll, as with one die for each that is spent. No dice give 0; `plus` is added once. |
 
 ### SaveArgs
 
@@ -965,6 +974,7 @@ Whom a row of a tactics table is aimed at: one on the other side, or one of ``fr
 | `weapon_range` | [WeaponRange] | none | The band of a weapon whose item names none, in place of the ruleset's. |
 | `tiers` | list of [Tier] | none | How a check against a difficulty can go, the best first, in place of the ruleset's tiers. Where the ruleset lets the die's highest and lowest face decide, they give the first and the last. A tier no language package knows needs words in the game's `lang/<locale>.yaml`: `prompt.tiers.<id>` and `engine_lines.play_tier_<id>`. |
 | `conditions` | map from id to [GameCondition] | empty | States someone can be in, by id. |
+| `hp_per_level` | whole number or text | none | What each level adds to the most hit points, in place of the ruleset's. |
 | `numbers` | map from id to [OwnNumber] | empty | Numbers of the game's own that everyone in an encounter has, by id, such as mana, armour that wears down or morale. An action can cost them. |
 | `menus` | map from id to list of id | empty | The actions each menu offers, in order. One that a player chooses from in their turn holds something; an empty one of what can be ordered in advance lets nobody give orders. |
 | `actions` | map from id to [GameRuleAction] | empty | What an actor can do on its turn, by id. |
@@ -1158,7 +1168,7 @@ A number of the game's own that everyone in an encounter has, such as mana or mo
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `name` | text | required | What it is called among a turn's effects, for an app to show. |
+| `name` | text | none | What it is called among a turn's effects, for an app to show. Only a number the language package has a word for can leave it out. |
 | `start` | whole number or text | `0` | What someone begins an encounter with whose file does not say: a number, or an expression over `self`, as in `self.hp_max // 2`. |
 | `min` | whole number | `0` | It never goes below this. |
 | `max` | whole number or `start` | none | It never goes above this: a number, or `start` for what each one begins with. No limit when left out. |
@@ -1173,6 +1183,7 @@ A named rule, which a `call` effect runs.
 | --- | --- | --- | --- |
 | `params` | map from id to `actor` or `item` or `zone` or `damage_type` or `int` or `bool` | empty | What the rule is given, by name. |
 | `do` | list of [Effect] | required | The rule's effects. |
+| `outside_encounters` | true or false | none | The rule is called outside encounters alone, as a rest is. A rule that calls it says so too. |
 
 ### Tier
 
@@ -1360,6 +1371,8 @@ What a step gives. A field left out is not checked.
 | `set` | map from key to true or false or whole number or text | empty | Values of flags and counters after the step. |
 | `fields` | map from id to map from id to true or false | empty | What a player character has after the step of the ruleset's `actor.fields`, by who it is. |
 | `numbers` | map from id to map from id to whole number | empty | What someone has of the game's own `numbers` after the step, by who it is: `{hanna: {mana: 4}}`. |
+| `hp` | map from id to whole number | empty | The hit points someone has after the step, by who it is. |
+| `level` | map from id to whole number | empty | A player character's level after the step, by who it is. |
 | `guard_events` | list of id | none | The guards that stopped a sentence, in order. |
 | `announce` | list of id | none | The announcer's lines in the step, in order, each by its key. What it answers a player while a roll waits stands among `spoken`. |
 | `spoken` | list of text | none | Everything said in the step, in order, each as `[cast] words`; the announcer's lines as `[announcer] words`. |
@@ -1422,6 +1435,7 @@ One line said while a roll waits.
 | `actions` | map from id to [RuleActionWords] | empty | The words for each action of a ruleset's modes, by the action's id. They may name the action's slots, as in `{{ slot.target }}`. |
 | `orders` | map from id to [OrderWords] | empty | The words for each moment of a ruleset's that a player can give a standing order for. |
 | `conditions` | map from id to text | empty | The word for each of a ruleset's conditions, by its id, as said of someone who has it. |
+| `rule_numbers` | map from id to text | empty | What each of a ruleset's numbers is called, by its id. |
 | `weather` | [WeatherWords] | required | The weather in words. |
 | `guards` | [Guards] | required | The output guards' words. |
 | `effects` | map from id to text | required | How each state change is reported, by kind. |
@@ -1637,7 +1651,7 @@ The work a ruleset's rules come from, and what its license asks for.
 
 ### AbilitiesFile
 
-`abilities.yaml`: abilities, scores, modifiers, skills and proficiency.
+`abilities.yaml`: abilities, scores, modifiers and skills.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -1646,7 +1660,6 @@ The work a ruleset's rules come from, and what its license asks for.
 | `scores` | [ScoreRange] | required | The values a score can have. |
 | `modifier` | [ScoreModifier] | required | How a score gives its modifier. |
 | `skills` | map from id to id | empty | Each skill's ability. |
-| `proficiency` | list of whole number | empty | The proficiency bonus at levels 1, 2, and on. |
 | `creation` | [Creation] | none | Crystallization, if any. |
 
 ### Creation
@@ -1677,6 +1690,18 @@ The values an ability score can have.
 | `min` | whole number | required | The lowest score. |
 | `max` | whole number | required | The highest score. |
 | `default` | whole number | required | A score before anything sets it. |
+
+## `packages/rulesets/<id>/progression.yaml`
+
+### ProgressionFile
+
+`progression.yaml`: what a player character has at each level.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `schema` | `galdr/progression@1` | required | Always `galdr/progression@1`. |
+| `proficiency` | list of whole number | required | The proficiency bonus at levels 1, 2, and on. The last one is the highest level. |
+| `hp_per_level` | whole number or text | `0` | What each level after the first adds to the most hit points: a number, or an expression over `self`. |
 
 ## `packages/rulesets/<id>/checks.yaml`
 
@@ -1854,6 +1879,7 @@ A moment that a player can say in advance what their character does at. A rule s
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `schema` | `galdr/rules@1` | required | Always `galdr/rules@1`. |
+| `numbers` | map from id to [OwnNumber] | empty | Numbers everyone has that the rules read. Their names are the language package's `rule_numbers`. |
 | `rules` | map from id to [RuleSpec] | required | The rules by name. |
 
 ## `packages/rulesets/<id>/tests/rules.yaml`

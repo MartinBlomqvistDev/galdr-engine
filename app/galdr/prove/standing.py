@@ -21,12 +21,12 @@ from typing import Any
 from galdr.core.state import GameState
 from galdr.expr.typecheck import TBinary, TCall, TConst, TExpr, TField, nodes_of, parts_of
 from galdr.pkg.compiler import CheckedPackage, CompiledPackage
-from galdr.pkg.expressions import Site
+from galdr.pkg.expressions import NUMBERS, Site
 from galdr.pkg.schemas import Effect, RuleSpec, nested
 from galdr.rules.rulesets import Ruleset
 
 __all__ = ["EVERYWHERE", "Standing", "Stood", "asks", "called_outside", "minded", "names_in",
-           "standing"]
+           "rests", "standing"]
 
 # The most ways a party is taken to come out of a fight; a larger one is tried in fewer.
 MOST_STANDINGS = 100
@@ -234,10 +234,28 @@ def _moves(package: CompiledPackage) -> tuple[bool, bool]:
             any(effect.heal is not None for effect in effects))
 
 
+def rests(effects: Iterable[Effect], ruleset: Ruleset) -> bool:
+    """Whether any effect raises a level, or calls a rule that sets hit points or a number.
+
+    How it goes is then decided by more than the hit points someone has: the
+    most they can have, and the numbers they have left to spend.
+    """
+    effects = list(effects)
+    return any(effect.level_up is not None for effect in effects) or any(
+        effect.spend is not None or effect.restore is not None or any(
+            target.endswith(".hp") or f".{NUMBERS}" in target for target in effect.set or ())
+        for rule in _called(effects, ruleset) for effect in nested(rule.do))
+
+
 def called_outside(package: CompiledPackage, ruleset: Ruleset) -> list[RuleSpec]:
     """Every rule that is called outside the fights, and those it calls."""
+    return _called(effects_outside(package), ruleset)
+
+
+def _called(effects: Iterable[Effect], ruleset: Ruleset) -> list[RuleSpec]:
+    """The rules some effects call, and those they call."""
     found: dict[str, RuleSpec] = {}
-    left = effects_outside(package)
+    left = list(effects)
     while left:
         call = left.pop().call
         if call is not None and call.rule not in found:
@@ -272,11 +290,14 @@ def standing(checked: CheckedPackage, ruleset: Ruleset,
     package = checked.package
     trees = [site.checked.tree for site in (*_outside(checked.sites), *checked.checks.sites)]
     read = [asks(tree) for tree in trees]
-    asking = any(ruleset.fields_in(rule.do).intersection(fields) and names_in(rule, "hp", "has")
+    asking = any(ruleset.fields_in(rule.do).intersection(fields)
+                 and names_in(rule, "hp", "has", "mod", "numbers")
                  for rule in called_outside(package, ruleset))
     hp, has = (asking or any(one) for one in (
         [one for one, _ in read], [one for _, one in read]))
     hurts, heals = _moves(package)
+    resting = rests(effects_outside(package), ruleset)
+    heals |= resting
     # Outside the fights hit points change, but nobody gets or loses a condition.
     if not (hp or has) or not (package.encounters or (hp and (hurts or heals))):
         return None
@@ -288,7 +309,7 @@ def standing(checked: CheckedPackage, ruleset: Ruleset,
                          if one.lasting and (has or (hp and heals and one.bars_healing))),
         # A blow in a scene can fell someone the walk only tried unhurt.
         partial=hp and bool(package.encounters) and (
-            asking or otherwise or hurts or (heals and max(marks) > 0)),
+            asking or otherwise or hurts or resting or (heals and max(marks) > 0)),
         loose=asking or otherwise)
     if not package.encounters:
         return found

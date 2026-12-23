@@ -271,7 +271,8 @@ def test_a_replay_stops_at_the_turn_that_fails_and_says_which(tmp_path, capsys):
 def test_a_masked_journal_says_that_words_were_not_tried(tmp_path, capsys):
     path = _ship(tmp_path, "never: [counter.larar == 2]\n")
     checked, engine = _open(path)
-    play = play_at_random(checked, engine, runs=10, journals=tmp_path / "failed")
+    # With this seed somebody says something before it breaks.
+    play = play_at_random(checked, engine, runs=10, seed=1, journals=tmp_path / "failed")
     journal = Path(play.failures[0].journal)
     journal.write_text("".join(
         one.model_dump_json() + "\n" for one in mask_journal(read_journal(journal), [])),

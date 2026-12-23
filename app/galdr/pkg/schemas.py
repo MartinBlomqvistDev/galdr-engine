@@ -402,12 +402,27 @@ class RollArgs(StrictModel):
     crit: Expr | None = Field(default=None, description=(
         "In a rule: while this holds, twice as many dice are rolled; `plus` is added once."
     ))
+    times: Expr | None = Field(default=None, description=(
+        "In a rule: how many times `dice` is rolled, all of it in one roll, as with one die for "
+        "each that is spent. No dice give 0; `plus` is added once."
+    ))
 
     @model_validator(mode="after")
     def _one_kind_of_dice(self) -> RollArgs:
         if (self.dice is None) == (self.weapon is None):
             raise ValueError("a roll has dice or a weapon, one of them")
+        if self.times is not None and (self.dice is None or "k" in self.dice):
+            raise ValueError("times goes with dice that all count, such as 1d8")
         return self
+
+
+class LevelUpArgs(StrictModel):
+    """Raise the player characters one level, or to one."""
+
+    to: int | None = Field(default=None, ge=2, description=(
+        "The level they come to; whoever is there already, or above it, stays. One level more for "
+        "each of them when left out."
+    ))
 
 
 class Effect(StrictModel):
@@ -500,9 +515,9 @@ class Effect(StrictModel):
             "character's id."
         ),
     )
-    level_up: dict[str, JsonValue] | None = Field(
-        default=None, description="Raise a character's level.",
-    )
+    level_up: LevelUpArgs | None = Field(default=None, description=(
+        "Raise the player characters to a level of the ruleset's `progression.yaml`."
+    ))
     keep_line: KeepLineArgs | None = Field(
         default=None,
         description="Keep the line that triggered the action word for word, and its speaker.",
@@ -2337,6 +2352,9 @@ class LangPackFile(StrictModel):
     conditions: dict[Id, Text] = Field(default_factory=dict, description=(
         "The word for each of a ruleset's conditions, by its id, as said of someone who has it."
     ))
+    rule_numbers: dict[Id, Text] = Field(default_factory=dict, description=(
+        "What each of a ruleset's numbers is called, by its id."
+    ))
     weather: WeatherWords = Field(description="The weather in words.")
     guards: Guards = Field(description="The output guards' words.")
     effects: dict[Id, Text] = Field(description="How each state change is reported, by kind.")
@@ -2508,7 +2526,7 @@ class Creation(StrictModel):
 
 
 class AbilitiesFile(StrictModel):
-    """`abilities.yaml`: abilities, scores, modifiers, skills and proficiency."""
+    """`abilities.yaml`: abilities, scores, modifiers and skills."""
 
     schema_: Literal["galdr/abilities@1"] = Field(
         alias="schema", description="Always `galdr/abilities@1`.",
@@ -2517,9 +2535,6 @@ class AbilitiesFile(StrictModel):
     scores: ScoreRange = Field(description="The values a score can have.")
     modifier: ScoreModifier = Field(description="How a score gives its modifier.")
     skills: dict[Id, Id] = Field(default_factory=dict, description="Each skill's ability.")
-    proficiency: list[int] = Field(
-        default_factory=list, description="The proficiency bonus at levels 1, 2, and on.",
-    )
     creation: Creation | None = Field(default=None, description="Crystallization, if any.")
 
     @model_validator(mode="after")
@@ -2532,6 +2547,21 @@ class AbilitiesFile(StrictModel):
         if self.creation is not None and len(self.creation.array) != len(self.abilities):
             raise ValueError("the creation array needs one score per ability")
         return self
+
+
+class ProgressionFile(StrictModel):
+    """`progression.yaml`: what a player character has at each level."""
+
+    schema_: Literal["galdr/progression@1"] = Field(
+        alias="schema", description="Always `galdr/progression@1`.",
+    )
+    proficiency: list[int] = Field(min_length=1, description=(
+        "The proficiency bonus at levels 1, 2, and on. The last one is the highest level."
+    ))
+    hp_per_level: int | Expr = Field(default=0, description=(
+        "What each level after the first adds to the most hit points: a number, or an expression "
+        "over `self`."
+    ))
 
 
 class Tier(StrictModel):
@@ -2804,12 +2834,19 @@ class RuleSpec(StrictModel):
         default_factory=dict, description="What the rule is given, by name.",
     )
     do: list[Effect] = Field(min_length=1, description="The rule's effects.")
+    outside_encounters: bool | None = Field(default=None, description=(
+        "The rule is called outside encounters alone, as a rest is. A rule that calls it says so "
+        "too."
+    ))
 
 
 class RulesFile(StrictModel):
     """`rules/<name>.yaml`: named rules. A rule may call others, never itself again."""
 
     schema_: Literal["galdr/rules@1"] = Field(alias="schema", description="Always `galdr/rules@1`.")
+    numbers: dict[Id, OwnNumber] = Field(default_factory=dict, description=(
+        "Numbers everyone has that the rules read. Their names are the language package's `rule_numbers`."
+    ))
     rules: dict[Id, RuleSpec] = Field(min_length=1, description="The rules by name.")
 
 
@@ -3211,7 +3248,10 @@ class NumberWord(StrictModel):
 class OwnNumber(StrictModel):
     """A number of the game's own that everyone in an encounter has, such as mana or morale."""
 
-    name: Text = Field(description="What it is called among a turn's effects, for an app to show.")
+    name: Text | None = Field(default=None, description=(
+        "What it is called among a turn's effects, for an app to show. Only a number the language "
+        "package has a word for can leave it out."
+    ))
     start: int | Expr = Field(default=0, description=(
         "What someone begins an encounter with whose file does not say: a number, or an "
         "expression over `self`, as in `self.hp_max // 2`."
@@ -3290,6 +3330,9 @@ class GameRulesFile(StrictModel):
     conditions: dict[Id, GameCondition] = Field(
         default_factory=dict, description="States someone can be in, by id.",
     )
+    hp_per_level: int | Expr | None = Field(default=None, description=(
+        "What each level adds to the most hit points, in place of the ruleset's."
+    ))
     numbers: dict[Id, OwnNumber] = Field(default_factory=dict, description=(
         "Numbers of the game's own that everyone in an encounter has, by id, such as mana, armour "
         "that wears down or morale. An action can cost them."
@@ -3565,6 +3608,12 @@ class StepExpect(StrictModel):
         "What someone has of the game's own `numbers` after the step, by who it is: "
         "`{hanna: {mana: 4}}`."
     ))
+    hp: dict[Id, int] = Field(default_factory=dict, description=(
+        "The hit points someone has after the step, by who it is."
+    ))
+    level: dict[Id, int] = Field(default_factory=dict, description=(
+        "A player character's level after the step, by who it is."
+    ))
     guard_events: list[Id] | None = Field(
         default=None, description="The guards that stopped a sentence, in order.",
     )
@@ -3679,6 +3728,7 @@ FILE_SCHEMAS: dict[str, type[StrictModel]] = {
     "lang-pack": LangPackFile,
     "ruleset": RulesetFile,
     "abilities": AbilitiesFile,
+    "progression": ProgressionFile,
     "checks": ChecksFile,
     "ruleset-tests": RulesetTestsFile,
     "conditions": ConditionsFile,
@@ -3708,6 +3758,7 @@ FILE_TITLES: dict[str, str] = {
     "lang-pack": "`packages/lang/<locale>/lang.yaml`",
     "ruleset": "`packages/rulesets/<id>/ruleset.yaml`",
     "abilities": "`packages/rulesets/<id>/abilities.yaml`",
+    "progression": "`packages/rulesets/<id>/progression.yaml`",
     "checks": "`packages/rulesets/<id>/checks.yaml`",
     "ruleset-tests": "`packages/rulesets/<id>/tests/checks.yaml`",
     "conditions": "`packages/rulesets/<id>/conditions.yaml`",

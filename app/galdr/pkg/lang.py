@@ -77,7 +77,7 @@ _NONE: frozenset[str] = frozenset()
 # The keys whose slots the rules fill with names and, for these slots, whole numbers.
 _PLAIN = ("prompt.encounter.", "effects.creature_", "effects.attack_", "effects.condition_",
           "effects.death_save_", "effects.charge_spent", "effects.unharmed", "effects.moved",
-          "effects.number_",
+          "effects.number_", "effects.level_",
           "engine_lines.illegal", "announcer.")
 _NUMBERS = frozenset({"amount", "now", "face", "total"})
 
@@ -258,6 +258,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "announcer.inspiration_given": _slots("name"),
     "announcer.inspiration_passed_on": _slots("name", "next"),
     "announcer.inspiration_lost": _NONE,
+    "announcer.level_gained": _slots("names"),
     # A die that a player rolls: asked for, repeated, and asked for again.
     "announcer.die_ask": _slots("name", "die"),
     "announcer.die_ask_high": _slots("name", "die"),
@@ -304,6 +305,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "effects.death_save_failed": _slots("name", "now"),
     "effects.charge_spent": _slots("item", "now"),
     "effects.number_changed": _slots("name", "number", "now"),
+    "effects.level_gained": _slots("name", "now"),
     "effects.inspiration_gained": _slots("name"),
     "effects.inspiration_spent": _slots("name"),
     "effects.unharmed": _slots("name"),
@@ -1086,6 +1088,11 @@ def ruleset_word_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
     issues += [
         f"the language package {lang.locale} has no word for conditions.{condition}, which {needs}"
         for condition in ruleset.conditions if condition not in lang.pack.conditions
+    ]
+    issues += [
+        f"the language package {lang.locale} has no word for rule_numbers.{name}, which {needs}"
+        for name, number in ruleset.numbers.items()
+        if number.name is None and name not in lang.pack.rule_numbers
     ]
     issues += _order_issues(lang, ruleset, needs)
     # The rules say these words of someone, so they stand as they are.

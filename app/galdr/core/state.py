@@ -60,6 +60,8 @@ class Character(BaseModel):
     numbers: dict[str, int] = Field(default_factory=dict)
     # Of the ruleset's yes or no fields those a rule has set.
     marks: dict[str, bool] = Field(default_factory=dict)
+    # None in a save from before levels, and for the party of one: party.yaml's level then.
+    level: int | None = None
 
     def crystallize_stats(self, ruleset: Ruleset | None = None) -> bool:
         """Fix the ability scores from the accumulated weights, once.

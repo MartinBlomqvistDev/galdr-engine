@@ -699,6 +699,13 @@ class _Resolver:
             if name not in base.conditions and condition.word is None:
                 self.issues.append(_issue(doc, ("conditions", name), "err.missing_field", (
                     f"the ruleset has no condition {name}, so it needs a word of its own.")))
+        for name, number in own.numbers.items():
+            if name not in base.numbers and number.name is None:
+                self.issues.append(_issue(doc, ("numbers", name), "err.missing_field", (
+                    f"the ruleset has no number {name}, so it needs a name of its own.")))
+        if own.hp_per_level is not None and base.progression is None:
+            self.issues.append(_issue(doc, ("hp_per_level",), "err.invalid_ref", (
+                f"{base.ref} has no progression.yaml, so no level adds hit points.")))
         decls = declarations(self.state, loaded.party, loaded.cast, list(loaded.scenes),
                              loaded.reads, self.ruleset)
         self.issues += rule_issues(self.ruleset, with_combatants(
@@ -780,6 +787,10 @@ class _Resolver:
         methods = {creation.id} if creation is not None else set()
         if party.creation not in methods:
             self._unknown(doc, ("creation",), "the creation method", party.creation, methods)
+        if ruleset.progression is not None and party.level > ruleset.highest_level:
+            self.issues.append(_issue(doc, ("level",), "err.invalid_ref", (
+                f"the party is at level {party.level}, and the last level of {ruleset.ref} is "
+                f"{ruleset.highest_level}.")))
         for role_id, role in party.roles.items():
             self.proficiencies(doc, ("roles", role_id, "proficiencies"), role.proficiencies)
         for pc_id, pc in party.pcs.items():

@@ -52,6 +52,7 @@ from galdr.pkg.schemas import (
     ModeFile,
     ModeSpec,
     OwnNumber,
+    ProgressionFile,
     RuleAction,
     RuleOrder,
     RulesetFile,
@@ -119,6 +120,7 @@ class RuleFiles:
     own: SourceDoc | None = None
     tables: frozenset[str] = frozenset()
     numbers: Mapping[str, Entry[OwnNumber]] = field(default_factory=dict)
+    progression: Entry[ProgressionFile] | None = None
 
 
 def _values[T](entries: Mapping[str, Entry[T]]) -> dict[str, T]:
@@ -149,6 +151,7 @@ class Ruleset:
 
     def __init__(self, info: RulesetFile, abilities: AbilitiesFile, checks: ChecksFile,
                  folder: Path, files: RuleFiles) -> None:
+        self.progression = files.progression.value if files.progression is not None else None
         self.info = info
         self.abilities_file = abilities
         self.checks = checks
@@ -193,6 +196,10 @@ class Ruleset:
                                         or actor.spent_for_advantage),
             }),
         })
+        progression = files.progression
+        if progression is not None and rules.hp_per_level is not None:
+            progression = Entry(doc, (), progression.value.model_copy(
+                update={"hp_per_level": rules.hp_per_level}))
         return Ruleset(info, self.abilities_file, self._checks_with(rules.tiers), self.folder, replace(
             files,
             conditions={**files.conditions, **_entries(doc, "conditions", rules.conditions)},
@@ -204,7 +211,8 @@ class Ruleset:
             tactics={name: entry for name, entry in files.tactics.items() if name not in tables},
             own=doc,
             tables=frozenset(tables),
-            numbers=_entries(doc, "numbers", rules.numbers),
+            numbers={**files.numbers, **_entries(doc, "numbers", rules.numbers)},
+            progression=progression,
         ))
 
     def _checks_with(self, tiers: list[Tier] | None) -> ChecksFile:
@@ -289,10 +297,15 @@ class Ruleset:
 
     def proficiency(self, level: int) -> int:
         """The proficiency bonus at a level; 0 when the ruleset has none."""
-        table = self.abilities_file.proficiency
-        if not table:
+        if self.progression is None:
             return 0
+        table = self.progression.proficiency
         return table[min(level, len(table)) - 1]
+
+    @property
+    def highest_level(self) -> int:
+        """The last level of ``progression.yaml``; 1 for a ruleset without one."""
+        return 1 if self.progression is None else len(self.progression.proficiency)
 
     def crystallize(self, weights: dict[str, float]) -> dict[str, int]:
         """Scores from the weights of the actions taken.
@@ -406,14 +419,17 @@ def _rule_files(info: SourceDoc, folder: Path, label: str) -> tuple[RuleFiles, l
         actions = _entries(doc, "actions", listed.actions)
         orders = _entries(doc, "orders", listed.orders)
     rules: dict[str, Entry[RuleSpec]] = {}
+    numbers: dict[str, Entry[OwnNumber]] = {}
     for path in sorted((folder / "rules").glob("*.yaml")):
         doc, file = load(path, RulesFile)
-        for name, entry in _entries(doc, "rules", file.rules).items():
-            if name in rules:
-                issues.append(PackageIssue(
-                    code="err.duplicate_id", file=doc.file, line=doc.line_of(entry.path),
-                    message=f"the rule '{name}' is also in {rules[name].doc.file}."))
-            rules.setdefault(name, entry)
+        for what, known, found in (("rule", rules, _entries(doc, "rules", file.rules)),
+                                   ("number", numbers, _entries(doc, "numbers", file.numbers))):
+            for name, entry in found.items():
+                if name in known:
+                    issues.append(PackageIssue(
+                        code="err.duplicate_id", file=doc.file, line=doc.line_of(entry.path),
+                        message=f"the {what} '{name}' is also in {known[name].doc.file}."))
+                known.setdefault(name, entry)
     modes: dict[str, Entry[ModeSpec]] = {}
     for path in sorted((folder / "modes").glob("*.yaml")):
         doc, mode = load(path, ModeFile)
@@ -426,7 +442,12 @@ def _rule_files(info: SourceDoc, folder: Path, label: str) -> tuple[RuleFiles, l
     if (path := folder / "tactics.yaml").is_file():
         doc, tables = load(path, TacticsFile)
         tactics = {name: Entry(doc, (name,), table) for name, table in tables.tables.items()}
-    return RuleFiles(info, conditions, menus, actions, rules, modes, tactics, orders), issues
+    progression: Entry[ProgressionFile] | None = None
+    if (path := folder / "progression.yaml").is_file():
+        doc, levels = load(path, ProgressionFile)
+        progression = Entry(doc, (), levels)
+    return RuleFiles(info, conditions, menus, actions, rules, modes, tactics, orders,
+                     numbers=numbers, progression=progression), issues
 
 
 def _issue(file: str, message: str) -> PackageIssue:

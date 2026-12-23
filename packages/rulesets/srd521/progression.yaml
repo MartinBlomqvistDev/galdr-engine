@@ -1,0 +1,5 @@
+schema: galdr/progression@1
+# The proficiency bonus at levels 1 to 20.
+proficiency: [2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6]
+# The fixed value of a d8, the hit die of rules/rest.yaml, and Constitution.
+hp_per_level: "max(1, 5 + mod(self, 'constitution'))"

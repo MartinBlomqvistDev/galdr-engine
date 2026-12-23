@@ -13,7 +13,8 @@ Hit points and lasting conditions are kept the same way, but not past the
 start of a fight: the walk lets everyone come out of it in some way of their
 own (``galdr.prove.standing``), as far as something after it asks. Where
 nothing ahead takes hit points or gives them, only which side they are on of
-the numbers they are compared with is told apart.
+the numbers they are compared with is told apart. What a rest is reckoned from
+beside them, such as the hit dice left, does outlast a fight.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from galdr.pkg.compiler import CheckedPackage, all_effects
 from galdr.pkg.expressions import Site
 from galdr.pkg.schemas import effect_name, nested
 from galdr.prove.reads import reads
-from galdr.prove.standing import EVERYWHERE, Standing, asks, minded
+from galdr.prove.standing import EVERYWHERE, Standing, asks, minded, rests
 from galdr.rules.rulesets import Ruleset
 from galdr.rules.store import VISIT_PREFIX
 
@@ -58,6 +59,9 @@ class Kept:
             number of them counts.
         speaker: Something ahead can do something with who speaks, so a way
             out of a fight is not the same whoever's turn it was.
+        rests: There is a rest or a new level ahead, before a fight or after
+            it, so the most hit points they can have and the numbers they
+            have left count.
     """
 
     scenes: frozenset[str]
@@ -68,6 +72,7 @@ class Kept:
     conditions: bool
     exact: bool
     speaker: bool
+    rests: bool = False
 
 
 class Ahead:
@@ -87,6 +92,7 @@ class Ahead:
         self._next: dict[str, set[str]] = {}
         self._hurts: set[str] = set()
         self._heals: set[str] = set()
+        self._rests: set[str] = set()
         self._writes: dict[str, set[str]] = {}
         self._whose: set[str] = set()
         for place, effect in all_effects(package):
@@ -98,6 +104,10 @@ class Ahead:
                 self._hurts.add(place)
             if effect.heal is not None:
                 self._heals.add(place)
+            # What an encounter calls while it is on is not walked; its ways out are below.
+            if not place.startswith(_ENCOUNTERS) and rests([effect], ruleset):
+                self._heals.add(place)
+                self._rests.add(place)
             if effect_name(effect) not in _NOBODYS:
                 self._whose.add(place)
             written = {*(effect.set or {}), *(effect.add or {})}
@@ -113,6 +123,8 @@ class Ahead:
         for ident, encounter in self.encounters.items():
             self._next.setdefault(f"{_ENCOUNTERS}{ident}", set()).update(
                 way.goto for way in encounter.exits.values())
+            if any(rests(nested(way.do), ruleset) for way in encounter.exits.values()):
+                self._rests.add(f"{_ENCOUNTERS}{ident}")
         self._minded = minded(checked)
         for site in checked.sites:
             if any(isinstance(node, TVar) and node.path in _SPEAKER
@@ -170,6 +182,8 @@ class Ahead:
             hp=hp, conditions=conditions, exact=exact,
             speaker=bool(found.weights or found.addressee) or not self._whose.isdisjoint(
                 (EVERYWHERE, *places)),
+            rests=self.standing is not None and self.standing.hp and not self._rests.isdisjoint(
+                (EVERYWHERE, *places)),
         )
 
     def _from(self, starts: Iterable[str], *, fights: bool = True) -> set[str]:
@@ -221,8 +235,10 @@ class Ahead:
         # A blow after the fight can fell someone the walk only tried unhurt.
         hurts = any(one.damage is not None for one in way) or not self._hurts.isdisjoint(after)
         heals = any(one.heal is not None for one in way) or not self._heals.isdisjoint(after)
+        resting = rests(way, self.ruleset) or not self._rests.isdisjoint(after)
         return replace(found, partial=found.crowded(self.checked, self.ruleset) or (hp and (
-            standing.loose or hurts or (heals and max(standing.marks, default=0) > 0))))
+            standing.loose or hurts or resting
+            or (heals and max(standing.marks, default=0) > 0))))
 
 
 def _can_change(tree: TExpr, written: AbstractSet[str]) -> bool:

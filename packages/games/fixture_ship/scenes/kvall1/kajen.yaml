@@ -37,6 +37,12 @@ actions:
     available_when: not flag.snokaren_har_gatt
     do:
       - {start: {encounter: snokaren}}
+  - id: vila
+    label: Vila en stund
+    examples: [vi vilar en stund, vi sätter oss och vilar]
+    narration: "Besättningen sätter sig och vilar en timme."
+    do:
+      - call: {rule: short_rest}
 triggers:
   - id: tidvattnet
     when: scene.player_turns >= 4

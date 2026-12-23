@@ -638,6 +638,10 @@ class _Walker:
             parts.append(found.bounds[TURNS].of(turns) if TURNS in found.bounds else turns)
         if self.standing is not None and kept.conditions:
             parts += self.standing.told(state, hp=kept.hp, exact=kept.exact)
+        if kept.rests:  # what a rest or a new level is reckoned from
+            parts += [(pc.max_hp, *sorted(pc.numbers.items()), *sorted(pc.stats.items()))
+                      for pc in state.party.values()]
+        parts += [pc.level for pc in state.party.values()]  # it decides what a roll can give
         kinds = self.rules.book.ruleset.info.actor.fields
         parts += [pc.marks.get(name, kinds[name].default)
                   for name in found.fields for pc in state.party.values()]

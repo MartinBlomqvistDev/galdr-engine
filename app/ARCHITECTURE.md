@@ -146,6 +146,8 @@ A game can let its players roll dice of their own (`announcer.physical_dice`). A
 
 What can be spent on a roll is the ruleset's. `actor.fields` in `ruleset.yaml` names what a player character has or not, and `actor.spent_for_advantage` which of them gives advantage. A rule sets such a field, and a scene calls the rule. The engine has no name for any of it.
 
+Rest is built in the same way. The hit dice are a number in the ruleset's `rules/rest.yaml`, one that starts at the character's level and lasts between scenes, and a short and a long rest are rules a scene calls. `outside_encounters` on a rule keeps it out of the fights. `level_up` is an effect of the engine's own, since it changes what the ruleset reckons from: the character's level, which `progression.yaml` turns into a proficiency bonus and more hit points.
+
 A sound (`cue`) takes a place among the lines too. `TurnResult.cues` holds the name of each and how many segments are said before it. A client that plays speech as it comes gets the sounds only with the finished result.
 
 ## The prover

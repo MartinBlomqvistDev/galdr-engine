@@ -373,6 +373,9 @@ orders:
     given: "Okej. Om {{ slot.who }} ger sig av {{ slot.does }}."
     goes_off: "{{ slot.name }} är beredd när {{ slot.who }} ger sig av."
     hint: "Det du kan bestämma är att slå till om någon ger sig av."
+# Vad ett regelpakets tal heter.
+rule_numbers:
+  hit_dice: "läketärningar"
 # Ordet för varje tillstånd i ett regelpaket, efter dess id, så som det sägs om någon.
 conditions:
   prone: "på marken"
@@ -440,6 +443,10 @@ announcer:
   inspiration_given: "{{ slot.name }} får inspiration."
   inspiration_passed_on: "{{ slot.name }} har redan inspiration. Den nya inspirationen går till {{ slot.next }}."
   inspiration_lost: "Alla har redan inspiration. Den nya går förlorad."
+  level_gained: "{{ slot.names }} går upp i nivå."
+  short_rest: "Det blir en timmes vila."
+  needs_long_rest: "{{ slot.name }} behöver sova en natt för att bli bättre."
+  long_rest: "Det blir en hel natts sömn."
   # En strids gång, efter läget combat i regelpaketet srd521.
   fight: "Nu blir det strid. Ordningen är {{ slot.order }}."
   turn: "{{ slot.name }}, din tur. Efter dig kommer {{ slot.next }}."
@@ -497,6 +504,7 @@ effects:
   death_save_failed: "{{ slot.name }} misslyckades med ett dödsslag (misslyckade: {{ slot.now }})"
   charge_spent: "{{ slot.item }}: en användning mindre (kvar: {{ slot.now }})"
   number_changed: "{{ slot.name }}: {{ slot.number }} {{ slot.now }}"
+  level_gained: "{{ slot.name }} är nu på nivå {{ slot.now }}"
   inspiration_gained: "{{ slot.name }} har inspiration"
   inspiration_spent: "{{ slot.name }} har använt sin inspiration"
   unharmed: "{{ slot.name }} tog ingen skada"

@@ -137,6 +137,7 @@ class _Check:
                            info.range_bands)
         self.conditions()
         self.numbers()
+        self.progression()
         self.rules()
         self.actions()
         self.orders()
@@ -234,6 +235,14 @@ class _Check:
                 self.issue(doc, (*here, "start"), "err.invalid",
                            f"{name} begins at {number.start}, which is {number.limits}.")
 
+    def progression(self) -> None:
+        """What a level adds reads only what no encounter changes."""
+        entry = self.files.progression
+        if entry is not None and isinstance(entry.value.hp_per_level, str) and (
+                wrong := check_start(self.walker.decls, entry.value.hp_per_level,
+                                     "what a level adds")):
+            self.issue(entry.doc, ("hp_per_level",), "err.expression", wrong)
+
     # -- rules and actions --------------------------------------------------
 
     def rules(self) -> None:
@@ -246,7 +255,9 @@ class _Check:
             except ExprError as exc:
                 self.issue(doc, (*here, "params"), "err.expression", exc.message)
                 continue
+            self.walker.outside = bool(rule.outside_encounters)
             self.walker.effects(doc, rule.do, (*here, "do"), RULE, params)
+            self.walker.outside = False
             circle = _circle(name, self.calls)
             if circle:
                 self.issue(doc, here, "err.cycle",

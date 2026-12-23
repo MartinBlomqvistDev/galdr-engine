@@ -83,7 +83,7 @@ Every write goes through the state store, which knows only what `state.yaml` dec
 
 A flag reaches the narrator only through the `narrator` text for its value, `true` and `false` included, and a counter only through the first of its bands whose `when` holds. The narrator never gets a key.
 
-The effects that play are `set` (a literal or an expression), `add`, `grant` with an item's `name` and `description`, `damage` and `heal` with an `amount`, a whole number or an expression such as the total of a `roll`, `crystallize`, which ranks the ability weights, `goto`, `save`, `line`, `if` with `then` and `else`, `for_each` over a list (`{for_each: {in: party, as: pc, do: [...]}}`, with the item a bare name inside `do`), `roll`, whose named result the effects after it read, `check`, a check inside effects with the same outcomes as an action's, `keep_line` (Player text below), `direct`, which tells the narrator something for this turn (`{direct: {text: "The lamp flickers."}}`), `start`, which begins an encounter, and `exit`, which ends one from its clock or from an action of its own (both under Encounters below). A `goto` in an outcome is tried before that outcome's effects: when the target's `enter_when` does not hold, the move is reported, the turn stays where it was and none of the outcome's effects run. A `goto` inside `if`, `for_each` or a nested `check` is tried after the effects. A `goto` in `on_enter` stops the load, since a scene moves on by `route`. `grant`, `damage`, `heal` and `crystallize` act on their `target`, a player character's id, and without one on the player character who took the turn, also in a trigger, in `after_turn` and in the next scene's `on_enter`. The `target` of `damage` and `heal` may also be a cast member with a `statblock`, whose id must therefore not be a player character's. When the game starts nobody has taken a turn: in a game with several player characters, one of these effects without a `target`, a check or an ability weight in `on_session_start`, in `on_scene_enter`, or in the `on_enter` of the first scene and the scenes its `route` leads to stops the load. Each change is reported in the turn's result and journal in the language package's words, and a secret or player text is never named in a report. `reads` waits for the save files of a later step.
+The effects that play are `set` (a literal or an expression), `add`, `grant` with an item's `name` and `description`, `damage` and `heal` with an `amount`, a whole number or an expression such as the total of a `roll`, `crystallize`, which ranks the ability weights, `goto`, `save`, `line`, `if` with `then` and `else`, `for_each` over a list (`{for_each: {in: party, as: pc, do: [...]}}`, with the item a bare name inside `do`), `roll`, whose named result the effects after it read, `check`, a check inside effects with the same outcomes as an action's, `keep_line` (Player text below), `direct`, which tells the narrator something for this turn (`{direct: {text: "The lamp flickers."}}`), `start`, which begins an encounter, `level_up` (Rest and levels below), and `exit`, which ends one from its clock or from an action of its own (both under Encounters below). A `goto` in an outcome is tried before that outcome's effects: when the target's `enter_when` does not hold, the move is reported, the turn stays where it was and none of the outcome's effects run. A `goto` inside `if`, `for_each` or a nested `check` is tried after the effects. A `goto` in `on_enter` stops the load, since a scene moves on by `route`. `grant`, `damage`, `heal` and `crystallize` act on their `target`, a player character's id, and without one on the player character who took the turn, also in a trigger, in `after_turn` and in the next scene's `on_enter`. The `target` of `damage` and `heal` may also be a cast member with a `statblock`, whose id must therefore not be a player character's. When the game starts nobody has taken a turn: in a game with several player characters, one of these effects without a `target`, a check or an ability weight in `on_session_start`, in `on_scene_enter`, or in the `on_enter` of the first scene and the scenes its `route` leads to stops the load. Each change is reported in the turn's result and journal in the language package's words, and a secret or player text is never named in a report. `reads` waits for the save files of a later step.
 
 Ruleset names, abilities, skills and outcome tiers are checked against the ruleset once rulesets are packages.
 
@@ -260,6 +260,44 @@ Both can be read wherever a scene, a hook in `state.yaml`, an exit or `proofs.ya
 
 `galdr prove` warns when random play came out of a fight with someone down or dead and the next scene lets them act as if nothing had happened. It names the first scene that does. There is no warning when the exit heals them, when the game ends there, or when `hp`, or `has` for someone dead, is read: in the exit or in a hook that settles it for the rest of the evening, in a scene for that scene alone. The warning knows only what the random evenings met.
 
+#### Rest and levels
+
+Under `srd521` a scene rests the party with one of two rules:
+
+```yaml
+actions:
+  - id: vila
+    label: Vila en stund
+    examples: ["vi vilar en stund"]
+    narration: De sätter sig på däcket.
+    do: [{call: {rule: short_rest}}]
+  - id: sov
+    label: Sova till morgonen
+    examples: ["vi sover"]
+    narration: De sover ombord.
+    do: [{call: {rule: long_rest}}]
+```
+
+| Rule | What it does |
+| --- | --- |
+| `short_rest` | An hour. Every player character who is hurt and not at 0 spends hit dice, as many as the wound takes on average, for as long as there are any. Each heals a d8 and the Constitution modifier. |
+| `long_rest` | A night. Everyone who is alive has all hit points and hit dice in the morning, also someone who was at 0. |
+
+A character has one hit die a level, and how many are left goes with them from scene to scene and in the group's save. The announcer says that they rest, how each one came out of it, and who needs a night's sleep because no hit dice are left. When a rest is possible is for the game to say, with the action's `available_when`: nothing in the engine stops a group from sleeping ten nights in a row. Both can be called in a scene, a hook and an exit, and neither during an encounter. A cast member does not rest; `heal` is for them.
+
+`level_up` raises the whole party. `{level_up: {}}` gives everyone who is alive one level more, and `{level_up: {to: 3}}` brings everyone below level 3 to it and leaves the others as they are:
+
+```yaml
+on_enter:
+  - level_up: {to: 2}
+```
+
+Write `to` where the group can come more than once; `galdr validate` warns where a level is given again each time. A level adds hit points, to the maximum and to what a character has left, and a hit die. Someone at 0 stays there. The proficiency bonus and how much a level adds are in the ruleset's `progression.yaml`. The announcer says who went up and never a number. In a hook for the session's start nothing is said, which is how a game begins with `party.yaml: level` at 1 and ready-made characters on level 3. The levels follow a group into its next package.
+
+A game changes how a rest goes in its `rules.yaml`, where `rules` can replace `short_rest`, `use_hit_dice` and `long_rest`, and `hp_per_level` says what a level adds, as a number or an expression such as `6 + mod(self, 'constitution')`. A rule of the game's own that is only for the time between the fights is marked `outside_encounters: true`, and calling it in an encounter then stops validation. A new number a scene can spend and give back is one that is `lasting` (Numbers of the game's own below).
+
+`galdr prove` follows hit points, hit dice and levels from scene to scene for as long as something ahead asks for them. What a rest gives after a fight, where it does not know how each one came out, it leaves to random play and reports as `open` when that did not settle it.
+
 #### What a player says in a fight
 
 In an encounter a line is read by a grammar of its own and not by the word matcher. It looks for a word that names an action, and then for what fills the action's slots. The words for the ruleset's actions, such as "jag avstår", are the language package's `actions`. Those of a device, of an encounter's own action and of an action in `rules.yaml` are the game's, and each has `label`, `examples` and `verbs`:
@@ -419,7 +457,7 @@ exits:
 
 #### Rules of the game's own
 
-`rules.yaml` changes how the game's checks can go and how its encounters are played. It has the parts of a ruleset's own files: `tiers` (below), `actor` (what a turn holds, the armour class of someone without any, and when someone is `out`, can act or can go on with the turn), `damage_types`, `weapon_categories`, `range_bands`, `weapon_range`, `conditions`, `menus`, `actions`, `rules` and `modes`, and `numbers`, which only a game has. An entry with a name the ruleset has replaces the ruleset's whole entry. Any other name is added. What is not named stays as the ruleset has it.
+`rules.yaml` changes how the game's checks can go and how its encounters are played. It has the parts of a ruleset's own files: `tiers` (below), `actor` (what a turn holds, the armour class of someone without any, and when someone is `out`, can act or can go on with the turn), `damage_types`, `weapon_categories`, `range_bands`, `weapon_range`, `conditions`, `menus`, `actions`, `rules`, `modes` and `numbers`, and `hp_per_level` (Rest and levels above). An entry with a name the ruleset has replaces the ruleset's whole entry. Any other name is added. What is not named stays as the ruleset has it.
 
 ```yaml
 # rules.yaml
@@ -722,7 +760,7 @@ A persona is a tactics table (Tactics tables above) for the player characters. I
   ```
 
   `actor` is the player character whose turn it is. Everyone stands where the encounter puts them unless `zones` says otherwise, and `hp`, `conditions`, `state` and `last_target` change the rest. `expect` is a choice as a playthrough names it, and one of that encounter's. The things in it stand in the order the action has its slots; for an action the game has written itself, that is the order of the slots' names. It is a list when the line says several things, `clarify` when the player must be asked, `not_now` when it cannot be done, or `none`. Every one of them must be right.
-- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats and what each line must give: the action, the tier, the scene, flags and counters, what someone has of the game's own numbers (`numbers: {hanna: {kraft: 4}}`), what a player character has (`fields: {hanna: {heroic_inspiration: true}}`), the written lines, the announcer's lines by their keys (`announce`), the sounds (`cues`), the guards that stopped a sentence. `window` holds what is said while a roll waits, line by line, and the roll goes when nothing more is said. `dice` holds what is said while the announcer waits for a player's own die. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; what is rolled in an encounter is forced with faces only, for an attack the d20 first and then the damage. The step holds the turns of the others that follow too: when a creature's table finds two targets equally good, the draw between them takes a face. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
+- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats and what each line must give: the action, the tier, the scene, flags and counters, what someone has of the game's own numbers (`numbers: {hanna: {kraft: 4}}`), what a player character has (`fields: {hanna: {heroic_inspiration: true}}`), their hit points and level (`hp: {hanna: 14}`, `level: {hanna: 2}`), the written lines, the announcer's lines by their keys (`announce`), the sounds (`cues`), the guards that stopped a sentence. `window` holds what is said while a roll waits, line by line, and the roll goes when nothing more is said. `dice` holds what is said while the announcer waits for a player's own die. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; what is rolled in an encounter is forced with faces only, for an attack the d20 first and then the damage. The step holds the turns of the others that follow too: when a creature's table finds two targets equally good, the draw between them takes a face. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
 
 The fields are in the package reference, and `packages/games/fixture_ship` has one of each. A new game needs no test file in the engine: `app/tests/test_packages.py` validates, proves and tests every folder in `packages/games`.
 

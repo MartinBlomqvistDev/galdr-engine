@@ -128,10 +128,10 @@ def test_what_a_scene_cannot_do_does_not_compile(tmp_path, effect, message):
         issue.message for issue in stopped.value.issues]
 
 
-def test_of_the_rulesets_rules_a_scene_can_call_only_this_one():
+def test_of_the_rulesets_rules_a_scene_can_call_this_one_and_those_of_a_rest():
     ruleset = load_ruleset("srd521@1.0.0")
-    assert [name for name in ruleset.rules if not needs_encounter(ruleset, name)] \
-        == ["grant_inspiration"]
+    assert {name for name in ruleset.rules if not needs_encounter(ruleset, name)} \
+        == {"grant_inspiration", "short_rest", "use_hit_dice", "long_rest"}
 
 
 # How a player spends it

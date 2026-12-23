@@ -117,7 +117,7 @@ def test_the_lint_warns_for_a_scene_where_every_action_leads_on(tmp_path):
     quay = target / "scenes" / "kvall1" / "kajen.yaml"
     text = quay.read_text(encoding="utf-8")
     for stays in ("- {set: {flag.luckan_fast: true}}", "- {add: {counter.larar: 1}}",
-                  "- {start: {encounter: snokaren}}"):
+                  "- {start: {encounter: snokaren}}", "- call: {rule: short_rest}"):
         assert stays in text
         text = text.replace(stays, "- {goto: dacket}")
     quay.write_text(text, encoding="utf-8")

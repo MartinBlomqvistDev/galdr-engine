@@ -245,7 +245,10 @@ NUMBERS = "numbers."
 RULE_EFFECTS = frozenset({"set", "if", "for_each", "roll", "call", "check", "apply", "remove",
                           "spend", "restore", "place", "engage", "moment", "announce", "cue"})
 # Those of a rule a scene calls.
-_CALLED_BY_A_SCENE = frozenset({"set", "if", "for_each", "call", "announce", "cue"})
+_CALLED_BY_A_SCENE = frozenset({"set", "if", "for_each", "roll", "call", "spend", "restore",
+                                "announce", "cue"})
+# What such a rule reads of a player character beside the ruleset's own fields.
+_KEPT_BETWEEN = ("name", "is_pc", "hp", "hp_max", "hp_band", "level", "numbers")
 # The effects of an encounter's clock and of its own actions.
 ENCOUNTER_EFFECTS = (RULE_EFFECTS - {"check"}) | {"add", "line", "direct", "exit"}
 # Those among them that reach out of the fight, into the game.
@@ -414,6 +417,7 @@ def every_actor(ruleset: Ruleset) -> dict[str, Decl]:
         "hp": Decl(type=INT, low=0),
         "hp_max": Decl(type=INT, low=1),
         "hp_band": Decl(type=enum_of(HP_BANDS, "actor.hp_band")),
+        "level": Decl(type=INT, low=1),
         "ac": Decl(type=INT, low=0),
         "initiative": Decl(type=INT),
         "init_fixed": Decl(type=INT),
@@ -431,7 +435,8 @@ def every_actor(ruleset: Ruleset) -> dict[str, Decl]:
     return fields
 
 
-def check_start(decls: Declarations, source: str) -> str:
+def check_start(decls: Declarations, source: str,
+                what: str = "what a number begins with") -> str:
     """What is wrong with the expression for what a number begins with; empty when nothing is.
 
     It reads of ``self`` only what no encounter changes, so that it has the
@@ -441,7 +446,7 @@ def check_start(decls: Declarations, source: str) -> str:
         "variables": {name: decl for name, decl in decls.variables.items()
                       if name.startswith("ruleset.")},
         "fields": {**decls.fields, "actor": {name: decls.fields["actor"][name]
-                                             for name in ("is_pc", "hp_max")}},
+                                             for name in ("is_pc", "hp_max", "level")}},
         "derived": {},
     })
     scope = Scope(fixed, frozenset({"ruleset"})).bind_param("self", SELF.decl)
@@ -452,17 +457,16 @@ def check_start(decls: Declarations, source: str) -> str:
     called = sorted({node.func for node in nodes_of(tree) if isinstance(node, TCall)}
                     - PURE - {"mod"})
     if called:
-        return (f"{', '.join(called)} can change in an encounter, and what a number begins with "
-                "cannot.")
+        return (f"{', '.join(called)} can change in an encounter, and {what} cannot.")
     for node in nodes_of(tree):
         if isinstance(node, TBinary) and node.op in ("//", "%") and not _written(node.right):
-            return (f"what a number begins with has '{node.op}' only with a number other than 0 "
+            return (f"{what} has '{node.op}' only with a number other than 0 "
                     "after it, so that it has a value for everyone.")
         if isinstance(node, TCall) and node.func == "mod" \
                 and not (isinstance(node.args[0], TLocal) and node.args[0].name == "self"):
-            return "what a number begins with has mod only of self, whose number it is."
+            return f"{what} has mod only of self, whose number it is."
         if isinstance(node, TCall) and node.func == "clamp":
-            return ("what a number begins with has max and min and not clamp, which has no value "
+            return (f"{what} has max and min and not clamp, which has no value "
                     "when its limits cross.")
     return ""
 
@@ -949,7 +953,7 @@ class _Walker:
                 self.report(doc, (*path, "dice"), args.dice, exc, "dice")
         if isinstance(args.plus, str):
             self.expression(doc, (*path, "plus"), args.plus, place, INT, Sink.BRANCH, rolls)
-        self.in_a_rule(doc, path, args, ("weapon", "crit"), place, rolls)
+        self.in_a_rule(doc, path, args, ("weapon", "crit", "times"), place, rolls)
 
     def in_a_rule(self, doc: SourceDoc, path: DataPath, args: RollArgs | CheckArgs,
                   names: tuple[str, ...], place: str, rolls: tuple[Local, ...]) -> None:
@@ -1080,6 +1084,8 @@ class RuleWalker(_Walker):
     played: frozenset[str] = PLAYED_IN_MODE
     allowed: frozenset[str] = RULE_EFFECTS
     where: str = "in a rule or an item's action"
+    # What is checked is played outside encounters alone, so it can call such a rule.
+    outside: bool = False
 
     @property
     def rules(self) -> Ruleset:
@@ -1106,6 +1112,15 @@ class RuleWalker(_Walker):
                 self.known(doc, (*here, "moment", "id"), "the order", effect.moment.id,
                            self.rules.orders)
         super().effects(doc, effects, path, place, rolls)
+
+    def call(self, doc: SourceDoc, path: DataPath, args: CallArgs, place: str,
+             rolls: tuple[Local, ...]) -> None:
+        """A ``call``: in an encounter not of a rule that is for the time between them."""
+        super().call(doc, path, args, place, rolls)
+        rule = self.rules.rules.get(args.rule)
+        if rule is not None and rule.outside_encounters and not self.outside:
+            self.issue(doc, path, "err.invalid_ref",
+                       f"the rule {args.rule} is called outside encounters alone.")
 
     def targets(self, doc: SourceDoc, path: DataPath, effect: Effect, place: str,
                 rolls: tuple[Local, ...]) -> None:
@@ -1347,7 +1362,8 @@ class RuleWalker(_Walker):
                   names: tuple[str, ...], place: str, rolls: tuple[Local, ...]) -> None:
         """The parts of a roll or a check that only a rule has, as expressions."""
         kinds = {"weapon": PARAM_TYPES["item"],
-                 **dict.fromkeys(("crit", "advantage_when", "disadvantage_when"), BOOL)}
+                 **dict.fromkeys(("crit", "advantage_when", "disadvantage_when"), BOOL),
+                 "times": INT}
         for name in names:
             source = getattr(args, name)
             if source is not None:
@@ -1406,14 +1422,17 @@ class _SceneRule(RuleWalker):
     def __init__(self, ruleset: Ruleset) -> None:
         fields, marks = actor_fields(ruleset), ruleset.info.actor.fields
         rules = rule_declarations(ruleset)
+        self.lasting = {name for name, number in ruleset.numbers.items() if number.lasting}
         super().__init__(rules.model_copy(update={
             "variables": {name: decl for name, decl in rules.variables.items()
                           if name == "party" or name.startswith("ruleset.")},
-            "fields": {"actor": {name: fields[name]
-                                 for name in ("name", "is_pc", "hp", "hp_max", "hp_band", *marks)}},
+            "fields": {**rules.fields, "actor": {
+                name: fields[name] for name in (*_KEPT_BETWEEN, *marks) if name in fields},
+                "numbers": {name: decl for name, decl in rules.fields["numbers"].items()
+                            if name in self.lasting}},
             "derived": {},
-        }), ruleset=ruleset, played=PLAYED, allowed=_CALLED_BY_A_SCENE,
-            where="in a rule a scene calls")
+        }), ruleset=ruleset, played=PLAYED | {"mod"}, allowed=_CALLED_BY_A_SCENE,
+            where="in a rule a scene calls", outside=True)
         self.seen: set[str] = set()
 
     def rule(self, name: str) -> None:
@@ -1428,11 +1447,18 @@ class _SceneRule(RuleWalker):
     def set_value(self, doc: SourceDoc, path: DataPath, target: str, value: Any, place: str,
                   rolls: tuple[Local, ...]) -> None:
         """A ``set``: of what a player character keeps between the scenes."""
-        if target.partition(".")[2] not in self.rules.info.actor.fields:
+        if target.partition(".")[2] not in {
+                "hp", *self.rules.info.actor.fields, *(f"{NUMBERS}{one}" for one in self.lasting)}:
             self.issue(doc, path, "err.not_playable",
                        f"{target} is set in an encounter alone.")
             return
         super().set_value(doc, path, target, value, place, rolls)
+
+    def resource(self, doc: SourceDoc, path: DataPath, args: SpendArgs | RestoreArgs) -> None:
+        """What a ``spend`` or a ``restore`` names: a number that lasts between the scenes."""
+        if args.resource not in self.lasting:
+            self.issue(doc, path, "err.not_playable",
+                       f"{args.resource or 'a turn'} is spent and given back in an encounter alone.")
 
     def call(self, doc: SourceDoc, path: DataPath, args: CallArgs, place: str,
              rolls: tuple[Local, ...]) -> None:
@@ -1445,8 +1471,9 @@ def needs_encounter(ruleset: Ruleset, name: str) -> str:
 
     A scene has no turns, sides or zones and nobody's conditions change in
     it, so a rule it calls only reads who the player characters are and
-    how they stand, sets the ruleset's own fields of theirs and has the
-    announcer say so.
+    how they stand, rolls dice, sets their hit points, their numbers that
+    last and the ruleset's own fields of theirs, and has the announcer say
+    so.
     """
     walker = _SceneRule(ruleset)
     walker.rule(name)

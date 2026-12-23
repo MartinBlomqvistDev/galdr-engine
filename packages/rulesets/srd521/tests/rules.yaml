@@ -612,3 +612,36 @@ cases:
       t: {is_pc: false, hp: 9, hp_max: 9}
     with: {who: t}
     expect: {t.action: 0, t.move: 0, t.reaction: 1}
+
+  # Rest.
+  - name: a short rest spends the hit dice it takes on average and adds Constitution for each
+    rule: short_rest
+    actors:
+      p: {is_pc: true, hp: 6, hp_max: 20, level: 3, abilities: {constitution: 14}}
+    with: {}
+    faces: [4, 5]
+    expect: {p.hp: 19, p.numbers.hit_dice: 1}
+  - name: a hit die heals at least 1
+    rule: short_rest
+    actors:
+      p: {is_pc: true, hp: 6, hp_max: 9, abilities: {constitution: 4}}
+    with: {}
+    faces: [1]
+    expect: {p.hp: 7, p.numbers.hit_dice: 0}
+  - name: a short rest does nothing for whoever is unhurt, is at 0 hit points or is dead
+    rule: short_rest
+    actors:
+      p: {is_pc: true, hp: 9, hp_max: 9}
+      q: {is_pc: true, hp: 0, hp_max: 9, conditions: [unconscious]}
+      r: {is_pc: true, hp: 0, hp_max: 9, conditions: [dead]}
+    with: {}
+    expect: {p.numbers.hit_dice: 1, q.hp: 0, q.numbers.hit_dice: 1, r.hp: 0}
+  - name: a long rest gives everyone alive all hit points, and no cast member any
+    rule: long_rest
+    actors:
+      p: {is_pc: true, hp: 2, hp_max: 9}
+      q: {is_pc: true, hp: 0, hp_max: 9}
+      r: {is_pc: true, hp: 0, hp_max: 9, conditions: [dead]}
+      t: {is_pc: false, hp: 2, hp_max: 9}
+    with: {}
+    expect: {p.hp: 9, q.hp: 9, r.hp: 0, t.hp: 2}

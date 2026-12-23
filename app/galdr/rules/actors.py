@@ -63,6 +63,7 @@ def party_actors(party: PartyFile | None, ruleset: Ruleset, name: str) -> dict[s
         hp = pc.hp_max or DEFAULT_HP
         actors[actor_id] = Character(
             name=pc.name, stats={**ruleset.default_scores(), **pc.abilities}, hp=hp, max_hp=hp,
+            level=party.level,
         )
     return actors
 

@@ -63,9 +63,11 @@ def test_srd521_has_a_combat_mode_that_leaves_by_three_exits():
      "the rule roll_initiative takes who, not nothing."),
     (COMBAT, INITIATIVE, INITIATIVE.replace("combatant", "3"), "3 is not an actor id."),
     (TURNS, "set: {who.initiative: ini.total}", "set: {who.hp_max: ini.total}",
-     "sets death_f, death_s, heroic_inspiration, hp, initiative of an actor, not 'who.hp_max'."),
+     ("sets death_f, death_s, heroic_inspiration, hp, initiative, numbers.hit_dice of an actor, "
+      "not 'who.hp_max'.")),
     (TURNS, "set: {who.initiative: ini.total}", "set: {flag.slut: ini.total}",
-     "sets death_f, death_s, heroic_inspiration, hp, initiative of an actor, not 'flag.slut'."),
+     ("sets death_f, death_s, heroic_inspiration, hp, initiative, numbers.hit_dice of an actor, "
+      "not 'flag.slut'.")),
     (TURNS, "set: {who.initiative: ini.total}", "set: {who.initiative: who.is_pc}",
      "a whole number"),
     (TURNS, "if: encounter.surprised.party", "if: encounter.surprised.crew",
@@ -80,7 +82,7 @@ def test_srd521_has_a_combat_mode_that_leaves_by_three_exits():
     (ACTIONS, PASS, f"{PASS}    cost: {{action: 1}}\n",
      "every action in combat_actions has an available_when, slots, a legal_when, a cost or expands"),
     (ACTIONS, "  dodge:\n    cost: {action: 1}", "  dodge:\n    cost: {acton: 1}",
-     "the part of a turn 'acton' does not exist."),
+     "the part of a turn or number 'acton' does not exist."),
     (ACTIONS, "keep: [reaction]", "keep: [movement]",
      "the part of a turn 'movement' does not exist."),
     (TURNS, "restore: {target: who, resource: reaction}", "restore: {target: who, resource: action, amount: 1, keep: [move]}",

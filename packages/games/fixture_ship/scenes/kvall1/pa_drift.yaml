@@ -4,5 +4,7 @@ title: På drift
 end: true
 direction: |
   Skutan glider ut från kajen, och lanternorna försvinner i dimman.
+on_enter:
+  - level_up: {to: 2}
 opening:
   - narrator: "Trossarna plaskar i vattnet. Kajen glider bort, och Märtas rop blir svagare."

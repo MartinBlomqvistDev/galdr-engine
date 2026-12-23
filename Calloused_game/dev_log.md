@@ -1817,6 +1817,24 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: Rest and levels
+
+**Why:** hit points only went down. A game could heal by hand with `heal`, and `party.yaml: level` was the level for good.
+
+**Change:** `srd521` has a short and a long rest, which a scene calls as it calls any rule of the ruleset. A short rest spends hit dice, a long rest gives all hit points and hit dice back and wakes whoever was at 0. The effect `level_up` raises the whole party, one level or up to the one it names. `progression.yaml` in the ruleset holds the proficiency bonus of each level and how many hit points a level adds.
+
+- The hit dice are a number like the ones a game can add in its `rules.yaml`, so a ruleset can have such numbers too. The engine knows no hit dice, only a number that lasts between scenes.
+- A rule can be marked `outside_encounters`, and a clock or an action in an encounter that calls it stops validation. Otherwise a game could let a round heal everyone.
+- `galdr validate` warns when a scene gives a level each time somebody enters it.
+- `galdr prove` tells two states apart by the hit dice left and the level, as long as a rest or a level is ahead.
+- In `fixture_ship` the group can rest on the quay and is at level 2 when the ship leaves it.
+
+**Checks:** 33 new tests and four cases for the ruleset. The seeded fights of `fixture_ship` give the same result as before, and so do 160 seeded evenings of CALLOUSED from its scenario file.
+
+**Not yet:** a player cannot choose how many hit dice to spend, a level brings no new abilities, and charges on a device do not come back with a rest.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

@@ -1,0 +1,47 @@
+schema: galdr/rules@1
+numbers:
+  # One a level. Each heals a d8 in a short rest, and a long rest gives them all back.
+  hit_dice: {start: self.level, max: start, lasting: true}
+rules:
+  # A game rests its party with `call: {rule: short_rest}` or `call: {rule: long_rest}`,
+  # in a scene. Only the player characters rest: a cast member is healed by a `heal` of the
+  # game's own.
+  #
+  # An hour. Whoever is hurt spends the hit dice it takes on average, for as long as there
+  # are any. A long rest is what helps whoever is at 0 hit points.
+  short_rest:
+    outside_encounters: true
+    params: {}
+    do:
+      - announce: {key: short_rest}
+      - for_each:
+          in: party
+          as: who
+          where: who.hp < who.hp_max and not has(who, 'dead')
+          do:
+            - if: who.hp > 0 and who.numbers.hit_dice > 0
+              then:
+                - call: {rule: use_hit_dice, with: {who: who, dice: "min(who.numbers.hit_dice, 1 + (who.hp_max - who.hp - 1) // max(1, 5 + mod(who, 'constitution')))"}}
+              else:
+                - announce: {key: needs_long_rest, slots: {name: who}}
+  use_hit_dice:
+    outside_encounters: true
+    params: {who: actor, dice: int}
+    do:
+      - roll: {name: hit_dice, dice: 1d8, times: dice, plus: "dice * mod(who, 'constitution')"}
+      - spend: {target: who, resource: hit_dice, amount: dice}
+      # A hit die never heals less than 1.
+      - set: {who.hp: "who.hp + max(dice, hit_dice.total)"}
+  # A night. Everyone who is alive has all hit points and hit dice in the morning.
+  long_rest:
+    outside_encounters: true
+    params: {}
+    do:
+      - announce: {key: long_rest}
+      - for_each:
+          in: party
+          as: who
+          where: not has(who, 'dead')
+          do:
+            - restore: {target: who, resource: hit_dice}
+            - set: {who.hp: who.hp_max}

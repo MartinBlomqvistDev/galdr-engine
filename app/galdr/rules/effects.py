@@ -68,7 +68,7 @@ from typing import Any
 
 from galdr.core.nodes import EffectEvent
 from galdr.core.state import CombatantState, HeldCondition, InventoryItem
-from galdr.expr.dice_grammar import Dice, parse_dice
+from galdr.expr.dice_grammar import MAX_COUNT, Dice, parse_dice
 from galdr.expr.evaluator import evaluate
 from galdr.expr.lexer import ExprError
 from galdr.expr.templates import render_line
@@ -81,6 +81,7 @@ from galdr.pkg.expressions import (
     OUTCOME,
     PARAM_TYPES,
     RULE,
+    SELF,
     Param,
     is_literal_value,
     needs_encounter,
@@ -234,7 +235,7 @@ def _set_hp(ctx: LiveContext, ident: str, value: int) -> None:
     else:
         ctx.book.creatures.write_hp(ctx.state, ident, value)
     name = _name(ctx, ident)
-    if same:
+    if same and ctx.state.mode is not None:
         report(ctx, "unharmed", name=name)
         tell(ctx, "unharmed", name=name)
     if value == old:
@@ -242,8 +243,7 @@ def _set_hp(ctx: LiveContext, ident: str, value: int) -> None:
     report(ctx, "creature_hp_gained" if value > old else "creature_hp_lost",
            name=name, amount=abs(value - old), now=value)
     if value > 0:  # at 0 the condition that follows says how it went
-        band = ctx.book.lang.pack.enum_words.get("hp_band", {}).get(hp_band(value, most), "")
-        tell(ctx, "healed" if value > old else "hurt", name=name, hp_band=band)
+        _hurt_aloud(ctx, ident, old, value, most)
 
 
 def set_number(ctx: LiveContext, ident: str, name: str, value: int) -> None:
@@ -257,7 +257,8 @@ def set_number(ctx: LiveContext, ident: str, name: str, value: int) -> None:
         return
     ctx.kept_numbers(ident, name)[name] = value
     who = _name(ctx, ident)
-    report(ctx, "number_changed", name=who, number=spec.name, now=value)
+    called = spec.name or ctx.book.lang.pack.rule_numbers[name]
+    report(ctx, "number_changed", name=who, number=called, now=value)
     word = spec.word(value)
     if ctx.state.mode is not None and word != spec.word(old):
         tell(ctx, "number", name=who, word=word)
@@ -367,6 +368,40 @@ def _crystallize(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
         report(ctx, "stats_crystallized")
     else:
         report(ctx, "stats_already_crystallized")
+    return frame
+
+
+def _level_up(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    """Raise every player character one level, or to one, a level at a time.
+
+    Each level adds what the ruleset's ``progression.yaml`` says to the most hit points and to
+    those left, unless there are none. A number of theirs that lasts and has changed goes up by
+    as much as what it begins with does.
+    """
+    args, ruleset = effect.level_up, ctx.book.ruleset
+    assert args is not None and ruleset.progression is not None
+    lasting = [name for name, number in ruleset.numbers.items() if number.lasting]
+    risen = []
+    for actor, pc in ctx.state.party.items():
+        level = min(args.to or ctx.level(actor) + 1, ruleset.highest_level)
+        if ctx.level(actor) >= level or beyond_healing(ruleset, ctx.state, actor):
+            continue
+        began = {name: ctx.number_start(actor, name) for name in lasting}
+        while ctx.level(actor) < level:
+            pc.level = ctx.level(actor) + 1
+            more = _number(ctx, ruleset.progression.hp_per_level,
+                           Frame(RULE).bind(SELF, actor))
+            pc.max_hp += more
+            if pc.hp > 0:
+                ctx.book.store.write_hp(ctx.state, pc.hp + more, actor)
+        for name in lasting:
+            if name in pc.numbers:
+                pc.numbers[name] = ctx.number_within(
+                    actor, name, pc.numbers[name] + ctx.number_start(actor, name) - began[name])
+        report(ctx, "level_gained", name=pc.name, now=pc.level)
+        risen.append(pc.name)
+    if risen:
+        say(ctx, "level_gained", names=ctx.book.lang.words.join(risen, ctx.book.lang.words.and_))
     return frame
 
 
@@ -611,6 +646,12 @@ def _roll(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     dice = parse_dice(written)
     if args.crit is not None and ctx.evaluate(args.crit, frame, BOOL):
         dice = Dice(dice.count * 2, dice.sides, dice.keep, dice.kept * 2)
+    if args.times is not None:
+        count = min(MAX_COUNT, dice.count * max(0, _number(ctx, args.times, frame)))
+        if not count:
+            return frame.bind(args.name, {"total": 0 if args.plus is None
+                                          else _number(ctx, args.plus, frame)})
+        dice = Dice(count, dice.sides)
     total, _ = ctx.roll(dice, args.name)
     total += more
     if args.plus is not None:
@@ -717,6 +758,7 @@ REGISTRY: dict[str, Handler] = {
     "damage": _hp(-1),
     "heal": _hp(1),
     "crystallize": _crystallize,
+    "level_up": _level_up,
     "goto": _goto,
     "start": _start,
     "call": _call,
@@ -831,6 +873,13 @@ def unplayable(effects: Sequence[Effect], ruleset: Ruleset, pcs: Collection[str]
                        "gives one, such as a roll's total")
         elif name == "crystallize" and set(effect.crystallize or {}) - {"target"}:
             yield "crystallize takes no arguments but its target"
+        elif effect.level_up is not None:
+            if ruleset.progression is None:
+                yield (f"level_up needs a progression.yaml in the ruleset, and {ruleset.ref} "
+                       "has none")
+            elif (effect.level_up.to or 0) > ruleset.highest_level:
+                yield (f"level_up goes to level {effect.level_up.to}, and the last level of "
+                       f"{ruleset.ref} is {ruleset.highest_level}")
         elif name == "check":
             args_check = effect.check
             assert args_check is not None

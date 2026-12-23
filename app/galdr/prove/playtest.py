@@ -362,6 +362,11 @@ class _Player:
                     yield f"nobody has {actor}.{name}"
                 elif table.mark(actor, name) != wanted:
                     yield f"{actor}.{name} is {_said(not wanted)}, not {_said(wanted)}"
+        for name, held in (("hp", expect.hp), ("level", expect.level)):
+            for actor, wanted in held.items():
+                value = table.field("actor", actor, name)
+                if value != wanted:
+                    yield f"{actor}.{name} is {_said(value)}, not {_said(wanted)}"
         for actor, held in expect.numbers.items():
             for name, wanted in held.items():
                 value = table.number_now(actor, name)
