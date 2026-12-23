@@ -371,13 +371,16 @@ class ChosenContext(LiveContext):
         self.made.append(Made(self.action, actor, result, odds, better, spent))
         return result
 
+    def ways(self) -> int:
+        """In how many ways the turn's dice could have gone so far."""
+        return self.chooser.ways if isinstance(self.chooser, Branch) else 1
+
     def roll(self, dice: Dice, key: str) -> tuple[int, list[int]]:
         """A draw that gives the total the chooser picked."""
         if self.chooser is None:
             return super().roll(dice, key)
         totals = list(range(dice.lowest, dice.highest + 1))
-        ways = self.chooser.ways if isinstance(self.chooser, Branch) else 1
-        if len(totals) > MOST_TOTALS or ways * len(totals) > MOST_WAYS:
+        if len(totals) > MOST_TOTALS or self.ways() * len(totals) > MOST_WAYS:
             totals = [totals[0], totals[-1]]
             if isinstance(self.chooser, Branch):
                 self.chooser.spans.append(f"{key} {dice}")
@@ -410,7 +413,10 @@ class ProofRules(PackageRules):
             each with the node it led to.
         assumes: Encounters are not played, and each exit is taken as possible
             (``galdr.prove.fights``).
+        context_type: What a context is made as.
     """
+
+    context_type: type[ChosenContext] = ChosenContext
 
     def __init__(self, *args: Any) -> None:
         super().__init__(*args)
@@ -481,10 +487,11 @@ class ProofRules(PackageRules):
     def context(self, state: GameState, node_id: str, *, speaker: str | None = None,
                 line: str = "", addressee: str | None = None) -> ChosenContext:
         """A context whose dice the chooser decides, kept in ``contexts``."""
-        ctx = ChosenContext(self.book, state, self.scene_refs[node_id], run, speaker=speaker,
-                            line=line, addressee=addressee, chooser=self.chooser,
-                            action=self.action, odds_read=self.odds_read, apart=self.apart,
-                            standing=self.standing, spends=self.spends, fields=self.fields)
+        ctx = self.context_type(
+            self.book, state, self.scene_refs[node_id], run, speaker=speaker, line=line,
+            addressee=addressee, chooser=self.chooser, action=self.action,
+            odds_read=self.odds_read, apart=self.apart, standing=self.standing,
+            spends=self.spends, fields=self.fields)
         self.contexts.append(ctx)
         return ctx
 
@@ -619,7 +626,10 @@ class ProofEngine(GaldrEngine):
             (``process_turn``).
         unasked: Why the narrator could not be asked in the last turn; empty
             when it could. In play the engine logs it and says the fallback line.
+        rules_type: What its rules are made as.
     """
+
+    rules_type: type[ProofRules] = ProofRules
 
     def __init__(self, package: PackageGame, intent_llm: LLMService | None = None,
                  **options: Any) -> None:
@@ -628,7 +638,7 @@ class ProofEngine(GaldrEngine):
         super().__init__(scenario, self.ai, self.ai, intent_llm=intent_llm, package=package,
                          **options)
         self.waits = False  # the walks let every roll go
-        self.rules: ProofRules = ProofRules(package.compiled, self.lang, package.scene_refs)
+        self.rules: ProofRules = self.rules_type(package.compiled, self.lang, package.scene_refs)
         self.entered: Callable[[GameState, str], None] | None = None
         self.said = Told()
         self.unasked = ""

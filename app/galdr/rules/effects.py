@@ -2,7 +2,8 @@
 
 ``run`` takes a list of effects, the session's ``LiveContext`` and the
 ``Frame`` the effects stand in, and runs each effect with the handler the
-registry names for it. Values that are expressions are evaluated with GEL,
+registry names for it. A handler runs the effects inside its own through the
+context (``LiveContext.apply``). Values that are expressions are evaluated with GEL,
 every write goes through the store's gate, and what a run leaves besides
 state changes (the reported changes, written lines, guard events and the
 scene a ``goto`` names) is collected in the context's ``TurnOutput``.
@@ -419,7 +420,7 @@ def _call(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
                     raise
                 value = None  # nobody has spoken in the scene yet, or the flag is not set
         inner = inner.bind(Param(name, Decl(type=PARAM_TYPES[kind])), value)
-    run(rule.do, ctx, inner)
+    ctx.apply(rule.do, inner)
     return frame
 
 
@@ -581,7 +582,7 @@ def _line(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
 
 def _if(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     branch = effect.then if ctx.holds(effect.if_, frame) else effect.else_
-    run(branch or [], ctx, frame)
+    ctx.apply(branch or [], frame)
     return frame
 
 
@@ -594,7 +595,7 @@ def _for_each(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
         inner = frame.bind(local, item)
         if not ctx.holds(args.where, inner):
             continue
-        run(args.do, ctx, inner)
+        ctx.apply(args.do, inner)
         if args.first:
             break
     return frame
@@ -634,7 +635,7 @@ def _check(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     ctx.odds_permille, ctx.band = result.odds_permille, result.band
     try:
         listed = outcome_effects(args.outcomes, result.tier, result.success)
-        run(listed, ctx, Frame(OUTCOME, frame.locals_, frame.names))
+        ctx.apply(listed, Frame(OUTCOME, frame.locals_, frame.names))
     finally:
         ctx.odds_permille, ctx.band = outer
     return frame

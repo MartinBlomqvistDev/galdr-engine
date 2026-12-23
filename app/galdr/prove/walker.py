@@ -21,7 +21,10 @@ A walk stops at ``Limits``: at that many states no more are kept, and a way
 that long is not followed further. ``Walk.cut`` says so. Nothing is then
 called impossible because it was not seen, and ``Walk.unseen`` says why; so it
 is when a turn stops with an error, when a roll was played at its ends only
-and when a rule reads a player's own words.
+and when a rule reads a player's own words. With ``Limits.early`` a walk ends
+as soon as it finds more states than it may keep: it is cut then whatever it
+would still meet, and to go on from all it has kept can take long
+(``Walk.stopped``).
 
 The walker records; ``galdr.prove.proofs`` says what it means.
 """
@@ -68,10 +71,13 @@ class Limits:
     Attributes:
         states: The most states kept.
         turns: The most turns on a way.
+        early: Stop at the first state that cannot be kept, and do not go on
+            from the rest of those that were.
     """
 
     states: int = 20_000
     turns: int = 200
+    early: bool = False
 
 
 @dataclass(frozen=True)
@@ -198,6 +204,8 @@ class Walk:
         spans: The rolls played at their lowest and highest only.
         partial: Not every number of hit points a fight can leave was tried.
         counters: The lowest and highest value of each counter in each scene.
+        stopped: From how many states it had gone on when it stopped early
+            (``Limits.early``); 0 when it did not.
     """
 
     reads: Reads
@@ -230,6 +238,7 @@ class Walk:
     spans: set[str] = field(default_factory=set)
     partial: bool = False
     counters: dict[str, dict[str, tuple[int, int]]] = field(default_factory=dict)
+    stopped: int = 0
 
     @property
     def cut(self) -> bool:
@@ -294,7 +303,15 @@ def _is_weight(path: str) -> bool:
 
 
 class _Walker:
-    """One walk; see the module."""
+    """One walk; see the module.
+
+    Attributes:
+        alone: It is a walk of one condition's own (``slices.py``), which
+            follows some things that the walk of the whole game does not:
+            ``reads`` and ``standing`` say which.
+    """
+
+    alone = False
 
     def __init__(self, checked: CheckedPackage, engine: ProofEngine, limits: Limits,
                  progress: Callable[[int, int], None] | None,
@@ -304,14 +321,15 @@ class _Walker:
         self.rules = engine.rules
         self.store = self.rules.book.store
         self.progress = progress
-        self.reads = reads(checked)
+        self.reads = reads(checked, self.alone)
         self.rules.odds_read = self.reads.odds
         self.rules.spends, self.rules.fields = self.reads.spends, self.reads.fields
         ruleset = self.rules.book.ruleset
         spent = spent_in(self.package, ruleset)
         self.givers = {name for name, rule in ruleset.rules.items()
                        if spent and spent in ruleset.fields_in(rule.do, given=True)}
-        self.standing = self.rules.standing = standing(checked, self.rules.book.ruleset)
+        self.standing = self.rules.standing = standing(
+            checked, self.rules.book.ruleset, self.alone)
         seats = seat_actors(self.package.party)
         # What hurts or heals whoever speaks makes who that is matter.
         self.reads.speaker |= self.standing is not None and len(seats) > 1
@@ -345,6 +363,7 @@ class _Walker:
         self.queue: list[tuple[
             tuple[int, int], int, bool, int, int, Position | None, Move | None]] = []
         self.queued = 0
+        self.full = False  # a place could not be kept
         self.playing: tuple[int | None, Move, Branch] = (None, Move("start"), Branch())
 
     def _opens(self, node: str) -> bool:
@@ -363,7 +382,7 @@ class _Walker:
                 step = Step(Move("start"), branch.gave)
                 self._gave(None, self._arrive(None, step, turn), step, turn)
         walked = 0
-        while self.queue:
+        while self.queue and not (self.full and self.walk.limits.early):
             *_, index, position, move = heappop(self.queue)
             if move is not None and position is not None:
                 self._play(index, position, move)
@@ -385,6 +404,10 @@ class _Walker:
             walked += 1
             if self.progress is not None and walked % 500 == 0:
                 self.progress(walked, len(self.walk.places))
+        if self.queue:
+            self.walk.stopped = walked
+            for *_, left, _, _ in self.queue:
+                self.walk.places[left].open = True
         return self.walk
 
     def _later(self, assumed: tuple[int, int], turns: int, index: int,
@@ -488,7 +511,7 @@ class _Walker:
             return found
         source = walk.places[index] if index is not None else None
         if len(walk.places) >= walk.limits.states:
-            (source or walk.places[0]).open = True
+            (source or walk.places[0]).open = self.full = True
             return None
         self.indexes[key] = len(walk.places)
         assumed = walk.assumed(source.assumed if source is not None else (0, 0), step.move)

@@ -9,6 +9,11 @@ was begun. What it met only on a way through an encounter is therefore ``open``
 too, whether it would prove or break something, until a random run, which plays
 its encounters, has met the same.
 
+Two things settle what the walk leaves open. What a random run came to can be
+come to, so its first ``Witness`` proves a scene ``reachable`` and an action
+alive, and the note names it. A ``never`` or an ``at`` that a cut walk did not
+break is judged by a walk of its own (``galdr.prove.slices``).
+
 Beside the proofs the walk is searched for what an author wants to know:
 errors that stop an evening (a turn that fails, a narrator that cannot be
 asked, triggers or routes that send the group round, a state no end can be
@@ -18,9 +23,9 @@ that can be repeated for ever).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from collections.abc import Set as AbstractSet
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -31,7 +36,8 @@ from galdr.pkg.schemas import Action, EncounterAction
 from galdr.prove.fights import FOUGHT, SUPPOSED
 from galdr.prove.random_walker import RandomPlay
 from galdr.prove.reads import variables_in
-from galdr.prove.table import Move, ProofEngine, invariants, keeps_line
+from galdr.prove.slices import Slice
+from galdr.prove.table import Invariant, Move, ProofEngine, invariants, keeps_line
 from galdr.prove.walker import Edge, Met, Walk, fought
 from galdr.rules.effects import outcome_effects
 from galdr.story.triggers import trigger_key
@@ -109,14 +115,58 @@ def _can(move: Move) -> str:
     return f"{action} can be taken in {encounter}"
 
 
-def _dead(checked: CheckedPackage, walk: Walk) -> list[tuple[str, str]]:
-    """The actions no seat could take in any state the walk reached: the scenes', then the fights'."""
+@dataclass
+class _Seen:
+    """What the walk and the random runs met between them.
+
+    Attributes:
+        scenes: The scenes entered.
+        begun: The encounters begun.
+        taken: The actions taken, by scene or ``encounters/<id>``.
+        left: The exits encounters ended by.
+        fired: The triggers that ran, by key.
+        walked: The exits walked, by scene and node.
+        tiers: What each action's own check gave, by place, action and tier.
+        lines: The written lines said, by scene, line and ``words`` or ``said``.
+    """
+
+    scenes: set[str]
+    begun: set[str]
+    taken: set[tuple[str, str]]
+    left: set[tuple[str, str]]
+    fired: set[str]
+    walked: set[tuple[str, str]]
+    tiers: set[tuple[str, str, str]]
+    lines: set[tuple[str, str, str]]
+
+
+def _seen(engine: ProofEngine, walk: Walk, random: RandomPlay | None) -> _Seen:
+    seen = _Seen(
+        scenes={engine.rules.scene_refs[node] for node in walk.entered},
+        begun={ident for ident, _ in walk.begun},
+        taken=set(walk.taken), left=set(walk.left), fired=set(walk.fired),
+        walked=set(walk.walked),
+        tiers={(*taken, tier) for taken, tiers in walk.given.items() for tier in tiers},
+        lines={(*said, how) for said, ways in walk.lines.items() for how in ways})
+    if random is not None:
+        seen.scenes |= {one.scene for one in random.scenes if one.first is not None}
+        seen.begun |= {one.encounter for one in random.encounters if one.begun}
+        seen.taken |= random.met
+        seen.left |= random.exits
+        seen.fired |= random.also.triggers
+        seen.walked |= random.also.exits
+        seen.tiers |= random.also.tiers
+        seen.lines |= random.also.lines
+    return seen
+
+
+def _actions(checked: CheckedPackage) -> list[tuple[str, str]]:
+    """Every action somebody should be able to take: the scenes', then the encounters' own."""
     listed = [(ref, action.id) for ref, scene in checked.package.scenes.items() if not scene.end
               for action in scene.actions]
-    listed += [(f"{FOUGHT}{ident}", action.id)
-               for ident, encounter in (checked.package.encounters or {}).items()
-               for action in encounter.extra_actions or ()]
-    return [one for one in listed if one not in walk.taken]
+    return listed + [(f"{FOUGHT}{ident}", action.id)
+                     for ident, encounter in (checked.package.encounters or {}).items()
+                     for action in encounter.extra_actions or ()]
 
 
 def _alive(walk: Walk, ran: AbstractSet[tuple[str, str]]) -> list[str]:
@@ -125,8 +175,61 @@ def _alive(walk: Walk, ran: AbstractSet[tuple[str, str]]) -> list[str]:
             if (doubt := _doubt(walk, met, (ref, action) in ran))]
 
 
+def _only_random(walk: Walk, met: Met | None) -> bool:
+    """Whether what a random run met rests on that run alone.
+
+    A walk that was not cut and met it on a way through an encounter shows
+    that way, so the run only confirms it.
+    """
+    return met is None or (walk.cut and bool(_doubt(walk, met, False)))
+
+
+def _witness(random: RandomPlay, place: str, action: str = "") -> str:
+    """Who came to a scene, or took an action there, first at random."""
+    return f"{random.first(place, action)}, seed {random.seed}"
+
+
+def _judged_alone(proof: Proof, one: Invariant, walk: Walk, random: RandomPlay | None,
+                  alone: Slice | None, came: bool) -> Proof:
+    """A ``never`` or ``at`` a cut walk left open, by what else is known of it.
+
+    Args:
+        proof: The proof as the walk leaves it.
+        one: The condition.
+        walk: The walk.
+        random: What the personas met, if they played.
+        alone: What a walk of its own came to, if there was one.
+        came: For an ``at``, whether anything is known to come to its scene.
+    """
+    failed = random.breaking(one) if random is not None else None
+    if failed is not None:
+        return proof.model_copy(update={
+            "status": "broken", "note": f"broken in random play, first by {failed.first}"})
+    if alone is None:
+        return proof
+    if alone.walk is not None and alone.met is not None:
+        doubt = _doubt(alone.walk, alone.met, False)
+        return Proof(
+            kind=proof.kind, what=proof.what, status="open" if doubt else "broken",
+            note="; ".join(filter(None, (
+                alone.met.note, f"broken {doubt}" if doubt else ""))),
+            way=alone.walk.told(alone.met))
+    if alone.status == "open":
+        return proof.model_copy(update={"note": f"{walk.unseen}; {alone.note}"})
+    if one.node and not came:
+        return proof.model_copy(update={
+            "note": f"{walk.unseen}; it holds wherever the scene is entered, but nothing shows "
+                    "that it can be"} if alone.came else {
+            "status": "broken", "note": "no way leads there, so it says nothing"})
+    states = "1 state" if alone.states == 1 else f"{alone.states} states"
+    return proof.model_copy(update={
+        "status": "proven", "note": f"by a walk of its own, {states} told apart by "
+                                    f"{', '.join(alone.follows) or 'the scene alone'}"})
+
+
 def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
-          random: RandomPlay | None = None) -> list[Proof]:
+          random: RandomPlay | None = None,
+          sliced: Mapping[Invariant, Slice] | None = None) -> list[Proof]:
     """Judge the proofs of ``proofs.yaml``, and that no prompt depends on a secret.
 
     Args:
@@ -134,6 +237,8 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
         engine: The engine it was walked on.
         walk: The walk.
         random: What the personas met, if they played.
+        sliced: What each ``never`` and ``at`` came to in a walk of its own,
+            for those that had one.
 
     Returns:
         The proofs, in the file's order; the secrets last.
@@ -156,7 +261,12 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
     if proofs is not None:
         for ref in proofs.reachable:
             met = walk.entered.get(node_ids[ref])
-            if met is not None:
+            if random is not None and random.first(ref) is not None and _only_random(walk, met):
+                judged.append(Proof(
+                    kind="reachable", what=ref, status="proven",
+                    note=f"in random play, first by {_witness(random, ref)}",
+                    way=walk.told(met) if met is not None else []))
+            elif met is not None:
                 doubt = _doubt(walk, met, (ref, "") in ran)
                 judged.append(Proof(kind="reachable", what=ref, note=doubt,
                                     status="open" if doubt else "proven",
@@ -166,12 +276,19 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
                                     status="open" if walk.unseen else "broken",
                                     note=walk.unseen or "no way leads there"))
         if proofs.no_dead_actions:
-            dead = [f"{action} in {ref}" for ref, action in _dead(checked, walk)]
+            listed = _actions(checked)
+            dead = [f"{action} in {ref}" for ref, action in listed
+                    if (ref, action) not in walk.taken and (ref, action) not in ran]
             alive = _alive(walk, ran)
             status: Status = "broken" if dead and not walk.unseen else \
                 "open" if dead or alive else "proven"
-            judged.append(Proof(kind="no_dead_actions", status=status,
-                                note=", ".join([*dead, *alive])))
+            note = ", ".join([*dead, *alive])
+            lone = [one for one in listed if one in ran and _only_random(walk, walk.taken.get(one))]
+            if lone and not note:
+                assert random is not None
+                note = (f"{len(lone)} of {len(listed)} only in random play, such as {lone[0][1]} "
+                        f"in {lone[0][0]}, first by {_witness(random, *lone[0])}")
+            judged.append(Proof(kind="no_dead_actions", status=status, note=note))
         for one in invariants(checked, node_ids):
             proof = lasting(one.kind, one.what, walk.broken.get(one),
                             random is not None and random.broke(one))
@@ -182,6 +299,11 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
             elif entered is not None and proof.status == "proven" and (doubt := _doubt(
                     walk, entered, (engine.rules.scene_refs[one.node], "") in ran)):
                 proof = proof.model_copy(update={"status": "open", "note": f"entered {doubt}"})
+            if walk.cut and one not in walk.broken and proof.status == "open":
+                scene = engine.rules.scene_refs.get(one.node, "")
+                proof = _judged_alone(proof, one, walk, random, (sliced or {}).get(one), came=(
+                    (random is not None and random.first(scene) is not None)
+                    or (entered is not None and not _doubt(walk, entered, False))))
             judged.append(proof)
     said = _said_aloud(checked, walk)
     named = proofs.prompt_independent_of if proofs is not None else []
@@ -220,7 +342,8 @@ def _said_aloud(checked: CheckedPackage, walk: Walk) -> dict[str, Met]:
 
 
 def find(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
-         random: RandomPlay | None = None) -> list[Finding]:
+         random: RandomPlay | None = None,
+         sliced: Mapping[Invariant, Slice] | None = None) -> list[Finding]:
     """What is wrong with a game, and what is worth a look, errors first.
 
     Args:
@@ -228,12 +351,16 @@ def find(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
         engine: The engine it was walked on.
         walk: The walk.
         random: What the personas met, if they played.
+        sliced: What each ``never`` and ``at`` came to in a walk of its own,
+            which may have met an error that the walk was cut before.
 
     Returns:
         The findings. When the walk was cut, one that says something is never
         met says so.
     """
-    found = [*_stops(checked, engine, walk, random is not None), *_never_met(checked, engine, walk),
+    found = [*_stops(checked, engine, walk, random is not None),
+             *_stops_beyond(walk, (sliced or {}).values()),
+             *_never_met(checked, engine, walk, _seen(engine, walk, random)),
              *_player_lines(checked, engine, walk), *_gains(walk, engine),
              *_given_again(walk),
              *(_unended(random) if random is not None else ()),
@@ -264,6 +391,22 @@ def _forgotten(random: RandomPlay) -> Iterable[Finding]:
                 f"before: {mend}say there or in the exit what happens, with {asked}"))
 
 
+def _fails(walk: Walk, scene: str, message: str, met: Met) -> Finding:
+    return Finding(level="error", code="turn_fails", scene=scene, way=walk.told(met),
+                   message=f"the turn stops with an error: {message}")
+
+
+def _stops_beyond(walk: Walk, sliced: Iterable[Slice]) -> Iterable[Finding]:
+    """The turns that stop with an error on a way a cut walk did not come to, each once."""
+    found: dict[tuple[str, str], Finding] = {}
+    for alone in sliced:
+        if alone.walk is not None:
+            for (scene, message), met in alone.walk.failed.items():
+                if (scene, message) not in walk.failed:
+                    found.setdefault((scene, message), _fails(alone.walk, scene, message, met))
+    return found.values()
+
+
 def _stops(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
            ran: bool) -> Iterable[Finding]:
     """What stops an evening, or a turn; ``ran`` when random play has tried the exits."""
@@ -274,7 +417,7 @@ def _stops(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
                        way=walk.told(met))
 
     for (scene, message), met in walk.failed.items():
-        yield error("turn_fails", scene, f"the turn stops with an error: {message}", met)
+        yield _fails(walk, scene, message, met)
     for (scene, message), met in walk.unasked.items():
         yield error("no_reply", scene, (
             f"the narrator cannot be asked here, so the table hears only the fallback line: "
@@ -338,8 +481,9 @@ def _stuck(walk: Walk, edges: Iterable[Edge]) -> list[int]:
     return list(first.values())
 
 
-def _never_met(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iterable[Finding]:
-    """What the package holds that no way through it meets."""
+def _never_met(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
+               seen: _Seen) -> Iterable[Finding]:
+    """What the package holds that no way through it meets, and no random run met."""
     package = checked.package
     unless = f" ({walk.unseen})" if walk.unseen else ""
     node_ids = engine.rules.node_ids
@@ -347,49 +491,51 @@ def _never_met(checked: CheckedPackage, engine: ProofEngine, walk: Walk) -> Iter
     def warning(code: str, scene: str, message: str) -> Finding:
         return Finding(level="warning", code=code, scene=scene, message=message + unless)
 
-    reached = [ref for ref in package.scenes if node_ids[ref] in walk.entered]
+    reached = [ref for ref in package.scenes if ref in seen.scenes]
     for ref in package.scenes:
         if ref not in reached:
             yield warning("unreached", ref, "no way leads to this scene")
-    begun = {ident for ident, _ in walk.begun}
     for ident, encounter in (package.encounters or {}).items():
         place = f"encounters/{ident}"
-        if ident not in begun:
+        if ident not in seen.begun:
             yield warning("unreached", place, "no way begins this encounter")
         else:
             yield from (warning("dead_line", place, message)
-                        for message in _unsaid(package, walk, place))
+                        for message in _unsaid(package, seen, place))
             yield from (warning("dead_exit", place, f"nothing ends it by {name}")
-                        for name in encounter.exits if (ident, name) not in walk.left)
-            yield from _outcomes(engine, walk, place, encounter.extra_actions or (), warning)
-    for ref, action in _dead(checked, walk):
-        if ref in reached or ref.removeprefix(FOUGHT) in begun:
+                        for name in encounter.exits if (ident, name) not in seen.left)
+            yield from _outcomes(engine, seen, place, encounter.extra_actions or (), warning)
+    for ref, action in _actions(checked):
+        if (ref, action) not in seen.taken and (
+                ref in reached or ref.removeprefix(FOUGHT) in seen.begun):
             yield warning("dead_action", ref, f"nobody can ever take {action}")
-    for message in _unsaid(package, walk, ""):
+    for message in _unsaid(package, seen, ""):
         yield warning("dead_line", "", f"state.yaml: {message}")
     for ref in reached:
         scene = package.scenes[ref]
         for trigger in scene.triggers:
-            if trigger_key(package.game.id, ref, trigger.id) not in walk.fired:
+            if trigger_key(package.game.id, ref, trigger.id) not in seen.fired:
                 yield warning("dead_trigger", ref, f"the trigger {trigger.id} never fires")
         for exit_, target in scene.exits.items():
-            if (ref, node_ids[target]) not in walk.walked:
+            if (ref, node_ids[target]) not in seen.walked:
                 yield warning("closed_exit", ref, f"the exit to {exit_} never opens")
         yield from (warning("dead_line", ref, message)
-                    for message in _unsaid(package, walk, ref))
-        yield from _outcomes(engine, walk, ref, scene.actions, warning)
+                    for message in _unsaid(package, seen, ref))
+        yield from _outcomes(engine, seen, ref, scene.actions, warning)
 
 
-def _outcomes(engine: ProofEngine, walk: Walk, place: str,
+def _outcomes(engine: ProofEngine, seen: _Seen, place: str,
               actions: Iterable[Action | EncounterAction],
               warning: Callable[[str, str, str], Finding]) -> Iterable[Finding]:
     """The outcomes no check of the actions taken in a place gives."""
     ruleset = engine.rules.book.ruleset
     for action in actions:
-        given = walk.given.get((place, action.id))
-        if action.check is None or given is None:
+        if action.check is None:
             continue
-        tiers = [tier for tier in ruleset.tiers(action.check.use) if tier.id in given]
+        tiers = [tier for tier in ruleset.tiers(action.check.use)
+                 if (place, action.id, tier.id) in seen.tiers]
+        if not tiers:
+            continue
         used = [outcome_effects(action.outcomes, tier.id, tier.group == "success")
                 for tier in tiers]
         for name, listed in action.outcomes.items():
@@ -397,7 +543,7 @@ def _outcomes(engine: ProofEngine, walk: Walk, place: str,
                 yield warning("dead_outcome", place, f"{action.id} never gives {name}")
 
 
-def _unsaid(package: CompiledPackage, walk: Walk, ref: str) -> Iterable[str]:
+def _unsaid(package: CompiledPackage, seen: _Seen, ref: str) -> Iterable[str]:
     """The written lines of a scene that were never said, or not both ways.
 
     Lines are told apart by their words. A line of ``state.yaml``'s hooks, for
@@ -407,8 +553,8 @@ def _unsaid(package: CompiledPackage, walk: Walk, ref: str) -> Iterable[str]:
     texts = {effect.line.text: effect.line.fallback for scene, effect in all_effects(package)
              if scene == ref and effect.line is not None}
     for text, fallback in texts.items():
-        said = {how for (scene, line), ways in walk.lines.items()
-                if line == text and (anywhere or ref == scene) for how in ways}
+        said = {how for scene, line, how in seen.lines
+                if line == text and (anywhere or ref == scene)}
         if fallback is None and not said:
             yield f"the line '{text}' is never said"
         if fallback is not None and "words" not in said:

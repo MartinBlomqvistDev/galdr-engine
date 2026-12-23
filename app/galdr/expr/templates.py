@@ -498,6 +498,11 @@ def template_slots(text: str) -> set[str]:
         ExprError: The template does not parse, or a hole reads a name
             that is not a slot; the offset is in the template.
     """
+    return set(_slots_read(text))
+
+
+@lru_cache(maxsize=1024)
+def _slots_read(text: str) -> tuple[str, ...]:
     found: set[str] = set()
     for part in _parsed(text):
         if isinstance(part, Hole):
@@ -505,7 +510,7 @@ def template_slots(text: str) -> set[str]:
                 _slot_names(parse(part.source), frozenset(), found)
             except ExprError as exc:
                 raise _in_template(exc, part) from None
-    return found
+    return tuple(sorted(found))
 
 
 @lru_cache(maxsize=1024)
@@ -571,7 +576,7 @@ def render_slots(text: str, slots: Mapping[str, object], words: TemplateWords) -
     parts = _parsed(text)
     if all(isinstance(part, str) for part in parts):
         return text
-    for name in sorted(template_slots(text)):
+    for name in _slots_read(text):
         if name not in slots:
             raise KeyError(name)
     typed = {name: _slot_type(value, words) for name, value in slots.items()}

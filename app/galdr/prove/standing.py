@@ -20,10 +20,10 @@ from galdr.core.state import GameState
 from galdr.expr.typecheck import TBinary, TCall, TConst, TExpr, TField, nodes_of, parts_of
 from galdr.pkg.compiler import CheckedPackage, CompiledPackage
 from galdr.pkg.expressions import Site
-from galdr.pkg.schemas import nested
+from galdr.pkg.schemas import Effect, nested
 from galdr.rules.rulesets import Ruleset
 
-__all__ = ["EVERYWHERE", "Standing", "Stood", "asks", "minded", "standing"]
+__all__ = ["EVERYWHERE", "Standing", "Stood", "asks", "effects_outside", "minded", "standing"]
 
 # The most ways a party is taken to come out of a fight; a larger one is tried in fewer.
 MOST_STANDINGS = 100
@@ -186,8 +186,8 @@ def _marks(trees: Iterable[TExpr]) -> tuple[set[int], bool]:
     return marks, otherwise
 
 
-def _moves(package: CompiledPackage) -> tuple[bool, bool]:
-    """Whether anything outside the fights takes hit points, and whether anything gives them."""
+def effects_outside(package: CompiledPackage) -> list[Effect]:
+    """Every effect outside the fights: those of the hooks, the scenes and the ways out of a fight."""
     hooks = package.state.hooks
     listed = [hooks.on_session_start, hooks.on_scene_enter, hooks.after_turn]
     for scene in package.scenes.values():
@@ -196,36 +196,49 @@ def _moves(package: CompiledPackage) -> tuple[bool, bool]:
                      for one in (action.do, *action.outcomes.values()))]
     for encounter in (package.encounters or {}).values():
         listed += [way.do for way in encounter.exits.values()]
-    effects = [effect for one in listed for effect in nested(one)]
+    return [effect for one in listed for effect in nested(one)]
+
+
+def _moves(package: CompiledPackage) -> tuple[bool, bool]:
+    """Whether anything outside the fights takes hit points, and whether anything gives them."""
+    effects = effects_outside(package)
     return (any(effect.damage is not None for effect in effects),
             any(effect.heal is not None for effect in effects))
 
 
-def standing(checked: CheckedPackage, ruleset: Ruleset) -> Standing | None:
+def standing(checked: CheckedPackage, ruleset: Ruleset, alone: bool = False) -> Standing | None:
     """What a game reads outside its fights of how the player characters are.
 
     Args:
         checked: The package with its expressions and proofs.
         ruleset: The ruleset it is played by.
+        alone: For a walk of one condition's own (``slices.py``), which also
+            follows the hit points that scenes take and give in a game without
+            fights. The walk of the whole game does not.
 
     Returns:
-        None when it has no fight, or reads nothing of it.
+        None when it reads nothing of it, or has nothing it follows that
+        changes it.
     """
     package = checked.package
     trees = [site.checked.tree for site in (*_outside(checked.sites), *checked.checks.sites)]
     read = [asks(tree) for tree in trees]
     hp, has = any(one for one, _ in read), any(one for _, one in read)
-    if not package.encounters or not (hp or has):
+    hurts, heals = _moves(package)
+    followed = package.encounters or (alone and hp and (hurts or heals))
+    if not (hp or has) or not followed:
         return None
     marks, otherwise = _marks(trees)
     marks |= {0} if hp else set()
-    hurts, heals = _moves(package)
     found = Standing(
         hp=hp, marks=tuple(sorted(marks)),
         conditions=tuple(name for name, one in ruleset.conditions.items() if one.lasting)
         if has else (),
         # A blow in a scene can fell someone the walk only tried unhurt.
-        partial=hp and (otherwise or hurts or (heals and max(marks) > 0)))
+        partial=hp and bool(package.encounters) and (
+            otherwise or hurts or (heals and max(marks) > 0)))
+    if not package.encounters:
+        return found
     pcs = package.party.pcs.values() if package.party is not None else ()
     above = max(marks, default=0) + 1
     many = _number_of(found._options(ruleset, pc.hp_max or above, 0) for pc in pcs)

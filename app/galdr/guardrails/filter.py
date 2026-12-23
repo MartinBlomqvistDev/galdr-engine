@@ -34,6 +34,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Collection, Sequence
+from functools import lru_cache
 
 from galdr.pkg.schemas import Matcher
 
@@ -53,9 +54,15 @@ def words_of(text: str) -> list[str]:
     Returns:
         The words in order, e.g. ``["self", "harm"]`` for ``"Self-harm."``.
     """
-    return "".join(ch if ch.isalnum() else " " for ch in text.lower()).split()
+    return list(_words(text))
 
 
+@lru_cache(maxsize=4096)
+def _words(text: str) -> tuple[str, ...]:
+    return tuple("".join(ch if ch.isalnum() else " " for ch in text.lower()).split())
+
+
+@lru_cache(maxsize=4096)
 def stem_pattern(stem: str) -> re.Pattern[str] | None:
     """A pattern that finds a stem's words in a row, each as the start of a word.
 
@@ -72,6 +79,7 @@ def stem_pattern(stem: str) -> re.Pattern[str] | None:
     return re.compile(rf"(?<!\w){body}", re.IGNORECASE)
 
 
+@lru_cache(maxsize=4096)
 def whole_words_pattern(phrase: str) -> re.Pattern[str] | None:
     """A pattern that finds a phrase's words in a row, each as a whole word.
 
@@ -99,18 +107,25 @@ def topic_stems(topic: str, matcher: Matcher) -> list[str]:
     Returns:
         One stem per content word, in order; empty when the topic has none.
     """
-    stopwords = {word.lower() for word in matcher.stopwords}
-    suffixes = sorted(matcher.suffixes, key=len, reverse=True)
+    return list(_stems(topic, tuple(matcher.stopwords), tuple(matcher.suffixes),
+                       matcher.min_prefix))
+
+
+@lru_cache(maxsize=4096)
+def _stems(topic: str, stopwords: tuple[str, ...], suffixes: tuple[str, ...],
+           min_prefix: int) -> tuple[str, ...]:
+    passed = {word.lower() for word in stopwords}
+    longest = sorted(suffixes, key=len, reverse=True)
     stems: list[str] = []
-    for word in words_of(topic):
-        if len(word) < matcher.min_prefix or word in stopwords:
+    for word in _words(topic):
+        if len(word) < min_prefix or word in passed:
             continue
-        for suffix in suffixes:
-            if word.endswith(suffix) and len(word) - len(suffix) >= matcher.min_prefix:
+        for suffix in longest:
+            if word.endswith(suffix) and len(word) - len(suffix) >= min_prefix:
                 word = word[: -len(suffix)]
                 break
         stems.append(word)
-    return stems
+    return tuple(stems)
 
 
 class ContentFilter:

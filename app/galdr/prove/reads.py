@@ -12,10 +12,11 @@ from the package's checked expressions:
   slice when the variable it writes is there;
 - a player text flag that a written line inserts is in the slice, since its
   words decide whether the line or its fallback is said;
-- a counter whose ``overflow`` is ``error`` is in the slice, since its value
-  decides whether a turn can be played at all, and so is what decides whether
-  an expression gives a value: a divisor compared with 0, the actor flag whose
-  name is read, a flag nothing has set.
+- a counter whose value decides whether a turn can be played at all is in the
+  slice (``Reads.strict``), and so is what decides whether an expression gives
+  a value: a divisor compared with 0, the actor flag whose name is read, a
+  flag nothing has set. A walk of one condition's own follows a little more
+  (``reads``).
 
 Everything else can differ between two sessions the walker counts as one:
 what the narrator is told, a counter nobody reads, a device's charges. So can
@@ -53,6 +54,7 @@ from galdr.expr.typecheck import (
     TExpr,
     TField,
     TIf,
+    TLocal,
     TQuant,
     TUnary,
     TVar,
@@ -64,7 +66,7 @@ from galdr.pkg.expressions import Site
 from galdr.rules.rulesets import fields_set, game_ruleset, spent_in
 from galdr.rules.store import VISIT_PREFIX, WEIGHT_PREFIX
 
-__all__ = ["TURNS", "Bounds", "Reads", "reads", "variables_in"]
+__all__ = ["TURNS", "Bounds", "Reads", "deciding", "reads", "unset_flags", "variables_in"]
 
 TURNS = "scene.player_turns"
 # Who acts is never nobody: the walker plays the player characters' lines.
@@ -105,6 +107,9 @@ class Reads:
             apart past a value.
         turns: The scenes where ``scene.player_turns`` is read.
         visited: The scenes ``visited()`` asks about.
+        strict: The counters a write to which can stop the turn: those that
+            may not leave their bounds, and the visit counters that something
+            writes without being sure to visit the place.
         speaker: Something reads who spoke or whom they talk to, so the seats
             are not alike.
         addressee: Something reads whom the line talks to.
@@ -126,6 +131,7 @@ class Reads:
     bounds: dict[str, Bounds] = field(default_factory=dict)
     turns: list[str] = field(default_factory=list)
     visited: list[str] = field(default_factory=list)
+    strict: list[str] = field(default_factory=list)
     speaker: bool = False
     addressee: bool = False
     odds: bool = False
@@ -196,21 +202,28 @@ def _players_words(trees: Iterable[TExpr], flags: set[str]) -> tuple[list[str], 
     return sorted(words - {""}), sorted(free)
 
 
-def _deciding(tree: TExpr, unset: set[str]) -> list[TExpr]:
+def unset_flags(package: CompiledPackage) -> set[str]:
+    """The flags that start without a value."""
+    return {f"flag.{name}" for name, flag in package.state.flags.items()
+            if package.state.flag_start == "legacy_unset" and flag.type in ("bool", "enum")}
+
+
+def deciding(tree: TExpr, unset: set[str], alone: bool = True) -> list[TExpr]:
     """What decides whether an expression can be worked out at all.
 
-    A field of nobody, a division by zero, a ``clamp`` whose limits have
-    changed places and a flag nothing has set stop the turn, also where the
-    value itself decides nothing.
+    A field or a condition of nobody, a division by zero, a ``clamp`` whose
+    limits have changed places and a flag nothing has set stop the turn, also
+    where the value itself decides nothing.
 
     Args:
         tree: The expression.
         unset: The flags that start without a value.
+        alone: Also whose conditions it asks for; see ``reads``.
 
     Returns:
-        Its divisors compared with 0, whose fields it reads, the limits of
-        its clamps and the flags among ``unset``; all of it when it also
-        chooses what to work out. Empty when it always gives a value.
+        Its divisors compared with 0, whose fields and conditions it reads,
+        the limits of its clamps and the flags among ``unset``; all of it when
+        it also chooses what to work out. Empty when it always gives a value.
     """
     found: list[TExpr] = []
     chooses = False
@@ -224,11 +237,29 @@ def _deciding(tree: TExpr, unset: set[str]) -> list[TExpr]:
         elif isinstance(node, TCall) and node.func == "clamp" \
                 and any(_number(limit) is None for limit in node.args[1:]):
             found += node.args[1:]
+        elif alone and isinstance(node, TCall) and node.func == "has":
+            # One a quantifier or a rule names, or the game by its id, is always somebody.
+            found += [who for who in node.args[:1] if not (
+                isinstance(who, TLocal) or (isinstance(who, TConst) and who.value is not None)
+                or (isinstance(who, TVar) and who.path in _SOMEBODY))]
         elif isinstance(node, TVar) and node.path in unset:
             found.append(node)
         chooses = chooses or isinstance(node, TIf | TQuant) \
             or (isinstance(node, TBinary) and node.op in ("and", "or"))
     return [tree] if found and chooses else found
+
+
+def _written_unvisited(package: CompiledPackage) -> list[str]:
+    """The visit counters that something writes without being sure to visit the place.
+
+    Such a write stops the turn as long as nobody has come there: what it did
+    is told by the place's name, and the session does not have one yet.
+    """
+    return sorted({
+        path for _, effect in all_effects(package)
+        for path, value in [*(effect.set or {}).items(), *(effect.add or {}).items()]
+        if path.startswith(f"counter.{VISIT_PREFIX}") and not (isinstance(value, int) and min(
+            value, package.state.counters[path.removeprefix("counter.")].max) > 0)})
 
 
 def _directions(package: CompiledPackage) -> dict[str, set[str]]:
@@ -306,11 +337,15 @@ def _scores_differ(package: CompiledPackage) -> bool:
     return len({tuple(sorted(pc.abilities.items())) for pc in pcs}) > 1
 
 
-def reads(checked: CheckedPackage) -> Reads:
+def reads(checked: CheckedPackage, alone: bool = False) -> Reads:
     """Find what a package's conditions, choices of way and proofs read.
 
     Args:
         checked: The package with its expressions and proofs.
+        alone: For a walk of one condition's own (``slices.py``), which is
+            also told apart by whether ``has()`` is asked of somebody and
+            whether a place whose visits are written has been visited. The
+            walk of the whole game does not see that such a turn can stop.
 
     Returns:
         What two sessions must have in common to go on alike.
@@ -321,16 +356,19 @@ def reads(checked: CheckedPackage) -> Reads:
                   if (site.path[-1] in _DECIDES or site.path[:-1][-1:] == ("legal_when",))
                   and site.file != _TACTICS]
     conditions += [site.checked.tree for site in checked.checks.sites]
-    unset = {f"flag.{name}" for name, flag in package.state.flags.items()
-             if package.state.flag_start == "legacy_unset" and flag.type in ("bool", "enum")}
+    unset = unset_flags(package)
     conditions += [part for site in checked.sites if site.path[-1] not in _DECIDES
-                   for part in _deciding(site.checked.tree, unset)]
+                   for part in deciding(site.checked.tree, unset, alone)]
     effects = [effect for _, effect in all_effects(package)]
     said = [name for site in checked.sites
             if len(site.path) > 1 and site.path[-2] == "line" and site.checked.player_text
             for name in variables_in([site.checked.tree])]
     strict = [f"counter.{name}" for name, counter in package.state.counters.items()
               if counter.overflow == "error"]
+    unvisited = _written_unvisited(package)
+    if alone:
+        conditions += [TBinary(type=BOOL, op="==", left=TVar(type=INT, path=path),
+                               right=TConst(type=INT, value=0)) for path in unvisited]
     trees, names = _values_that_count(checked.sites, conditions,
                                       variables_in(conditions).union(said, strict))
 
@@ -366,6 +404,7 @@ def reads(checked: CheckedPackage) -> Reads:
         bounds=bounds,
         turns=_turns_read_in(checked) if TURNS in names else [],
         visited=sorted(package.scenes if len(named) < len(asked) else {str(ref) for ref in named}),
+        strict=[*strict, *unvisited],
         speaker=several and (
             bool({"speaker", "actor", "addressee", "current"} & names or weights
                  or kept_by & names or fields)

@@ -39,7 +39,7 @@ from galdr.core.nodes import NodeAction
 from galdr.core.state import Character, GameState
 from galdr.pkg.expressions import ACTION, OUTCOME, STATE
 from galdr.pkg.lang import normalize_phrase
-from galdr.pkg.schemas import Action, Effect, SceneFile, effect_name, nested
+from galdr.pkg.schemas import Action, Effect, SceneFile, Trigger, effect_name, nested
 from galdr.rules.actors import party_actors
 from galdr.rules.announcer import Desk, Waits
 from galdr.rules.checks import CheckResult
@@ -147,12 +147,12 @@ class PackageRules:
         self.book.store.start(state, known)
         hooks = self.book.compiled.state.hooks
         if hooks.on_session_start:
-            run(hooks.on_session_start, self.context(state, state.current_node_id), Frame(STATE))
+            self.context(state, state.current_node_id).apply(hooks.on_session_start, Frame(STATE))
 
     def after_turn(self, state: GameState, node_id: str, seat: str = "") -> TurnOutput:
         """Run the ``after_turn`` hook on the scene a turn ended in, for the seat that took it."""
         ctx = self.context(state, node_id, speaker=self.speaker(seat))
-        run(self.book.compiled.state.hooks.after_turn, ctx, Frame(STATE))
+        ctx.apply(self.book.compiled.state.hooks.after_turn, Frame(STATE))
         return ctx.output
 
     def triggers(self, state: GameState, node_id: str, fired: list[str],
@@ -182,7 +182,7 @@ class PackageRules:
         while state.mode is None:
             ctx = self.context(state, node_id, speaker=self.speaker(seat))
             trigger = due(self.scene(node_id).triggers, [*state.fired_triggers, *fired],
-                          package, scene_ref, lambda t, c=ctx: c.holds(t.when, Frame(STATE)))
+                          package, scene_ref, lambda t, c=ctx: self.fires(c, t))
             if trigger is None:
                 return done
             key = trigger_key(package, scene_ref, trigger.id)
@@ -212,9 +212,13 @@ class PackageRules:
                 return done
         return done
 
+    def fires(self, ctx: LiveContext, trigger: Trigger) -> bool:
+        """Whether a trigger that is still to be tried runs where the session stands."""
+        return ctx.holds(trigger.when, Frame(STATE))
+
     def _run(self, effects: list[Effect], ctx: LiveContext, frame: Frame) -> None:
         """Run effects, and then begin the encounter they started."""
-        run(effects, ctx, frame)
+        ctx.apply(effects, frame)
         if ctx.output.start is not None:
             self._begin(ctx, ctx.output.start)
 
@@ -448,8 +452,8 @@ class PackageRules:
                 state.previous_room = state.room
             state.room = room
         ctx = self.context(state, node_id, speaker=self.speaker(seat))
-        run(self.book.compiled.state.hooks.on_scene_enter, ctx, Frame(STATE))
-        run(self.scene(node_id).on_enter, ctx, Frame(STATE))
+        ctx.apply(self.book.compiled.state.hooks.on_scene_enter, Frame(STATE))
+        ctx.apply(self.scene(node_id).on_enter, Frame(STATE))
         return ctx.output
 
     def resolve(self, state: GameState, node_id: str, action_id: str, *, line: str,

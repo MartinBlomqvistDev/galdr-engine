@@ -16,6 +16,10 @@ comes to the same failure.
 Every choice comes from ``random.Random.random`` with the base seed, the
 persona and the run's number as its seed, so a run is the same on every
 machine and does not change when more runs are asked for.
+
+What a run met can be met, whatever a walk that was cut has to say. The first
+run to come to a scene or to take an action is therefore kept as its
+``Witness``, and what else the runs met as ``AlsoMet``.
 """
 
 from __future__ import annotations
@@ -27,8 +31,9 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from statistics import median_high
+from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 
 from galdr.core.state import GameState
 from galdr.core.turn import (
@@ -55,8 +60,9 @@ from galdr.prove.table import (
 from galdr.regi.guards import GuardKind
 from galdr.runtime.journal import TurnRecord, compare_turns, record_turn, replay_event
 
-__all__ = ["PERSONAS", "ActionHits", "EncounterHits", "Failed", "Failure", "Persona",
-           "PersonaRuns", "RandomPlay", "SceneHits", "Spread", "play_at_random", "replay"]
+__all__ = ["PERSONAS", "ActionHits", "AlsoMet", "EncounterHits", "Failed", "Failure", "Persona",
+           "PersonaRuns", "RandomPlay", "SceneHits", "Spread", "Witness", "play_at_random",
+           "replay"]
 
 # How often a seat names whom it talks to, and how often it says yes to a read-back.
 _NAMES = 0.5
@@ -204,6 +210,24 @@ class PersonaRuns(BaseModel):
     words: Spread | None = None
 
 
+class Witness(BaseModel):
+    """The first run that met something.
+
+    Attributes:
+        persona: Who played it.
+        run: Its number among the persona's runs.
+        turn: The turn, counted as in its journal: the start is 0, and an
+            answer to a question of the engine's is one of its own.
+    """
+
+    persona: str
+    run: int
+    turn: int
+
+    def __str__(self) -> str:
+        return f"{self.persona} {self.run}, turn {self.turn}"
+
+
 class ActionHits(BaseModel):
     """How often an action was taken, in all runs together.
 
@@ -211,11 +235,13 @@ class ActionHits(BaseModel):
         action: The action; empty for the checks of other effects.
         taken: How many times.
         tiers: How many times its checks gave each tier.
+        first: The first time; None when nobody took it, or nobody noted it.
     """
 
     action: str
     taken: int
     tiers: dict[str, int] = Field(default_factory=dict)
+    first: Witness | None = None
 
 
 class SceneHits(BaseModel):
@@ -225,11 +251,14 @@ class SceneHits(BaseModel):
         scene: The scene.
         runs: How many runs entered it.
         actions: Each of its actions, those nobody took with 0.
+        first: The first run to enter it. None when none did, or only in a
+            turn that stopped with an error before the scene had begun.
     """
 
     scene: str
     runs: int
     actions: list[ActionHits]
+    first: Witness | None = None
 
 
 class Failed(BaseModel):
@@ -280,6 +309,7 @@ class EncounterHits(BaseModel):
         stood: The exits with how the player characters came out by them, as
             the walk names both; empty when no scene asks.
         fallen: Those it left down or dead, and the game forgot.
+        firsts: The first time each of its own actions was taken.
     """
 
     encounter: str
@@ -289,6 +319,29 @@ class EncounterHits(BaseModel):
     actions: dict[str, int] = Field(default_factory=dict)
     stood: list[str] = Field(default_factory=list)
     fallen: list[Fallen] = Field(default_factory=list)
+    firsts: dict[str, Witness] = Field(default_factory=dict)
+
+
+class AlsoMet(BaseModel):
+    """What the runs met beside scenes and actions, each once, named as ``walker.Walk`` names it.
+
+    Attributes:
+        triggers: The keys of the triggers that ran.
+        exits: The exits walked, by scene and node.
+        tiers: What each action's own check gave, by scene or
+            ``encounters/<id>``, action and tier.
+        lines: The written lines said, by scene, line and ``words`` or ``said``.
+    """
+
+    triggers: set[str] = Field(default_factory=set)
+    exits: set[tuple[str, str]] = Field(default_factory=set)
+    tiers: set[tuple[str, str, str]] = Field(default_factory=set)
+    lines: set[tuple[str, str, str]] = Field(default_factory=set)
+
+    @field_serializer("*")
+    def _in_order(self, met: set[Any]) -> list[Any]:
+        """Sorted, so that the same runs always give the same report."""
+        return sorted(met)
 
 
 class RandomPlay(BaseModel):
@@ -301,6 +354,7 @@ class RandomPlay(BaseModel):
         scenes: What was met in each scene.
         encounters: What was met of each encounter.
         failures: What must not happen and did.
+        also: What else they met.
     """
 
     seed: int
@@ -309,6 +363,7 @@ class RandomPlay(BaseModel):
     scenes: list[SceneHits]
     encounters: list[EncounterHits] = Field(default_factory=list)
     failures: list[Failed]
+    also: AlsoMet = Field(default_factory=AlsoMet)
 
     @property
     def exits(self) -> frozenset[tuple[str, str]]:
@@ -339,12 +394,29 @@ class RandomPlay(BaseModel):
             "" if one.runs else None, *(hits.action for hits in one.actions if hits.taken))
             if name is not None), *(way for one in self.encounters for way in self._actions(one))])
 
+    def first(self, place: str, action: str = "") -> Witness | None:
+        """The first run to come to a scene or, given an action, to take it there.
+
+        Args:
+            place: The scene, or ``encounters/<id>``.
+            action: The action.
+        """
+        for one in self.scenes:
+            if one.scene == place:
+                return next((hits.first for hits in one.actions if hits.action == action), None) \
+                    if action else one.first
+        return next((one.firsts.get(action) for one in self.encounters
+                     if f"{FOUGHT}{one.encounter}" == place), None)
+
     def broke(self, one: Invariant) -> bool:
         """Whether some run stopped at a broken invariant; a run stops at its first failure."""
-        return any(failed.failure.code == one.kind and
-                   (failed.failure.message == one.what
-                    or failed.failure.message.startswith(f"{one.what} ("))
-                   for failed in self.failures)
+        return self.breaking(one) is not None
+
+    def breaking(self, one: Invariant) -> Failed | None:
+        """The failure of the runs that broke an invariant; None when none did."""
+        return next((failed for failed in self.failures if failed.failure.code == one.kind and
+                     (failed.failure.message == one.what
+                      or failed.failure.message.startswith(f"{one.what} ("))), None)
 
 
 class _Session:
@@ -357,7 +429,8 @@ class _Session:
         self.failure: Failure | None = None
         self.state: GameState | None = None
         engine.waits = True  # as at the table, so its journal is replayed as one played there
-        engine.entered = lambda state, node: self._hold(state)
+        self.entered: set[str] = set()
+        engine.entered = self._enter
         engine.fresh(None)
         start = engine.scenario.start_node
         try:
@@ -415,6 +488,10 @@ class _Session:
         self._hold(state)
         return result
 
+    def _enter(self, state: GameState, node: str) -> None:
+        self.entered.add(node)
+        self._hold(state)
+
     def _hold(self, state: GameState) -> None:
         for broken, note in self.engine.breaks(state, self.checks):
             self._fail(broken.kind, state.current_node_id,
@@ -452,6 +529,8 @@ class _Runner:
         self.entered: Counter[str] = Counter()
         self.taken: Counter[tuple[str, str]] = Counter()
         self.tiers: dict[tuple[str, str], Counter[str]] = {}
+        self.first: dict[tuple[str, str], Witness] = {}
+        self.also = AlsoMet()
         self.encounters = {
             ident: EncounterHits(
                 encounter=ident, exits=dict.fromkeys(encounter.exits, 0),
@@ -471,6 +550,7 @@ class _Runner:
         while True:
             before = session.state.mode
             result = await session.turn(event)
+            here = Witness(persona=persona.name, run=number, turn=len(session.records) - 1)
             left = result.left if result is not None else []
             now = session.state.mode
             played = [ident for ident, _ in left] + ([now.id] if now is not None else [])
@@ -486,14 +566,18 @@ class _Runner:
                 for ident, come in ctx.output.rounds:
                     hits = self.encounters[ident]
                     hits.rounds = max(hits.rounds, come)
+            for node in session.entered:
+                self.first.setdefault((self.engine.rules.scene_refs[node], ""), here)
+            self._note(result, before.id if before is not None else "")
             self._stood(session, came)
             if before is None:  # what is done in an encounter is none of the scene's actions
-                self._count(result)
+                self._count(result, here)
             elif result is not None and result.resolution is not None \
                     and result.resolution.action is not None and result.window is None:
                 name = result.resolution.action.id.partition("/")[0]
                 if name in self.encounters[before.id].actions:
                     self.encounters[before.id].actions[name] += 1
+                    self.encounters[before.id].firsts.setdefault(name, here)
             if session.failure is not None or session.ended:
                 break
             if result is not None and result.window is not None:
@@ -601,17 +685,37 @@ class _Runner:
         words = self.engine.lang.pack
         return luck.one(words.yes_words if luck.chance(_YES) else words.no_words)
 
-    def _count(self, result: TurnResult | None) -> None:
+    def _note(self, result: TurnResult | None, encounter: str) -> None:
+        """Note what else a turn met, which began in an encounter or in none."""
+        rules, also = self.engine.rules, self.also
+        also.triggers.update(rules.fired)
+        also.lines.update(
+            (ctx.scene_ref, line.template, "words" if line.player_text else "said")
+            for ctx in rules.contexts for line in (*ctx.output.lines, *ctx.output.closing)
+            if not (line.announced or line.cue))
+        resolution = result.resolution if result is not None else None
+        if resolution is None or resolution.asked:
+            return
+        scene = rules.scene_refs[resolution.from_node]
+        if resolution.walk_to and not resolution.blocked:
+            also.exits.add((scene, resolution.walk_to))
+        if resolution.action is not None and resolution.dice is not None:
+            also.tiers.add((f"{FOUGHT}{encounter}" if encounter else scene,
+                            resolution.action.id.partition("/")[0], resolution.dice.tier))
+
+    def _count(self, result: TurnResult | None, here: Witness) -> None:
         """Count what a turn took and rolled, also in one that stopped with an error."""
         refs = self.engine.rules.scene_refs
+        acted: tuple[str, str] | None = None
         if result is None:
             acted = next(((ctx.scene_ref, ctx.action) for ctx in self.engine.rules.contexts
                           if ctx.action), None)
-            if acted is not None:
-                self.taken[acted] += 1
         elif (resolution := result.resolution) is not None and resolution.action is not None \
                 and not resolution.asked:
-            self.taken[refs[resolution.from_node], resolution.action.id] += 1
+            acted = refs[resolution.from_node], resolution.action.id
+        if acted is not None:
+            self.taken[acted] += 1
+            self.first.setdefault(acted, here)
         for ctx in self.engine.rules.contexts:
             for made in ctx.made:
                 given = self.tiers.setdefault((ctx.scene_ref, made.action), Counter())
@@ -629,8 +733,10 @@ class _Runner:
             for name in names:
                 given = self.tiers.get((ref, name), Counter())
                 hits.append(ActionHits(action=name, taken=self.taken[ref, name],
-                                       tiers={tier: given[tier] for tier in order if given[tier]}))
-            listed.append(SceneHits(scene=ref, runs=self.entered[node], actions=hits))
+                                       tiers={tier: given[tier] for tier in order if given[tier]},
+                                       first=self.first.get((ref, name)) if name else None))
+            listed.append(SceneHits(scene=ref, runs=self.entered[node], actions=hits,
+                                    first=self.first.get((ref, ""))))
         return listed
 
 
@@ -672,7 +778,7 @@ async def _play(runner: _Runner, runs: int, journals: Path | None) -> RandomPlay
             words=_spread([run.told.words for run in ended])))
     return RandomPlay(seed=runner.seed, turns=runner.turns, personas=played,
                       scenes=runner.scenes(), encounters=list(runner.encounters.values()),
-                      failures=failures)
+                      failures=failures, also=runner.also)
 
 
 def _save(records: list[TurnRecord], folder: Path | None, name: str) -> str:

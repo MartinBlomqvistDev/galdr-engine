@@ -31,7 +31,7 @@ rounds here, only its exits.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from galdr.core.state import GameState
@@ -67,7 +67,7 @@ if TYPE_CHECKING:
     from galdr.prove.table import ChosenContext
 
 __all__ = ["FOUGHT", "SUPPOSED", "WITH", "begin", "burdened", "follows", "given_there",
-           "own_action", "settled", "take", "told_apart", "ways"]
+           "own_action", "reasoned", "settled", "take", "told_apart", "ways"]
 
 # What the ids of a round and of an encounter's own action begin with; no
 # exit's id holds a slash.
@@ -475,15 +475,26 @@ def _learn(ctx: ChosenContext, tree: TExpr, value: bool, names: Mapping[str, Any
 
 def _value(ctx: ChosenContext, tree: TExpr, names: Mapping[str, Any],
            facts: _Facts) -> bool | None:
-    if _known(ctx, tree):
-        return evaluate(tree, ctx, names) is True
-    if tree in facts:
-        return facts[tree]
+    return reasoned(tree, lambda part: evaluate(part, ctx, names) is True
+                    if _known(ctx, part) else facts.get(part))
+
+
+def reasoned(tree: TExpr, told: Callable[[TExpr], bool | None]) -> bool | None:
+    """The value of a condition some of whose parts are not known; None when they settle it.
+
+    Args:
+        tree: The condition.
+        told: The value of a part as it stands; None when that is not known
+            and what it is put together from has to say.
+    """
+    value = told(tree)
+    if value is not None:
+        return value
     if isinstance(tree, TUnary) and tree.op == "not":
-        value = _value(ctx, tree.operand, names, facts)
+        value = reasoned(tree.operand, told)
         return None if value is None else not value
     if isinstance(tree, TBinary) and tree.op in ("and", "or"):
-        sides = [_value(ctx, side, names, facts) for side in (tree.left, tree.right)]
+        sides = [reasoned(side, told) for side in (tree.left, tree.right)]
         alone = tree.op == "or"  # what either side alone makes of the whole
         if alone in sides:
             return alone

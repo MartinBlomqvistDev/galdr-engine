@@ -71,6 +71,7 @@ from galdr.prove.playtest import run_tests
 from galdr.prove.random_walker import play_at_random
 from galdr.prove.random_walker import replay as replay_run
 from galdr.prove.report import render, report
+from galdr.prove.slices import slices
 from galdr.prove.table import ProofEngine, open_table
 from galdr.prove.walker import Limits, walk
 from galdr.runtime.evaluation import (
@@ -157,10 +158,16 @@ def _prove(args: argparse.Namespace) -> int:
     played = play_at_random(
         checked, engine, seed=args.seed, runs=args.runs,
         journals=args.path.expanduser().resolve() / "build" / "failed") if args.runs else None
-    seen = walk(checked, engine, Limits(states=args.states, turns=args.turns), lambda done, known: (
+    limits = Limits(turns=args.turns, early=True) if args.states is None \
+        else Limits(states=args.states, turns=args.turns)
+    seen = walk(checked, engine, limits, lambda done, known: (
         _write(sys.stderr, f"{done} states played, {known} known\n")),
         played.fought if played is not None else frozenset())
-    found = report(checked, engine, seen, played)
+    if seen.cut:
+        _write(sys.stderr, f"cut at {len(seen.places)} states; each never and at that is still "
+                           "open gets a walk of its own\n")
+    alone = slices(checked, engine, seen, played.broke if played is not None else None)
+    found = report(checked, engine, seen, played, alone)
     _write(sys.stdout, render(found))
     return 0 if found.ok else 1
 
@@ -545,8 +552,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     prove_.add_argument("path", type=Path, help="the package folder")
     prove_.add_argument(
-        "--states", type=_positive, default=Limits.states,
-        help=f"the most states to keep (default: {Limits.states})",
+        "--states", type=_positive, default=None,
+        help=f"the most states to keep, and go on from each of them (default: {Limits.states}, "
+             "and stop there when the game has more)",
     )
     prove_.add_argument(
         "--turns", type=_positive, default=Limits.turns,
