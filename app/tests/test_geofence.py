@@ -1,6 +1,7 @@
 """Tester för geofencing."""
 
 from galdr.core.nodes import NarrativeNode, Scenario
+from galdr.core.turn import InputEvent
 from galdr.geo.geofence import (
     GeoPoint,
     calculate_reverb,
@@ -122,16 +123,7 @@ def test_latitude_and_longitude_zero_are_positions():
     import asyncio
 
     from galdr.core.engine import GaldrEngine
-    from galdr.services.interfaces import VoiceParams
     from galdr.services.mock_service import MockAIService
-
-    class Recorder:
-        def __init__(self) -> None:
-            self.params: list[VoiceParams] = []
-
-        async def synthesize(self, text: str, params: VoiceParams) -> bytes:
-            self.params.append(params)
-            return b"audio"
 
     scenario = Scenario.model_validate({
         "id": "eq", "title": "Eq", "description": "",
@@ -142,16 +134,15 @@ def test_latitude_and_longitude_zero_are_positions():
             "geo_lat": 0.0, "geo_lon": 0.0, "geo_radius_meters": 50,
         }},
     })
-    tts = Recorder()
     ai = MockAIService()
-    engine = GaldrEngine(scenario, ai, tts)
+    engine = GaldrEngine(scenario, ai, ai)
     state = engine.create_session(rng_seed=1)
     state.player_lat, state.player_lon = 0.0, 0.0
     assert asyncio.run(engine._check_geofence(state, scenario.nodes["zero"])).startswith(
         "[The player is 0m"
     )
-    asyncio.run(engine.process_input(state.session_id, "Hmm.", 0.0, 0.0002))
-    assert tts.params and tts.params[-1].reverb > 0.05
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.say("Hmm.", 0.0, 0.0002)))
+    assert engine.voice_from_afar(state, "zero", scenario.nodes["zero"].voice).reverb > 0.05
 
 
 def test_the_reverb_follows_the_range_in_radii():
@@ -165,16 +156,7 @@ def test_the_engine_gives_the_reverb_the_game_range():
     import asyncio
 
     from galdr.core.engine import GaldrEngine
-    from galdr.services.interfaces import VoiceParams
     from galdr.services.mock_service import MockAIService
-
-    class Recorder:
-        def __init__(self) -> None:
-            self.params: list[VoiceParams] = []
-
-        async def synthesize(self, text: str, params: VoiceParams) -> bytes:
-            self.params.append(params)
-            return b"audio"
 
     reverbs = []
     for geofence in ({}, {"range_radii": 4}):
@@ -187,12 +169,12 @@ def test_the_engine_gives_the_reverb_the_game_range():
                 "geo_lat": 55.0, "geo_lon": 14.0, "geo_radius_meters": 50,
             }},
         })
-        tts = Recorder()
         ai = MockAIService()
-        engine = GaldrEngine(scenario, ai, tts)
+        engine = GaldrEngine(scenario, ai, ai)
         state = engine.create_session(rng_seed=1)
-        asyncio.run(engine.process_input(state.session_id, "Hmm.", 55.0 + 125 / 111_195, 14.0))
-        reverbs.append(tts.params[-1].reverb)
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("Hmm.", 55.0 + 125 / 111_195, 14.0)))
+        voice = engine.voice_from_afar(state, "place", scenario.nodes["place"].voice)
+        reverbs.append(voice.reverb)
     assert reverbs[0] == 0.8
     assert 0.05 < reverbs[1] < 0.8
 
@@ -220,7 +202,6 @@ def test_the_geofence_line_is_computed_against_the_scene_after_the_transition():
     import asyncio
 
     from galdr.core.engine import GaldrEngine
-    from galdr.core.turn import InputEvent
     from galdr.services.mock_service import MockAIService
 
     ai = MockAIService()

@@ -11,9 +11,6 @@ openings are read, the narrator model is streamed sentence by sentence
 through the output guard, and the engine decides which. A failure in the
 narrator or in speech after the resolution is not fatal; the turn still
 returns its result, so a client never sends the same input twice.
-
-``process_input``, ``process_input_stream`` and ``enter_node`` are thin
-wrappers that keep the older REST and test entry points working.
 """
 
 from __future__ import annotations
@@ -29,7 +26,7 @@ from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from galdr.ambient.context import DEFAULT_CACHE_SECONDS, DEFAULT_TIMEOUT_SECONDS, AmbientSources
 from galdr.core.intent import (
@@ -151,34 +148,6 @@ ANSWERED_META = ("meta.repeat", "meta.again", "meta.menu", "meta.menu_more", "me
                  "meta.spend_inspiration", *FIGHT_META)
 # Meta commands that get the scene's rule for unmatched input.
 UNMATCHED_META = ("meta.retract", "meta.quit")
-
-# ---------------------------------------------------------------------------
-# Engine Response
-# ---------------------------------------------------------------------------
-
-class EngineResponse(BaseModel):
-    """The older response shape, kept for REST, WebSocket and the tests.
-
-    Built from a ``TurnResult`` by the wrappers around ``process_turn``.
-    ``checkpoint`` is True when the turn entered a checkpoint node, the
-    client's cue to save; ``ended`` is True when the session stands on an end
-    node and takes no more input. ``error`` is the turn's error code, such as
-    ``session_not_found``; it is never put in ``text``.
-    """
-    text: str = ""
-    error: str = ""
-    audio: bytes = b""
-    node_id: str = ""
-    available_actions: list[dict[str, str]] = Field(default_factory=list)
-    dice_result: CheckResult | None = None
-    state_changes: list[str] = Field(default_factory=list)
-    checkpoint: bool = False
-    ended: bool = False
-    latency_ms: int = 0
-    step_latencies: dict[str, float] = Field(default_factory=dict)
-
-    model_config = {"arbitrary_types_allowed": True}
-
 
 class _Beat(BaseModel):
     """One planned piece of a turn's narration, before it is spoken.
@@ -2660,150 +2629,6 @@ class GaldrEngine:
             else:
                 mark("first_token")
                 yield item
-
-    # ----- Thin wrappers -----
-
-    async def process_input(
-        self,
-        session_id: str,
-        player_input: str,
-        player_lat: float | None = None,
-        player_lon: float | None = None,
-    ) -> EngineResponse:
-        """Run a player turn and synthesize all its speech in one block.
-
-        Args:
-            session_id: The session.
-            player_input: The player's line.
-            player_lat: Player latitude when on location.
-            player_lon: Player longitude when on location.
-
-        Returns:
-            The turn as an ``EngineResponse`` with audio.
-        """
-        result = await self.process_turn(
-            session_id, InputEvent.say(player_input, player_lat, player_lon)
-        )
-        return await self._respond(result)
-
-    async def process_input_stream(
-        self,
-        session_id: str,
-        player_input: str,
-        player_lat: float | None = None,
-        player_lon: float | None = None,
-    ) -> tuple[EngineResponse, AsyncIterator[str]]:
-        """Run a player turn and return its speech as a stream of pieces.
-
-        The turn runs to its end before this returns; the stream replays the
-        turn's speech: an authored segment as one piece, a generated segment
-        sentence by sentence. Callers that want speech while the model is
-        still writing pass a sink to ``process_turn`` instead.
-
-        Args:
-            session_id: The session.
-            player_input: The player's line.
-            player_lat: Player latitude when on location.
-            player_lon: Player longitude when on location.
-
-        Returns:
-            The turn without text, and the stream of its speech.
-        """
-        pieces: list[str] = []
-
-        async def collect(segment: Segment, stream: AsyncIterator[str] | None) -> None:
-            if stream is None:
-                pieces.append(segment.text)
-                return
-            async for sentence in stream:
-                pieces.append(sentence)
-
-        result = await self.process_turn(
-            session_id, InputEvent.say(player_input, player_lat, player_lon), sink=collect
-        )
-        if result.error:
-            pieces = []
-
-        async def replay() -> AsyncIterator[str]:
-            for piece in pieces:
-                yield piece
-
-        partial = self._response_without_speech(result)
-        return partial, replay()
-
-    async def enter_node(self, session_id: str) -> EngineResponse:
-        """Send the start signal and synthesize the speech in one block.
-
-        The first call enters the current node: its ``on_enter`` effects run,
-        its opening is read or generated and any ``auto_next`` is followed.
-        Later calls only read the scene and say nothing.
-
-        Args:
-            session_id: The session.
-
-        Returns:
-            The turn as an ``EngineResponse`` with audio.
-        """
-        return await self._respond(await self.process_turn(session_id, InputEvent.start()))
-
-    def _response_without_speech(self, result: TurnResult) -> EngineResponse:
-        """Convert a turn result to the older response shape, without audio."""
-        if result.error:
-            return EngineResponse(error=result.error)
-        return EngineResponse(
-            text="",
-            node_id=result.node_id,
-            available_actions=result.available_actions,
-            dice_result=result.dice,
-            state_changes=result.effects,
-            checkpoint=result.checkpoint,
-            ended=result.ended,
-            latency_ms=result.latency_ms,
-            step_latencies=result.step_latencies,
-        )
-
-    async def _respond(self, result: TurnResult) -> EngineResponse:
-        """Convert a turn result to the older response shape and synthesize it.
-
-        A speech failure is logged and gives empty audio; the response still
-        carries the turn.
-
-        Args:
-            result: The finished turn.
-
-        Returns:
-            The response with the turn's text and audio.
-        """
-        response = self._response_without_speech(result)
-        if result.error:
-            return response
-        response.text = result.text
-        t0 = time.perf_counter()
-        response.audio = await self._synthesize(result)
-        response.step_latencies["tts"] = (time.perf_counter() - t0) * 1000
-        response.latency_ms += int(response.step_latencies["tts"])
-        logger.info("Response generated in %dms (session: %s)", response.latency_ms, result.session_id)
-        return response
-
-    async def _synthesize(self, result: TurnResult) -> bytes:
-        """Speech for a turn's whole text in the voice of the node it ends in.
-
-        Args:
-            result: The finished turn.
-
-        Returns:
-            The audio, or empty bytes when there is no text or synthesis fails.
-        """
-        text = result.text
-        node = self.scenario.get_node(result.node_id)
-        state = self.get_session(result.session_id)
-        if not text or node is None or state is None:
-            return b""
-        try:
-            return await self.tts.synthesize(text, self.voice_from_afar(state, node.id, node.voice))
-        except Exception as exc:
-            logger.error("Speech synthesis failed after the turn was resolved: %s", exc)
-            return b""
 
     def voice_from_afar(self, state: GameState, node_id: str, voice: VoiceParams) -> VoiceParams:
         """A voice with the reverb of how far off the players are from the scene it speaks in.

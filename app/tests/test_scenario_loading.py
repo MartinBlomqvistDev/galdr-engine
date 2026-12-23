@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from galdr.core.nodes import Scenario
+from galdr.core.turn import InputEvent
 
 SCENARIO_PATH = Path(__file__).parent.parent / "scenarios" / "calloused_prologue.json"
 
@@ -162,7 +163,7 @@ def test_stat_weights_accumulate_under_plain_ability_names():
     engine = GaldrEngine(scenario, ai, ai)
     state = engine.create_session(rng_seed=1)
     state.current_node_id = "the_dark"
-    asyncio.run(engine.process_input(state.session_id, "go_still"))
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.say("go_still")))
     accumulator = state.pc().stat_accumulator
     assert accumulator
     assert all(type(key) is str for key in accumulator)

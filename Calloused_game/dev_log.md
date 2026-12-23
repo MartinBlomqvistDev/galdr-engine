@@ -2061,6 +2061,7 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 - Without `ACCESS_TOKEN` the server answers its own computer alone. With one, every request needs it.
 - A group can bring its own keys for the evening to a server without any, on a profile with `residency: eu`. They stay in memory. A log record that would hold one gets `[key]` in its place.
 - The browser client has no words of its own. The title and the language come from the game and the rest from the language package (`client`). It has buttons for the scene's actions, for a roll that waits and for who spoke, reads aloud when asked, and has a button to hold while speaking. The story is a live region for screen readers.
+- `process_input`, `process_input_stream` and `enter_node`, which synthesized a whole turn in one block for the old server, are gone from the engine, and so is the OpenAI client's transcription. Every caller sends its input to `process_turn`.
 - A scenario file's description is no longer sent to clients. In CALLOUSED it retells the whole prologue.
 
 **Checks:** 63 tests in `test_tables.py`. One plays twelve lines through the text runner, REST and WebSocket and compares the result of every turn. Another plays an evening on invented keys and looks for them in the save, the answers and the log. The client was tried in a browser at phone and desktop width, in the light and the dark theme, with stand-ins for the voice, the recognizer and the microphone.

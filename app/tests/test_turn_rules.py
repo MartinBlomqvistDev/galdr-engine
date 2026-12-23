@@ -51,11 +51,11 @@ def test_blocked_transition_applies_no_consequences_and_is_logged(caplog):
     engine, _ = _engine(_gate_scenario())
     state = engine.create_session(rng_seed=1)
     with caplog.at_level("WARNING", logger="galdr.core.engine"):
-        response = asyncio.run(engine.process_input(state.session_id, "open_the_door"))
+        response = asyncio.run(engine.process_turn(state.session_id, InputEvent.say("open_the_door")))
     assert state.current_node_id == "hall"
     assert state.pc().hp == 20
     assert state.narrative_flags.get_flag("door_tried") is None
-    assert response.state_changes == []
+    assert response.effects == []
     assert "Transition blocked: action open_the_door in hall cannot enter vault" in caplog.text
 
 
@@ -63,7 +63,7 @@ def test_open_transition_applies_the_consequences():
     engine, _ = _engine(_gate_scenario())
     state = engine.create_session(rng_seed=1)
     state.narrative_flags.set_flag("has_key", True)
-    asyncio.run(engine.process_input(state.session_id, "open_the_door"))
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.say("open_the_door")))
     assert state.current_node_id == "vault"
     assert state.pc().hp == 17
     assert state.narrative_flags.get_flag("door_tried") is True
@@ -104,7 +104,7 @@ def _loop_scenario() -> Scenario:
 def test_one_exchange_is_one_player_turn():
     engine, _ = _engine(_loop_scenario())
     state = engine.create_session(rng_seed=1)
-    asyncio.run(engine.process_input(state.session_id, "wait"))
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.say("wait")))
     assert len(state.dialog_history) == 2
     assert state.player_turns == 1
     assert state.turns_in_node == 1
@@ -114,8 +114,8 @@ def test_turns_in_node_start_again_in_a_new_node():
     engine, _ = _engine(_loop_scenario())
     state = engine.create_session(rng_seed=1)
     for _ in range(2):
-        asyncio.run(engine.process_input(state.session_id, "wait"))
-    asyncio.run(engine.process_input(state.session_id, "leave"))
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("wait")))
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.say("leave")))
     assert state.current_node_id == "yard"
     assert state.player_turns == 3
     assert state.turns_in_node == 0
@@ -199,7 +199,7 @@ def test_the_engine_follows_auto_next_and_reports_end_and_checkpoint():
 def test_rest_follows_auto_next_too():
     engine, _ = _engine(_chain_scenario())
     state = engine.create_session(rng_seed=1)
-    response = asyncio.run(engine.process_input(state.session_id, "go"))
+    response = asyncio.run(engine.process_turn(state.session_id, InputEvent.say("go")))
     assert response.node_id == "end"
     assert response.text == "The bridge sways.\n\nA long hall.\n\nThe end."
 
@@ -218,12 +218,12 @@ def test_auto_next_checks_entry_conditions_and_reports_the_block(caplog):
 def test_on_enter_runs_once_per_entry_whatever_the_client_calls():
     engine, _ = _engine(_chain_scenario())
     state = engine.create_session(rng_seed=1)
-    asyncio.run(engine.enter_node(state.session_id))
-    asyncio.run(engine.enter_node(state.session_id))
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
     assert state.pc().hp == 19
-    asyncio.run(engine.process_input(state.session_id, "go"))
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.say("go")))
     # the old web client called /enter after every /input
-    asyncio.run(engine.enter_node(state.session_id))
+    asyncio.run(engine.process_turn(state.session_id, InputEvent.start()))
     assert state.pc().hp == 17
 
 
@@ -354,32 +354,6 @@ def test_a_scenario_can_read_only_the_opening_after_a_roll():
     first = result.segments[0]
     assert (first.source, first.node_id) == (SegmentSource.AUTHORED, "the_fall")
     assert first.text == scenario.nodes["the_fall"].opening_text
-
-
-class _BrokenTTS:
-    """Speech synthesis that always fails."""
-
-    def __init__(self) -> None:
-        self.calls = 0
-
-    async def synthesize(self, text, params) -> bytes:
-        self.calls += 1
-        raise RuntimeError("speech service down")
-
-
-def test_a_speech_failure_after_the_resolution_still_returns_the_turn(caplog):
-    tts = _BrokenTTS()
-    engine = GaldrEngine(_gate_scenario(), MockAIService(), tts)
-    state = engine.create_session(rng_seed=1)
-    state.narrative_flags.set_flag("has_key", True)
-    with caplog.at_level("ERROR", logger="galdr.core.engine"):
-        response = asyncio.run(engine.process_input(state.session_id, "open_the_door"))
-    assert tts.calls == 1
-    assert response.node_id == "vault"
-    assert response.text == "Mock AI response"
-    assert response.audio == b""
-    assert state.pc().hp == 17
-    assert "Speech synthesis failed after the turn was resolved" in caplog.text
 
 
 def test_a_failing_sink_still_returns_the_turn_and_records_only_what_was_spoken(caplog):
@@ -568,7 +542,7 @@ def test_no_wait_line_when_the_narrator_is_quick_or_nobody_listens_live():
     assert WAIT not in heard
     late = _waiting_engine(pause=0.1)
     state = late.create_session(rng_seed=1)
-    response = asyncio.run(late.process_input(state.session_id, "wait"))
+    response = asyncio.run(late.process_turn(state.session_id, InputEvent.say("wait")))
     assert WAIT not in response.text
 
 

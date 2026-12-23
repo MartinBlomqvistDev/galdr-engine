@@ -15,7 +15,6 @@ from galdr.services.interfaces import (
     LLMUsage,
     ModelRefusal,
     StopReason,
-    STTService,
     report_usage,
 )
 
@@ -158,11 +157,11 @@ async def stream_chat(stream: Any) -> AsyncIterator[str | LLMUsage | LLMStop]:
         yield chat_stop(finish)
 
 
-class OpenAIService(LLMService, STTService):
-    """A chat model with the OpenAI API, and Whisper for the server's WebSocket audio.
+class OpenAIService(LLMService):
+    """A chat model with the OpenAI API.
 
-    It has no speech synthesis: a runtime profile names its synthesizer under
-    ``speech.synthesis``.
+    It has no speech: a runtime profile names its recognizer and synthesizer
+    under ``speech``.
     """
 
     def __init__(
@@ -242,19 +241,3 @@ class OpenAIService(LLMService, STTService):
         except Exception as e:
             logger.error("OpenAI stream error: %s", e)
             raise
-
-    async def transcribe(self, audio_data: bytes) -> str:
-        try:
-            # Whisper requires a file-like object with a name attribute.
-            from io import BytesIO
-            audio_file = BytesIO(audio_data)
-            audio_file.name = "audio.wav"
-            
-            response = await self._client.audio.transcriptions.create(
-                model="whisper-1",
-                file=audio_file,
-            )
-            return response.text
-        except Exception as e:
-            logger.error(f"OpenAI STT error: {e}")
-            return ""

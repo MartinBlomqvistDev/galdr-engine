@@ -1,6 +1,7 @@
 import pytest
 from galdr.core.engine import GaldrEngine
 from galdr.core.nodes import Scenario, NarrativeNode, NodeAction
+from galdr.core.turn import InputEvent
 from galdr.services.mock_service import MockAIService
 
 @pytest.fixture
@@ -38,20 +39,20 @@ async def test_engine_orchestration_loop(mock_scenario):
     session = engine.create_session("Tester")
     
     # 1. Test entry
-    response = await engine.enter_node(session.session_id)
+    response = await engine.process_turn(session.session_id, InputEvent.start())
     assert response.text == "Mock AI response"
     assert "llm_gen" in response.step_latencies
     
     # 2. Test input processing
     ai.next_response = "You walk through the door."
-    response = await engine.process_input(session.session_id, "go")
+    response = await engine.process_turn(session.session_id, InputEvent.say("go"))
     
     # What the turn came to
     assert response.text == "You walk through the door."
     assert session.current_node_id == "end"
     
     # The time of every timed step
-    steps = ["gps_ambient", "intent_match", "mechanics", "transition", "llm_gen", "content_filter", "tts"]
+    steps = ["gps_ambient", "intent_match", "mechanics", "transition", "llm_gen", "content_filter"]
     for step in steps:
         assert step in response.step_latencies
         assert response.step_latencies[step] >= 0
@@ -88,35 +89,22 @@ def test_unknown_session_reads_the_same_on_every_path(mock_scenario):
 
     ai = MockAIService()
     engine = GaldrEngine(mock_scenario, ai, ai)
-    response = asyncio.run(engine.process_input("nope", "go"))
+    response = asyncio.run(engine.process_turn("nope", InputEvent.say("go")))
     assert response.error == "session_not_found"
     assert response.text == ""
     assert response.node_id == ""
     assert response.available_actions == []
-    assert response.dice_result is None
-
-    partial, stream = asyncio.run(engine.process_input_stream("nope", "go"))
-
-    async def drain():
-        return [chunk async for chunk in stream]
-
-    assert (partial.error, partial.text) == ("session_not_found", "")
-    assert asyncio.run(drain()) == []
-    entered = asyncio.run(engine.enter_node("nope"))
+    assert response.dice is None
+    entered = asyncio.run(engine.process_turn("nope", InputEvent.start()))
     assert (entered.error, entered.text) == ("session_not_found", "")
 
 
 def test_a_session_on_a_node_the_scenario_lacks_gets_node_not_found(mock_scenario):
     import asyncio
 
-    from galdr.core.turn import InputEvent
-
     ai = MockAIService()
     engine = GaldrEngine(mock_scenario, ai, ai)
     session = engine.create_session("Tester")
     session.current_node_id = "gone"
     result = asyncio.run(engine.process_turn(session.session_id, InputEvent.say("go")))
-    assert result.error == "node_not_found"
-    assert result.segments == []
-    response = asyncio.run(engine.process_input(session.session_id, "go"))
-    assert (response.error, response.text) == ("node_not_found", "")
+    assert (result.error, result.text, result.segments) == ("node_not_found", "", [])

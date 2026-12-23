@@ -4,11 +4,10 @@ Covers every layer of the stat accumulation pipeline:
   1. Character.crystallize_stats()          -- ranking, standard array, tie-breaking, reset
   2. Consequence type "crystallize_stats"   -- integration with the consequence system
   3. NodeAction.stat_weights field          -- model validation, serialization
-  4. Engine process_input                   -- accumulation on match (sync path)
-  5. Engine process_input_stream            -- accumulation on match (stream path)
-  6. Skill check invariant                  -- weights apply regardless of dice outcome
-  7. End-to-end flow                        -- actions -> accumulate -> crystallize
-  8. calloused_prologue.json                -- JSON content and scenario-level invariants
+  4. Engine process_turn                    -- accumulation on match
+  5. Skill check invariant                  -- weights apply regardless of dice outcome
+  6. End-to-end flow                        -- actions -> accumulate -> crystallize
+  7. calloused_prologue.json                -- JSON content and scenario-level invariants
 """
 
 from __future__ import annotations
@@ -22,6 +21,7 @@ import pytest
 
 from galdr.core.nodes import Consequence, NarrativeNode, NodeAction, Scenario
 from galdr.core.state import Character, GameState
+from galdr.core.turn import InputEvent
 
 SCENARIO_PATH = Path(__file__).parent.parent / "scenarios" / "calloused_prologue.json"
 
@@ -393,33 +393,33 @@ class TestEngineStatAccumulation:
     def test_weights_applied_on_action_match(self):
         engine, _ = _engine(stat_weights={"wisdom": 2.0})
         state = engine.create_session()
-        asyncio.run(engine.process_input(state.session_id, "act"))
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("act")))
         assert state.pc().stat_accumulator.get("wisdom") == 2.0
 
     def test_weights_accumulate_over_multiple_turns(self):
         engine, _ = _engine(scenario=_scenario(stat_weights={"wisdom": 1.5}, loop_back=True))
         state = engine.create_session()
-        asyncio.run(engine.process_input(state.session_id, "act"))
-        asyncio.run(engine.process_input(state.session_id, "act"))
-        asyncio.run(engine.process_input(state.session_id, "act"))
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("act")))
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("act")))
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("act")))
         assert pytest.approx(state.pc().stat_accumulator["wisdom"]) == 4.5
 
     def test_no_weights_when_action_has_none(self):
         engine, _ = _engine()  # stat_weights={}
         state = engine.create_session()
-        asyncio.run(engine.process_input(state.session_id, "act"))
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("act")))
         assert state.pc().stat_accumulator == {}
 
     def test_no_weights_when_no_action_matched(self):
         engine, _ = _engine(stat_weights={"strength": 3.0})
         state = engine.create_session()
-        asyncio.run(engine.process_input(state.session_id, "zzz"))  # won't match "act"
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("zzz")))  # won't match "act"
         assert state.pc().stat_accumulator.get("strength", 0.0) == 0.0
 
     def test_multi_stat_weights_all_applied(self):
         engine, _ = _engine(stat_weights={"wisdom": 1.5, "constitution": 0.5})
         state = engine.create_session()
-        asyncio.run(engine.process_input(state.session_id, "act"))
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("act")))
         assert pytest.approx(state.pc().stat_accumulator["wisdom"]) == 1.5
         assert pytest.approx(state.pc().stat_accumulator["constitution"]) == 0.5
 
@@ -447,7 +447,7 @@ class TestEngineStatAccumulation:
 
         forced = _forced_skill_check(success=True)
         with patch("galdr.core.engine.resolve_check", return_value=forced):
-            asyncio.run(engine.process_input(state.session_id, "charge"))
+            asyncio.run(engine.process_turn(state.session_id, InputEvent.say("charge")))
 
         assert state.pc().stat_accumulator.get("strength") == 2.5
         assert state.current_node_id == "end"
@@ -476,7 +476,7 @@ class TestEngineStatAccumulation:
 
         forced = _forced_skill_check(success=False)
         with patch("galdr.core.engine.resolve_check", return_value=forced):
-            asyncio.run(engine.process_input(state.session_id, "charge"))
+            asyncio.run(engine.process_turn(state.session_id, InputEvent.say("charge")))
 
         # Weight still accumulated even though the roll failed
         assert state.pc().stat_accumulator.get("strength") == 2.5
@@ -487,80 +487,16 @@ class TestEngineStatAccumulation:
         engine, _ = _engine(stat_weights={"wisdom": 2.0})
         s1 = engine.create_session()
         s2 = engine.create_session()
-        asyncio.run(engine.process_input(s1.session_id, "act"))
+        asyncio.run(engine.process_turn(s1.session_id, InputEvent.say("act")))
         assert s2.pc().stat_accumulator.get("wisdom", 0.0) == 0.0
 
     def test_accumulator_persists_after_node_transition(self):
         """Accumulator carries over between nodes (it is on Character, not on GameState root)."""
         engine, _ = _engine(stat_weights={"charisma": 1.0})
         state = engine.create_session()
-        asyncio.run(engine.process_input(state.session_id, "act"))
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("act")))
         assert state.current_node_id == "end"
         assert state.pc().stat_accumulator.get("charisma") == 1.0
-
-
-class TestEngineStreamStatAccumulation:
-
-    def _run_stream(self, engine, session_id, user_input):
-        async def _inner():
-            partial, stream = await engine.process_input_stream(session_id, user_input)
-            async for _ in stream:
-                pass
-            return partial
-        return asyncio.run(_inner())
-
-    def test_stream_weights_applied_on_match(self):
-        engine, _ = _engine(stat_weights={"charisma": 2.0})
-        state = engine.create_session()
-        self._run_stream(engine, state.session_id, "act")
-        assert state.pc().stat_accumulator.get("charisma") == 2.0
-
-    def test_stream_no_weights_when_no_match(self):
-        engine, _ = _engine(stat_weights={"intelligence": 1.0})
-        state = engine.create_session()
-        self._run_stream(engine, state.session_id, "zzz")
-        assert state.pc().stat_accumulator.get("intelligence", 0.0) == 0.0
-
-    def test_stream_multi_stat_weights(self):
-        engine, _ = _engine(stat_weights={"dexterity": 2.0, "wisdom": 0.5})
-        state = engine.create_session()
-        self._run_stream(engine, state.session_id, "act")
-        assert pytest.approx(state.pc().stat_accumulator["dexterity"]) == 2.0
-        assert pytest.approx(state.pc().stat_accumulator["wisdom"]) == 0.5
-
-    def test_stream_weights_accumulate_across_turns(self):
-        engine, _ = _engine(scenario=_scenario(stat_weights={"wisdom": 1.0}, loop_back=True))
-        state = engine.create_session()
-        self._run_stream(engine, state.session_id, "act")
-        self._run_stream(engine, state.session_id, "act")
-        assert pytest.approx(state.pc().stat_accumulator["wisdom"]) == 2.0
-
-    def test_stream_weights_on_skill_check_match(self):
-        scenario = Scenario(
-            id="t", title="T", description="T", start_node="start",
-            nodes={
-                "start": NarrativeNode(
-                    id="start", title="Start", description="d",
-                    actions=[
-                        NodeAction(
-                            id="charge", label="Charge at it",
-                            target_node="end", failure_node="start",
-                            skill_check="strength", dc=10,
-                            stat_weights={"strength": 1.5},
-                        )
-                    ],
-                ),
-                "end": NarrativeNode(id="end", title="End", description="d"),
-            },
-        )
-        engine, _ = _engine(scenario=scenario)
-        state = engine.create_session()
-
-        forced = _forced_skill_check(success=True)
-        with patch("galdr.core.engine.resolve_check", return_value=forced):
-            self._run_stream(engine, state.session_id, "charge")
-
-        assert state.pc().stat_accumulator.get("strength") == 1.5
 
 
 # ---------------------------------------------------------------------------
@@ -591,7 +527,7 @@ class TestCrystallizeEndToEnd:
         )
         engine, _ = _engine(scenario=scenario)
         state = engine.create_session()
-        asyncio.run(engine.process_input(state.session_id, "go"))
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("go")))
 
         assert state.pc().stats["charisma"] == 15
         assert state.pc().stat_accumulator == {}
@@ -621,8 +557,8 @@ class TestCrystallizeEndToEnd:
         engine, _ = _engine(scenario=scenario)
         state = engine.create_session()
 
-        asyncio.run(engine.process_input(state.session_id, "sneak"))
-        asyncio.run(engine.process_input(state.session_id, "study"))
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("sneak")))
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("study")))
 
         assert state.pc().stats["intelligence"] == 15  # 3.0 — top
         assert state.pc().stats["dexterity"] == 14    # 2.0 — second
@@ -655,7 +591,7 @@ class TestCrystallizeEndToEnd:
         state = engine.create_session()
 
         for _ in stats_order:
-            asyncio.run(engine.process_input(state.session_id, "go"))
+            asyncio.run(engine.process_turn(state.session_id, InputEvent.say("go")))
 
         # All 6 stats must be assigned and use the standard array values
         assert _stat_set(state.pc()) == STANDARD_ARRAY
@@ -682,7 +618,7 @@ class TestCrystallizeEndToEnd:
         )
         engine, _ = _engine(scenario=scenario)
         state = engine.create_session()
-        asyncio.run(engine.process_input(state.session_id, "go"))
+        asyncio.run(engine.process_turn(state.session_id, InputEvent.say("go")))
 
         # First call crystallizes; the duplicate does nothing
         assert _stat_set(state.pc()) == STANDARD_ARRAY
