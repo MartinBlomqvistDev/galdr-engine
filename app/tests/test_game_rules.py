@@ -5,13 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 from galdr.pkg.compiler import load_compiled, load_package, write_compiled
+from galdr.pkg.lang import load_lang, with_rule_words
 from galdr.pkg.loader import PackageError
 from galdr.pkg.schemas import GameRulesFile
 from galdr.prove.playtest import check_ruleset, run_tests
 from galdr.prove.table import open_table
 from galdr.rules.modes import rule_issues
-from galdr.rules.rulesets import Ruleset, game_ruleset, load_ruleset
+from galdr.rules.rulesets import RULESET_ROOT, Ruleset, game_ruleset, load_ruleset
 
 from tests.small_game import Table, spoken
 from tests.test_combat import BLOCKS, FACES, ITEMS, STRID, _menu, _path, _told
@@ -32,6 +34,8 @@ from tests.test_encounters import _force
 from tests.test_zones import ALONE, ARMED, YARD, ZONED
 
 HEAD = "schema: galdr/game_rules@1\n"
+# The guard within reach of a sword.
+NEAR = ZONED.replace("zone: bro}", "zone: kaj}")
 # An action, a condition and a rule that the ruleset does not have.
 RUSH = HEAD + """\
 conditions:
@@ -535,8 +539,8 @@ def test_an_action_of_a_games_own_has_its_own_words_in_a_fight(tmp_path):
 
 
 def test_an_action_of_a_games_own_can_take_the_place_of_another_when_a_line_says_so(tmp_path):
-    words = RUSH.replace("    slots:\n", "    instead_of: attack\n    when_said: [allt jag har]\n"
-                                         "    slots:\n")
+    words = RUSH.replace("    slots:\n", "    verbs: [tjurar]\n    instead_of: attack\n"
+                                         "    when_said: [allt jag har]\n    slots:\n")
     table = _fight(_game(tmp_path / "a", words), [])
     said = table.say("jag slår vakten med allt jag har", seat="Ada")
     assert said.resolution.action.id == "rusa/vakt"
@@ -546,13 +550,71 @@ def test_words_for_a_fight_that_cannot_be_used_stop_the_load(tmp_path):
     for number, (found, given, message) in enumerate((
             ("    slots:\n", "    when_said: [allt jag har]\n    slots:\n",
              "instead_of and when_said go together"),
-            ("    slots:\n", "    instead_of: slag\n    when_said: [allt jag har]\n    slots:\n",
-             "instead_of names slag, which is no action of the rules"))):
+            ("    slots:\n", "    instead_of: attack\n    when_said: [allt jag har]\n    slots:\n",
+             "an action with instead_of needs verbs"),
+            ("    slots:\n", ("    verbs: [tjurar]\n    instead_of: atack\n    when_said: [allt]\n"
+                              "    slots:\n"), "the action 'atack' does not exist."),
+            ("    slots:\n", ("    verbs: [tjurar]\n    instead_of: rusa\n    when_said: [allt]\n"
+                              "    slots:\n"), "'rusa' cannot take its own place"),
+            ("    slots:\n", "    verbs: [\"tjurar {{ slot.target }}\"]\n    slots:\n",
+             "'tjurar {{ slot.target }}' is no word a player can say"),
+            ("    slots:\n", "    verbs: [\"!\"]\n    slots:\n",
+             "'!' is no word a player can say"))):
         refused = _refused(tmp_path / str(number), RUSH.replace(found, given))
-        assert message in " ".join(refused)
-    refused = _refused(tmp_path / "bare", HEAD + (
-        "actions: {dodge: {verbs: [duckar], do: [{apply: {target: current, condition: dodging}}]}}\n"))
-    assert "verbs and instead_of go with a label" in " ".join(refused)
+        assert message in " ".join(refused), refused
+
+
+def test_a_misspelt_action_to_take_the_place_of_is_said_where_it_stands(tmp_path):
+    path = _game(tmp_path, RUSH.replace("    slots:\n", (
+        "    verbs: [tjurar]\n    instead_of: atack\n    when_said: [allt]\n    slots:\n")))
+    with pytest.raises(PackageError) as stopped:
+        load_package(path)
+    found = next(one for one in stopped.value.issues if "'atack'" in one.message)
+    line = (path / "rules.yaml").read_text(encoding="utf-8").splitlines()[found.line - 1]
+    assert line.strip() == "instead_of: atack" and found.suggestion == "attack"
+
+
+def test_a_rewritten_action_keeps_the_words_it_does_not_give(tmp_path):
+    blows = yaml.safe_load((RULESET_ROOT / "srd521" / "actions.yaml").read_text(encoding="utf-8"))
+    subdue, attack = blows["actions"]["subdue"], blows["actions"]["attack"]
+    subdue |= {"label": "Klubba ner {{ slot.target }} med {{ slot.weapon }}",
+               "examples": ["jag klubbar ner {{ slot.target }}"],
+               "narration": "Rollpersonen klubbar ner {{ slot.target }}."}
+    path = _game(tmp_path, yaml.safe_dump({
+        "schema": "galdr/game_rules@1",
+        "actions": {"subdue": subdue, "attack": attack | {"verbs": ["mular"]}}}),
+        encounter=NEAR, party=ALONE, start=YARD)
+    language = load_lang("sv-SE")
+    lang = with_rule_words(language, load_package(path).package.rules)
+    here, there = lang.action("subdue"), language.action("subdue")
+    assert here.label.startswith("Klubba ner")
+    assert (here.verbs, here.instead_of, here.when_said) == (
+        there.verbs, there.instead_of, there.when_said)
+    # A game's own verbs come beside the language's, and the slots of its own actions in the
+    # order of their names.
+    assert lang.action("attack").verbs == [*language.action("attack").verbs, "mular"]
+    for line, met in (("jag slår vakten med värjan, men inte för att döda", "subdue/vakt/varja"),
+                      ("jag mular vakten med värjan", "attack/vakt/varja")):
+        table = Table(path)
+        _force(table.engine, [18, 2, 2])
+        table.choose("anfall", seat="Ada")
+        assert table.say(line, seat="Ada").resolution.action.id == met
+
+
+@pytest.mark.parametrize(("menu", "line", "met"), [
+    # A blow that cannot be softened is not struck, and one that always is needs no more words.
+    ("attack, move, pass_turn", "jag slår vakten med värjan, men inte för att döda", None),
+    ("attack, move, pass_turn", "jag slår vakten med värjan", "attack/varja/vakt"),
+    ("subdue, move, pass_turn", "jag slår vakten med värjan", "subdue/varja/vakt"),
+])
+def test_a_menu_with_one_of_two_blows(tmp_path, menu, line, met):
+    table = Table(_game(tmp_path, HEAD + f"menus: {{combat_actions: [{menu}]}}\n", encounter=NEAR,
+                        party=ALONE, start=YARD))
+    _force(table.engine, [18, 2, 2])
+    table.choose("anfall", seat="Ada")
+    done = table.say(line, seat="Ada").resolution
+    assert (done.action and done.action.id) == met
+    assert met is not None or done.asked.startswith("Det går inte just nu")
 
 
 def test_a_device_has_its_own_words_in_a_fight(tmp_path):

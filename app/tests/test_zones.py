@@ -658,6 +658,14 @@ def test_two_zones_with_one_name_are_warned_of(tmp_path):
             "tell them apart") in lint(load_package(path).package)
 
 
+def test_two_who_answer_to_the_same_word_are_warned_of(tmp_path):
+    encounter = TWO.replace("name: Ek,", "name: Ek, spoken_aliases: [vakten, sergeanten],")
+    path = _path(tmp_path, encounter=encounter)
+    warned = [one for one in lint(load_package(path).package) if "is asked which" in one]
+    assert warned == [("encounter strid: vakt and ek are both called 'vakten', so a player who says "
+                       "it is asked which")]
+
+
 def test_bands_need_to_say_which_one_a_weapon_has_by_itself(house):
     with pytest.raises(PackageError) as stopped:
         house("ruleset.yaml", ("weapon_range: {melee: engaged, ranged: far}\n", ""))

@@ -15,7 +15,7 @@ report and never to a model.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from itertools import product
 from typing import Any
@@ -134,24 +134,25 @@ class _Checker:
         self.encounters = encounters
         self.combatants = [ident for encounter in encounters.values()
                            for ident in _combatants(encounter)]
-        self.in_encounters = self._choices(ruleset, encounters, items) \
-            if ruleset is not None and encounters else []
+        self.items = items
+        self.in_encounters = self._choices(encounters.values())
         self.issues: list[PackageIssue] = []
 
-    def _choices(self, ruleset: Ruleset, encounters: Mapping[str, EncounterFile],
-                 items: Mapping[str, Item]) -> list[str]:
-        """The ids of what a player can choose in an encounter (``galdr.story.runner.Choice``).
+    def _choices(self, encounters: Collection[EncounterFile]) -> list[str]:
+        """The ids of what a player can choose in some encounters (``galdr.story.runner.Choice``).
 
         Every id that can be written: which of them are on offer is known in play.
         """
-        there = [*self.actors, *self.combatants, *items,
-                 *(zone for encounter in encounters.values() for zone in encounter.zones or ())]
-        actions = [((name,), action.slots) for name, action in ruleset.actions.items()
+        if self.ruleset is None or not encounters:
+            return []
+        there = [*self.actors, *(ident for one in encounters for ident in _combatants(one)),
+                 *self.items, *(zone for one in encounters for zone in one.zones or ())]
+        actions = [((name,), action.slots) for name, action in self.ruleset.actions.items()
                    if action.expand is None]
-        actions += [((ident, action.id), action.slots) for ident, item in items.items()
+        actions += [((ident, action.id), action.slots) for ident, item in self.items.items()
                     for action in item.actions]
-        actions += [((action.id,), action.slots) for encounter in encounters.values()
-                    for action in encounter.extra_actions or ()]
+        actions += [((action.id,), action.slots) for one in encounters
+                    for action in one.extra_actions or ()]
         return ["/".join([*path, *held]) for path, slots in actions
                 for held in product(dict.fromkeys(there), repeat=len(slots))]
 
@@ -228,10 +229,10 @@ class _Checker:
             for number, condition in enumerate(conditions):
                 self.known(doc, (*path, "conditions", ident, number), "the condition", condition,
                            list(self.ruleset.conditions))
-        choices = [CLARIFY, NOT_NOW, NO_ACTION, *self.in_encounters]
+        choices = [CLARIFY, NOT_NOW, NO_ACTION, *self._choices([encounter])]
         for number, one in enumerate(case.expected if self.ruleset is not None else ()):
             at = (*path, "expect") if isinstance(case.expect, str) else (*path, "expect", number)
-            self.known(doc, at, "the choice", one, choices)
+            self.known(doc, at, f"in {case.encounter}, the choice", one, choices)
 
     def intents(self, doc: SourceDoc, intents: IntentsFile) -> None:
         from galdr.runtime.profiles import profile_names  # the profiles read the providers

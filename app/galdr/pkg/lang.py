@@ -863,16 +863,23 @@ def with_rule_words(lang: Lang, rules: GameRulesFile | None) -> Lang:
         rules: The game's ``rules.yaml``, if it has one.
 
     Returns:
-        The language. An action or a condition the game gives no words keeps
-        those there are.
+        The language. What the game does not say of an action or a condition
+        is as the language has it, and the verbs it gives an action come
+        beside the language's.
     """
     if rules is None:
         return lang
-    actions = {name: RuleActionWords(label=action.label, examples=action.examples,
-                                     narration=action.narration, verbs=action.verbs,
-                                     instead_of=action.instead_of, when_said=action.when_said)
-               for name, action in rules.actions.items()
-               if action.label is not None and action.narration is not None}
+    actions = {}
+    for name, action in rules.actions.items():
+        there = lang.pack.actions.get(name)
+        if there is None and action.label is None:
+            continue  # reported where the file is checked
+        words = there.model_dump() if there is not None else {}
+        words |= {key: said for key in ("label", "examples", "narration", "instead_of", "when_said")
+                  if (said := getattr(action, key))}
+        words["verbs"] = list(dict.fromkeys(
+            [*(words.get("verbs") or ()), *(action.verbs or ())])) or None
+        actions[name] = RuleActionWords.model_validate(words)
     conditions = {name: one.word for name, one in rules.conditions.items() if one.word is not None}
     return Lang(lang.pack.model_copy(update={
         "actions": {**lang.pack.actions, **actions},

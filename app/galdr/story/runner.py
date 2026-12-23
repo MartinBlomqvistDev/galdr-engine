@@ -246,12 +246,22 @@ def spoken(ctx: LiveContext) -> Fight:
     fight, state = _standing(ctx)
     assert state.await_ is not None
     known: list[Known] = []
-    for name in ctx.book.ruleset.menus[state.await_.menu]:
-        action, words = ctx.book.ruleset.actions[name], ctx.book.lang.action(name)
+    actions, lang = ctx.book.ruleset.actions, ctx.book.lang
+    menu = ctx.book.ruleset.menus[state.await_.menu]
+    # One that takes another's place is known of when it cannot be chosen, so that a line that
+    # says so never becomes the other.
+    for name in (*menu, *(one for one in actions
+                          if one not in menu and lang.action(one).instead_of in menu)):
+        action, words = actions[name], lang.action(name)
         if action.expand is None:
+            # Where it is alone on the menu, the other's words mean it too.
+            other = lang.action(words.instead_of) if words.instead_of in actions \
+                and words.instead_of not in menu else None
             known.append(Known(
-                id=name, lines=_lines(words), label=with_slot_names(words.label),
-                verbs=tuple(words.verbs or ()),
+                id=name, lines=(*_lines(words), *(_lines(other) if other is not None else ())),
+                label=with_slot_names(words.label),
+                verbs=(*(words.verbs or ()),
+                       *(other.verbs or () if other is not None else ())),
                 slots=_slot_kinds(ctx, action, MODE), instead_of=words.instead_of or "",
                 when_said=tuple(words.when_said or ())))
             continue
@@ -316,8 +326,10 @@ def _called(ctx: LiveContext, ident: str) -> list[str]:
         return party.pcs[ident].spoken_aliases
     listed = next(one for one in book.encounter(fight.id).combatants
                   if (one.id or one.ref) == ident)
-    known = cast.get(listed.ref) or book.creatures.blocks[listed.ref]
-    return [*(known.spoken_aliases or ()), *(listed.spoken_aliases or ())]
+    member = cast.get(listed.ref)
+    block = book.creatures.blocks[member.statblock if member is not None else listed.ref]
+    return [*(member.spoken_aliases if member is not None else ()),
+            *(block.spoken_aliases or ()), *(listed.spoken_aliases or ())]
 
 
 def _slot_words(ctx: LiveContext, choice: Choice) -> tuple[dict[str, Value], dict[str, list[str]]]:

@@ -190,9 +190,27 @@ combat:
         ("err.unknown_ref", 6, "the condition 'sleepy'"),
         ("err.unknown_ref", 7, "in maskinrummet, the zone 'taket'"),
         ("err.unknown_ref", 8, "in maskinrummet, the combatant 'olle'"),
-        ("err.unknown_ref", 9, "the choice 'attack/armborst/olle'"),
+        ("err.unknown_ref", 9, "in maskinrummet, the choice 'attack/armborst/olle'"),
         ("err.unknown_ref", 10, "the player character 'olle'"),
         ("err.type_mismatch", 11, "flag.larmat is true or false, not 'kanske'.")]
+
+
+def test_a_line_in_a_fight_expects_something_of_that_fight(tmp_path):
+    path = Path(shutil.copytree(FIXTURES / "engine_room", tmp_path / "engine_room"))
+    first = path / "encounters" / "maskinrummet.yaml"
+    (path / "encounters" / "pannrummet.yaml").write_text(first.read_text(encoding="utf-8").replace(
+        "id: maskinrummet", "id: pannrummet").replace("id: nodstopp", "id: ventil"),
+        encoding="utf-8")
+    case = "  - {encounter: %s, actor: lina, text: hej, expect: %s}\n"
+    tests = path / "tests" / "intents.yaml"
+    tests.write_text("schema: galdr/intents@2\ncombat:\n" + case % ("maskinrummet", "nodstopp")
+                     + case % ("maskinrummet", "ventil"), encoding="utf-8")
+    assert [(line, message) for _, _, line, message in _issues(path)
+            if "choice" in message] == [
+        (4, "in maskinrummet, the choice 'ventil' does not exist.")]
+    tests.write_text("schema: galdr/intents@2\ncombat:\n" + case % ("maskinrummet", "[]"),
+                     encoding="utf-8")
+    assert [line for _, _, line, _ in _issues(path)][:1] == [3]
 
 
 def test_a_playthrough_names_what_exists(tmp_path):

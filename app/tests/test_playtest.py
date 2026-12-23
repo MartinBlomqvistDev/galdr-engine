@@ -335,6 +335,23 @@ def test_the_lines_of_a_fight_are_read_without_a_model():
     assert ["Hur ser" in text for text in asked] == [False, True]
 
 
+def test_a_line_in_a_fight_can_be_said_of_a_wounded_cast_member(tmp_path):
+    path = _engine_room(tmp_path, """\
+  - {encounter: maskinrummet, actor: lina, text: Jag skjuter på den skadade,
+     hp: {drakten: 3}, zones: {skardronaren: reaktorgropen},
+     expect: attack/armborst/drakten}
+""")
+    cast = path / "cast.yaml"
+    cast.write_text(cast.read_text(encoding="utf-8") + (
+        "drakten: {name: servicedräkten, voice: narrator, statblock: servicedrakten}\n"),
+        encoding="utf-8")
+    encounter = path / "encounters" / "maskinrummet.yaml"
+    encounter.write_text(encounter.read_text(encoding="utf-8").replace(
+        "{ref: servicedrakten,", "{ref: drakten,").replace(
+        "target: servicedrakten,", "target: drakten,"), encoding="utf-8")
+    assert _run(path).matchers[0].wrong == []
+
+
 def test_a_line_in_a_fight_that_gives_something_else_is_named(tmp_path):
     path = _engine_room(tmp_path, """\
   - {encounter: maskinrummet, actor: lina, text: Jag skjuter på dräkten, expect: clarify}

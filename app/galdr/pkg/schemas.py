@@ -2171,6 +2171,9 @@ class FightWords(SaidInFight):
     def _together(self) -> Self:
         if (self.instead_of is None) != (self.when_said is None):
             raise ValueError("instead_of and when_said go together")
+        if self.instead_of is not None and self.verbs is None:
+            raise ValueError("an action with instead_of needs verbs: its examples hold the words "
+                             "of the action it takes the place of, so they do not name it")
         return self
 
 
@@ -3015,8 +3018,9 @@ class GameCondition(Condition):
 class GameRuleAction(RuleAction, FightWords):
     """An action of the game's own, or one it puts in place of the ruleset's.
 
-    The words are needed for an action the ruleset does not have; one that
-    replaces the ruleset's keeps the language package's words without them.
+    The words are needed for an action the ruleset does not have. One that
+    replaces the ruleset's keeps every word of the language package's that is
+    left out here, and its ``verbs`` come beside the language package's.
     """
 
     label: Text | None = Field(default=None, description=(
@@ -3041,8 +3045,6 @@ class GameRuleAction(RuleAction, FightWords):
                              "give all three or none")
         if self.told is not None and self.label is None:
             raise ValueError("told goes with a label, examples and a narration")
-        if (self.verbs or self.instead_of) and self.label is None:
-            raise ValueError("verbs and instead_of go with a label, examples and a narration")
         return self
 
 
@@ -3246,7 +3248,7 @@ class CombatCase(StrictModel):
     last_target: Id | None = Field(
         default=None, description="Whom the character last aimed at, for a line like `him again`.",
     )
-    expect: ChoiceId | list[ChoiceId] = Field(description=(
+    expect: ChoiceId | Annotated[list[ChoiceId], Field(min_length=1)] = Field(description=(
         "The choice the line means, as in `attack/rapier/guard`; a list for a line that says "
         "several things, which are played one after the other. Or `clarify` when the player must "
         "be asked, `not_now` when it cannot be done now, and `none` when the line declares nothing."

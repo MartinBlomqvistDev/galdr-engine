@@ -20,7 +20,7 @@ from galdr.runtime.journal import TurnJournal, read_journal, replay_journal
 from galdr.services.mock_service import MockAIService
 
 from tests.small_game import Table, spoken
-from tests.test_combat import BLOCKS, _path
+from tests.test_combat import BLOCKS, VERA, _path
 from tests.test_encounters import _force
 from tests.test_inspiration import KEY
 from tests.test_intent_routing import ScriptedLLM
@@ -138,6 +138,17 @@ def test_a_creature_answers_to_all_its_names(tmp_path):
         assert _done(result) == f"attack/varja/{met}" if met else _asked(result) == ASKED
 
 
+def test_a_cast_member_answers_to_what_all_of_its_kind_are_called(tmp_path):
+    named = BLOCKS.replace("{name: vakten,", "{name: vakten, spoken_aliases: [väktaren],")
+    path = _path(tmp_path, encounter=ZONED.replace("{ref: vakt, zone: bro}", "{ref: vera, zone: kaj}"),
+                 party=RAPIER, start=YARD, blocks=named, cast=VERA)
+    for line in ("jag slår väktaren", "jag slår Vera"):
+        table = Table(path)
+        _force(table.engine, [18, 2, 2])
+        table.choose("anfall", seat="Ada")
+        assert _done(table.say(line, seat="Ada")) == "attack/varja/vera"
+
+
 def test_whom_one_last_aimed_at_is_him(tmp_path):
     table = _alone(tmp_path, [2, 2, 2] * 3)
     table.say("jag slår Ek", seat="Ada")
@@ -176,6 +187,12 @@ def test_a_line_that_names_what_cannot_be_chosen_does_nothing(tmp_path):
 
 
 # -- a question, and its answer --------------------------------------------------
+
+
+def test_a_blow_not_meant_to_kill_is_asked_about_as_any_other(tmp_path):
+    table = _alone(tmp_path, [2, 2, 2])
+    assert _asked(table.say("jag anfaller, men inte för att döda", seat="Ada")) == ASKED
+    assert _done(table.say("Ek", seat="Ada")) == "subdue/varja/ek"
 
 
 def test_a_line_that_fits_two_is_asked_about_and_not_guessed_at(tmp_path):
@@ -479,8 +496,9 @@ def test_an_answer_that_says_nothing_sure_does_nothing(tmp_path, action, confide
     (RAPIER, ["jag anfaller", "nej", "jag slår vakten med bågen", "jag anfaller", "Ek",
               "jag springer ut på landgången och slår honom igen"], {NOT_NOW, ASKED}),
     # One question after another, about the same line.
-    (ALONE, ["jag anfaller", "nej", "jag anfaller, men inte för att döda", "vakten",
-             "jag anfaller", "Ek", "bågen"], {ASKED, "Vad tar du, värjan eller bågen?"}),
+    (ALONE, ["jag anfaller", "nej", "jag anfaller", "Ek", "bågen",
+             "jag anfaller, men inte för att döda", "vakten"],
+     {ASKED, "Vad tar du, värjan eller bågen?"}),
 ])
 def test_questions_and_halves_play_the_same_from_the_journal(tmp_path, party, lines, asked):
     path = _path(tmp_path, encounter=CLOSE, party=party + "  bo: {name: Bo, hp_max: 10}\n")

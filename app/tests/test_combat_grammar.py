@@ -434,6 +434,30 @@ def test_two_actions_that_fit_as_well_are_asked_about():
     assert answer("jag dricker det", both, _words(), Memory(), asked).option == "gel/drink"
 
 
+@pytest.mark.parametrize("line", ["Jag slår, men inte för att döda",
+                                  "Jag anfaller utan att döda"])
+def test_a_blow_that_spares_whoever_it_hits_is_asked_about(line):
+    assert _read(line) == "which target"
+
+
+@pytest.mark.parametrize(("line", "expected"), [
+    ("Jag knuffar Lina mot dräkten", "push/suit/lina"),
+    ("Jag knuffar dräkten mot klingan", "push/blade/suit"),
+    ("Jag knuffar dräkten", "which onto"),
+    ("Jag knuffar", "which who"),
+])
+def test_two_of_a_kind_are_named_in_the_order_the_action_is_worded(line, expected):
+    fight, everyone = _fight(), (*PARTY[1:], *FOES)
+    # The rules may well list them the other way round.
+    push = Known("push", ("jag knuffar mot",), ("knuffar",), {"onto": ACTOR, "who": ACTOR},
+                 label="Knuffa <who> mot <onto>")
+    fight = replace(fight, actions=(*fight.actions, push), options=(*fight.options, *(
+        Option(f"push/{onto}/{who}", "push", {"onto": onto, "who": who})
+        for onto in everyone for who in everyone if onto != who)))
+    found = read(line, fight, _words(), Memory())
+    assert (found.option or f"which {found.slot}") == expected
+
+
 def test_an_answer_with_a_part_for_each_slot_goes_through_the_same_checks():
     fight, words = _fight(), _words()
 

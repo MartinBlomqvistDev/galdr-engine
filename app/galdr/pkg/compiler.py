@@ -312,7 +312,7 @@ def _dump(model: StrictModel) -> dict[str, Any]:
 
 # Fields that hold words for people, where a name is no use of it.
 _PROSE = frozenset({"direction", "examples", "label", "name", "narration", "spoken_aliases", "text",
-                    "title", "word"})
+                    "title", "verbs", "when_said", "word"})
 
 
 def _names(value: Any, key: str = "") -> Iterator[str]:
@@ -630,6 +630,15 @@ class _Resolver:
                     f"the ruleset has no action {name}, so it needs a label, examples and a "
                     "narration of its own.")))
             self.slot_words(doc, ("actions", name), action)
+            if action.instead_of is not None:
+                here = ("actions", name, "instead_of")
+                if action.instead_of == name:
+                    self.issues.append(_issue(doc, here, "err.invalid", (
+                        f"'{name}' cannot take its own place; name the action it is said "
+                        "instead of.")))
+                elif action.instead_of not in self.ruleset.actions:
+                    self._unknown(doc, here, "the action", action.instead_of,
+                                  set(self.ruleset.actions))
         for name, condition in own.conditions.items():
             if name not in base.conditions and condition.word is None:
                 self.issues.append(_issue(doc, ("conditions", name), "err.missing_field", (
@@ -1039,6 +1048,12 @@ class _Resolver:
             for text in texts:
                 self.issues += [_issue(doc, (*here, key), "err.template", f"{message}.")
                                 for message in slot_issues(text or "", slots)]
+        for key in ("verbs", "when_said"):
+            for index, said in enumerate(getattr(action, key, None) or ()):
+                if "{{" in said or not normalize_phrase(said):
+                    self.issues.append(_issue(doc, (*here, key, index), "err.invalid", (
+                        f"'{said}' is no word a player can say; {key} are words alone, and what "
+                        "a slot holds is told from the rest of the line.")))
 
     def tables(self) -> dict[str, TacticTable]:
         """The tactics tables someone in the game can act by: the ruleset's, then its own."""

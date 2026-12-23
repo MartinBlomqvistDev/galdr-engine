@@ -39,7 +39,7 @@ from galdr.expr.parser import parse, read_paths
 from galdr.pkg.compiler import CompiledPackage, all_effects
 from galdr.pkg.lang import SAID_ALONE, load_lang, normalize_phrase, template_slots
 from galdr.pkg.loader import suggest
-from galdr.pkg.schemas import Action, Check, CheckArgs, Effect, nested
+from galdr.pkg.schemas import Action, Check, CheckArgs, Effect, EncounterFile, nested
 from galdr.rules.effects import outcome_effects
 from galdr.rules.rulesets import Ruleset, game_ruleset, spent_in
 
@@ -96,6 +96,7 @@ def lint(package: CompiledPackage) -> list[str]:
                     f"'{name}', so a player cannot tell them apart; give one a name here"
                 )
             called[one.id or one.ref] = name
+        warnings += _said_of_two(package, ident, encounter)
         places: dict[str, str] = {}
         for zone_id, zone in (encounter.zones or {}).items():
             for spoken in (zone.name, *zone.spoken_aliases):
@@ -122,6 +123,30 @@ def lint(package: CompiledPackage) -> list[str]:
     if spent := spent_in(package, ruleset):
         warnings += _spending(package, spent)
     return warnings
+
+
+def _said_of_two(package: CompiledPackage, ident: str, encounter: EncounterFile) -> Iterator[str]:
+    """The other words for somebody in an encounter that somebody else is called too.
+
+    What all of a kind are called stands in their stat block, and says nothing
+    of which is meant; two with the same name have a warning of their own.
+    """
+    blocks, cast = package.statblocks or {}, package.cast.members
+    pcs = package.party.pcs if package.party is not None else {}
+    said = [(actor, pc.name, pc.spoken_aliases) for actor, pc in pcs.items()]
+    for one in encounter.combatants:
+        member = cast.get(one.ref)
+        said.append((one.id or one.ref,
+                     member.name if member is not None else one.name or blocks[one.ref].name,
+                     [*(member.spoken_aliases if member is not None else ()),
+                      *(one.spoken_aliases or ())]))
+    taken: dict[str, tuple[str, bool]] = {}
+    for actor, name, others in said:
+        for word in dict.fromkeys((name, *others)):
+            other, named = taken.setdefault(normalize_phrase(word), (actor, word == name))
+            if other != actor and not (named and word == name):
+                yield (f"encounter {ident}: {other} and {actor} are both called '{word}', so a "
+                       "player who says it is asked which")
 
 
 def _unsaid(package: CompiledPackage, ruleset: Ruleset) -> Iterator[str]:

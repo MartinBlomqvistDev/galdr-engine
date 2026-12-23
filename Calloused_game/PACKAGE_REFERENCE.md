@@ -1029,7 +1029,7 @@ A condition of the game's own, or one it puts in place of the ruleset's.
 
 ### GameRuleAction
 
-An action of the game's own, or one it puts in place of the ruleset's. The words are needed for an action the ruleset does not have; one that replaces the ruleset's keeps the language package's words without them.
+An action of the game's own, or one it puts in place of the ruleset's. The words are needed for an action the ruleset does not have. One that replaces the ruleset's keeps every word of the language package's that is left out here, and its ``verbs`` come beside the language package's.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |

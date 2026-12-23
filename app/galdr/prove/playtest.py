@@ -490,7 +490,10 @@ def _at_their_turn(engine: ProofEngine, state: GameState, case: CombatCase) -> N
     """Put the encounter of a line up as the case gives it, at the turn of the one who says it."""
     def placed(fight: EncounterState) -> None:
         for ident, hp in case.hp.items():
-            (state.party.get(ident) or fight.combatants[ident]).hp = hp
+            if ident in state.party:
+                state.party[ident].hp = hp
+            else:
+                engine.rules.book.creatures.write_hp(state, ident, hp)
         for ident, zone in case.zones.items():
             fight.combatants[ident].zone = zone
         for ident, conditions in case.conditions.items():

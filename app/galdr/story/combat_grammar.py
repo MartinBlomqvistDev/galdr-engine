@@ -105,6 +105,14 @@ class Known:
     when_said: tuple[str, ...] = ()
     label: str = ""
 
+    def of(self, kind: str) -> list[str]:
+        """Its slots for one kind of thing, in the order its label names them.
+
+        Two of a kind are said in that order too: "I push Bo at the guard".
+        """
+        return sorted((name for name, held in self.slots.items() if held == kind),
+                      key=lambda name: self.label.find(f"<{name}>"))
+
 
 @dataclass(frozen=True)
 class Option:
@@ -744,11 +752,18 @@ class _Reader:
             ids = fits or ids
         return ids
 
-    def fill(self, action: Known, clause: _Clause,
-             sets: Mapping[str, Sequence[frozenset[str]]]) -> Reading:
-        """The choice of an action that a clause means, or what is still open."""
+    def fill(self, action: Known, clause: _Clause, sets: Mapping[str, Sequence[frozenset[str]]],
+             said: Known | None = None) -> Reading:
+        """The choice of an action that a clause means, or what is still open.
+
+        Args:
+            action: The action.
+            clause: The clause.
+            sets: What it names for each kind of slot.
+            said: The action its words name, where the line turned that into this one.
+        """
         options = [one for one in self.fight.options if one.action == action.id]
-        again, vague = self.points(action, clause)
+        again, vague = self.points(said or action, clause)
         if ITEM in action.slots.values() and not sets[ITEM] and self.odd_tool(clause):
             return IMPOSSIBLE
         if self.goes(action):
@@ -756,14 +771,15 @@ class _Reader:
                      for ident in one.of(ZONE) or self.where(one.of(ACTOR))]
             options = [one for one in options if not set(one.slots.values()) & set(zones)]
         for kind in _ASKED_FIRST:
-            slots = [name for name, held in action.slots.items() if held == kind]
-            for at, name in enumerate(slots):
+            slots, left = action.of(kind), list(sets[kind])
+            for name in slots:
                 held = frozenset(option.slots[name] for option in options)
-                named = [ids & held for ids in sets[kind] if ids & held]
-                if sets[kind] and not named:
+                named = [ids & held for ids in left if ids & held]
+                if left and not named:
                     return IMPOSSIBLE
                 if named and len(slots) > 1:
-                    named = named[at:at + 1]
+                    left.remove(next(ids for ids in left if ids & held))
+                    named = named[:1]
                 there = held
                 if kind == ACTOR and ZONE not in action.slots.values() and sets[ZONE]:
                     there = self.standing(held, sets[ZONE]) or held
@@ -772,7 +788,8 @@ class _Reader:
                     named = [frozenset({self.memory.target})]
                 if not named and kind != ITEM and not vague \
                         and (not again or self.goes(action)) \
-                        and not self.described(clause) and self.unexplained(action, clause):
+                        and not self.described(clause) \
+                        and self.unexplained(said or action, clause):
                     return NOTHING  # "I go mad" is no way to anywhere, "I hit the table" no blow
                 fits = self.narrowed(frozenset().union(*named) if named else there, clause, kind)
                 fits = fits & there or fits
@@ -831,7 +848,7 @@ class _Reader:
             reasons = {option.reason for option in options}
             return Reading(Outcome.TAKEN, options[0].id) if len(reasons) == 1 else IMPOSSIBLE
         for kind in _ASKED_FIRST:
-            for name in (name for name, held in action.slots.items() if held == kind):
+            for name in action.of(kind):
                 held = list(dict.fromkeys(option.slots[name] for option in possible))
                 if len(held) > 1 and kind == ITEM and self.memory.item in held:
                     held = [self.memory.item]
@@ -1042,9 +1059,8 @@ class _Reader:
                     declared = others  # the one it goes to stands here already
                     self.memory = replace(self.memory, target=near)
                     continue
-            if action.id in self.turned:
-                action = self.actions[self.turned[action.id][0]]
-            found = self.fill(action, clause, sets)
+            turned, _ = self.turned.get(action.id, (action.id, None))
+            found = self.fill(self.actions[turned], clause, sets, action)
             return replace(found, said=said, rest=rest, target=near or "")
         return NOTHING
 
