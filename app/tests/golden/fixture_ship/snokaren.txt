@@ -1,0 +1,196 @@
+seed 1
+> Jag hejdar snokaren
+  ini: 13
+  Utroparen: Nu blir det strid. Ordningen är Hanna och snokaren.
+  Utroparen: Hanna, din tur. Efter dig kommer snokaren.
+  = hanna 16, snokare 4
+> move/landgang
+  * Hanna tog sig till landgången
+  Utroparen: Hanna går till landgången.
+  Utroparen: Det är fortfarande din tur, Hanna.
+  = hanna 16, snokare 4
+> pass_turn
+  hit: 11
+  harm: 2
+  * snokaren tog sig till landgången
+  * snokaren träffade Hanna med kniven
+  * Hanna förlorade 3 HP (nu: 13)
+  Utroparen: Snokaren går till landgången.
+  Utroparen: Snokaren anfaller Hanna med kniven.
+  Utroparen: Träff.
+  Utroparen: Hanna är skadad.
+  Utroparen: Hanna, din tur. Efter dig kommer snokaren.
+  = hanna 13, snokare 4
+> knuffa/snokare
+  Utroparen: Knuffa omkull snokaren.
+  Utroparen: Jämna odds.
+  = hanna 13, snokare 4
+> ja
+  knuff: 3
+  hit: 13
+  harm: 4
+  * snokaren träffade Hanna med kniven
+  * Hanna förlorade 5 HP (nu: 8)
+  Utroparen: Hanna lyckas inte.
+  Utroparen: Snokaren anfaller Hanna med kniven.
+  Utroparen: Träff.
+  Utroparen: Hanna är skadad.
+  Utroparen: Hanna, din tur. Efter dig kommer snokaren.
+  = hanna 8, snokare 4
+> knuffa/snokare
+  Utroparen: Knuffa omkull snokaren.
+  Utroparen: Jämna odds.
+  = hanna 8, snokare 4
+> ja
+  knuff: 4
+  hit: 20
+  harm: 1, 3
+  * snokaren fick in en fullträff på Hanna med kniven
+  * Hanna förlorade 5 HP (nu: 3)
+  Utroparen: Hanna lyckas inte.
+  Utroparen: Snokaren anfaller Hanna med kniven.
+  Utroparen: Fullträff!
+  Utroparen: Hanna är svårt skadad.
+  Utroparen: Hanna, din tur. Efter dig kommer snokaren.
+  = hanna 3, snokare 4
+> knuffa/snokare
+  Utroparen: Knuffa omkull snokaren.
+  Utroparen: Jämna odds.
+  = hanna 3, snokare 4
+> ja
+  knuff: 8
+  hit: 20
+  harm: 2, 3
+  * snokaren fick in en fullträff på Hanna med kniven
+  * Hanna förlorade 3 HP (nu: 0)
+  * Hanna är nu medvetslös
+  * Du fick 8 HP (nu: 8)
+  Utroparen: Hanna lyckas inte.
+  Utroparen: Snokaren anfaller Hanna med kniven.
+  Utroparen: Fullträff!
+  Utroparen: Hanna är medvetslös.
+  Utroparen: Striden är förlorad.
+  Utroparen: Hanna läks och är nu skadad.
+  Märta Lind: Sitt still en stund. Han fick inte med sig något.
+  = defeat
+
+seed 2
+> Jag hejdar snokaren
+  ini: 2
+  Utroparen: Nu blir det strid. Ordningen är snokaren och Hanna.
+  Utroparen: Hanna, din tur. Efter dig kommer snokaren.
+  = snokare 4, hanna 16
+> move/landgang
+  * Hanna tog sig till landgången
+  Utroparen: Hanna går till landgången.
+  Utroparen: Det är fortfarande din tur, Hanna.
+  = snokare 4, hanna 16
+> pass_turn
+  hit: 17
+  harm: 1
+  * snokaren tog sig till landgången
+  * snokaren träffade Hanna med kniven
+  * Hanna förlorade 2 HP (nu: 14)
+  Utroparen: Snokaren går till landgången.
+  Utroparen: Snokaren anfaller Hanna med kniven.
+  Utroparen: Träff.
+  Utroparen: Hanna är skadad.
+  Utroparen: Hanna, din tur. Efter dig kommer snokaren.
+  = snokare 4, hanna 14
+> knuffa/snokare
+  Utroparen: Knuffa omkull snokaren.
+  Utroparen: Jämna odds.
+  = snokare 4, hanna 14
+> ja
+  knuff: 12
+  hit: 17, 9
+  * snokaren är nu på marken
+  * snokaren missade Hanna med kniven
+  Utroparen: Hanna lyckas.
+  Utroparen: Snokaren är på marken.
+  Utroparen: Snokaren anfaller Hanna med kniven.
+  Utroparen: Miss.
+  Utroparen: Hanna, din tur. Efter dig kommer snokaren.
+  = snokare 4, hanna 14
+> attack/batshake/snokare
+  Utroparen: Slå snokaren med båtshaken.
+  Utroparen: Goda odds.
+  = snokare 4, hanna 14
+> ja
+  hit: 13, 18
+  harm: 5
+  * Hanna träffade snokaren med båtshaken
+  * snokaren förlorade 4 HP (nu: 0)
+  * snokaren är nu besegrad och ger upp
+  * Snokaren har lämnat skutan.
+  Utroparen: Träff.
+  Utroparen: Snokaren är besegrad och ger upp.
+  Utroparen: Striden är över.
+  Märta Lind: Bra. Honom ser vi inte mer i natt.
+  = victory
+
+seed 3
+> Jag hejdar snokaren
+  ini: 1
+  Utroparen: Nu blir det strid. Ordningen är snokaren och Hanna.
+  Utroparen: Hanna, din tur. Efter dig kommer snokaren.
+  = snokare 4, hanna 16
+> move/landgang
+  * Hanna tog sig till landgången
+  Utroparen: Hanna går till landgången.
+  Utroparen: Det är fortfarande din tur, Hanna.
+  = snokare 4, hanna 16
+> pass_turn
+  hit: 18
+  harm: 3
+  * snokaren tog sig till landgången
+  * snokaren träffade Hanna med kniven
+  * Hanna förlorade 4 HP (nu: 12)
+  Utroparen: Snokaren går till landgången.
+  Utroparen: Snokaren anfaller Hanna med kniven.
+  Utroparen: Träff.
+  Utroparen: Hanna är skadad.
+  Utroparen: Hanna, din tur. Efter dig kommer snokaren.
+  = snokare 4, hanna 12
+> knuffa/snokare
+  Utroparen: Knuffa omkull snokaren.
+  Utroparen: Jämna odds.
+  = snokare 4, hanna 12
+> ja
+  knuff: 1
+  hit: 20
+  harm: 3, 2
+  * snokaren fick in en fullträff på Hanna med kniven
+  * Hanna förlorade 6 HP (nu: 6)
+  Utroparen: Hanna lyckas inte.
+  Utroparen: Snokaren anfaller Hanna med kniven.
+  Utroparen: Fullträff!
+  Utroparen: Hanna är svårt skadad.
+  Utroparen: Hanna, din tur. Efter dig kommer snokaren.
+  = snokare 4, hanna 6
+> knuffa/snokare
+  Utroparen: Knuffa omkull snokaren.
+  Utroparen: Jämna odds.
+  = snokare 4, hanna 6
+> ja
+  knuff: 7
+  hit: 5
+  * snokaren missade Hanna med kniven
+  Utroparen: Hanna lyckas inte.
+  Utroparen: Snokaren anfaller Hanna med kniven.
+  Utroparen: Miss.
+  Utroparen: Hanna, din tur. Efter dig kommer snokaren.
+  = snokare 4, hanna 6
+> knuffa/snokare
+  Utroparen: Knuffa omkull snokaren.
+  Utroparen: Jämna odds.
+  = snokare 4, hanna 6
+> ja
+  knuff: 19
+  * snokaren är nu på marken
+  * Snokaren har lämnat skutan.
+  Utroparen: Hanna lyckas.
+  Utroparen: Snokaren är på marken.
+  Utroparen: Tiden är ute.
+  Märta Lind: Han hoppade över till grannskutan. Låt honom vara.
+  = timeout

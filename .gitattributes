@@ -1,3 +1,4 @@
 # Golden baseline files are compared byte for byte; keep LF on every checkout.
 app/tests/golden/calloused/** text eol=lf
 app/tests/golden/calloused_format1/** text eol=lf
+app/tests/golden/fixture_ship/** text eol=lf

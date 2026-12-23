@@ -1,0 +1,212 @@
+seed 1
+> Vi möter tullarna
+  ini: 13
+  Utroparen: Nu blir det strid. Ordningen är Hanna, Märta Lind, tullaren Holm och tullaren Ek.
+  Märta Lind: Bogserbåten är här om tre minuter. Släpp inte ombord dem.
+  Utroparen: Hanna, din tur. Efter dig kommer Märta Lind.
+  = hanna 16, styrman 14, tullare_1 5, tullare_2 5
+> ryta/tullare_1
+  Utroparen: Ryt åt tullaren Holm.
+  Utroparen: Jämna odds.
+  = hanna 16, styrman 14, tullare_1 5, tullare_2 5
+> ja
+  rop: 11
+  choice: 2
+  hit: 3
+  hit: 13
+  harm: 2
+  hit: 4
+  * Märta Lind missade tullaren Ek med åran
+  * tullaren Holm träffade Hanna med batongen
+  * Hanna förlorade 3 HP (nu: 13)
+  * tullaren Ek missade Märta Lind med batongen
+  Utroparen: Hanna lyckas inte.
+  Utroparen: Märta Lind anfaller tullaren Ek med åran.
+  Utroparen: Miss.
+  Utroparen: Tullaren Holm anfaller Hanna med batongen.
+  Utroparen: Träff.
+  Utroparen: Hanna är skadad.
+  Utroparen: Tullaren Ek anfaller Märta Lind med batongen.
+  Utroparen: Miss.
+  Märta Lind: Två minuter till.
+  Utroparen: Hanna, din tur. Efter dig kommer Märta Lind.
+  = hanna 13, styrman 14, tullare_1 5, tullare_2 5
+> ryta/tullare_1
+  Utroparen: Ryt åt tullaren Holm.
+  Utroparen: Jämna odds.
+  = hanna 13, styrman 14, tullare_1 5, tullare_2 5
+> ja
+  rop: 20
+  choice: 1
+  hit: 3
+  hit: 8
+  harm: 6
+  hit: 6
+  * tullaren Holm: mod 1
+  * Märta Lind missade tullaren Holm med åran
+  * tullaren Holm träffade Märta Lind med batongen
+  * Märta Lind förlorade 7 HP (nu: 7)
+  * tullaren Ek missade Hanna med batongen
+  Utroparen: Hanna lyckas.
+  Utroparen: Tullaren Holm är tveksam.
+  Utroparen: Märta Lind anfaller tullaren Holm med åran.
+  Utroparen: Miss.
+  Utroparen: Tullaren Holm anfaller Märta Lind med batongen.
+  Utroparen: Träff.
+  Utroparen: Märta Lind är skadad.
+  Utroparen: Tullaren Ek anfaller Hanna med batongen.
+  Utroparen: Miss.
+  Märta Lind: En minut. Håll emot nu.
+  Utroparen: Hanna, din tur. Efter dig kommer Märta Lind.
+  = hanna 13, styrman 7, tullare_1 5, tullare_2 5
+> ryta/tullare_1
+  Utroparen: Ryt åt tullaren Holm.
+  Utroparen: Jämna odds.
+  = hanna 13, styrman 7, tullare_1 5, tullare_2 5
+> ja
+  rop: 19
+  hit: 7
+  hit: 11
+  harm: 2
+  * tullaren Holm: mod 0
+  * tullaren Holm är nu besegrad och ger upp
+  * Märta Lind missade tullaren Ek med åran
+  * tullaren Ek träffade Hanna med batongen
+  * Hanna förlorade 3 HP (nu: 10)
+  Utroparen: Hanna lyckas.
+  Utroparen: Tullaren Holm är beredd att ge sig.
+  Utroparen: Tullaren Holm är besegrad och ger upp.
+  Utroparen: Märta Lind anfaller tullaren Ek med åran.
+  Utroparen: Miss.
+  Utroparen: Tullaren Ek anfaller Hanna med batongen.
+  Utroparen: Träff.
+  Utroparen: Hanna är skadad.
+  Märta Lind: Jag ser lanternan. Båten är strax här.
+  Utroparen: Hanna, din tur. Efter dig kommer Märta Lind.
+  = hanna 10, styrman 7, tullare_1 5, tullare_2 5
+> attack/batshake/tullare_2
+  Utroparen: Slå tullaren Ek med båtshaken.
+  Utroparen: Jämna odds.
+  = hanna 10, styrman 7, tullare_1 5, tullare_2 5
+> ja
+  hit: 6
+  hit: 10
+  harm: 3
+  * Hanna missade tullaren Ek med båtshaken
+  * Märta Lind träffade tullaren Ek med åran
+  * tullaren Ek förlorade 4 HP (nu: 1)
+  * tullaren Ek är nu på sin vakt
+  * Tullarna har stått vid relingen och gått igen.
+  Utroparen: Miss.
+  Utroparen: Märta Lind anfaller tullaren Ek med åran.
+  Utroparen: Träff.
+  Utroparen: Tullaren Ek är svårt skadad.
+  Utroparen: Tullaren Ek är på sin vakt.
+  Utroparen: Tiden är ute.
+  Märta Lind: Så. Nu gick de. Kom med ner på kajen.
+  = timeout
+
+seed 3
+> Vi möter tullarna
+  ini: 1
+  choice: 2
+  hit: 15
+  harm: 1
+  hit: 20
+  harm: 3, 4
+  hit: 7
+  * Märta Lind träffade tullaren Ek med åran
+  * tullaren Ek förlorade 2 HP (nu: 3)
+  * tullaren Holm fick in en fullträff på Hanna med batongen
+  * Hanna förlorade 8 HP (nu: 8)
+  * tullaren Ek missade Märta Lind med batongen
+  Utroparen: Nu blir det strid. Ordningen är Märta Lind, tullaren Holm, tullaren Ek och Hanna.
+  Utroparen: Märta Lind anfaller tullaren Ek med åran.
+  Utroparen: Träff.
+  Utroparen: Tullaren Ek är skadad.
+  Utroparen: Tullaren Holm anfaller Hanna med batongen.
+  Utroparen: Fullträff!
+  Utroparen: Hanna är skadad.
+  Utroparen: Tullaren Ek anfaller Märta Lind med batongen.
+  Utroparen: Miss.
+  Märta Lind: Bogserbåten är här om tre minuter. Släpp inte ombord dem.
+  Utroparen: Hanna, din tur. Efter dig kommer Märta Lind.
+  = styrman 14, tullare_1 5, tullare_2 3, hanna 8
+> ryta/tullare_1
+  Utroparen: Ryt åt tullaren Holm.
+  Utroparen: Jämna odds.
+  = styrman 14, tullare_1 5, tullare_2 3, hanna 8
+> ja
+  rop: 5
+  hit: 19
+  harm: 2
+  hit: 7
+  * Märta Lind träffade tullaren Ek med åran
+  * tullaren Ek förlorade 3 HP (nu: 0)
+  * tullaren Ek är nu besegrad och ger upp
+  * tullaren Holm missade Märta Lind med batongen
+  Utroparen: Hanna lyckas inte.
+  Utroparen: Märta Lind anfaller tullaren Ek med åran.
+  Utroparen: Träff.
+  Utroparen: Tullaren Ek är besegrad och ger upp.
+  Utroparen: Tullaren Holm anfaller Märta Lind med batongen.
+  Utroparen: Miss.
+  Märta Lind: Två minuter till.
+  Utroparen: Hanna, din tur. Efter dig kommer Märta Lind.
+  = styrman 14, tullare_1 5, tullare_2 0, hanna 8
+> ryta/tullare_1
+  Utroparen: Ryt åt tullaren Holm.
+  Utroparen: Jämna odds.
+  = styrman 14, tullare_1 5, tullare_2 0, hanna 8
+> ja
+  rop: 3
+  hit: 6
+  hit: 4
+  * Märta Lind missade tullaren Holm med åran
+  * tullaren Holm missade Märta Lind med batongen
+  Utroparen: Hanna lyckas inte.
+  Utroparen: Märta Lind anfaller tullaren Holm med åran.
+  Utroparen: Miss.
+  Utroparen: Tullaren Holm anfaller Märta Lind med batongen.
+  Utroparen: Miss.
+  Märta Lind: En minut. Håll emot nu.
+  Utroparen: Hanna, din tur. Efter dig kommer Märta Lind.
+  = styrman 14, tullare_1 5, tullare_2 0, hanna 8
+> ryta/tullare_1
+  Utroparen: Ryt åt tullaren Holm.
+  Utroparen: Jämna odds.
+  = styrman 14, tullare_1 5, tullare_2 0, hanna 8
+> ja
+  rop: 13
+  hit: 7
+  hit: 17
+  harm: 5
+  * tullaren Holm: mod 1
+  * Märta Lind missade tullaren Holm med åran
+  * tullaren Holm träffade Märta Lind med batongen
+  * Märta Lind förlorade 6 HP (nu: 8)
+  Utroparen: Hanna lyckas.
+  Utroparen: Tullaren Holm är tveksam.
+  Utroparen: Märta Lind anfaller tullaren Holm med åran.
+  Utroparen: Miss.
+  Utroparen: Tullaren Holm anfaller Märta Lind med batongen.
+  Utroparen: Träff.
+  Utroparen: Märta Lind är skadad.
+  Märta Lind: Jag ser lanternan. Båten är strax här.
+  Utroparen: Hanna, din tur. Efter dig kommer Märta Lind.
+  = styrman 8, tullare_1 5, tullare_2 0, hanna 8
+> ryta/tullare_1
+  Utroparen: Ryt åt tullaren Holm.
+  Utroparen: Jämna odds.
+  = styrman 8, tullare_1 5, tullare_2 0, hanna 8
+> ja
+  rop: 20
+  * tullaren Holm: mod 0
+  * tullaren Holm är nu besegrad och ger upp
+  * Tullarna har stått vid relingen och gått igen.
+  Utroparen: Hanna lyckas.
+  Utroparen: Tullaren Holm är beredd att ge sig.
+  Utroparen: Tullaren Holm är besegrad och ger upp.
+  Utroparen: Striden är över.
+  Märta Lind: Låt dem gå. De kommer inte tillbaka i kväll.
+  = victory
