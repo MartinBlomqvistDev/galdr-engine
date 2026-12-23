@@ -20,6 +20,7 @@ reads only those lines.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Callable, Iterator
@@ -49,16 +50,22 @@ class TurnClock:
 
     Args:
         heard_seconds: Seconds the speech recognizer listened for the input.
+        answers: The turn answers something a player said, so that a voice's
+            ``min_delay_ms`` counts from the end of it.
         now: A monotonic clock in seconds; ``time.perf_counter`` by default.
     """
 
     def __init__(
-        self, heard_seconds: float = 0.0, now: Callable[[], float] = time.perf_counter
+        self, heard_seconds: float = 0.0, now: Callable[[], float] = time.perf_counter,
+        answers: bool = False,
     ) -> None:
         self._now = now
         self._start = now()
         self.input_done = datetime.now()
         self.heard_seconds = heard_seconds
+        self.answers = answers
+        self.spared = 0
+        self._held = 0.0
         self._marks: dict[str, float] = {}
 
     def mark(self, name: str) -> None:
@@ -75,10 +82,22 @@ class TurnClock:
         if name not in self._marks:
             self._marks[name] = round((self._now() - self._start) * 1000, 1)
 
+    async def hold(self, floor_ms: int) -> None:
+        """Wait until ``floor_ms`` after the input, in a turn that answers a player."""
+        begun = self._now()
+        left = floor_ms / 1000 - (begun - self._start)
+        if not self.answers or left <= 0:
+            return
+        try:
+            await asyncio.sleep(left)
+        finally:
+            self._held += self._now() - begun
+
     def timing(self) -> TurnTiming:
         """The marks so far."""
         return TurnTiming(
             input_done=self.input_done,
+            held_ms=round(self._held * 1000, 1) if self._held else None,
             **{f"{name}_ms": self._marks.get(name) for name in MARKS},
         )
 
@@ -109,6 +128,23 @@ def mark(name: str) -> None:
     clock = _CLOCK.get()
     if clock is not None:
         clock.mark(name)
+
+
+async def hold(floor_ms: int) -> None:
+    """Hold speech that is ready back until ``floor_ms`` after what the player said.
+
+    Nothing is held back outside a turn, or in one that answers nobody.
+    """
+    clock = _CLOCK.get()
+    if clock is not None and floor_ms:
+        await clock.hold(floor_ms)
+
+
+def spare(characters: int) -> None:
+    """Note characters of the running turn that no synthesizer was sent, so that none are paid."""
+    clock = _CLOCK.get()
+    if clock is not None:
+        clock.spared += characters
 
 
 class BudgetSwitch(BaseModel):

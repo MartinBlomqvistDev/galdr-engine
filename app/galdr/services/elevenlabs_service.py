@@ -58,8 +58,16 @@ class ElevenLabsTTSService:
         )
         return b"".join(chunk for chunk in audio_gen)
 
+    def _voice(self, params: VoiceParams) -> str:
+        """The voice the package binds, or the profile's."""
+        return params.bind.get("elevenlabs") or self._voice_id_default
+
+    def recipe(self, text: str, params: VoiceParams) -> str:
+        """Everything that decides how a line sounds: the model, the format, the voice, the text."""
+        return f"elevenlabs {self.model} {self.output_format} {self._voice(params)} {text}"
+
     async def synthesize(self, text: str, params: VoiceParams) -> bytes:
-        voice_id = params.bind.get("elevenlabs") or self._voice_id_default
+        voice_id = self._voice(params)
         t0 = time.perf_counter()
         loop = asyncio.get_event_loop()
         pcm = await loop.run_in_executor(None, self._generate_pcm, text, voice_id)
@@ -69,7 +77,7 @@ class ElevenLabsTTSService:
     async def speak(self, text: str, params: VoiceParams) -> None:
         import numpy as np
         import sounddevice as sd
-        voice_id = params.bind.get("elevenlabs") or self._voice_id_default
+        voice_id = self._voice(params)
         sr = _samplerate_from_format(self.output_format)
         t0 = time.perf_counter()
         loop = asyncio.get_event_loop()

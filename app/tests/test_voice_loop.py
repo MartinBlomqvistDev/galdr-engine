@@ -418,7 +418,7 @@ def test_the_voice_loop_builds_its_services_from_the_profile(tmp_path, monkeypat
 
     async def fake_loop(path, llm, stt, tts, intent_llm=None, journal_path=None,
                         engine_options=None, chunk_min_chars=None, metering=None,
-                        rng_seed=None, saves=True, group=None, buttons=None):
+                        rng_seed=None, saves=True, group=None, buttons=None, written=None):
         played.update(llm=llm, stt=stt, tts=tts, intent=intent_llm, options=engine_options,
                       chunk=chunk_min_chars, metering=metering)
 
@@ -603,7 +603,7 @@ def speaker(monkeypatch):
     return _Speaker
 
 
-@pytest.mark.parametrize(("rate", "expected"), [(24000, 24000), (None, 16000)])
+@pytest.mark.parametrize(("rate", "expected"), [(24000, 24000), (22050, 22050), (None, 16000)])
 def test_playback_runs_at_the_synthesizers_sample_rate(speaker, rate, expected):
     import types
 

@@ -151,6 +151,7 @@ def _params(voice: Voice, name: str) -> VoiceParams:
         reverb=voice.reverb,
         style=voice.style,
         bind={provider: bound.voice for provider, bound in voice.bind.items()},
+        min_delay_ms=voice.min_delay_ms,
     )
 
 

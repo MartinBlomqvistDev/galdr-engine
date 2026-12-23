@@ -234,7 +234,10 @@ class TurnTiming(BaseModel):
         first_chunk_ms: The first speech chunk went to synthesis.
         first_synthesis_ms: The first chunk's first audio arrived: its first
             piece from a synthesizer that streams, otherwise its whole synthesis.
-        playback_ms: The first audio started playing.
+        playback_ms: The first audio was ready and started playing, unless
+            its voice was held back.
+        held_ms: How long audio that was ready was held back, for a voice
+            with a ``min_delay_ms``. It is not part of ``playback_ms``.
     """
     input_done: datetime
     steps_ms: float | None = None
@@ -242,6 +245,7 @@ class TurnTiming(BaseModel):
     first_chunk_ms: float | None = None
     first_synthesis_ms: float | None = None
     playback_ms: float | None = None
+    held_ms: float | None = None
 
 
 class GuardEvent(BaseModel):

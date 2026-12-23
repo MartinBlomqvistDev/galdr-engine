@@ -119,6 +119,8 @@ class VoiceParams(BaseModel):
         bind: The voice's name at each speech provider, as ``bind`` in a
             package's ``voices.yaml`` gives it. Empty for a format 1
             scenario, which names no provider's voice.
+        min_delay_ms: The least time from the end of a player's input until
+            the voice is heard.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -130,6 +132,7 @@ class VoiceParams(BaseModel):
     reverb: float = 0.0
     style: str = "narrator"
     bind: dict[str, str] = Field(default_factory=dict, exclude=True)
+    min_delay_ms: int = Field(default=0, ge=0, exclude=True)
 
 
 @runtime_checkable
@@ -185,6 +188,20 @@ class LLMService(Protocol):
 class TTSService(Protocol):
     async def synthesize(self, text: str, params: VoiceParams) -> bytes:
         ...
+
+
+class SynthesisError(RuntimeError):
+    """A synthesis that had begun to send its audio failed before the end of it."""
+
+
+async def audio_pieces(tts: TTSService, text: str, voice: VoiceParams) -> AsyncIterator[bytes]:
+    """One synthesis's audio: in pieces from a synthesizer that streams, otherwise whole."""
+    stream = getattr(tts, "synthesize_stream", None)
+    if stream is None:
+        yield await tts.synthesize(text, voice)
+        return
+    async for piece in stream(text, voice):
+        yield piece
 
 
 @runtime_checkable

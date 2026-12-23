@@ -21,7 +21,7 @@ from galdr.services.azure_service import (
     AzureSpeechSTTService,
     AzureSpeechTTSService,
 )
-from galdr.services.interfaces import VoiceParams
+from galdr.services.interfaces import SynthesisError, VoiceParams
 from galdr.services.mock_service import MockAIService
 from galdr.services.openai_service import OpenAIService
 
@@ -425,11 +425,11 @@ class _Synthesizer:
         (b"abcd", True, [b"ab", b"cd"]),
         # The result holds more than the pieces did: the rest comes last.
         (b"abcdef", True, [b"ab", b"cd", b"ef"]),
-        # A failed synthesis ends the stream after the pieces that came.
+        # A failed synthesis raises after the pieces that came.
         (b"", False, [b"ab", b"cd"]),
     ],
 )
-def test_azure_streams_a_synthesis_in_the_pieces_it_sends(audio, completed, expected, caplog):
+def test_azure_streams_a_synthesis_in_the_pieces_it_sends(audio, completed, expected):
     speechsdk = pytest.importorskip("azure.cognitiveservices.speech")
     reason = (
         speechsdk.ResultReason.SynthesizingAudioCompleted if completed
@@ -438,10 +438,17 @@ def test_azure_streams_a_synthesis_in_the_pieces_it_sends(audio, completed, expe
     tts = AzureSpeechTTSService("key", "swedencentral", reverb=False)
     tts._bytes_synth = synth = _Synthesizer([b"ab", b"", b"cd"], audio, reason)
 
-    async def run() -> list[bytes]:
-        voice = VoiceParams(character_name="Narrator")
-        return [piece async for piece in tts.synthesize_stream("The hum follows you.", voice)]
+    sent: list[bytes] = []
 
-    assert asyncio.run(run()) == expected
+    async def run() -> None:
+        voice = VoiceParams(character_name="Narrator")
+        async for piece in tts.synthesize_stream("The hum follows you.", voice):
+            sent.append(piece)
+
+    if completed:
+        asyncio.run(run())
+    else:
+        with pytest.raises(SynthesisError, match="failed"):
+            asyncio.run(run())
+    assert sent == expected
     assert synth.synthesizing.handlers == []
-    assert ("TTS (stream) failed" in caplog.text) is not completed

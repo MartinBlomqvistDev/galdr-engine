@@ -325,6 +325,9 @@ class Audio(StrictModel):
         chunk_min_chars: The voice loop sends the first sentence of a
             generated reply to synthesis alone; every later chunk holds at
             least this many characters, merged from whole sentences.
+        keep_written_lines: Keep the audio of written lines on disk, so that
+            each is synthesised once. A profile without speech synthesis has
+            nothing to keep.
         first_audio_target_ms: The target for the time from the end of the
             player's input to the first audio, which ``parse_benchmark.py``
             reports against.
@@ -332,6 +335,7 @@ class Audio(StrictModel):
 
     reverb: bool
     chunk_min_chars: int = Field(gt=0)
+    keep_written_lines: bool
     first_audio_target_ms: int = Field(gt=0)
 
 

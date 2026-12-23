@@ -1927,6 +1927,25 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: Written lines are spoken once and kept, and a voice can wait
+
+**Why:** an opening and the announcer's lines are the same words every evening, and each evening paid for them and waited for them again. In the May logs about 60 % of the spoken characters were written lines.
+
+**Change:**
+
+- The voice loop keeps the audio of written lines in `app/speech` (`galdr/runtime/speech_cache.py`). A line is synthesised the first time it is said and read from disk after that. The file is named after everything that decides how the line sounds, which each synthesizer lists itself: the text, the voice, its settings, the model and the audio format.
+- Nothing the narrator model writes is kept, nor a line that inserts a player's words. A line that failed or was cut short is made again the next time.
+- `audio.keep_written_lines` in the runtime profile turns it on. It is on in every profile that speaks through Azure. An hour of speech takes about 170 MB, and the folder can be emptied at any time.
+- A turn's `tts_characters` no longer counts what was read from disk, nor what nobody heard because of a press, so the evening's cost is what the provider charges for.
+- `min_delay_ms` on a voice in `voices.yaml` now works: in a turn that answers a player, the voice is heard at the earliest that long after the line. An answer that took longer is not held back. The journal writes the holding as `timing.held_ms`, apart from the latency.
+- Azure's stream raises `SynthesisError` when a synthesis fails. The voice loop logs it, plays what came and goes on, as before.
+
+**Checks:** 14 new tests, most of them with a synthesizer that makes audio without a speech service. The ship is played twice, and the second evening asks the synthesizer only for what the narrator writes. No line has been made by Azure or ElevenLabs through the cache.
+
+**Not yet:** a line that a speech service has read badly is kept too. The log names its file (`[TTS KEPT]`), and the line is made anew when that file is deleted.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

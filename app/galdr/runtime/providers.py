@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from galdr.runtime.profiles import ModelRole, RuntimeProfile, Synthesis
+from galdr.runtime.speech_cache import KeptSpeech
 from galdr.services.interfaces import LLMService, TTSService, VoiceParams
 from galdr.services.mock_service import MockAIService
 
@@ -62,6 +63,8 @@ class Services:
         intent: The intent model, or None for the offline word matcher.
         tts: The speech synthesizer; silent when the profile has none.
         stt: The speech recognizer, or None when the profile has none.
+        written: The synthesizer of written lines, which keeps them on disk;
+            None when the profile keeps none and ``tts`` says them too.
     """
 
     profile: RuntimeProfile
@@ -69,6 +72,7 @@ class Services:
     intent: LLMService | None
     tts: TTSService
     stt: MicrophoneSTT | None
+    written: TTSService | None = None
 
     def engine_options(self) -> dict[str, Any]:
         """The profile's values for ``GaldrEngine``, other than the services.
@@ -253,4 +257,6 @@ def build_services(
         stt = AzureSpeechSTTService(
             key=settings.azure_speech_key, region=recognition.region, language=stt_language
         )
-    return Services(profile=profile, narrate=narrate, intent=intent_model, tts=tts, stt=stt)
+    return Services(profile=profile, narrate=narrate, intent=intent_model, tts=tts, stt=stt,
+                    written=KeptSpeech(tts) if hasattr(tts, "recipe")
+                    and profile.audio.keep_written_lines else None)

@@ -1756,8 +1756,8 @@ class Voice(StrictModel):
     min_delay_ms: int = Field(
         default=0, ge=0,
         description=(
-            "The least pause before this voice speaks, in milliseconds (decision 31); "
-            "playback honours it from step 10."
+            "The least time from the end of a player's line until this voice is heard, in "
+            "milliseconds. An answer that has taken longer is not held back."
         ),
     )
     emotion: Id = Field(

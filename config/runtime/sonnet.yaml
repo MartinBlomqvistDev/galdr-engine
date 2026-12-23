@@ -35,6 +35,7 @@ ambient:
 audio:
   reverb: false
   chunk_min_chars: 200      # later chunks; the first is the first sentence
+  keep_written_lines: false
   first_audio_target_ms: 2000
 prices:
   # List prices read 2026-11-27 (plan appendix D.2). The kronor rate is the

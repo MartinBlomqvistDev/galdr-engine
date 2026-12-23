@@ -321,6 +321,7 @@ def test_the_budget_switch_gives_the_voice_loop_the_fallbacks_speech(tmp_path, m
         intent = None
         tts = fallback_tts
         stt = _SlowSTT(["go"], 0)
+        written = None
 
     monkeypatch.setattr(
         voice_play, "build_services", lambda profile, **languages: FallbackServices)

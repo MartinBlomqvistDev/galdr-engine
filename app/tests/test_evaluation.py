@@ -207,7 +207,7 @@ roles:
 speech: {synthesis: null, recognition: null}
 narration: {token_floor: 80, tokenizer_percent: 100, wait_line_after_seconds: 4.0}
 ambient: {timeout_seconds: 3.0, cache_seconds: 600}
-audio: {reverb: false, chunk_min_chars: 200, first_audio_target_ms: 2000}
+audio: {reverb: false, chunk_min_chars: 200, keep_written_lines: false, first_audio_target_ms: 2000}
 prices:
   as_of: 2026-12-01
   currency: USD

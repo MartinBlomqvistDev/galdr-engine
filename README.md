@@ -19,7 +19,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. A format 1 node without a voice name gets the English default `Narrator` as its cast name.
 - Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening. `galdr eval` measures candidate models on labelled intent lines and played turns and writes their answers for a blind test.
-- 3102 tests in 100 modules. Without the game files kept outside the repository, 3095 pass and 7 are skipped.
+- 3116 tests in 101 modules. Without the game files kept outside the repository, 3109 pass and 7 are skipped.
 
 **What is being built next**
 
@@ -35,7 +35,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - **Authored outcomes**: a player's line is matched to one of the scene's authored actions, the action's skill check is rolled (d20 plus ability modifier against a DC, D&D 5e style), and the authored consequences and transition are applied. Only then is the narrator model called, with the outcome already decided.
 - **Prompt composed from data**: `galdr/regi/composer.py` builds the narrator's messages in stable, scene and turn slots, with every fixed word from the language package.
 - **Output guards**: each generated sentence is checked for a safety floor matched by stem, the scene's forbidden topics, text from a cast member's `never_reveal`, a prompt leak, numbers the author did not write, a sentence in another language, an outcome told after input that resolved no action, a hit or a death the dice ruled out in a game with an announcer, and the scene's word cap. A stopped sentence is replaced by the fallback line and journalled. The guards match words. A paraphrase passes. A correct sentence can also be stopped.
-- **Streaming speech**: the model's token stream is split into sentences. The voice loop merges them into chunks of at least 200 characters (the last one may be shorter). Synthesis of the next chunk runs while the current one plays. Written openings are synthesised in one block without a model call.
+- **Streaming speech**: the model's token stream is split into sentences. The voice loop merges them into chunks of at least 200 characters (the last one may be shorter). Synthesis of the next chunk runs while the current one plays. Written openings are synthesised in one block without a model call. Written lines are kept on disk once they have been spoken, so the next time they start at once and cost nothing.
 - **Narrator tonality**: each node carries authored `VoiceParams` (emotion, tempo, reverb) for the speech synthesiser. What the state holds, such as how worn out the player is, reaches the narrator as the sentences the author wrote for it.
 - **Outside sources, off by default**: a game turns on daylight, weather (Open-Meteo) and the players' position under `sources`. Answers are cached and a turn never waits for them. CALLOUSED turns on daylight from the local clock.
 - **Location**: a node can carry a GPS anchor. With `sources.geo`, a position sent over REST or WebSocket gives the narrator a proximity line and the voice its reverb. GPS triggering is planned and not built: no position activates a node or advances the story. The voice loop sends no position.
@@ -129,6 +129,7 @@ app/
 │   │   ├── profiles.py            # Runtime profiles: the schema and load_profile
 │   │   ├── voices.py              # A game's spoken languages, and whether a provider has its voices
 │   │   ├── providers.py           # build_services: every model and speech client from a profile
+│   │   ├── speech_cache.py        # Written lines kept on disk once they have been spoken
 │   │   ├── buttons.py             # A button for each player: who pressed, and what waits to be answered
 │   │   ├── evening.py             # An evening's turns and its save, for the text runner and the voice loop
 │   │   └── text_runner.py         # galdr play: a game as text at the keyboard
@@ -330,7 +331,7 @@ RUNTIME_PROFILE=mock
 python -m pytest app/tests
 ```
 
-3102 tests in 100 modules: 3095 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 3102 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 13 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr`.
+3116 tests in 101 modules: 3109 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 3116 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 13 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr`.
 
 ---
 

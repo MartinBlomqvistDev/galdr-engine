@@ -128,7 +128,7 @@ voices:
   marta: {pitch: 0.1, bind: {azure: {voice: sv-SE-SofieNeural}, elevenlabs: {voice: the-voice-id}}}
 ```
 
-`bind` is the voice's name at each speech provider: `azure` for Azure AI Speech and `elevenlabs` for ElevenLabs. Azure uses `tempo`, `pitch` and an `emotion` it has a style for. `pitch: 0.1` raises the voice by 5 percent. ElevenLabs uses only the binding. `reverb` is added on this machine, when the runtime profile has `audio.reverb`. The language that is spoken and listened for is `tts.language` and `stt.locale` in the language package.
+`bind` is the voice's name at each speech provider: `azure` for Azure AI Speech and `elevenlabs` for ElevenLabs. Azure uses `tempo`, `pitch` and an `emotion` it has a style for. `pitch: 0.1` raises the voice by 5 percent. ElevenLabs uses only the binding. `reverb` is added on this machine, when the runtime profile has `audio.reverb`. `min_delay_ms: 3000` holds a voice back: in a turn that answers a player it is heard three seconds after the line at the earliest, and an answer that took longer is not held. Give a scene its own `voices` to have a voice wait only there. The language that is spoken and listened for is `tts.language` and `stt.locale` in the language package.
 
 `galdr validate <package> --profile eu` finds every voice without a name at the profile's speech provider. The voice loop does the same before it starts, and plays no game with such a voice.
 
@@ -884,6 +884,7 @@ A game says what happens; a runtime profile says what it runs on. A profile is a
 | `audio` | mapping | Sound on this machine. |
 | `audio.reverb` | `true` or `false` | Add the voice's reverb to synthesised speech before it plays. |
 | `audio.chunk_min_chars` | whole number above 0 | The voice loop sends the first sentence of a generated reply to synthesis alone and plays it as soon as it is synthesised. Every later chunk is merged from whole sentences until it holds at least this many characters; the shipped profiles use 200. |
+| `audio.keep_written_lines` | `true` or `false` | Keep the audio of written lines in `app/speech`, so that each is synthesised once and read from disk after that. What the narrator writes and lines that insert a player's words are never kept. |
 | `audio.first_audio_target_ms` | whole number above 0 | The target for the time from the end of the player's input to the first audio. `parse_benchmark.py` reports the share of turns under it. |
 | `prices` | mapping | The price table. Every role's model (except `mock`) needs a row in `models`, and every speech service a row in `speech` with its price. |
 | `prices.as_of` | date, `YYYY-MM-DD` | The day the prices were read. |

@@ -44,6 +44,7 @@ ambient:
 audio:
   reverb: true
   chunk_min_chars: 200      # later chunks; the first is the first sentence
+  keep_written_lines: true  # each is synthesised once, then read from app/speech
   first_audio_target_ms: 2000
 prices:
   # List prices read 2026-11-27 (plan appendix D). The kronor rate is the

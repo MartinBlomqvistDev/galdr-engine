@@ -17,7 +17,13 @@ from typing import Any
 from xml.sax.saxutils import quoteattr
 
 from openai import AsyncAzureOpenAI
-from galdr.services.interfaces import LLMService, LLMStop, LLMUsage, VoiceParams
+from galdr.services.interfaces import (
+    LLMService,
+    LLMStop,
+    LLMUsage,
+    SynthesisError,
+    VoiceParams,
+)
 from galdr.services.openai_service import chat_answer, chat_request, stream_chat
 
 logger = logging.getLogger(__name__)
@@ -276,6 +282,10 @@ class AzureSpeechTTSService:
             '</speak>'
         )
 
+    def recipe(self, text: str, params: VoiceParams) -> str:
+        """Everything that decides how a line sounds: the audio's format and the request."""
+        return f"azure_speech pcm_{self.sample_rate} {self._ssml(text, params)}"
+
     async def synthesize(self, text: str, params: VoiceParams) -> bytes:
         voice, ssml = self._voice(params), self._ssml(text, params)
         t0 = time.perf_counter()
@@ -301,8 +311,10 @@ class AzureSpeechTTSService:
             params: The voice.
 
         Yields:
-            Raw PCM at ``sample_rate``, in order. A failed synthesis is
-            logged and ends the stream early.
+            Raw PCM at ``sample_rate``, in order.
+
+        Raises:
+            SynthesisError: The synthesis failed; the pieces that came were yielded.
         """
         import azure.cognitiveservices.speech as speechsdk
 
@@ -332,8 +344,8 @@ class AzureSpeechTTSService:
                 result = await done
                 completed = speechsdk.ResultReason.SynthesizingAudioCompleted
                 if result is None or result.reason != completed:
-                    logger.error("TTS (stream) failed: %s", getattr(result, "reason", "no result"))
-                    return
+                    raise SynthesisError(
+                        f"TTS (stream) failed: {getattr(result, 'reason', 'no result')}")
                 if len(result.audio_data) > sent:
                     yield result.audio_data[sent:]
                 logger.info(
