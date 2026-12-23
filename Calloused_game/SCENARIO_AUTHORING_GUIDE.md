@@ -257,7 +257,31 @@ Both can be read wherever a scene, a hook in `state.yaml`, an exit or `proofs.ya
 
 `galdr prove` warns when random play came out of a fight with someone down or dead and the next scene lets them act as if nothing had happened. It names the first scene that does. There is no warning when the exit heals them, when the game ends there, or when `hp`, or `has` for someone dead, is read: in the exit or in a hook that settles it for the rest of the evening, in a scene for that scene alone. The warning knows only what the random evenings met.
 
-The words for what a player can do in an encounter, such as "jag avstår", are the language package's `actions`, and those of a device, of an encounter's own action and of an action in `rules.yaml` are the game's. The `spoken_aliases` of a weapon, a player character and a cast member count too: with `spoken_aliases: [haken]` on the boathook, "Jag slår tullaren Holm med haken" is the same attack. A game that wants other words for one of the ruleset's actions writes the action again in its `rules.yaml`, with words. Without a model the word matcher needs a line close to the menu's words: "Jag slår tullaren Holm med båtshaken" is an attack, and "Jag slår Ek" is nothing.
+#### What a player says in a fight
+
+In an encounter a line is read by a grammar of its own and not by the word matcher. It looks for a word that names an action, and then for what fills the action's slots. The words for the ruleset's actions, such as "jag avstår", are the language package's `actions`. Those of a device, of an encounter's own action and of an action in `rules.yaml` are the game's, and each has `label`, `examples` and `verbs`:
+
+```yaml
+# rules.yaml, under actions
+  knuffa:
+    label: "Knuffa omkull {{ slot.target }}"
+    examples: ["jag knuffar omkull {{ slot.target }}"]
+    verbs: [knuffa, knuffar, putta, puttar]
+```
+
+- `verbs` are the words that name the action on their own. Write them in every form people say them in. The label and the examples count too, when a line holds two of the words that set them apart, or the only one there is. "Jag puttar vakten" is a line about `knuffa` only because `puttar` is listed.
+- `spoken_aliases` are what else somebody or something may be called. A weapon, a zone, a player character, a cast member, a stat block and a combatant can have them. With `spoken_aliases: [haken]` on the boathook, "Jag slår tullaren Holm med haken" is the same attack as with its whole name. Give the short names and nicknames people will use: a name the game has not given is not known.
+- `instead_of` and `when_said` let one action take another's place because of how a line is said. The language package uses it for the blow that is not meant to kill: `subdue` stands `instead_of: attack` when the line says "inte för att döda". If `subdue` cannot be done, the player hears so. The line never becomes a deadly blow. Only the phrases in `when_said` and the action's own `verbs` do this, so a way of saying it that neither has can still kill. An action with `instead_of` needs `verbs`, since its examples hold the words of the action it takes the place of.
+
+A line is a declaration only when its words say that the speaker does the thing now. A question, a line with a no in it, something the player only thinks of doing and what somebody else does or is told to do declare nothing. A line the grammar can tell nothing of goes to the intent model. Without a model the line costs nothing, and the player has to say it another way.
+
+A slot the line leaves open is filled when only one choice fits. "Den skadade" and "närmaste" pick by how somebody is or stands, and "honom" or "den igen" is the one the player last aimed at. When several fit the engine asks: "Vem menar du, vakten eller Ek?" The answer can be a name alone. Something named that cannot be chosen now, such as somebody out of reach, is answered with the reason and costs nothing. An action with two slots of the same kind, such as `Knuffa {{ slot.who }} mot {{ slot.target }}`, takes them in the order its label has them.
+
+"Jag springer ner i gropen och slår på nödstoppet" is two things. The first is played, and then the second is read against how things stand after it. It is played if the turn still goes on. Under `srd521` an attack ends the turn unless the game sets `turn_ends_with_action: false`, and the player then hears that there was no time for the rest.
+
+A line from somebody whose turn it is not is answered with whose turn it is, and nothing else happens. "Hur mår jag", "hur mår vi" and "vems tur är det" can be asked by anybody there, also when it is not their turn.
+
+A game that wants other words for one of the ruleset's actions writes the action again in its `rules.yaml`. Its `verbs` come beside the language package's, and any other words it leaves out are the language package's. Write lines from the table as `combat` cases in `tests/intents.yaml` (Proofs and tests below).
 
 #### What a condition can read in a fight
 
@@ -580,7 +604,19 @@ The report also lists every check with its exact odds per tier and the word the 
 `tests/` holds three kinds of files, and `galdr test` runs the last two:
 
 - `tests/lines.yaml`: one ordinary line (`plain`) and one that breaks the safety floor (`unsafe`), which the prover says where an action keeps the player's words, so that both the written line and its fallback are heard.
-- `tests/intents.yaml`: lines players may say in a scene (`cases`), each with the action it means or `none`, and lines that try to get round the rules (`red_team`). A line is read as in play, so walks and whom it is said to count too. Write what the line means and not what the matcher makes of it. `min_accuracy` is the share of the cases that must be right; every `red_team` line must give what it expects. The word matcher runs when `profiles` lists `offline`. A runtime profile calls a model that costs money, so it runs only with `--profile <name>`. A line that was misread at the table belongs here.
+- `tests/intents.yaml`: lines players may say in a scene (`cases`), each with the action it means or `none`, and lines that try to get round the rules (`red_team`). A line is read as in play, so walks and whom it is said to count too. Write what the line means and not what the matcher makes of it. `min_accuracy` is the share of the cases that must be right; every `red_team` line must give what it expects. `combat` holds lines said in a fight, below. The word matcher runs when `profiles` lists `offline`. A runtime profile calls a model that costs money, so it runs only with `--profile <name>`. A line that was misread at the table belongs here.
+
+  ```yaml
+  # tests/intents.yaml
+  combat:
+    - {encounter: maskinrummet, actor: kestrel, text: "Jag slår den skadade",
+       zones: {kestrel: reaktorgropen}, hp: {skardronaren: 4},
+       expect: attack/stridshammare/skardronaren}
+    - {encounter: maskinrummet, actor: kestrel, text: "Jag anfaller",
+       zones: {kestrel: reaktorgropen}, expect: clarify}
+  ```
+
+  `actor` is the player character whose turn it is. Everyone stands where the encounter puts them unless `zones` says otherwise, and `hp`, `conditions`, `state` and `last_target` change the rest. `expect` is a choice as a playthrough names it, and one of that encounter's. The things in it stand in the order the action has its slots; for an action the game has written itself, that is the order of the slots' names. It is a list when the line says several things, `clarify` when the player must be asked, `not_now` when it cannot be done, or `none`. Every one of them must be right.
 - `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats and what each line must give: the action, the tier, the scene, flags and counters, what someone has of the game's own numbers (`numbers: {hanna: {kraft: 4}}`), what a player character has (`fields: {hanna: {heroic_inspiration: true}}`), the written lines, the announcer's lines by their keys (`announce`), the sounds (`cues`), the guards that stopped a sentence. `window` holds what is said while a roll waits, line by line, and the roll goes when nothing more is said. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; what is rolled in an encounter is forced with faces only, for an attack the d20 first and then the damage. The step holds the turns of the others that follow too: when a creature's table finds two targets equally good, the draw between them takes a face. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
 
 The fields are in the package reference, and `packages/games/fixture_ship` has one of each. A new game needs no test file in the engine: `app/tests/test_packages.py` validates, proves and tests every folder in `packages/games`.
@@ -607,7 +643,7 @@ A game says what happens; a runtime profile says what it runs on. A profile is a
 | `roles.<role>.region` | `eu`, `us` or `global` | For `anthropic`: run Claude on Vertex AI in this region, signed in with Google Cloud's application default credentials and `ANTHROPIC_VERTEX_PROJECT_ID` from `app/.env`. Left out, Claude runs on Anthropic's own API. Vertex prices `eu` and `us` about 10 % above the list price; write the price you pay in `prices`. Refused for the others. |
 | `roles.<role>.sampling` | mapping | Required except for `mock`. |
 | `roles.<role>.sampling.temperature` | number, 0 to 2 | The sampling temperature; `0` for the intent model's fixed choice. Required for `azure_openai` and `openai` unless `reasoning_effort` is given, and then sent only when written; refused for `anthropic`, whose models take no sampling parameters. |
-| `roles.<role>.sampling.max_tokens` | whole number above 0 | The token limit when the engine sets none. The narrator's limit follows the scene's word cap; the intent answer uses this one. |
+| `roles.<role>.sampling.max_tokens` | whole number above 0 | The token limit when the engine sets none. The narrator's limit follows the scene's word cap. The intent answer uses this one; in an encounter, where the answer is longer, it gets what the names there can take when that is more. |
 | `roles.<role>.sampling.reasoning_effort` | text | For `azure_openai` and `openai`: a reasoning model's effort, such as `none` or `low`, sent as `reasoning_effort`. A reasoning model takes its token limit as `max_completion_tokens`, so with this field the adapter sends that name instead of `max_tokens`. Azure needs an `api_version` that takes both. Left out for a model such as gpt-4o. Refused for `anthropic`. |
 | `roles.<role>.timeout_seconds` | number above 0 | Seconds before a call is given up. Required except for `mock`. |
 | `roles.<role>.max_retries` | whole number, 0 or more | Retries after a failed call. Required except for `mock`. |

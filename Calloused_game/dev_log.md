@@ -1738,6 +1738,26 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Checks:** each has a test that fails without its change. What the walk follows in the four packages in the repository is the same as before. 2,294 tests in 86 modules.
 
+## 2026-12-23: What a player says in a fight
+
+**Why:** in a fight the engine read a line as it does in a scene: the words shared with the menu, and the best score wins. "Jag slår vakten" could be too far from the menu's words to count, and a line that fitted two choices was read as nothing.
+
+**Change:** a line in a fight has a grammar of its own, in `galdr/story/combat_grammar.py`:
+
+- It looks for the action, whom it is aimed at, what with and where to, and knows them by the names the game gives. "Den skadade", "närmaste" and "honom" work too.
+- When several fit it asks: "Vem menar du, vakten eller Ek?" The answer can be a name alone, or say more: "Ek, men inte för att döda".
+- A line does something only when its words say that the speaker does it now. "Jag kanske slår vakten", "slå vakten, Lina" and "jag är nära att slå honom" do nothing.
+- "Jag slår honom, men inte för att döda" is never a deadly blow. Nor is any other line that says so in words the language package has.
+- "Jag springer ner i gropen och slår på nödstoppet" is played as two things, one after the other. The second is read against how things stand after the first.
+- Somebody who speaks when it is another player's turn hears whose turn it is. "Hur mår jag" and "vems tur är det" are answered in words, without numbers.
+- An intent model is asked only when the grammar can tell nothing of a line. It names the action and each thing in it, one at a time, and what it says is checked as a line is.
+
+A game gives its own actions words with `verbs`, and creatures more than one name with `spoken_aliases`. An action of the ruleset's that a game writes again keeps the words it leaves out. `galdr test` plays lines in a fight from `combat` in `tests/intents.yaml`. The seven lines the plan sets for this step are in the test package `engine_room`, and all are read without a model.
+
+**Checks:** each part has tests that fail without it. 190 lines were also written and labelled before the grammar was read: 78 of 130 in Swedish and 30 of 60 in English came out right. Of those that were meant to do something it read only 28 of 78 and 9 of 36. Nearly all it missed did nothing, and those go to the intent model when there is one. A few did a thing nobody asked for, or killed where the line said to spare. They are corrected, and both languages have more words. The same lines now give 95 and 47, which says nothing of lines nobody has seen. CALLOUSED plays the same as before the change in 320 seeded evenings, 160 with the earlier prologue and 160 with the package's, down to what the models are asked. 2,594 tests in 88 modules.
+
+**Not yet:** the model has only been tried with a stand-in that gives fixed answers. Lines without a verb, such as "the hammer right in his chest", and nicknames the game has not given are not read. No fight has been played aloud by people, so the words in the language packages are a first set.
+
 ---
 
 ## Pending / Next
