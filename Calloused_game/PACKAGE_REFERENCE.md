@@ -708,6 +708,7 @@ Something the players can do in one encounter, beside what the ruleset lets them
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `verbs` | list of text | none | Words that name the action on their own in a line said in an encounter, in every form they are said in. |
 | `id` | id | required | The action's id, one that no action of the ruleset has. |
 | `label` | text | required | The menu's words. May name a slot, as in `Bar {{ slot.to }}`. |
 | `examples` | list of text | required | Lines that mean the action; they may name a slot. |
@@ -864,6 +865,7 @@ Something a device can be used for in an encounter, by the one whose turn it is.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `verbs` | list of text | none | Words that name the action on their own in a line said in an encounter, in every form they are said in. |
 | `id` | id | required | The action's id, one of a kind in the item. |
 | `label` | text | required | The menu's words. May name a slot, as in `Bind up {{ slot.target }}`. |
 | `examples` | list of text | required | Lines that mean the action; they may name a slot. |
@@ -1029,6 +1031,9 @@ An action of the game's own, or one it puts in place of the ruleset's. The words
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `verbs` | list of text | none | Words that name the action on their own in a line said in an encounter, in every form they are said in. |
+| `instead_of` | id | none | The action that this one takes the place of when a line about it says one of `when_said`. |
+| `when_said` | list of text | none | What a line says to mean this action and not `instead_of`; the language's `small_words` may stand between the words. |
 | `available_when` | text | none | The action is offered while this holds. |
 | `expand` | `item_actions` | none | `item_actions`: in its place the menu offers what the actor's devices can be used for. |
 | `slots` | map from id to [Slot] | empty | What it is aimed at, by name; the menu offers it once for each combination that fits. |
@@ -1391,8 +1396,13 @@ The offline matcher's words and the intent prompt.
 | `other_words` | list of text | required | Words for someone else who may be the one who goes, such as `she`. |
 | `suffixes` | list of text | required | Endings stripped before comparing. |
 | `min_prefix` | whole number | required | Shortest prefix that counts as a match. |
-| `descriptors` | map from id to list of text | empty | Target descriptors. |
-| `pronouns` | list of text | empty | Pronouns that refer back. |
+| `descriptors` | map from id to list of text | empty | What a line in an encounter says of the one it means, by what the engine knows of them: `hurt`, `unhurt`, `worst_hurt` and `nearest`, and `ranged` for a weapon. |
+| `doer_words` | list of text | required | What a player says of the one who acts when it is their own character, such as `I`. |
+| `self_words` | list of text | required | What a player says of their own character as the one something is done to, such as `myself`. |
+| `asking_words` | list of text | required | Words a line in an encounter begins with when it asks or supposes something, such as `can`, and does nothing. |
+| `pronouns` | list of text | required | Words that point back to whoever a player last aimed at in an encounter, such as `him` and `again`. |
+| `joiners` | list of text | required | Words that begin the next thing a player does in an encounter, such as `then`. |
+| `small_words` | list of text | required | Words that tell nothing of what is done in an encounter, beside `stopwords`. |
 | `intent_prompt` | text | required | The intent model's prompt, with `slot.` templates. |
 | `intent_menu_line` | text | required | One available action in the intent prompt's menu, with `slot.` templates. |
 | `intent_examples` | text | required | An action's written examples in its menu line; left out when it has none. |
@@ -1428,6 +1438,9 @@ What the menu, the matcher and the narrator read of a ruleset's action.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `verbs` | list of text | none | Words that name the action on their own in a line said in an encounter, in every form they are said in. |
+| `instead_of` | id | none | The action that this one takes the place of when a line about it says one of `when_said`. |
+| `when_said` | list of text | none | What a line says to mean this action and not `instead_of`; the language's `small_words` may stand between the words. |
 | `label` | text | required | The menu's words for the action. |
 | `examples` | list of text | required | Lines that mean the action. |
 | `narration` | text | required | What the action means, told to the narrator. |

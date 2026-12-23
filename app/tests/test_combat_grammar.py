@@ -1,0 +1,342 @@
+"""What a line in a fight is read as, on an encounter written by hand (``combat_grammar``).
+
+Kestrel, Lina and Ana stand on a gangway above a pit. A walking suit and a
+flying blade are after them. How the engine plays what is read is tested in
+``test_fight_lines``.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import replace
+
+import pytest
+from galdr.pkg.lang import load_lang
+from galdr.story.combat_grammar import (
+    ACTOR,
+    IMPOSSIBLE,
+    ITEM,
+    NOTHING,
+    ZONE,
+    Fight,
+    Known,
+    Memory,
+    Option,
+    Outcome,
+    Thing,
+    Words,
+    answer,
+    read,
+    settle,
+    without_slots,
+)
+
+NAMES = {
+    "sv-SE": {
+        "kestrel": ("Kestrel",), "lina": ("Lina",), "ana": ("Ana",),
+        "suit": ("servicedräkten", "dräkten", "rustningen"),
+        "blade": ("skärdrönaren", "klingan", "drönaren", "svärdet"),
+        "gangway": ("gångbanan", "gallret", "uppe"), "pit": ("reaktorgropen", "gropen", "konsolen"),
+        "hammer": ("stridshammaren", "hammaren"), "bow": ("armborstet", "bågen"),
+        "gel": ("medgel-injektorn", "medgelet", "sprutan"),
+    },
+    "en-GB": {
+        "kestrel": ("Kestrel",), "lina": ("Lina",), "ana": ("Ana",),
+        "suit": ("the service suit", "suit", "armour"),
+        "blade": ("the cutter drone", "blade", "drone"),
+        "gangway": ("the gangway", "walkway"), "pit": ("the reactor pit", "pit", "console"),
+        "hammer": ("the war hammer", "hammer"), "bow": ("the crossbow", "crossbow"),
+        "gel": ("the medgel injector", "medgel", "injector"),
+    },
+}
+OWN = {
+    "sv-SE": {"gel": ("Injicera medgel", "jag ger {{ slot.target }} medgel"),
+              "stop": ("Slå på nödstoppet vid konsolen", "jag slår av strömmen", "nödstopp",
+                       "jag stänger av dräkten vid konsolen", "jag drar i spaken")},
+    "en-GB": {"gel": ("Inject medgel", "I give {{ slot.target }} medgel"),
+              "stop": ("Hit the emergency stop at the console", "I cut the power",
+                       "emergency stop", "I pull the lever")},
+}
+PARTY = ("kestrel", "lina", "ana")
+FOES = ("suit", "blade")
+MOST = 20
+
+
+def _fight(locale: str = "sv-SE", speaker: str = "kestrel", *, items: tuple[str, ...] = ("hammer",),
+           pit: tuple[str, ...] = (), hp: dict[str, int] | None = None,
+           subdue: bool = True) -> Fight:
+    """The encounter as one of them can speak of it.
+
+    Args:
+        locale: The language package.
+        speaker: Whose turn it is.
+        items: What they carry.
+        pit: Who stands in the pit; the others are on the gangway.
+        hp: The hit points of those who are hurt.
+        subdue: Whether the ruleset lets a blow be meant to knock out.
+    """
+    words, names, hurt = load_lang(locale).pack.actions, NAMES[locale], hp or {}
+    zone = {one: "pit" if one in pit else "gangway" for one in (*PARTY, *FOES)}
+    things = [Thing(one, ACTOR, names[one], zone[one],
+                    frozenset({"hurt" if one in hurt else "unhurt"}),
+                    {"nearest": -(zone[one] != zone[speaker]),
+                     **({"worst_hurt": MOST - hurt[one]} if one in hurt else {})})
+              for one in (*PARTY, *FOES)]
+    things += [Thing(one, ZONE, names[one]) for one in ("gangway", "pit")]
+    things += [Thing(one, ITEM, names[one], marks=frozenset({"ranged"} if one == "bow" else ()))
+               for one in ("hammer", "bow", "gel")]
+    known, options = [], []
+
+    def add(name: str, slots: dict[str, str], ways: list[tuple[str, ...]], reason: str = "") -> None:
+        options.extend(Option("/".join([name, *held]), name, dict(zip(slots, held, strict=True)),
+                              reason) for held in ways)
+
+    for name in ("attack", "subdue", "move", "withdraw", "dodge", "pass_turn"):
+        said = words[name]
+        slots = {"attack": {"weapon": ITEM, "target": ACTOR}, "move": {"to": ZONE}}.get(
+            {"subdue": "attack", "withdraw": "move"}.get(name, name), {})
+        known.append(Known(name, without_slots((said.label, *said.examples)), tuple(said.verbs or ()),
+                           slots, instead_of=said.instead_of or "",
+                           when_said=tuple(said.when_said or ())))
+        if name in ("move", "withdraw"):
+            for one in ("gangway", "pit"):
+                add(name, slots, [(one,)], "already_there" if one == zone[speaker] else "")
+        elif not slots:
+            add(name, slots, [()])
+        elif name == "attack" or subdue:
+            add(name, slots, [(item, foe) for item in items for foe in FOES if (
+                name == "attack" and item == "bow")
+                or (item == "hammer" and zone[foe] == zone[speaker])])
+    if "gel" in items:
+        known.append(Known("gel/inject", without_slots(OWN[locale]["gel"]),
+                           tuple(words["use_item"].verbs or ()), {"target": ACTOR}, item="gel"))
+        add("gel/inject", {"target": ACTOR}, [(one,) for one in PARTY])
+    known.append(Known("stop", without_slots(OWN[locale]["stop"])))
+    if zone[speaker] == "pit":
+        add("stop", {}, [()])
+    return Fight(speaker, tuple(things), tuple(known), tuple(options))
+
+
+def _words(locale: str = "sv-SE") -> Words:
+    return Words(load_lang(locale).pack.matcher)
+
+
+def _read(line: str, *args, memory: Memory | None = None, **kwargs) -> str:
+    """What a line comes to, in a word: a choice's id, or how the reading ended."""
+    locale = args[0] if args else "sv-SE"
+    found = read(line, _fight(*args, **kwargs), _words(locale), memory or Memory())
+    if found.outcome == Outcome.ASK:
+        return f"which {found.slot or 'action'}"
+    return found.option or found.outcome.value
+
+
+ON_BLADE = Memory("blade", "hammer")
+
+
+@pytest.mark.parametrize(("line", "expected", "place"), [
+    ("Jag slår klingan med hammaren", "attack/hammer/blade", {}),
+    ("Jag skjuter på dräkten", "attack/bow/suit", {"speaker": "lina", "items": ("bow",)}),
+    ("Jag ger Lina medgel", "gel/inject/lina", {"speaker": "ana", "items": ("hammer", "gel")}),
+    ("Jag slår den igen", "attack/hammer/blade", {"memory": ON_BLADE}),
+    ("Jag anfaller", "which target", {}),
+    ("Jag slår den skadade", "attack/hammer/blade", {"hp": {"blade": 4}}),
+    ("Jag slår den svagaste", "attack/hammer/suit", {"hp": {"blade": 14, "suit": 2}}),
+    ("Jag slår den närmaste", "attack/hammer/blade", {"pit": ("suit",)}),
+    ("Jag hugger drönaren uppe på gallret", "attack/hammer/blade", {}),
+    ("Jag duckar", "dodge", {}),
+    ("Jag väntar", "pass_turn", {}),
+    ("Jag går ner i gropen", "move/pit", {}),
+    ("Jag drar mig undan till gropen", "withdraw/pit", {}),
+    ("Jag går fram till dräkten", "move/pit", {"pit": ("suit",)}),
+    ("Jag går till anfall mot drönaren", "attack/hammer/blade", {}),
+    ("Jag tar hammaren och slår klingan", "attack/hammer/blade", {}),
+    ("Jag slår, jag slår klingan", "attack/hammer/blade", {}),
+    ("Jag slår klingan och dräkten", "which target", {}),
+    ("Honom slår jag", "attack/hammer/blade", {"memory": ON_BLADE}),
+    ("Jag slår av strömmen", "stop", {"pit": ("kestrel",)}),
+    ("Jag stänger av dräkten vid konsolen", "stop", {"pit": ("kestrel",)}),
+    ("Jag ger mig själv medgel", "gel/inject/ana", {"speaker": "ana", "items": ("gel",)}),
+    ("Jag använder sprutan på Kestrel", "gel/inject/kestrel", {"speaker": "ana", "items": ("gel",)}),
+])
+def test_a_line_names_an_action_and_what_it_holds(line, expected, place):
+    assert _read(line, **place) == expected
+
+
+@pytest.mark.parametrize(("line", "expected", "place"), [
+    ("I hit the blade with the hammer", "attack/hammer/blade", {}),
+    ("I shoot the suit", "attack/bow/suit", {"speaker": "lina", "items": ("bow",)}),
+    ("I give Lina medgel", "gel/inject/lina", {"speaker": "ana", "items": ("hammer", "gel")}),
+    ("I hit it again", "attack/hammer/blade", {"memory": ON_BLADE}),
+    ("I attack", "which target", {}),
+    ("I hit the wounded one", "attack/hammer/blade", {"hp": {"blade": 4}}),
+    ("I'm going to attack the drone", "attack/hammer/blade", {}),
+    ("I go for the drone", "attack/hammer/blade", {}),
+    ("I go back to the pit", "move/pit", {}),
+    ("I back away", "withdraw/pit", {}),
+    ("I swing at the drone and kill it", "attack/hammer/blade", {}),
+    ("I knock the suit out", "subdue/hammer/suit", {}),
+    ("I run up to the suit and hit it, but not to kill", "subdue/hammer/suit", {}),
+    ("I don't hit the suit", "nothing", {}),
+    ("Can I hit the suit", "nothing", {}),
+    ("I look around", "nothing", {}),
+    ("I hit the blade in the head in one move", "attack/hammer/blade", {}),
+    ("I wait for the drone to move", "pass_turn", {}),
+    ("I hit the table", "nothing", {}),
+    ("I go mad", "nothing", {}),
+    ("I pull the lever", "impossible", {}),
+])
+def test_the_same_holds_in_english(line, expected, place):
+    assert _read(line, "en-GB", **place) == expected
+
+
+@pytest.mark.parametrize("line", [
+    "Jag slår dräkten, men inte för att döda",
+    "Jag slår dräkten med hammaren utan att döda den",
+    "Jag vill inte döda dräkten, jag slår den medvetslös",
+    "Jag golvar dräkten",
+])
+def test_a_blow_not_meant_to_kill_never_is(line):
+    assert _read(line) == "subdue/hammer/suit"
+    # Where the ruleset has no such blow, or the weapon cannot give one, nobody is struck.
+    assert _read(line, subdue=False) == "impossible"
+
+
+def test_a_bow_does_not_spare_anyone():
+    line = "Jag skjuter dräkten, men inte för att döda"
+    assert _read(line, items=("bow",)) == "impossible"
+
+
+@pytest.mark.parametrize("line", [
+    "Jag slår inte dräkten", "Ska jag slå dräkten?", "Kan jag slå dräkten",
+    "Kan jag gå ner och slå dräkten", "Går jag ner och slår dräkten?",
+    "Vad händer om jag går fram och slår dräkten", "Jag springer inte fram och slår dräkten",
+    "Lina slår dräkten", "Lina springer fram och slår dräkten", "Hon slår dräkten",
+    "Hej på dig", "Dräkten", "Jag ropar åt dräkten att lägga av", "Jag går bärsärk",
+    "Jag slår näven i bordet", "Jag sticker härifrån", "",
+])
+def test_what_is_no_declaration_of_the_speakers_is_none(line):
+    assert _read(line) == "nothing"
+
+
+@pytest.mark.parametrize("line", ["Jag slår dräkten, okej?", "Jag slår dräkten. Kan jag backa sen?",
+                                  "Hallå, vad är det där, jag slår dräkten"])
+def test_a_question_beside_a_declaration_does_not_undo_it(line):
+    assert _read(line) == "attack/hammer/suit"
+
+
+@pytest.mark.parametrize(("line", "place"), [
+    ("Jag drar i spaken", {}),  # it stands in the pit
+    ("Jag slår Lina", {}),  # one of their own
+    ("Jag slår dräkten med armborstet", {}),  # not carried
+    ("Jag skjuter dräkten", {}),  # not with a hammer
+])
+def test_what_cannot_be_chosen_never_becomes_something_else(line, place):
+    assert read(line, _fight(**place), _words(), Memory()).outcome == IMPOSSIBLE.outcome
+
+
+def test_a_choice_that_is_barred_is_taken_with_its_reason():
+    fight = _fight()
+    found = read("Jag går till gångbanan", fight, _words(), Memory())
+    assert fight.option(found.option).reason == "already_there"
+
+
+@pytest.mark.parametrize(("line", "first", "said", "rest"), [
+    ("Jag springer ner i gropen och slår på nödstoppet", "move/pit",
+     "Jag springer ner i gropen", "slår på nödstoppet"),
+    ("Jag slår klingan, sen springer jag ner i gropen", "attack/hammer/blade",
+     "Jag slår klingan", "springer jag ner i gropen"),
+    ("Jag springer fram till dräkten och slår den, men inte för att döda", "move/pit",
+     "Jag springer fram till dräkten", "slår den, men inte för att döda"),
+    ("Utan att döda springer jag fram till dräkten och slår den", "move/pit",
+     "Utan att döda springer jag fram till dräkten", "Utan att döda, slår den"),
+    ("Jag rusar ner hugger dräkten", "move/pit", "Jag rusar ner", "hugger dräkten"),
+    ("Jag går ner, slår på nödstoppet och duckar", "move/pit",
+     "Jag går ner", "slår på nödstoppet och duckar"),
+])
+def test_a_line_that_says_two_things_is_parted(line, first, said, rest):
+    found = read(line, _fight(pit=("suit",)), _words(), Memory())
+    assert (found.option, found.said, found.rest) == (first, said, rest)
+
+
+def test_what_the_speaker_does_beside_somebody_else_is_theirs():
+    assert _read("Lina slår dräkten så jag backar") == "withdraw/pit"
+    assert _read("Lina slår dräkten, jag duckar") == "dodge"
+
+
+def test_whom_a_line_walks_to_is_who_the_rest_of_it_means():
+    words, memory = _words(), Memory()
+    before = _fight(pit=("suit",))
+    found = read("Jag springer fram till dräkten och slår den", before, words, memory)
+    memory.keep(before, before.option(found.option), found.target)
+    assert memory == Memory("suit", "")
+    there = _fight(pit=("suit", "blade", "kestrel"))
+    assert read(found.rest, there, words, memory).option == "attack/hammer/suit"
+
+
+def test_walking_to_someone_who_stands_here_is_left_out():
+    found = read("Jag springer fram till klingan och slår den", _fight(), _words(), Memory())
+    assert (found.option, found.rest) == ("attack/hammer/blade", "")
+
+
+def test_a_way_nobody_names_is_the_only_one_when_the_rest_cannot_be_done_here():
+    line = "Jag springer fram och drar i spaken"
+    found = read(line, _fight(), _words(), Memory())
+    assert (found.option, found.rest) == ("move/pit", "drar i spaken")
+    there = read(line, _fight(pit=("kestrel",)), _words(), Memory())
+    assert (there.option, there.rest) == ("stop", "")
+
+
+def test_a_question_is_answered_with_what_tells_them_apart():
+    fight, words, memory = _fight(), _words(), Memory()
+    asked = read("Jag anfaller, sen springer jag ner", fight, words, memory)
+    assert (asked.outcome, asked.slot, len(asked.among)) == (Outcome.ASK, "target", 2)
+    for line in ("klingan", "den med klingan", "Drönaren!", "jag slår drönaren"):
+        found = answer(line, fight, words, memory, asked)
+        assert (found.option, found.rest) == ("attack/hammer/blade", "springer jag ner")
+    # Another declaration is no answer, nor is what names neither or somebody else.
+    for line in ("jag duckar", "vad sa du", "Lina"):
+        assert answer(line, fight, words, memory, asked) is None
+
+
+def test_more_than_one_thing_can_be_asked_for():
+    fight, words = _fight(items=("hammer", "bow")), _words()
+    asked = read("Jag anfaller", fight, words, Memory())
+    then = answer("dräkten", fight, words, Memory(), asked)
+    assert (then.outcome, then.slot) == (Outcome.ASK, "weapon")
+    assert answer("hammaren", fight, words, Memory(), then).option == "attack/hammer/suit"
+    # What was used last is used again.
+    found = read("Jag slår dräkten", fight, words, Memory(item="bow"))
+    assert found.option == "attack/bow/suit"
+
+
+def test_two_actions_that_fit_as_well_are_asked_about():
+    fight = _fight(speaker="ana", items=("gel",))
+    drink = Known("gel/drink", ("Drick medgel",), fight.actions[-2].verbs, item="gel")
+    both = replace(fight, actions=(*fight.actions, drink),
+                   options=(*fight.options, Option("gel/drink", "gel/drink", {})))
+    asked = read("Jag använder sprutan", both, _words(), Memory())
+    assert (asked.outcome, asked.slot) == (Outcome.ASK, "")
+    assert answer("jag dricker det", both, _words(), Memory(), asked).option == "gel/drink"
+
+
+def test_an_answer_with_a_part_for_each_slot_goes_through_the_same_checks():
+    fight, words = _fight(), _words()
+    assert settle("attack", {"target": "suit"}, fight, words, Memory()).option \
+        == "attack/hammer/suit"
+    assert settle("attack", {}, fight, words, Memory()).slot == "target"
+    assert settle("attack", {"target": "lina"}, fight, words, Memory()) == IMPOSSIBLE
+    assert settle("sing", {}, fight, words, Memory()) == NOTHING
+
+
+def test_a_long_line_is_read_in_a_few_milliseconds():
+    fight, words = _fight(items=("hammer", "bow", "gel"), pit=("suit",)), _words()
+    line = "Jag springer fram till dräkten och slår den med hammaren, men inte för att döda"
+    read(line, fight, words, Memory())
+    best = min(_timed(line, fight, words) for _ in range(20))
+    assert best < 0.010
+
+
+def _timed(line: str, fight: Fight, words: Words) -> float:
+    began = time.perf_counter()
+    read(line, fight, words, Memory())
+    return time.perf_counter() - began

@@ -24,6 +24,13 @@ engine_lines:
   which_addressee: "To whom, {{ slot.names }}?"
   # The answer when what a player asks for in a fight is not possible now; reason_words has the reason.
   illegal: "That can't be done right now: {{ slot.reason }}."
+  # Answers in a fight when a line names something that cannot be chosen, and when several fit.
+  not_now: "That can't be done right now."
+  rest_undone: "You didn't get to the rest of it."
+  which_actor: "Who do you mean, {{ slot.names }}?"
+  which_item: "Which one, {{ slot.names }}?"
+  which_zone: "Where do you mean, {{ slot.names }}?"
+  which_action: "What do you want to do: {{ slot.names }}?"
   # Written by the text runner (galdr play) around the game.
   play_title: "{{ slot.title }} (seed {{ slot.seed }})"
   play_options: "options: {{ slot.options }}"
@@ -82,6 +89,23 @@ matcher:
   no_walk: [who, whom, whose, what, when, where, why, how, which, don't, doesn't, didn't, won't, wouldn't, can't, cannot, couldn't, shouldn't, isn't, aren't]
   group_words: [i, we, me, us, let's]
   other_words: [you, he, she, they, him, her, them, someone, somebody, anyone, anybody, nobody]
+  # What only a line in a fight is read with: the words for the one who speaks, those that
+  # point back to the one last aimed at, those that begin the next thing done, and those
+  # that tell nothing of what is done.
+  doer_words: [i, we]
+  self_words: [myself, me]
+  pronouns: [him, her, it, them, that one, again]
+  joiners: [and, then, but]
+  # A line that begins like this asks or supposes something, and does nothing.
+  asking_words: [can, could, should, shall, may, would, do, does, did, is, are, am, "if", suppose]
+  small_words: [a, an, the, to, at, on, in, of, up, down, out, over, under, through, for, by, towards, toward, onto, beside, behind, between, near, my, his, its, is, am, are, as, so, now, m, ll, ve, d, s, t, will, would, can, going, gonna, want, try, trying, take, give, get, make, "no", all, hard, quickly, fast, right, straight, go, just, wildly, around]
+  # What tells which one is meant, by what it is like.
+  descriptors:
+    hurt: [hurt, wounded, injured, bleeding, bloodied]
+    unhurt: [unhurt, uninjured, unharmed]
+    worst_hurt: [most hurt, worst hurt, most wounded, worst wounded, most injured, weakest]
+    nearest: [nearest, closest]
+    ranged: [shoot, shooting, fire at]
   suffixes: [ing, ed, es, s]
   min_prefix: 4             # a word shorter than this never counts
   intent_prompt: |-
@@ -212,23 +236,33 @@ actions:
     label: "Attack {{ slot.target }} with {{ slot.weapon }}"
     examples: ["I attack {{ slot.target }}", "I attack {{ slot.target }} with {{ slot.weapon }}", "I strike {{ slot.target }} with {{ slot.weapon }}", "I go for {{ slot.target }}"]
     narration: "The character attacks {{ slot.target }} with {{ slot.weapon }}."
+    # Words that name this action on their own in a fight.
+    verbs: [attack, strike, hit, hit back, strike back, fight back, stab, slash, swing, shoot, shooting, fire at, kick, punch, smash, go for, lunge, kill]
   subdue:
     label: "Knock {{ slot.target }} out with {{ slot.weapon }} without killing"
     examples: ["I knock {{ slot.target }} out", "I hit {{ slot.target }} but not to kill"]
     narration: "The character attacks {{ slot.target }} with {{ slot.weapon }} to knock them out without killing them."
+    verbs: [knock]
+    # A line about an attack that says one of these means this action. Small words may stand
+    # between: "not kill" is also "not to kill" and "not trying to kill".
+    instead_of: attack
+    when_said: [not kill, not killing, without killing, don't kill, him alive, her alive, it alive, them alive, him unconscious, her unconscious, it unconscious, them unconscious]
   # Replaced in the menu by what the character's devices can be used for.
   use_item:
     label: "Use a device"
     examples: [I use a device]
     narration: "The character uses something they carry."
+    verbs: [use, using]
   move:
     label: "Move to {{ slot.to }}"
     examples: ["I move to {{ slot.to }}", "I go to {{ slot.to }}", "I run to {{ slot.to }}", "I head for {{ slot.to }}"]
     narration: "The character sets off for {{ slot.to }}."
+    verbs: [move, go, going into, going over, going up, going down, going back, head for, head to, head over, head into, head up, head down, head back, run, walk, sneak, step, climb, jump, crawl, rush, charge, back away, back off, withdraw, fall back, retreat]
   withdraw:
     label: "Withdraw to {{ slot.to }}"
-    examples: ["I withdraw to {{ slot.to }}", "I back away to {{ slot.to }}", "I back off to {{ slot.to }}"]
+    examples: ["I withdraw to {{ slot.to }}", "I back away to {{ slot.to }}", "I back off to {{ slot.to }}", "I fall back to {{ slot.to }}", "I retreat to {{ slot.to }}"]
     narration: "The character backs away to {{ slot.to }} with their guard up."
+    verbs: [withdraw, back away, back off, fall back, retreat, disengage]
   # Only a creature does this, by its tactics table; no player is offered it.
   multiattack:
     label: "Attack {{ slot.target }} several times"
@@ -238,10 +272,12 @@ actions:
     label: "Dodge"
     examples: [I dodge, I defend myself, I keep my guard up]
     narration: "The character spends the turn avoiding blows."
+    verbs: [dodge, parry, defend myself, keep my guard up]
   pass_turn:
     label: "Pass"
     examples: [I pass, I do nothing, I hold back]
     narration: "The character holds back and does nothing this turn."
+    verbs: [pass, do nothing, hold back, skip, i wait]
 # Why something in a fight cannot be done, by the reason's id, as it is said after a colon.
 reason_words:
   out_of_range: "it is out of reach from here"

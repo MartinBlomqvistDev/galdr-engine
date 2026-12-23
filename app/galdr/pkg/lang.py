@@ -114,6 +114,14 @@ REGISTRY: dict[str, frozenset[str]] = {
     # Said when what a player asks for in an encounter is not possible now; the
     # reason is the ``reason_words`` a ruleset's or a device's action names.
     "engine_lines.illegal": _slots("reason"),
+    # Said when a line in an encounter names what no choice fits, and when several fit it.
+    "engine_lines.not_now": _NONE,
+    # Said when a line declared two things and the turn ended with the first.
+    "engine_lines.rest_undone": _NONE,
+    "engine_lines.which_actor": _slots("names"),
+    "engine_lines.which_item": _slots("names"),
+    "engine_lines.which_zone": _slots("names"),
+    "engine_lines.which_action": _slots("names"),
     # Lines the text runner (galdr play) writes around the game.
     "engine_lines.play_title": _slots("title", "seed"),
     "engine_lines.play_options": _slots("options"),
@@ -287,10 +295,13 @@ REGISTRY: dict[str, frozenset[str]] = {
     "errors.audio_failed": _NONE,
 }
 
-# Phrase lists the engine reads from the free ``meta`` section.
+# Phrase lists the engine reads from the free ``meta`` section, and what a line in an
+# encounter says of the one it means (``galdr.story.combat_grammar``).
 PHRASE_KEYS: frozenset[str] = frozenset({
     "meta.quit", "meta.repeat", "meta.retract", "meta.menu", "meta.menu_more", "meta.again",
     "meta.back", "meta.go", "meta.numbers", "meta.spend_inspiration", "meta.inspiration_words",
+    "matcher.descriptors.hurt", "matcher.descriptors.unhurt", "matcher.descriptors.worst_hurt",
+    "matcher.descriptors.nearest", "matcher.descriptors.ranged",
 })
 
 # Those of them that are whole lines, which decide how a turn runs and tell nothing of who
@@ -848,7 +859,8 @@ def with_rule_words(lang: Lang, rules: GameRulesFile | None) -> Lang:
     if rules is None:
         return lang
     actions = {name: RuleActionWords(label=action.label, examples=action.examples,
-                                     narration=action.narration)
+                                     narration=action.narration, verbs=action.verbs,
+                                     instead_of=action.instead_of, when_said=action.when_said)
                for name, action in rules.actions.items()
                if action.label is not None and action.narration is not None}
     conditions = {name: one.word for name, one in rules.conditions.items() if one.word is not None}
@@ -952,6 +964,13 @@ def ruleset_word_issues(lang: Lang, ruleset: Ruleset) -> list[str]:
         if (words := lang.pack.actions.get(action)) is not None
         for text in (words.label, words.narration, *words.examples)
         for message in slot_issues(text, spec.slots)
+    ]
+    issues += [
+        f"{lang.locale}: actions.{action}: instead_of names {words.instead_of}, which is no "
+        "action of the rules"
+        for action in ruleset.actions
+        if (words := lang.pack.actions.get(action)) is not None
+        and words.instead_of is not None and words.instead_of not in ruleset.actions
     ]
     issues += [
         f"the language package {lang.locale} has no word for conditions.{condition}, which {needs}"

@@ -37,7 +37,7 @@ from __future__ import annotations
 import difflib
 import re
 from collections.abc import Iterable, Iterator
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -1346,7 +1346,16 @@ LegalWhen = Annotated[dict[Id, Expr], Field(description=(
 ))]
 
 
-class ItemAction(StrictModel):
+class SaidInFight(StrictModel):
+    """What names an action in a line said in an encounter, beside its label and examples."""
+
+    verbs: list[Text] | None = Field(default=None, min_length=1, description=(
+        "Words that name the action on their own in a line said in an encounter, in every form "
+        "they are said in."
+    ))
+
+
+class ItemAction(SaidInFight):
     """Something a device can be used for in an encounter, by the one whose turn it is."""
 
     id: Id = Field(description="The action's id, one of a kind in the item.")
@@ -1535,7 +1544,7 @@ class EncounterClock(StrictModel):
     ))
 
 
-class EncounterAction(StrictModel):
+class EncounterAction(SaidInFight):
     """Something the players can do in one encounter, beside what the ruleset lets them."""
 
     id: Id = Field(description="The action's id, one that no action of the ruleset has.")
@@ -1964,9 +1973,32 @@ class Matcher(StrictModel):
     suffixes: list[Text] = Field(description="Endings stripped before comparing.")
     min_prefix: int = Field(ge=1, description="Shortest prefix that counts as a match.")
     descriptors: dict[Id, list[Text]] = Field(
-        default_factory=dict, description="Target descriptors.",
+        default_factory=dict, description=(
+            "What a line in an encounter says of the one it means, by what the engine knows of "
+            "them: `hurt`, `unhurt`, `worst_hurt` and `nearest`, and `ranged` for a weapon."
+        ),
     )
-    pronouns: list[Text] = Field(default_factory=list, description="Pronouns that refer back.")
+    doer_words: list[Text] = Field(min_length=1, description=(
+        "What a player says of the one who acts when it is their own character, such as `I`."
+    ))
+    self_words: list[Text] = Field(min_length=1, description=(
+        "What a player says of their own character as the one something is done to, such as "
+        "`myself`."
+    ))
+    asking_words: list[Text] = Field(min_length=1, description=(
+        "Words a line in an encounter begins with when it asks or supposes something, such as "
+        "`can`, and does nothing."
+    ))
+    pronouns: list[Text] = Field(min_length=1, description=(
+        "Words that point back to whoever a player last aimed at in an encounter, such as `him` "
+        "and `again`."
+    ))
+    joiners: list[Text] = Field(min_length=1, description=(
+        "Words that begin the next thing a player does in an encounter, such as `then`."
+    ))
+    small_words: list[Text] = Field(min_length=1, description=(
+        "Words that tell nothing of what is done in an encounter, beside `stopwords`."
+    ))
     intent_prompt: Text = Field(description="The intent model's prompt, with `slot.` templates.")
     intent_menu_line: Text = Field(
         description="One available action in the intent prompt's menu, with `slot.` templates.",
@@ -2088,7 +2120,25 @@ class Guards(StrictModel):
     )
 
 
-class RuleActionWords(StrictModel):
+class FightWords(SaidInFight):
+    """What names an action of the rules in a line, and when it takes another's place."""
+
+    instead_of: Id | None = Field(default=None, description=(
+        "The action that this one takes the place of when a line about it says one of `when_said`."
+    ))
+    when_said: list[Text] | None = Field(default=None, min_length=1, description=(
+        "What a line says to mean this action and not `instead_of`; the language's `small_words` "
+        "may stand between the words."
+    ))
+
+    @model_validator(mode="after")
+    def _together(self) -> Self:
+        if (self.instead_of is None) != (self.when_said is None):
+            raise ValueError("instead_of and when_said go together")
+        return self
+
+
+class RuleActionWords(FightWords):
     """What the menu, the matcher and the narrator read of a ruleset's action."""
 
     label: Text = Field(description="The menu's words for the action.")
@@ -2926,7 +2976,7 @@ class GameCondition(Condition):
     ))
 
 
-class GameRuleAction(RuleAction):
+class GameRuleAction(RuleAction, FightWords):
     """An action of the game's own, or one it puts in place of the ruleset's.
 
     The words are needed for an action the ruleset does not have; one that
@@ -2955,6 +3005,8 @@ class GameRuleAction(RuleAction):
                              "give all three or none")
         if self.told is not None and self.label is None:
             raise ValueError("told goes with a label, examples and a narration")
+        if (self.verbs or self.instead_of) and self.label is None:
+            raise ValueError("verbs and instead_of go with a label, examples and a narration")
         return self
 
 

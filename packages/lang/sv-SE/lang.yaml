@@ -24,6 +24,13 @@ engine_lines:
   which_addressee: "Till vem, {{ slot.names }}?"
   # Svaret när det en spelare vill göra i en strid inte går just nu; skälet står under reason_words.
   illegal: "Det går inte just nu: {{ slot.reason }}."
+  # Svar i en strid när raden nämner något som inte går att välja, och när flera saker passar.
+  not_now: "Det går inte just nu."
+  rest_undone: "Resten hann du inte med."
+  which_actor: "Vem menar du, {{ slot.names }}?"
+  which_item: "Vad tar du, {{ slot.names }}?"
+  which_zone: "Vilket ställe menar du, {{ slot.names }}?"
+  which_action: "Vad vill du göra: {{ slot.names }}?"
   # Skrivs av textköraren (galdr play) runt spelet.
   play_title: "{{ slot.title }} (frö {{ slot.seed }})"
   play_options: "val: {{ slot.options }}"
@@ -82,6 +89,22 @@ matcher:
   no_walk: [vem, vems, vilka, vilken, vilket, vad, var, vart, när, hur, varför]
   group_words: [jag, vi, mig, oss]
   other_words: [du, ni, han, hon, hen, de, dom, dem, honom, henne, man, någon, nån, några, ingen]
+  # Det som bara en rad i en strid läses med: orden för den som talar, de som pekar tillbaka på
+  # den man senast gav sig på, de som börjar nästa sak man gör, och de som inget säger om vad.
+  doer_words: [jag, vi]
+  self_words: [mig, mig själv, mej, mej själv, själv]
+  pronouns: [honom, henne, hen, den, det, dem, dom, denne, igen]
+  joiners: [och, sen, sedan, därefter, samt, men]
+  # En rad som börjar så här frågar eller tänker sig något. Då gör den ingenting.
+  asking_words: [kan, får, ska, skall, skulle, borde, bör, vågar, hinner, når, finns, är, om, ifall, tänk]
+  small_words: [i, på, av, till, från, mot, med, vid, åt, om, ut, in, upp, ner, ned, fram, bort, över, under, genom, för, att, en, ett, de, som, så, är, ska, skall, vill, kan, tänker, försöker, försöka, tar, ta, ger, ge, gör, göra, får, nu, då, där, här, min, sig, sin, mer, hos, bakom, bredvid, framför, mellan, hårt, snabbt, fort, genast, direkt, bra, ju, väl, nog, lite, bara, tillbaka, vilt, omkring, runt]
+  # Det som säger vilken man menar, efter hur den är.
+  descriptors:
+    hurt: [skadad, skadade, sårad, sårade, blodig, blodiga, blöder]
+    unhurt: [oskadd, oskadda, oskadade]
+    worst_hurt: [mest skadad, mest skadade, värst skadad, värst skadade, svårast skadad, svårast skadade, svagast, svagaste]
+    nearest: [närmast, närmaste, närmsta]
+    ranged: [skjuter, skjuta, skjut, avfyrar, avfyra]
   suffixes: [arna, erna, orna, ande, ende, heten, en, et, na, ar, er, or, s]
   min_prefix: 4             # a word shorter than this never counts
   intent_prompt: |-
@@ -212,23 +235,33 @@ actions:
     label: "Slå {{ slot.target }} med {{ slot.weapon }}"
     examples: ["jag slår {{ slot.target }}", "jag slår {{ slot.target }} med {{ slot.weapon }}", "jag anfaller {{ slot.target }} med {{ slot.weapon }}", "jag hugger mot {{ slot.target }}"]
     narration: "Rollpersonen anfaller {{ slot.target }} med {{ slot.weapon }}."
+    # Ord som ensamma säger att det är den här handlingen man menar i en strid.
+    verbs: [slår, slå, slår till, slår mot, går till anfall, gå till anfall, går till attack, gå till attack, rusar på, rusa på, hugger, hugga, hugg, anfaller, anfalla, anfall, attackerar, attackera, skjuter, skjuta, skjut, avfyrar, avfyra, klubbar, klubba, drämmer, drämma, sparkar, sparka, ger mig på, dödar, döda]
   subdue:
     label: "Slå ner {{ slot.target }} med {{ slot.weapon }} utan att döda"
     examples: ["jag slår ner {{ slot.target }} men inte för att döda", "jag slår ner {{ slot.target }} utan att döda", "jag vill slå {{ slot.target }} medvetslös"]
     narration: "Rollpersonen anfaller {{ slot.target }} med {{ slot.weapon }} för att slå ner, utan att döda."
+    verbs: [golvar, golva, däckar, däcka]
+    # En rad om ett anfall som säger något av detta menar den här handlingen. Små ord får stå
+    # emellan: "inte döda" är också "inte för att döda" och "inte vill döda".
+    instead_of: attack
+    when_said: [inte döda, inte dödar, utan döda, inte ihjäl, utan ihjäl, medvetslös, avsvimmad]
   # Byts i menyn mot det som rollpersonens prylar kan användas till.
   use_item:
     label: "Använd en pryl"
     examples: [jag använder en pryl]
     narration: "Rollpersonen använder något den har med sig."
+    verbs: [använder, använda, använd]
   move:
     label: "Gå till {{ slot.to }}"
     examples: ["jag går till {{ slot.to }}", "jag springer till {{ slot.to }}", "jag tar mig till {{ slot.to }}", "jag rör mig mot {{ slot.to }}"]
     narration: "Rollpersonen är på väg till {{ slot.to }}."
+    verbs: [går, gå, springer, springa, spring, rusar, rusa, smyger, smyga, flyttar mig, flytta mig, förflyttar mig, förflytta mig, tar mig, ta mig, rör mig, röra mig, beger mig, kliver, kliva, klättrar, klättra, hoppar, hoppa, kryper, krypa, backar, backa, drar mig undan, dra mig undan, drar mig tillbaka, dra mig tillbaka, retirerar, retirera]
   withdraw:
     label: "Dra dig undan till {{ slot.to }}"
-    examples: ["jag drar mig undan till {{ slot.to }}", "jag backar till {{ slot.to }}", "jag tar mig ur striden och går till {{ slot.to }}"]
+    examples: ["jag drar mig undan till {{ slot.to }}", "jag backar till {{ slot.to }}", "jag tar mig ur striden och går till {{ slot.to }}", "jag retirerar till {{ slot.to }}"]
     narration: "Rollpersonen drar sig undan till {{ slot.to }} med garden uppe."
+    verbs: [drar mig undan, dra mig undan, drar mig ur, dra mig ur, drar mig tillbaka, dra mig tillbaka, tar mig ur, ta mig ur, backar, backa, retirerar, retirera]
   # Only a creature does this, by its tactics table; no player is offered it.
   multiattack:
     label: "Anfall {{ slot.target }} flera gånger"
@@ -238,10 +271,12 @@ actions:
     label: "Ducka och parera"
     examples: [jag duckar, jag värjer mig, jag försvarar mig]
     narration: "Rollpersonen ägnar turen åt att undvika slag."
+    verbs: [duckar, ducka, parerar, parera, värjer mig, värja mig, försvarar mig, försvara mig]
   pass_turn:
     label: "Avstå"
     examples: [jag avstår, jag gör ingenting, jag avvaktar]
     narration: "Rollpersonen avvaktar och gör ingenting den här turen."
+    verbs: [avstår, avstå, avvaktar, avvakta, väntar, står över, stå över]
 # Varför något i en strid inte går, efter skälets id, så som det sägs efter ett kolon.
 reason_words:
   out_of_range: "du når inte dit härifrån"
