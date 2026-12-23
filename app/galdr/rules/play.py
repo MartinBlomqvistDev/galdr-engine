@@ -418,6 +418,25 @@ class PackageRules:
         return [*self.book.store.renderings(state, lambda when: ctx.holds(when, Frame(STATE))),
                 *self._standing(ctx)]
 
+    def shapes(self, state: GameState, node_id: str) -> dict[str, str]:
+        """How each player character in the encounter is, in words and never in numbers.
+
+        How hurt they are, unless they are down and a condition says so, then
+        the conditions they have and the words for the game's own numbers.
+        """
+        ctx, lang = self.context(state, node_id), self.book.lang
+        bands, shapes = lang.pack.enum_words.get("hp_band", {}), {}
+        for actor in state.mode.combatants if state.mode is not None else ():
+            if actor not in state.party:
+                continue
+            hurt = str(ctx.field("actor", actor, "hp_band"))
+            held = [lang.pack.conditions.get(one.id, one.id) for one in held_by(state, actor)]
+            counted = [word for name, spec in self.book.ruleset.numbers.items()
+                       if (word := spec.word(ctx.number(actor, name)))]
+            said = held if held and state.party[actor].hp <= 0 else [bands.get(hurt, hurt), *held]
+            shapes[actor] = lang.words.join(list(dict.fromkeys([*said, *counted])), lang.words.and_)
+        return shapes
+
     def _standing(self, ctx: LiveContext) -> Iterator[str]:
         """Who is in each zone of the encounter being played, a line for each with anyone.
 

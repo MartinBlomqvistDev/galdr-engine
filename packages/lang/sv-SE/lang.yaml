@@ -27,6 +27,13 @@ engine_lines:
   # Svar i en strid när raden nämner något som inte går att välja, och när flera saker passar.
   not_now: "Det går inte just nu."
   rest_undone: "Resten hann du inte med."
+  # Till den som gör något i en strid när det är någon annans tur, och svaren på meta.whose_turn,
+  # meta.status_self och meta.status_all.
+  not_your_turn: "Vänta, nu är det {{ slot.name }} som står på tur."
+  your_turn: "Det är din tur."
+  whose_turn: "Det är {{ slot.name }} som står på tur."
+  status_self: "Du är {{ slot.shape }}."
+  status: "{{ slot.name }} är {{ slot.shape }}."
   which_actor: "Vem menar du, {{ slot.names }}?"
   which_item: "Vad tar du, {{ slot.names }}?"
   which_zone: "Vilket ställe menar du, {{ slot.names }}?"
@@ -69,6 +76,10 @@ meta:
   again: [en gång till]
   # Svaret säger vad det senaste slaget visade, när spelets announcer.numbers_aloud tillåter det.
   numbers: [vad visade tärningen, vad slog jag, vad blev slaget, säg siffrorna]
+  # Frågor om striden. De besvaras bara i en strid; annars är de rader som andra.
+  status_self: [hur mår jag, hur är det med mig, hur skadad är jag, är jag skadad]
+  status_all: [hur mår vi, hur är det med oss, hur mår alla, hur mår de andra, hur mår dom andra]
+  whose_turn: [vems tur är det, vems tur, vems tur är det nu, vem står på tur, är det min tur]
   back: [gå tillbaka, tillbaka, vi går tillbaka, backa]
   go: [gå till, går till, gå in i, går in i, gå ut på, går ut på, gå upp på, går upp på, gå ner i, går ner i, tillbaka till]
   # Hela raden från den som slår, sagd innan tärningen slås. En rad som bara nämner

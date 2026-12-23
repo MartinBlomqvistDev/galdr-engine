@@ -319,7 +319,8 @@ def test_one_more_time_repeats_a_turn_without_a_roll(tmp_path):
 
 def test_a_game_without_an_announcer_has_no_such_line(tmp_path):
     table = _hall(tmp_path, line="")
-    assert table.engine._meta_command(InputEvent.say("med inspiration")) is None
+    assert table.engine._meta_command(
+        table.state, InputEvent.say("med inspiration")) is None
 
 
 def test_the_journal_replays_what_was_spent_without_the_words(tmp_path):

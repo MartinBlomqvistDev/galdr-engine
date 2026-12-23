@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from galdr.core.engine import GaldrEngine
+from galdr.core.state import HeldCondition
 from galdr.core.turn import InputEvent, InputKind, TurnResult
 from galdr.pkg.game import load_game
 from galdr.runtime.journal import TurnJournal, read_journal, replay_journal
@@ -201,11 +202,65 @@ def test_the_second_half_survives_a_question_about_the_first(tmp_path):
     assert _done(table.play(result.next[0])) == "move/bro"
 
 
+# -- out of turn, and questions about the fight ----------------------------------
+
+
+@pytest.mark.parametrize("line", ["jag slår vakten med värjan", "Akta dig!", "jag anfaller"])
+def test_who_speaks_out_of_turn_hears_whose_it_is(tmp_path, line):
+    table = _fight(tmp_path, [], CLOSE)
+    before, told = table.state.player_turns, len(table.ai.requests)
+    result = table.say(line, seat="Bo")
+    assert spoken(result) == [("Berättaren", "Vänta, nu är det Ada som står på tur.")]
+    assert table.state.player_turns == before and _mode(table).seat == "ada"
+    assert len(table.ai.requests) == told and result.effects == []
+    # A choice in the menu is answered in the same way.
+    assert _asked(table.choose("dodge", seat="Bo")).startswith("Vänta")
+
+
+def test_a_question_about_another_does_not_take_the_turn(tmp_path):
+    table = _fight(tmp_path, [], CLOSE)
+    table.say("jag anfaller", seat="Ada")
+    table.say("jag slår vakten", seat="Bo")
+    assert _asked(table.say("Ek", seat="Ada")) == "Vad tar du, värjan eller bågen?"
+
+
+@pytest.mark.parametrize(("line", "seat", "answer"), [
+    ("Vems tur är det?", "Ada", "Det är din tur."),
+    ("vems tur är det", "Bo", "Det är Ada som står på tur."),
+    ("Hur mår jag?", "Ada", "Du är skadad."),
+    ("hur mår jag", "Bo", "Du är medvetslös och på marken."),
+    ("Hur mår vi?", "Ada", "Ada är skadad. Bo är medvetslös och på marken."),
+])
+def test_a_question_about_the_fight_is_answered_and_is_no_turn(tmp_path, line, seat, answer):
+    table = _fight(tmp_path, [], CLOSE)
+    table.state.party["ada"].hp = 7
+    table.state.party["bo"].hp = 0
+    _mode(table).combatants["bo"].conditions = [
+        HeldCondition(id="unconscious"), HeldCondition(id="prone")]
+    before = table.state.model_dump_json()
+    assert spoken(table.say(line, seat=seat)) == [("Berättaren", answer)]
+    assert table.state.model_dump_json() == before
+
+
+def test_whoever_asks_how_they_are_says_who_they_are(tmp_path):
+    table = _fight(tmp_path, [], CLOSE)
+    asks = table.engine.who_speaks
+    assert asks(table.state, InputEvent.say("hur mår jag")) == ["Ada", "Bo"]
+    assert asks(table.state, InputEvent.say("vems tur är det")) == []
+
+
+def test_outside_a_fight_the_same_words_are_a_line_like_any_other(tmp_path):
+    table = Table(_path(tmp_path, encounter=CLOSE))
+    told = len(table.ai.requests)
+    table.say("hur mår jag", seat="Ada")
+    assert len(table.ai.requests) == told + 1
+
+
 # -- the journal -----------------------------------------------------------------
 
 
 def test_questions_and_halves_play_the_same_from_the_journal(tmp_path):
-    path = _path(tmp_path, encounter=CLOSE, party=RAPIER, start=YARD)
+    path = _path(tmp_path, encounter=CLOSE, party=RAPIER + "  bo: {name: Bo, hp_max: 10}\n")
     journal = tmp_path / "kvall.jsonl"
 
     def engine(journal: TurnJournal | None = None) -> GaldrEngine:
@@ -220,7 +275,8 @@ def test_questions_and_halves_play_the_same_from_the_journal(tmp_path):
             kind=InputKind.CHOOSE, action_id="anfall", seat="Ada")] + [
             InputEvent(kind=InputKind.SAY, text=text, seat="Ada") for text in (
                 "jag anfaller", "nej", "jag slår vakten med bågen", "jag anfaller", "Ek",
-                "jag springer ut på landgången och slår honom igen")]
+                "jag springer ut på landgången och slår honom igen")] + [
+            InputEvent(kind=InputKind.SAY, text="Akta dig!", seat="Bo")]
         while waiting:
             result = await first.process_turn(state.session_id, waiting.pop(0))
             waiting = [*result.next, *waiting]

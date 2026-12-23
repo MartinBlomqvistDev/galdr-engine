@@ -135,10 +135,12 @@ HISTORY_TURNS = 8
 
 # The actions ``meta.menu`` names at a time; ``meta.menu_more`` names the next.
 MENU_SIZE = 3
-# Meta commands the engine answers itself (decision 36). The last two are there
-# in some games only (``GaldrEngine._meta_command``).
+# What a player can ask of the encounter they are in.
+FIGHT_META = ("meta.status_self", "meta.status_all", "meta.whose_turn")
+# Meta commands the engine answers itself (decision 36). Those after ``meta.menu_more``
+# are there in some games only, or in an encounter only (``GaldrEngine._meta_command``).
 ANSWERED_META = ("meta.repeat", "meta.again", "meta.menu", "meta.menu_more", "meta.numbers",
-                 "meta.spend_inspiration")
+                 "meta.spend_inspiration", *FIGHT_META)
 # Meta commands that get the scene's rule for unmatched input.
 UNMATCHED_META = ("meta.retract", "meta.quit")
 
@@ -588,8 +590,8 @@ class GaldrEngine:
 
         The seat says who speaks: a button at the table, ``Name:`` in the text
         runner. An action's check and its effects need to know, and the engine
-        never guesses. A meta command that the engine answers needs no name, nor does
-        what is said while a roll waits: it is then its player's.
+        never guesses. A meta command that the engine answers needs no name, unless it asks
+        how the speaker is, nor does what is said while a roll waits: it is then its player's.
 
         Args:
             state: The session.
@@ -600,7 +602,8 @@ class GaldrEngine:
         """
         if self.rules is None or len(state.party) < 2 or state.session_id in self._windows \
                 or self.rules.named(event.seat) is not None \
-                or self._meta_command(event) in ANSWERED_META:
+                or (meta := self._meta_command(state, event)) in ANSWERED_META \
+                and meta != "meta.status_self":
             return []
         return [pc.name for pc in state.party.values()]
 
@@ -1021,12 +1024,12 @@ class GaldrEngine:
                 stopped=pending.action_id if pending is not None else "")
             return Telling(said=[
                 self._engine_segment(node, self.lang.text("engine_lines.confirm_no"))])
-        elif pending is not None and self._meta_command(event) not in ANSWERED_META:
+        elif pending is not None and self._meta_command(state, event) not in ANSWERED_META:
             del self._pending[state.session_id]
         if event.meant == Meant.WRONG_SEAT:
             result.heard = WindowLine(meant=event.meant, text=event.text, seat=event.seat)
             return self._answer(node, "inspiration_wrong_seat")
-        meta = self._meta_command(event)
+        meta = self._meta_command(state, event)
         if meta in ANSWERED_META:
             return Telling(said=self._meta_answer(state, node, meta, event.seat), remember=False)
         if meta in UNMATCHED_META:
@@ -1132,7 +1135,7 @@ class GaldrEngine:
         turn that is played on, or stopped, is the one that asked for the roll.
         """
         assert waiting.roll is not None
-        meta = self._meta_command(event)
+        meta = self._meta_command(state, event)
         by = self._seat_key(state, event.seat) if event.seat.strip() else waiting.roll.by
         meant = event.meant or hear(self.lang, waiting.roll, event, own=by == waiting.roll.by,
                                     command=meta in ANSWERED_META, asked=waiting.asked)
@@ -1332,12 +1335,13 @@ class GaldrEngine:
             f" {normalize_phrase(phrase)} " in said
             for phrase in self.lang.phrases("meta.retract"))
 
-    def _meta_command(self, event: InputEvent) -> str | None:
+    def _meta_command(self, state: GameState, event: InputEvent) -> str | None:
         """The meta command a whole line is, if any (decision 36).
 
         Only a game package has them; a format 1 scenario plays every line.
 
         Args:
+            state: The session; some are heard in an encounter only.
             event: The input.
 
         Returns:
@@ -1348,7 +1352,8 @@ class GaldrEngine:
         if event.kind != InputKind.SAY or not event.text.strip():
             return None
         heard = {"meta.numbers": self.package.compiled.game.announcer is not None,
-                 "meta.spend_inspiration": self._spends}
+                 "meta.spend_inspiration": self._spends,
+                 **dict.fromkeys(FIGHT_META, state.mode is not None)}
         return next((key for key in (*ANSWERED_META, *UNMATCHED_META)
                      if heard.get(key, True) and self.lang.is_phrase(event.text, key)), None)
 
@@ -1387,12 +1392,16 @@ class GaldrEngine:
         roll that a player could have spent something on: nothing is rolled
         twice, and the announcer says that it is spent before the roll, as it
         does to ``meta.spend_inspiration``. ``meta.numbers`` says what the last
-        roll showed. ``meta.menu`` names the speaker's available actions,
+        roll showed. In an encounter ``meta.status_self`` says how the speaker
+        is, ``meta.status_all`` how each player character is and
+        ``meta.whose_turn`` whom it waits for. ``meta.menu`` names the speaker's available actions,
         ``MENU_SIZE`` at a time, and ``meta.menu_more`` the next ones in the
         same node. Nothing is counted, run or written into the history.
         """
         if meta == "meta.numbers":
             return [self._numbers(state, node, seat)]
+        if meta in FIGHT_META:
+            return [self._engine_segment(node, self._how_it_stands(state, node, meta, seat))]
         if meta == "meta.spend_inspiration" or (
                 meta == "meta.again" and self._spendable.get(state.session_id)):
             return [self._announced(node, "inspiration_too_late")]
@@ -1413,6 +1422,22 @@ class GaldrEngine:
         if shown + len(chunk) < len(labels):
             text = f"{text} {self.lang.text('engine_lines.menu_more')}"
         return [self._engine_segment(node, text)]
+
+    def _how_it_stands(self, state: GameState, node: NarrativeNode, meta: str, seat: str) -> str:
+        """What answers a question about the encounter: whose turn it is, or how someone is."""
+        assert self.rules is not None and state.mode is not None
+        actor, lang = self.rules.speaker(seat), self.lang
+        if meta == "meta.whose_turn":
+            acting = state.mode.seat
+            if acting not in state.party:
+                return self.listen_line
+            return lang.text("engine_lines.your_turn") if actor == acting \
+                else lang.text("engine_lines.whose_turn", name=state.party[acting].name)
+        shapes = self.rules.shapes(state, node.id)
+        if actor in shapes and (meta == "meta.status_self" or len(shapes) == 1):
+            return lang.text("engine_lines.status_self", shape=shapes[actor])
+        return " ".join(lang.text("engine_lines.status", name=state.party[one].name, shape=shape)
+                        for one, shape in shapes.items())
 
     def _ask_first(self, state: GameState, node: NarrativeNode, event: InputEvent,
                    action: NodeAction, addressee: str | None) -> tuple[str, str | None]:
@@ -2507,6 +2532,10 @@ class GaldrEngine:
         walk_to = ""
         if event.asked:  # the question a journal has, or the next one after an answer
             return Read(method="grammar", asked=event.asked)
+        if state.mode is not None and state.mode.seat in state.party and event.match_input \
+                and not self._still_acts(state, event.seat):
+            return Read(method="none", asked=self.lang.text(
+                "engine_lines.not_your_turn", name=state.party[state.mode.seat].name))
         if event.kind == InputKind.SAY and event.match_input \
                 and self._still_acts(state, event.seat):
             read = await self._read_in_fight(state, node, event, result)

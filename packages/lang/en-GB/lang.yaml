@@ -27,6 +27,13 @@ engine_lines:
   # Answers in a fight when a line names something that cannot be chosen, and when several fit.
   not_now: "That can't be done right now."
   rest_undone: "You didn't get to the rest of it."
+  # Said to someone who does something in a fight on another's turn, and the answers to
+  # meta.whose_turn, meta.status_self and meta.status_all.
+  not_your_turn: "Hold on, it's {{ slot.name }}'s turn."
+  your_turn: "It's your turn."
+  whose_turn: "It's {{ slot.name }}'s turn."
+  status_self: "You are {{ slot.shape }}."
+  status: "{{ slot.name }} is {{ slot.shape }}."
   which_actor: "Who do you mean, {{ slot.names }}?"
   which_item: "Which one, {{ slot.names }}?"
   which_zone: "Where do you mean, {{ slot.names }}?"
@@ -69,6 +76,10 @@ meta:
   again: [once more, one more time]
   # The answer says what the last roll showed, when the game's announcer.numbers_aloud lets it.
   numbers: [what did i roll, what was the roll, what did the die show, say the numbers]
+  # Questions about the fight. They are answered in a fight only; elsewhere they are lines like any other.
+  status_self: [how am i, how am i doing, how hurt am i, am i hurt]
+  status_all: [how are we, how are we doing, how is everyone, how are the others]
+  whose_turn: [whose turn is it, whose turn, who's turn is it, who is up, is it my turn]
   back: [go back, back, we go back, let's go back]
   go: [go to, go into, go out on, go up on, go down into, walk to, head to, back to]
   # The whole line from the one who rolls, said before the die is drawn. A line that

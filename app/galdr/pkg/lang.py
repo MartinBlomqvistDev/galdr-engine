@@ -118,6 +118,13 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.not_now": _NONE,
     # Said when a line declared two things and the turn ended with the first.
     "engine_lines.rest_undone": _NONE,
+    # Said to a player who does something while the encounter waits for another.
+    "engine_lines.not_your_turn": _slots("name"),
+    # The answers to ``meta.whose_turn``, ``meta.status_self`` and ``meta.status_all``.
+    "engine_lines.your_turn": _NONE,
+    "engine_lines.whose_turn": _slots("name"),
+    "engine_lines.status_self": _slots("shape"),
+    "engine_lines.status": _slots("name", "shape"),
     "engine_lines.which_actor": _slots("names"),
     "engine_lines.which_item": _slots("names"),
     "engine_lines.which_zone": _slots("names"),
@@ -300,6 +307,7 @@ REGISTRY: dict[str, frozenset[str]] = {
 PHRASE_KEYS: frozenset[str] = frozenset({
     "meta.quit", "meta.repeat", "meta.retract", "meta.menu", "meta.menu_more", "meta.again",
     "meta.back", "meta.go", "meta.numbers", "meta.spend_inspiration", "meta.inspiration_words",
+    "meta.status_self", "meta.status_all", "meta.whose_turn",
     "matcher.descriptors.hurt", "matcher.descriptors.unhurt", "matcher.descriptors.worst_hurt",
     "matcher.descriptors.nearest", "matcher.descriptors.ranged",
 })
@@ -307,7 +315,8 @@ PHRASE_KEYS: frozenset[str] = frozenset({
 # Those of them that are whole lines, which decide how a turn runs and tell nothing of who
 # said them (``galdr mask``).
 SAID_ALONE = ("meta.quit", "meta.repeat", "meta.retract", "meta.menu", "meta.menu_more",
-              "meta.again", "meta.back", "meta.numbers", "meta.spend_inspiration")
+              "meta.again", "meta.back", "meta.numbers", "meta.spend_inspiration",
+              "meta.status_self", "meta.status_all", "meta.whose_turn")
 
 # What the announcer says before a roll somebody has to make is ``announcer.roll_<check kind>``.
 ROLL_LINE = "roll_"

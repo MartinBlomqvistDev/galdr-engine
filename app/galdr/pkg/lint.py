@@ -152,9 +152,11 @@ def _unsaid(package: CompiledPackage, ruleset: Ruleset) -> Iterator[str]:
 
 def _taken(package: CompiledPackage) -> list[str]:
     """The phrase lists the engine answers itself in a game, by key."""
-    # A walk back is one where no action takes the line, and two need an announcer.
-    left_out = {"meta.back"} if package.game.announcer is not None \
-        else {"meta.back", "meta.numbers", "meta.spend_inspiration"}
+    # A walk back is one where no action takes the line, two need an announcer, and what is
+    # asked of an encounter is heard in no scene.
+    left_out = {"meta.back", "meta.status_self", "meta.status_all", "meta.whose_turn"}
+    if package.game.announcer is None:
+        left_out |= {"meta.numbers", "meta.spend_inspiration"}
     return [key for key in SAID_ALONE if key not in left_out]
 
 
