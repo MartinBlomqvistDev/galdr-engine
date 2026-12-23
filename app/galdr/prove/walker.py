@@ -303,15 +303,7 @@ def _is_weight(path: str) -> bool:
 
 
 class _Walker:
-    """One walk; see the module.
-
-    Attributes:
-        alone: It is a walk of one condition's own (``slices.py``), which
-            follows some things that the walk of the whole game does not:
-            ``reads`` and ``standing`` say which.
-    """
-
-    alone = False
+    """One walk; see the module."""
 
     def __init__(self, checked: CheckedPackage, engine: ProofEngine, limits: Limits,
                  progress: Callable[[int, int], None] | None,
@@ -321,15 +313,14 @@ class _Walker:
         self.rules = engine.rules
         self.store = self.rules.book.store
         self.progress = progress
-        self.reads = reads(checked, self.alone)
+        self.reads = reads(checked)
         self.rules.odds_read = self.reads.odds
         self.rules.spends, self.rules.fields = self.reads.spends, self.reads.fields
         ruleset = self.rules.book.ruleset
         spent = spent_in(self.package, ruleset)
         self.givers = {name for name, rule in ruleset.rules.items()
                        if spent and spent in ruleset.fields_in(rule.do, given=True)}
-        self.standing = self.rules.standing = standing(
-            checked, self.rules.book.ruleset, self.alone)
+        self.standing = self.rules.standing = standing(checked, ruleset, self.reads.fields)
         seats = seat_actors(self.package.party)
         # What hurts or heals whoever speaks makes who that is matter.
         self.reads.speaker |= self.standing is not None and len(seats) > 1

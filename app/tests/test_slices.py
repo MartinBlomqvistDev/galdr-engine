@@ -53,6 +53,15 @@ def _alone(path: Path, *, runs: int = 0, limits: Limits | None = None,
         report(checked, engine, seen, played, found), played
 
 
+def _whole(path: Path) -> list[str]:
+    """What the walk of the whole game says of each proof, with nothing left unwalked."""
+    checked, game = open_table(path)
+    engine = ProofEngine(game)
+    seen = walk(checked, engine)
+    assert not seen.cut
+    return [proof.status for proof in report(checked, engine, seen).proofs]
+
+
 def _one(tmp_path: Path, never: str, *actions: str, flags: str = NYCKEL, more: str = "",
          ) -> tuple[Slice, str, list[str]]:
     """What a game of one scene and an end comes to for one ``never``, and the way of its proof."""
@@ -381,12 +390,15 @@ def test_a_turn_that_stops_between_two_writes_leaves_the_first_of_them(tmp_path,
     assert "stopped with an error" in found.proofs[0].note
     [error] = [finding for finding in found.findings if finding.level == "error"]
     assert error.way == ["start", "ada: gor"]
+    assert _whole(path) == ["open"]
 
 
-def test_a_place_nobody_has_come_to_is_told_from_one_somebody_has(tmp_path):
-    """The shorter way to the last room goes by the yard, whose counter is set back there.
+@pytest.mark.parametrize("effect", [
+    "{set: {counter.besok_gard: 0}}", "{set: {flag.annat: \"has(flag.vem, 'dead')\"}}"])
+def test_what_stops_a_turn_on_the_longer_way_alone_is_found(tmp_path, effect):
+    """The shorter way to the last room goes by the yard, and ``vem`` is somebody from there on.
 
-    On the longer way nobody has been in the yard, and the turn stops.
+    On the longer way nobody has been in the yard and ``vem`` is nobody, and the turn stops.
     """
     def room(to: str) -> str:
         return _scene(f"id: vidare, label: Vidare, narration: Vidare., do: [{{goto: {to}}}]")
@@ -394,17 +406,24 @@ def test_a_place_nobody_has_come_to_is_told_from_one_somebody_has(tmp_path):
     path = _proofs(package(tmp_path, {
         "start": _scene("id: gard, label: Gård, narration: Ut., do: [{goto: gard}]",
                         "id: trapp, label: Trapp, narration: Upp., do: [{goto: trapp}]"),
-        "gard": room("rum"), "trapp": room("vind"), "vind": room("rum"),
+        "gard": _scene("id: vidare, label: Vidare, narration: Vidare., "
+                       "do: [{set: {flag.vem: speaker}}, {goto: rum}]"),
+        "trapp": room("vind"), "vind": room("rum"),
         "rum": _scene("id: noll, label: Noll, narration: Noll., do: [{set: {flag.nyckel: true}}, "
-                      "{set: {counter.besok_gard: 0}}, {set: {flag.nyckel: false}}]",
+                      f"{effect}, {{set: {{flag.nyckel: false}}}}]",
                       "id: hem, label: Hem, narration: Hem., do: [{goto: slut}]"),
-        "slut": SLUT}, state=f"flags: {{{NYCKEL}}}\ncounters: {{besok_gard: "
-                             "{start: 0, min: 0, max: 99, narrator: hidden}}\n"),
+        "slut": SLUT}, state=f"flags: {{{VEM}, {NYCKEL}, annat: {{type: bool, default: false}}}}\n"
+                             "counters: {besok_gard: "
+                             "{start: 0, min: 0, max: 99, narrator: hidden}}\n", players=("Ada",)),
         "never: [flag.nyckel]\n")
+    game = path / "game.yaml"
+    game.write_text(game.read_text(encoding="utf-8").replace(
+        "galdr-classic@1.0.0", "srd521@1.0.0"), encoding="utf-8")
     said, found, _ = _alone(path)
     assert said["flag.nyckel"].status == "open"
     [error] = [one for one in found.findings if one.code == "turn_fails"]
-    assert error.way == ["start", "trapp", "vidare", "vidare", "noll"]
+    assert error.way == ["start", "ada: trapp", "ada: vidare", "ada: vidare", "ada: noll"]
+    assert _whole(path) == ["open"]
 
 
 def test_hit_points_a_scene_takes_are_followed_in_a_game_without_a_fight(tmp_path):
@@ -414,15 +433,15 @@ def test_hit_points_a_scene_takes_are_followed_in_a_game_without_a_fight(tmp_pat
         "  - {id: hem, label: Hem, narration: Hem., do: [{goto: slut}]}\n", line="", state=""),
         "never: ['any(p in party: p.hp == 0)', 'any(p in party: p.hp == 5)']\n")
     said, _, _ = _alone(path)
-    assert [one.status for one in said.values()] == ["broken", "proven"]
+    assert [one.status for one in said.values()] == _whole(path) == ["broken", "proven"]
 
 
 @pytest.mark.parametrize(("asked", "by", "status"), [
-    ("who.hp == 0", "trosta", "open"),
-    ("who.hp_band == 'down'", "ge", "open"),  # by a rule that the called one calls
+    ("who.hp == 0", "trosta", "broken"),
+    ("who.hp_band == 'down'", "ge", "broken"),  # by a rule that the called one calls
     ("not who.is_pc", "trosta", "proven"),
 ])
-def test_a_rule_that_asks_how_someone_is_leaves_open_what_no_way_breaks(
+def test_a_rule_that_asks_how_someone_is_tells_the_hurt_from_the_unhurt(
         tmp_path, asked, by, status):
     """Only someone who is down is given the inspiration that opens the way to the mark."""
     rules = (f"  {by}: {{params: {{who: actor}}, do: [{{if: \"{asked}\", "
@@ -441,11 +460,44 @@ def test_a_rule_that_asks_how_someone_is_leaves_open_what_no_way_breaks(
     (path / "rules.yaml").write_text(f"schema: galdr/game_rules@1\nrules:\n{rules}",
                                      encoding="utf-8")
     said, _, _ = _alone(path)
-    assert [one.status for one in said.values()] == [status, status]
-    assert ("asks how the player characters are" in said["flag.nyckel"].note) == (status == "open")
+    assert [one.status for one in said.values()] == _whole(path) == [status, "proven"]
+
+
+def test_a_field_that_decides_in_a_rule_what_another_one_gets_is_followed(tmp_path, house):
+    """Nothing but the rule reads whether someone is afraid."""
+    field = "    heroic_inspiration: {type: bool, default: false}\n"
+    house("ruleset.yaml", (field, f"{field}    radd: {{type: bool, default: false}}\n"))
+    path = _proofs(_hall(
+        tmp_path, "  - {id: skram, label: Skräm, narration: Bu., "
+        "do: [{call: {rule: skram, with: {who: speaker}}}]}\n",
+        "  - {id: trosta, label: Trösta, narration: Så ja., "
+        "do: [{call: {rule: trosta, with: {who: speaker}}}]}\n",
+        "  - {id: hem, label: Hem, narration: Hem., do: [{goto: slut}]}\n", line="", state=""),
+        "never: ['any(p in party: p.heroic_inspiration)']\n")
+    (path / "rules.yaml").write_text(
+        "schema: galdr/game_rules@1\nrules:\n"
+        "  skram: {params: {who: actor}, do: [{set: {who.radd: true}}]}\n"
+        "  trosta: {params: {who: actor}, do: [{if: who.radd, "
+        "then: [{set: {who.heroic_inspiration: true}}]}]}\n", encoding="utf-8")
+    said, _, _ = _alone(path)
+    assert [one.status for one in said.values()] == _whole(path) == ["broken"]
 
 
 # Encounters
+
+
+def test_healing_after_a_fight_does_not_raise_the_dead(tmp_path):
+    heal = "do: [{heal: {target: ada, amount: 8}}, {heal: {target: bo, amount: 8}}]"
+    path = _proofs(_game(
+        tmp_path, start=STANGD, efter=EFTER, state=STATE,
+        encounter=SEGER.replace("{goto: kvall1/start}", f"{{goto: kvall1/start, {heal}}}").replace(
+            "{goto: kvall1/efter}", f"{{goto: kvall1/efter, {heal}}}").replace(
+            "timeout:\n    goto: kvall1/start", f"timeout:\n    goto: kvall1/start\n    {heal}")),
+        "never: ['any(p in party: p.hp == 0)']\n")
+    checked, game = open_table(path)
+    engine = ProofEngine(game)
+    [proof] = report(checked, engine, walk(checked, engine)).proofs
+    assert proof.status == "open" and "dead, which no random run met" in proof.note
 
 
 @pytest.mark.parametrize(("condition", "met", "unmet"), [

@@ -51,12 +51,11 @@ from galdr.expr import ExprError
 from galdr.expr.evaluator import Value, evaluate
 from galdr.expr.templates import Hole, parse_template
 from galdr.expr.typecheck import BOOL, TBinary, TCall, TConst, TExpr, TUnary, TVar, nodes_of
-from galdr.pkg.compiler import CheckedPackage, CompiledPackage
+from galdr.pkg.compiler import CheckedPackage
 from galdr.pkg.expressions import ACTION, MODE, RULE, STATE, is_literal_value
-from galdr.pkg.schemas import Action, Effect, LineArgs, Trigger, nested
+from galdr.pkg.schemas import Action, Effect, LineArgs, Trigger
 from galdr.prove.fights import SUPPOSED, reasoned
 from galdr.prove.reads import TURNS, deciding, unset_flags
-from galdr.prove.standing import effects_outside
 from galdr.prove.table import (
     Branch,
     ChosenContext,
@@ -73,7 +72,6 @@ from galdr.prove.walker import Limits, Met, Step, Walk, _Walker
 from galdr.rules.announcer import Desk
 from galdr.rules.context import Frame, LiveContext
 from galdr.rules.play import Resolution, TriggerPass
-from galdr.rules.rulesets import Ruleset
 from galdr.rules.store import VISIT_PREFIX
 from galdr.story.triggers import trigger_key
 
@@ -135,9 +133,6 @@ class _Names:
         self.sure = {site.source for site in checked.sites} - can_stop
         # Whether an evening can go on depends on these, whatever is to be proved.
         self.strict = set(strict)
-        asking = _asking_rule(package, engine.rules.book.ruleset)
-        self.doubt = (f"not met, but the rule '{asking}' asks how the player characters are, "
-                      "and that is not followed") if asking else ""
         self._from: dict[str, set[str]] = {}
         for site in checked.sites:
             if len(site.path) > 1 and site.path[-2] in ("set", "add"):
@@ -485,8 +480,6 @@ class _Sliced(_Walker):
         spent: They did not last.
     """
 
-    alone = True
-
     def __init__(self, checked: CheckedPackage, engine: _Engine, limits: Limits, whole: Walk,
                  one: Invariant, memory: _Memory, left: int) -> None:
         engine.rules.memory = memory
@@ -584,8 +577,6 @@ class _Same(Branch):
 class _Again(_Walker):
     """Plays a way again with nothing forgotten."""
 
-    alone = True
-
     def follow(self, way: Sequence[Step], supposed: AbstractSet[str],
                one: Invariant) -> Met | None:
         """Play a way until it breaks a condition.
@@ -650,10 +641,9 @@ def _judge(checked: CheckedPackage, engine: ProofEngine, forgetful: _Engine, nam
             return replace(so_far, note=f"nor in the {most} turns a walk of its own may play")
         # A turn that stops may have supposed too much, just as a break may.
         met = walk.broken.get(one) or next(iter(walk.failed.values()), None)
-        doubt = walk.unseen or names.doubt
-        if met is None and not doubt:
+        if met is None and not walk.unseen:
             return replace(so_far, status="proven")
-        unsettled = replace(so_far, note=f"a walk of its own did not settle it: {doubt}")
+        unsettled = replace(so_far, note=f"a walk of its own did not settle it: {walk.unseen}")
         if met is None:
             return unsettled
         way = walk.way(met)
@@ -675,26 +665,6 @@ def _judge(checked: CheckedPackage, engine: ProofEngine, forgetful: _Engine, nam
         if more <= kept:
             return replace(so_far, note="a walk of its own breaks it on a way the game does not go")
         kept = names.behind(kept | more)
-
-
-def _asking_rule(package: CompiledPackage, ruleset: Ruleset) -> str:
-    """A rule called outside the fights that asks how a player character is; empty when none does.
-
-    What a rule reads is no expression of the package, so nothing tells two
-    states apart by it. Every rule that names hit points or conditions counts.
-    """
-    left = [effect.call.rule for effect in effects_outside(package) if effect.call is not None]
-    met: set[str] = set()
-    while left:
-        name = left.pop()
-        if name not in met:
-            met.add(name)
-            written = ruleset.rules[name].model_dump_json(exclude_none=True)
-            if "hp" in written or "has" in written:
-                return name
-            left += [effect.call.rule for effect in nested(ruleset.rules[name].do)
-                     if effect.call is not None]
-    return ""
 
 
 def slices(checked: CheckedPackage, engine: ProofEngine, walk: Walk,

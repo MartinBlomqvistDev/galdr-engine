@@ -63,7 +63,9 @@ from galdr.expr.typecheck import (
 )
 from galdr.pkg.compiler import CheckedPackage, CompiledPackage, all_effects
 from galdr.pkg.expressions import Site
-from galdr.rules.rulesets import fields_set, game_ruleset, spent_in
+from galdr.pkg.schemas import RuleSpec
+from galdr.prove.standing import called_outside, names_in
+from galdr.rules.rulesets import Ruleset, fields_set, game_ruleset, spent_in
 from galdr.rules.store import VISIT_PREFIX, WEIGHT_PREFIX
 
 __all__ = ["TURNS", "Bounds", "Reads", "deciding", "reads", "unset_flags", "variables_in"]
@@ -208,7 +210,7 @@ def unset_flags(package: CompiledPackage) -> set[str]:
             if package.state.flag_start == "legacy_unset" and flag.type in ("bool", "enum")}
 
 
-def deciding(tree: TExpr, unset: set[str], alone: bool = True) -> list[TExpr]:
+def deciding(tree: TExpr, unset: set[str]) -> list[TExpr]:
     """What decides whether an expression can be worked out at all.
 
     A field or a condition of nobody, a division by zero, a ``clamp`` whose
@@ -218,7 +220,6 @@ def deciding(tree: TExpr, unset: set[str], alone: bool = True) -> list[TExpr]:
     Args:
         tree: The expression.
         unset: The flags that start without a value.
-        alone: Also whose conditions it asks for; see ``reads``.
 
     Returns:
         Its divisors compared with 0, whose fields and conditions it reads,
@@ -237,7 +238,7 @@ def deciding(tree: TExpr, unset: set[str], alone: bool = True) -> list[TExpr]:
         elif isinstance(node, TCall) and node.func == "clamp" \
                 and any(_number(limit) is None for limit in node.args[1:]):
             found += node.args[1:]
-        elif alone and isinstance(node, TCall) and node.func == "has":
+        elif isinstance(node, TCall) and node.func == "has":
             # One a quantifier or a rule names, or the game by its id, is always somebody.
             found += [who for who in node.args[:1] if not (
                 isinstance(who, TLocal) or (isinstance(who, TConst) and who.value is not None)
@@ -337,15 +338,17 @@ def _scores_differ(package: CompiledPackage) -> bool:
     return len({tuple(sorted(pc.abilities.items())) for pc in pcs}) > 1
 
 
-def reads(checked: CheckedPackage, alone: bool = False) -> Reads:
+def _asked_in_rules(called: Iterable[RuleSpec], ruleset: Ruleset) -> set[str]:
+    """The fields that decide in a scene's rules whether another of them is set."""
+    return {name for rule in called for name in ruleset.info.actor.fields
+            if ruleset.fields_in(rule.do) - {name} and names_in(rule, name)}
+
+
+def reads(checked: CheckedPackage) -> Reads:
     """Find what a package's conditions, choices of way and proofs read.
 
     Args:
         checked: The package with its expressions and proofs.
-        alone: For a walk of one condition's own (``slices.py``), which is
-            also told apart by whether ``has()`` is asked of somebody and
-            whether a place whose visits are written has been visited. The
-            walk of the whole game does not see that such a turn can stop.
 
     Returns:
         What two sessions must have in common to go on alike.
@@ -358,7 +361,7 @@ def reads(checked: CheckedPackage, alone: bool = False) -> Reads:
     conditions += [site.checked.tree for site in checked.checks.sites]
     unset = unset_flags(package)
     conditions += [part for site in checked.sites if site.path[-1] not in _DECIDES
-                   for part in deciding(site.checked.tree, unset, alone)]
+                   for part in deciding(site.checked.tree, unset)]
     effects = [effect for _, effect in all_effects(package)]
     said = [name for site in checked.sites
             if len(site.path) > 1 and site.path[-2] == "line" and site.checked.player_text
@@ -366,9 +369,8 @@ def reads(checked: CheckedPackage, alone: bool = False) -> Reads:
     strict = [f"counter.{name}" for name, counter in package.state.counters.items()
               if counter.overflow == "error"]
     unvisited = _written_unvisited(package)
-    if alone:
-        conditions += [TBinary(type=BOOL, op="==", left=TVar(type=INT, path=path),
-                               right=TConst(type=INT, value=0)) for path in unvisited]
+    conditions += [TBinary(type=BOOL, op="==", left=TVar(type=INT, path=path),
+                           right=TConst(type=INT, value=0)) for path in unvisited]
     trees, names = _values_that_count(checked.sites, conditions,
                                       variables_in(conditions).union(said, strict))
 
@@ -393,6 +395,7 @@ def reads(checked: CheckedPackage, alone: bool = False) -> Reads:
     spends = spent_in(package, ruleset) \
         if announcer is not None and announcer.confirm.mode != "none" else ""
     asked_for = {node.name for tree in trees for node in nodes_of(tree) if isinstance(node, TField)}
+    asked_for |= _asked_in_rules(called_outside(package, ruleset), ruleset)
     moves = fields_set(package, ruleset) | {spends}
     fields = [name for name in ruleset.info.actor.fields if name in moves
               and (name in asked_for or (odds and name == spends))]

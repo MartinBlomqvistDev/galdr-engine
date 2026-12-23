@@ -204,12 +204,12 @@ def test_what_nobody_down_can_do_is_a_dead_action_no_more(tmp_path):
 
 
 def test_a_proof_on_hit_points_holds_after_a_fight_and_says_nothing_of_the_fight(tmp_path):
-    never = "never: ['any(pc in party: pc.hp == 0)']\n"
+    never = "never: ['any(pc in party: pc.hp == 0 and not has(pc, ''dead''))']\n"
     healed = STRID.replace("do: []", HEAL_ALL)
     for name in ("victory", "timeout"):
         healed = healed.replace(f"{name}: {{goto: kvall1/efter}}",
                                 f"{name}: {{goto: kvall1/efter, {HEAL_ALL}}}")
-    # Nobody dies here, so whoever is down in the fight is up again when the exit has run.
+    # Whoever is down in the fight is up again when the exit has run, unless they died.
     for name, encounter, status in (("healed", healed, "proven"), ("left", STRID, "broken")):
         path = _made(tmp_path / name, encounter=encounter, proofs=never,
                      options="massive_damage: false, death_saves: false")
@@ -217,6 +217,19 @@ def test_a_proof_on_hit_points_holds_after_a_fight_and_says_nothing_of_the_fight
         assert played is not None and any("at 0 hit points" in one
                                           for one in played.encounters[0].stood)
         assert _status(found, "never") == status, name
+
+
+def test_healing_at_an_exit_proves_nothing_of_the_dead(tmp_path):
+    healed = STRID.replace("do: []", HEAL_ALL).replace(
+        "{goto: kvall1/efter}", "{goto: kvall1/efter, " + HEAL_ALL + "}")
+    # The walk does not read which options keep everyone alive, so here it says too little.
+    for name, options in (("srd", ""), ("mild", "massive_damage: false, death_saves: false")):
+        path = _made(tmp_path / name, encounter=healed, options=options,
+                     proofs="never: ['any(pc in party: pc.hp == 0)']\n")
+        _, found, _ = _proved(path)
+        assert _status(found, "never") == "open", name
+        way = next(proof for proof in found.proofs if proof.kind == "never").way
+        assert any("dead" in step for step in way), way
 
 
 def test_an_exit_of_an_own_action_leaves_the_party_in_every_way_too(tmp_path):
@@ -260,7 +273,8 @@ def test_an_exit_wakes_only_the_one_who_is_down(tmp_path):
     seen, _, _ = _proved(path)
     after = {tuple(pc.hp for pc in turn.party.values())
              for turn in _after(path, "strid", "defeat")}
-    assert after == {(6, 6), (0, 6), (6, 1), (0, 1)}
+    # Bo is woken from 0 hit points, but not from death.
+    assert after == {(6, 6), (0, 6), (6, 1), (0, 1), (6, 0), (0, 0)}
     assert not seen.failed
 
 

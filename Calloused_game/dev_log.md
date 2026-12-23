@@ -1724,6 +1724,20 @@ The compiler type-checks every expression and hole of a package against its decl
 
 **Not yet:** the new prologue has not been played through by its author with a real narrator, and the blind comparison of the narrator's answers has not been run on it.
 
+## 2026-12-23: Five ways to a proof that does not hold
+
+**Why:** `galdr prove` could call a condition proven that a game can break, in a game small enough to walk to its end. No game in the repository does any of these things.
+
+**Change:** the walk of the whole game now tells apart what these need:
+
+- The hit points that scenes take and give in a game without fights.
+- Whether `has()` is asked of somebody. Asked of nobody it stops the turn, and what the turn had done by then stays.
+- Whether a place has been visited, where something writes its visits. That write also stops the turn as long as nobody has been there.
+- What a rule in `rules.yaml` reads when a scene calls it: hit points, conditions, and a field that decides whether it sets another one.
+- Who is dead, where healing follows a fight. The walk took it that everyone got back up. It does not read which of the ruleset's options keep everyone alive, so in such a game a proof on hit points has to leave out the dead, as in `pc.hp == 0 and not has(pc, 'dead')`.
+
+**Checks:** each has a test that fails without its change. What the walk follows in the four packages in the repository is the same as before. 2,294 tests in 86 modules.
+
 ---
 
 ## Pending / Next

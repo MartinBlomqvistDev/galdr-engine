@@ -6,7 +6,9 @@ same way whoever fell, and there the walk leaves it out. In any other game each
 way out of an encounter is taken once for every way the player characters can
 stand after it: at each of the hit points a condition can tell apart, and with
 each condition that lasts. Which of them happen is for random play to say, as
-with the exits.
+with the exits. A game whose options keep everyone alive is walked as if they
+could die. In a game without fights, the hit points its scenes take and give are
+followed as they are.
 """
 
 from __future__ import annotations
@@ -20,10 +22,11 @@ from galdr.core.state import GameState
 from galdr.expr.typecheck import TBinary, TCall, TConst, TExpr, TField, nodes_of, parts_of
 from galdr.pkg.compiler import CheckedPackage, CompiledPackage
 from galdr.pkg.expressions import Site
-from galdr.pkg.schemas import Effect, nested
+from galdr.pkg.schemas import Effect, RuleSpec, nested
 from galdr.rules.rulesets import Ruleset
 
-__all__ = ["EVERYWHERE", "Standing", "Stood", "asks", "effects_outside", "minded", "standing"]
+__all__ = ["EVERYWHERE", "Standing", "Stood", "asks", "called_outside", "minded", "names_in",
+           "standing"]
 
 # The most ways a party is taken to come out of a fight; a larger one is tried in fewer.
 MOST_STANDINGS = 100
@@ -84,7 +87,8 @@ class Standing:
     Attributes:
         hp: Whether their hit points are read.
         marks: The numbers hit points are compared with, lowest first.
-        conditions: The conditions that last and are asked about.
+        conditions: The conditions that last and are asked about, or that
+            keep someone from being healed where hit points are read.
         partial: Not every number of hit points that could matter is tried.
     """
 
@@ -206,15 +210,36 @@ def _moves(package: CompiledPackage) -> tuple[bool, bool]:
             any(effect.heal is not None for effect in effects))
 
 
-def standing(checked: CheckedPackage, ruleset: Ruleset, alone: bool = False) -> Standing | None:
+def called_outside(package: CompiledPackage, ruleset: Ruleset) -> list[RuleSpec]:
+    """Every rule that is called outside the fights, and those it calls."""
+    found: dict[str, RuleSpec] = {}
+    left = effects_outside(package)
+    while left:
+        call = left.pop().call
+        if call is not None and call.rule not in found:
+            found[call.rule] = ruleset.rules[call.rule]
+            left += nested(found[call.rule].do)
+    return list(found.values())
+
+
+def names_in(rule: RuleSpec, *names: str) -> bool:
+    """Whether a rule may read any of some names; one that writes one counts too."""
+    written = rule.model_dump_json(exclude_none=True)
+    return any(name in written for name in names)
+
+
+def standing(checked: CheckedPackage, ruleset: Ruleset,
+             fields: Iterable[str] = ()) -> Standing | None:
     """What a game reads outside its fights of how the player characters are.
+
+    A rule that a scene calls is no expression of the package. One that may
+    ask how someone is counts as reading all of it when it sets a field that
+    is read.
 
     Args:
         checked: The package with its expressions and proofs.
         ruleset: The ruleset it is played by.
-        alone: For a walk of one condition's own (``slices.py``), which also
-            follows the hit points that scenes take and give in a game without
-            fights. The walk of the whole game does not.
+        fields: The fields of the player characters that are read.
 
     Returns:
         None when it reads nothing of it, or has nothing it follows that
@@ -223,20 +248,23 @@ def standing(checked: CheckedPackage, ruleset: Ruleset, alone: bool = False) -> 
     package = checked.package
     trees = [site.checked.tree for site in (*_outside(checked.sites), *checked.checks.sites)]
     read = [asks(tree) for tree in trees]
-    hp, has = any(one for one, _ in read), any(one for _, one in read)
+    asking = any(ruleset.fields_in(rule.do).intersection(fields) and names_in(rule, "hp", "has")
+                 for rule in called_outside(package, ruleset))
+    hp, has = (asking or any(one) for one in (
+        [one for one, _ in read], [one for _, one in read]))
     hurts, heals = _moves(package)
-    followed = package.encounters or (alone and hp and (hurts or heals))
-    if not (hp or has) or not followed:
+    # Outside the fights hit points change, but nobody gets or loses a condition.
+    if not (hp or has) or not (package.encounters or (hp and (hurts or heals))):
         return None
     marks, otherwise = _marks(trees)
     marks |= {0} if hp else set()
     found = Standing(
         hp=hp, marks=tuple(sorted(marks)),
-        conditions=tuple(name for name, one in ruleset.conditions.items() if one.lasting)
-        if has else (),
+        conditions=tuple(name for name, one in ruleset.conditions.items()
+                         if one.lasting and (has or (hp and heals and one.bars_healing))),
         # A blow in a scene can fell someone the walk only tried unhurt.
         partial=hp and bool(package.encounters) and (
-            otherwise or hurts or (heals and max(marks) > 0)))
+            asking or otherwise or hurts or (heals and max(marks) > 0)))
     if not package.encounters:
         return found
     pcs = package.party.pcs.values() if package.party is not None else ()
