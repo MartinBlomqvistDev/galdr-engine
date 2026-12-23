@@ -25,6 +25,7 @@ from galdr.core.state import GameState
 from galdr.pkg.lang import LANG_ROOT
 from galdr.pkg.schemas import Sources
 from galdr.rules.rulesets import CLASSIC, load_ruleset
+from galdr.services.interfaces import VoiceParams
 
 
 def _classic_ability(name: str | None) -> str | None:
@@ -364,22 +365,6 @@ class BiomeContext(BaseModel):
     encounter_hints: list[str] = Field(default_factory=list)
     lore_hints: list[str] = Field(default_factory=list)
     loot_hints: list[str] = Field(default_factory=list)
-
-
-# ---------------------------------------------------------------------------
-# Voice parameters — per-node voice morphing
-# ---------------------------------------------------------------------------
-
-class VoiceParams(BaseModel):
-    """Voice character and acoustic settings for a node."""
-    model_config = ConfigDict(extra="forbid")
-
-    character_name: str = "Narrator"
-    pitch_shift: float = 0.0   # -1.0 (deep) to 1.0 (high)
-    tempo: float = 1.0          # 0.5 (slow) to 2.0 (fast)
-    emotion: str = "neutral"    # neutral, whisper, authoritative, warm, threatening, mysterious
-    reverb: float = 0.0         # 0.0 (dry) to 1.0 (heavy echo)
-    style: str = "narrator"     # narrator, character, whisper, dramatic
 
 
 # ---------------------------------------------------------------------------

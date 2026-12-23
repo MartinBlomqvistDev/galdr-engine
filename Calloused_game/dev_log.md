@@ -1853,6 +1853,22 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: A voice for each speaker
+
+**Why:** a turn told the client the name of whoever spoke and nothing about the voice, so the voice loop read every line in the voice of the scene. The announcer and the cast would have sounded alike, and a Swedish game would have been read by an English narrator.
+
+**Change:** each segment carries the voice it is spoken in. A package binds a voice to its name at each speech provider in `voices.yaml`, and Azure and ElevenLabs ask for that name. `build_services` takes the language of what is spoken, as it did for what is heard. `galdr validate --profile eu` stops a voice without a name at the profile's speech provider, and at the one its budget guard would switch to.
+
+- There were two models of a voice, one in the engine and one in the services, and the server's way of speaking dropped tempo, pitch and reverb on the way between them. There is one now, so the browser client hears a scene at its own tempo.
+- Azure is asked for a pitch only in a voice with a binding. CALLOUSED is played from its scenario file, where some scenes have a pitch that nothing has used, and the voice loop sounds as before.
+- The unused voice-activated interruption is gone from both speech services, with `vad.py`. Decision 30 replaces it with a button.
+
+**Checks:** 11 new tests. The request to Azure for a scenario's line is compared letter by letter with the one from before.
+
+**Not yet:** the voice loop still plays scenario files only. ElevenLabs gets no tempo or emotion.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

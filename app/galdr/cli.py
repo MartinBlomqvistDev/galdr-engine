@@ -95,6 +95,7 @@ from galdr.runtime.metering import cost_report
 from galdr.runtime.profiles import load_profile
 from galdr.runtime.providers import MissingKeyError, build_services
 from galdr.runtime.text_runner import play, read_stdin
+from galdr.runtime.voices import unbound_voices
 from galdr.services.interfaces import MissingPackageError
 
 SCHEMA_KINDS: dict[str, type] = {**FILE_SCHEMAS, "compiled": CompiledPackage}
@@ -135,6 +136,10 @@ def _validate(args: argparse.Namespace) -> int:
             return 0
         compiled = compile_package(target)
         scene_view(compiled)  # what this engine version cannot play is an issue here too
+        unbound = [issue for name in args.profile or []
+                   for issue in unbound_voices(compiled, load_profile(name), name)]
+        if unbound:
+            raise PackageError(unbound)
         path = write_compiled(compiled, target)
     except PackageError as exc:
         return _issues(exc.issues, "nothing was compiled.")
@@ -547,6 +552,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="check a game package and write build/compiled.json, or check a language package",
     )
     validate.add_argument("path", type=Path, help="the package folder")
+    validate.add_argument(
+        "--profile", action="append", default=None,
+        help="a runtime profile the game is to be spoken with: every voice must have a name at "
+             "its speech provider; may be given more than once",
+    )
     validate.set_defaults(run=_validate)
 
     prove_ = commands.add_parser(

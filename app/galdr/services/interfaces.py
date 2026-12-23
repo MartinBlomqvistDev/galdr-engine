@@ -6,7 +6,7 @@ from contextvars import ContextVar
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class LLMUsage(BaseModel):
@@ -107,12 +107,29 @@ class ModelRefusal(RuntimeError):
 
 
 class VoiceParams(BaseModel):
-    character_name: str
+    """How a line is spoken: whose voice it is, its settings and its name at each speech provider.
+
+    Attributes:
+        character_name: Who speaks.
+        pitch_shift: From -1.0 (deep) to 1.0 (high).
+        tempo: Speed; 1.0 is normal.
+        emotion: The speech service's emotion, such as ``whisper``.
+        reverb: From 0.0 (dry) to 1.0 (heavy echo).
+        style: The speech service's style, such as ``narrator``.
+        bind: The voice's name at each speech provider, as ``bind`` in a
+            package's ``voices.yaml`` gives it. Empty for a format 1
+            scenario, which names no provider's voice.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    character_name: str = "Narrator"
     pitch_shift: float = 0.0
     tempo: float = 1.0
     emotion: str = "neutral"
     reverb: float = 0.0
     style: str = "narrator"
+    bind: dict[str, str] = Field(default_factory=dict, exclude=True)
 
 
 @runtime_checkable

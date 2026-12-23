@@ -225,7 +225,8 @@ def test_an_elevenlabs_profile_builds_elevenlabs_with_its_model_and_format(tmp_p
 def test_the_narrator_is_the_hd_voice_and_its_ssml_keeps_style_and_tempo():
     narrator = AzureSpeechTTSService._NARRATOR
     assert narrator == AzureSpeechTTSService._DEFAULT_VOICE == "en-GB-Ollie:DragonHDLatestNeural"
-    ssml = AzureSpeechTTSService._build_ssml("The hum follows you.", narrator, "nostalgic", 0.95)
+    ssml = AzureSpeechTTSService("key", "region", reverb=False)._ssml(
+        "The hum follows you.", VoiceParams(emotion="nostalgic", tempo=0.95))
     assert '<voice name="en-GB-Ollie:DragonHDLatestNeural">' in ssml
     assert '<mstts:express-as style="narration-professional"><prosody rate="0.95">' in ssml
 

@@ -179,7 +179,9 @@ def test_the_migrated_package_is_the_same_scenario_for_the_engine(tmp_path):
     for node_id, node in v1.nodes.items():
         other = viewed.nodes[node_id]
         assert [a.id for a in other.actions] == [a.id for a in node.actions]
-        assert other.voice == node.voice and other.auto_next == node.auto_next
+        assert list(other.voice.bind) == ["mock"]  # a scenario file names no provider's voice
+        assert other.voice.model_copy(update={"bind": {}}) == node.voice
+        assert other.auto_next == node.auto_next
     assert viewed.checkpoint_line == "Saved." and viewed.listen_line is None
     ai = MockAIService()
     assert GaldrEngine(viewed, ai, ai).listen_line == "Speak."

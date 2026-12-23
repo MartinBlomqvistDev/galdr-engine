@@ -240,6 +240,11 @@ class Synthesis(StrictModel):
             raise ValueError(f"{self.provider} takes no {', '.join(foreign)}")
         return self
 
+    @property
+    def binding(self) -> str | None:
+        """The provider's key under ``bind`` in ``voices.yaml``; None for one without voices."""
+        return {"azure_speech": "azure", "elevenlabs": "elevenlabs"}.get(self.provider)
+
 
 class Recognition(StrictModel):
     """The speech recognizer.

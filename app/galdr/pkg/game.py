@@ -150,6 +150,7 @@ def _params(voice: Voice, name: str) -> VoiceParams:
         emotion=voice.emotion,
         reverb=voice.reverb,
         style=voice.style,
+        bind={provider: bound.voice for provider, bound in voice.bind.items()},
     )
 
 

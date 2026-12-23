@@ -14,6 +14,7 @@ import logging
 import time
 from collections.abc import AsyncIterator
 from typing import Any
+from xml.sax.saxutils import quoteattr
 
 from openai import AsyncAzureOpenAI
 from galdr.services.interfaces import LLMService, LLMStop, LLMUsage, VoiceParams
@@ -175,15 +176,19 @@ class AzureSpeechTTSService:
     # 16 kHz audibly dulled them.
     sample_rate = 24000
 
-    def __init__(self, key: str, region: str, *, reverb: bool) -> None:
+    def __init__(
+        self, key: str, region: str, *, reverb: bool, language: str = "en-GB"
+    ) -> None:
         """Create the synthesizer.
 
         Args:
             key: The Azure Speech key.
             region: The Azure Speech region.
             reverb: Add the voice's reverb before playback (the profile's ``audio.reverb``).
+            language: The language of the text, from the game's language package.
         """
         self._key = key
+        self.language = language
         self._region = region
         self.reverb = reverb
         # Cached synthesizers — avoids WebSocket reconnect overhead (~3-5s) on each call.
@@ -243,28 +248,36 @@ class AzureSpeechTTSService:
         "calm":      "narration-professional",
     }
 
-    @staticmethod
-    def _build_ssml(text: str, voice: str, emotion: str = "neutral", tempo: float = 0.9) -> str:
+    def _voice(self, params: VoiceParams) -> str:
+        """The Azure voice: the one the package binds, or the narrator's of the voice's style."""
+        return params.bind.get("azure") or self._VOICE_MAP.get(params.style, self._DEFAULT_VOICE)
+
+    def _ssml(self, text: str, params: VoiceParams) -> str:
+        """The request for a text in a voice.
+
+        The pitch is asked for only in a voice the package binds: -1.0 to 1.0
+        is half the pitch to one and a half, the span Azure recommends.
+        """
         escaped = (
             text.replace("&", "&amp;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;")
         )
-        rate = f"{tempo:.2f}"
-        style = AzureSpeechTTSService._EMOTION_STYLE.get(emotion)
-        inner = f'<prosody rate="{rate}">{escaped}</prosody>'
+        pitch = f' pitch="{params.pitch_shift * 50:+.0f}%"' \
+            if "azure" in params.bind and params.pitch_shift else ""
+        style = self._EMOTION_STYLE.get(params.emotion)
+        inner = f'<prosody rate="{params.tempo:.2f}"{pitch}>{escaped}</prosody>'
         if style:
             inner = f'<mstts:express-as style="{style}">{inner}</mstts:express-as>'
         return (
             '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
-            'xmlns:mstts="http://www.w3.org/2001/mstts" xml:lang="en-GB">'
-            f'<voice name="{voice}">{inner}</voice>'
+            f'xmlns:mstts="http://www.w3.org/2001/mstts" xml:lang="{self.language}">'
+            f'<voice name={quoteattr(self._voice(params))}>{inner}</voice>'
             '</speak>'
         )
 
     async def synthesize(self, text: str, params: VoiceParams) -> bytes:
-        voice = self._VOICE_MAP.get(params.style, self._DEFAULT_VOICE)
-        ssml = self._build_ssml(text, voice, params.emotion, params.tempo)
+        voice, ssml = self._voice(params), self._ssml(text, params)
         t0 = time.perf_counter()
         loop = asyncio.get_event_loop()
         async with self._bytes_lock:
@@ -293,8 +306,7 @@ class AzureSpeechTTSService:
         """
         import azure.cognitiveservices.speech as speechsdk
 
-        voice = self._VOICE_MAP.get(params.style, self._DEFAULT_VOICE)
-        ssml = self._build_ssml(text, voice, params.emotion, params.tempo)
+        voice, ssml = self._voice(params), self._ssml(text, params)
         loop = asyncio.get_running_loop()
         pieces: asyncio.Queue[bytes | None] = asyncio.Queue()
 
@@ -349,7 +361,7 @@ class AzureSpeechTTSService:
         return b""
 
     async def speak(self, text: str, params: VoiceParams) -> None:
-        voice = self._VOICE_MAP.get(params.style, self._DEFAULT_VOICE)
+        voice = self._voice(params)
         t0 = time.perf_counter()
         loop = asyncio.get_event_loop()
         if self.reverb and params.reverb > 0.0:
@@ -363,8 +375,7 @@ class AzureSpeechTTSService:
                 None, lambda: (sd.play(audio_array, samplerate=self.sample_rate), sd.wait())
             )
         else:
-            ssml = self._build_ssml(text, voice, params.emotion, params.tempo)
-            await loop.run_in_executor(None, self._synth_to_speaker, ssml)
+            await loop.run_in_executor(None, self._synth_to_speaker, self._ssml(text, params))
         logger.info("[TTS->speaker] voice=%s emotion=%s tempo=%.2f chars=%d latency_ms=%.0f",
                     voice, params.emotion, params.tempo, len(text), (time.perf_counter() - t0) * 1000)
 

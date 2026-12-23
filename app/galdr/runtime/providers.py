@@ -173,7 +173,7 @@ def _model(role: ModelRole, name: str, settings: Settings | None) -> LLMService:
 
 
 def _synthesis(
-    synthesis: Synthesis | None, reverb: bool, settings: Settings | None
+    synthesis: Synthesis | None, reverb: bool, settings: Settings | None, language: str
 ) -> TTSService:
     """Build the speech synthesizer, or a silent one."""
     if synthesis is None:
@@ -190,7 +190,8 @@ def _synthesis(
 
         assert synthesis.region is not None
         return AzureSpeechTTSService(
-            key=settings.azure_speech_key, region=synthesis.region, reverb=reverb
+            key=settings.azure_speech_key, region=synthesis.region, reverb=reverb,
+            language=language,
         )
     _require(settings, ("elevenlabs_api_key",), what)
     from galdr.services.elevenlabs_service import ElevenLabsTTSService
@@ -206,7 +207,8 @@ def _synthesis(
 
 
 def build_services(
-    profile: RuntimeProfile, settings: Settings | None = None, stt_language: str = "en-US"
+    profile: RuntimeProfile, settings: Settings | None = None, stt_language: str = "en-US",
+    tts_language: str = "en-GB",
 ) -> Services:
     """Build every service a profile names.
 
@@ -215,6 +217,7 @@ def build_services(
         settings: The keys from ``app/.env``; None reads them when a provider
             needs one, and never for the mock profile.
         stt_language: The speech recognizer's language, such as ``en-US``.
+        tts_language: The language of what is spoken, such as ``en-GB``.
 
     Returns:
         The narrator, the intent model, the speech synthesizer and the speech
@@ -230,7 +233,7 @@ def build_services(
     narrate = _model(profile.roles.narrate, "narrate", settings)
     intent = profile.roles.intent
     intent_model = _model(intent, "intent", settings) if intent is not None else None
-    tts = _synthesis(profile.speech.synthesis, profile.audio.reverb, settings)
+    tts = _synthesis(profile.speech.synthesis, profile.audio.reverb, settings, tts_language)
     stt: MicrophoneSTT | None = None
     recognition = profile.speech.recognition
     if recognition is not None and recognition.provider == "console":

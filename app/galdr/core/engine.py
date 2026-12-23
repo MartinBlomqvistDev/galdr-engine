@@ -43,7 +43,6 @@ from galdr.core.intent import (
     parse_intent_answer,
 )
 from galdr.core.nodes import Consequence, EffectEvent, NarrativeNode, NodeAction, Scenario
-from galdr.core.nodes import VoiceParams as NodeVoice
 from galdr.core.saves import CheckpointError
 from galdr.core.state import PARTY_OF_ONE, Character, GameState
 from galdr.core.turn import (
@@ -211,7 +210,7 @@ class _Beat(BaseModel):
     kind: str
     delay_seconds: float = 0.0
     lines: list[WrittenLine] = []
-    opening: list[tuple[NodeVoice, str]] = []
+    opening: list[tuple[VoiceParams, str]] = []
     facts: list[str] = []
     directions: list[str] = []
     arrived: bool = False
@@ -283,7 +282,7 @@ class _Leg:
     passed: bool = False
     facts: list[str] = field(default_factory=list)
     closing: list[WrittenLine] = field(default_factory=list)
-    opening: list[tuple[NodeVoice, str]] = field(default_factory=list)
+    opening: list[tuple[VoiceParams, str]] = field(default_factory=list)
     directions: list[str] = field(default_factory=list)
     parted: _Parted | None = None
     written: bool = False
@@ -1313,7 +1312,7 @@ class GaldrEngine:
         assert self.package is not None
         voice = self.package.announcer(node.id, self.lang.text("announcer.name"))
         return Segment(source=SegmentSource.AUTHORED, kind=SegmentKind.ANNOUNCER, node_id=node.id,
-                       speaker=voice.character_name,
+                       speaker=voice.character_name, voice=voice,
                        text=self.lang.text(f"announcer.{key}", **slots))
 
     async def _tell(self, state: GameState, telling: Telling, result: TurnResult,
@@ -1644,7 +1643,7 @@ class GaldrEngine:
     def _engine_segment(node: NarrativeNode, text: str) -> Segment:
         """A line the engine says in the node's voice."""
         return Segment(source=SegmentSource.AUTHORED, node_id=node.id,
-                       speaker=node.voice.character_name, text=text)
+                       speaker=node.voice.character_name, voice=node.voice, text=text)
 
     def _finish(self, state: GameState, result: TurnResult, start_time: float,
                 remember: bool = True) -> TurnResult:
@@ -2036,7 +2035,8 @@ class GaldrEngine:
             segment = Segment(
                 source=SegmentSource.AUTHORED, node_id=line.node_id,
                 kind=SegmentKind.ANNOUNCER if line.announced else SegmentKind.NARRATION,
-                speaker=line.voice.character_name, text=line.text, player_text=line.player_text,
+                speaker=line.voice.character_name, voice=line.voice, text=line.text,
+                player_text=line.player_text,
             )
             if line.announced:
                 result.announced.append(line.announced)
@@ -2082,7 +2082,8 @@ class GaldrEngine:
             for line_voice, text in beat.opening:
                 segment = Segment(
                     source=SegmentSource.AUTHORED, node_id=node.id,
-                    speaker=line_voice.character_name, text=text, delay_seconds=delay,
+                    speaker=line_voice.character_name, voice=line_voice, text=text,
+                    delay_seconds=delay,
                 )
                 delay = 0.0
                 state.record_dialog(
@@ -2094,7 +2095,7 @@ class GaldrEngine:
         if beat.kind == "listen":
             segment = Segment(
                 source=SegmentSource.AUTHORED, kind=SegmentKind.LISTEN, node_id=node.id,
-                speaker=voice.character_name, text=self.listen_line,
+                speaker=voice.character_name, voice=voice, text=self.listen_line,
             )
             if segment.text:
                 await self._emit(segment, None, sink)
@@ -2105,7 +2106,8 @@ class GaldrEngine:
             except Exception as exc:
                 logger.error("Narrator request for %s could not be built: %s", node.id, exc)
                 segment = Segment(
-                    source=SegmentSource.AUTHORED, node_id=node.id, speaker=voice.character_name,
+                    source=SegmentSource.AUTHORED, node_id=node.id,
+                    speaker=voice.character_name, voice=voice,
                     text=self._generate_fallback(), delay_seconds=beat.delay_seconds,
                 )
                 if segment.text:
@@ -2115,8 +2117,8 @@ class GaldrEngine:
                     result.segments.append(segment)
                 return
             segment = Segment(
-                source=SegmentSource.GENERATED, node_id=node.id, speaker=voice.character_name,
-                delay_seconds=beat.delay_seconds,
+                source=SegmentSource.GENERATED, node_id=node.id,
+                speaker=voice.character_name, voice=voice, delay_seconds=beat.delay_seconds,
             )
             spoken: list[str] = []
             resolution = result.resolution
@@ -2203,7 +2205,7 @@ class GaldrEngine:
                     read_out = True
 
                 segment = Segment(source=SegmentSource.GENERATED, node_id=node.id,
-                                  speaker=voice.character_name, delay_seconds=delay)
+                                  speaker=voice.character_name, voice=voice, delay_seconds=delay)
                 delay = 0.0
                 await self._emit(segment, run(), sink)
                 segment.text = " ".join(words)
@@ -2217,7 +2219,7 @@ class GaldrEngine:
             await stream.aclose()
             await sentences.aclose()
 
-    def _opening_lines(self, node: NarrativeNode) -> list[tuple[NodeVoice, str]]:
+    def _opening_lines(self, node: NarrativeNode) -> list[tuple[VoiceParams, str]]:
         """A node's opening as it is written: each segment with its speaker's voice.
 
         A package's opening is read segment by segment, each in the name and
@@ -2464,7 +2466,7 @@ class GaldrEngine:
                 logger.info("Narrator slow in %s; saying the wait line", node.id)
                 result.segments.append(Segment(
                     source=SegmentSource.AUTHORED, kind=SegmentKind.WAIT, node_id=node.id,
-                    speaker=node.voice.character_name, text=line,
+                    speaker=node.voice.character_name, voice=node.voice, text=line,
                 ))
                 yield spoken_as(line)
             sentence = await first
@@ -2652,11 +2654,7 @@ class GaldrEngine:
         state = self.get_session(result.session_id)
         if not text or node is None or state is None:
             return b""
-        voice_params = VoiceParams(
-            character_name=node.voice.character_name,
-            emotion=node.voice.emotion,
-            style=node.voice.style,
-        )
+        voice_params = node.voice.model_copy()
         located = state.player_lat is not None and state.player_lon is not None
         if self.scenario.sources.geo and located:
             assert state.player_lat is not None and state.player_lon is not None

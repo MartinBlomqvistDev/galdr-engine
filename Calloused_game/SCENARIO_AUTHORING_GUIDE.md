@@ -51,7 +51,7 @@ The compiler then resolves the references between files and lists every broken o
 
 The `galdr` command does this and more. Run it from `app/` as `python -m galdr.cli`, or as `galdr` once the project is installed:
 
-- `galdr validate <package>` checks a package, prints every issue with its file and line, and on success writes `build/compiled.json` and prints the content hash. Given an engine language package folder such as `packages/lang/sv-SE`, it checks that instead. It also prints lint warnings, which stop nothing: one for an action without `examples`, and one for a scene where every action leads on to another scene however it ends, so that the group cannot do anything there and stay. An outcome tier with no effects written keeps the group in the scene, and an `if` leads on only when both `then` and `else` do.
+- `galdr validate <package>` checks a package, prints every issue with its file and line, and on success writes `build/compiled.json` and prints the content hash. Given an engine language package folder such as `packages/lang/sv-SE`, it checks that instead. With `--profile eu` it also stops a voice without a name at the speech provider of that runtime profile, or of the profile its budget guard switches to. It also prints lint warnings, which stop nothing: one for an action without `examples`, and one for a scene where every action leads on to another scene however it ends, so that the group cannot do anything there and stay. An outcome tier with no effects written keeps the group in the scene, and an `if` leads on only when both `then` and `else` do.
 - `galdr prove <package>` walks every way the package can be played and prints a report; see Proofs and tests below. It exits with 1 unless every way was walked, every proof is proven, nothing is an error and no random run failed.
 - `galdr test <package>` plays the package's own playthroughs, matches the lines players may say and resolves the ruleset's own cases; see Proofs and tests below. It exits with 1 when something did not give what it must.
 - `galdr edit <package>` opens a map of the package in the browser: every scene and every way between them. It follows the files, so a scene saved in an editor or by a coding agent shows up on the map by itself, and a file that is half written keeps what it last held until it can be read again. Pick a scene or a way to see its text, what the narrator would read in that turn, and what is wrong with it. The page is in Swedish. It writes no package file; where you put the boxes is kept in `.editor/` in the package folder. `--port` picks another port and `--no-browser` only prints the address.
@@ -114,6 +114,23 @@ Written text is said through the template engine in play: an opening and a line 
 `keep_line: {text: flag.<id>, speaker: flag.<id>}` in an action's `do` or outcomes keeps the line the player just said. Its first words, up to the text flag's `max_words` and cut at a word boundary, go into a text flag marked `player_text`, and the player character who said it into an `actor` flag: the seat's character, else the party's only character, else `none`. A text flag that is not `player_text`, a speaker flag that is not an actor, or a `keep_line` in `on_enter`, a trigger or a hook stops validation. A `player_text` flag without `max_words` stops validation too (decision 34); there is no default.
 
 The journal keeps the whole line (decision 20), and the answer when the engine asked a question before the action ran. `galdr mask` empties both for publishing, with every written line that inserted it and every guard event that quotes it, unless the line is exactly one of the language package's `meta.quit` phrases or its yes and no words, punctuation and case aside. `galdr replay` plays a masked turn without its words: the reported change of a `keep_line` names the flag and the speaker, so the kept line is compared on those, and the replay says that the words were skipped.
+
+### Voices
+
+`voices.yaml` holds the voices, and `voice` in `cast.yaml` says which one each member speaks with. Every line is spoken in the voice of whoever says it:
+
+```yaml
+schema: galdr/voices@2
+system:
+  announcer: {tempo: 1.05, bind: {azure: {voice: sv-SE-HilleviNeural}}}
+voices:
+  narrator: {tempo: 0.95, reverb: 0.05, bind: {azure: {voice: sv-SE-MattiasNeural}}}
+  marta: {pitch: 0.1, bind: {azure: {voice: sv-SE-SofieNeural}, elevenlabs: {voice: the-voice-id}}}
+```
+
+`bind` is the voice's name at each speech provider: `azure` for Azure AI Speech and `elevenlabs` for ElevenLabs. Azure uses `tempo`, `pitch` and an `emotion` it has a style for. `pitch: 0.1` raises the voice by 5 percent. ElevenLabs uses only the binding. `reverb` is added on this machine, when the runtime profile has `audio.reverb`. The language that is spoken and listened for is `tts.language` and `stt.locale` in the language package.
+
+Without a binding a line is read by the synthesizer's own narrator, who for Azure is an English voice. `galdr validate <package> --profile eu` finds every such voice before anybody has to hear it.
 
 ### Encounters
 
@@ -1087,7 +1104,7 @@ Each consequence reports what it changed as a structured event, which the engine
 | `character_name` | string | `"Narrator"` | Any string. Used internally; not read aloud. |
 | `emotion` | string | `"neutral"` | Any string. Azure Speech maps `nostalgic`, `calm`, `warm` and `cold` to an SSML style of the voice; any other value uses plain prosody. CALLOUSED uses `neutral`, `warm`, `whisper`, `nostalgic`, `threatening` and `cold`. ElevenLabs ignores it. |
 | `reverb` | float | `0.0` | `0.0` (dry) to `1.0` (heavy echo). Suggested: 0.05 outdoors, 0.1 indoor, 0.2 stone corridor, 0.3 cavern. Applied as scipy fftconvolve post-processing on raw PCM. |
-| `pitch_shift` | float | `0.0` | `-1.0` (very deep) to `1.0` (very high). No backend uses it yet; reserved. |
+| `pitch_shift` | float | `0.0` | `-1.0` (very deep) to `1.0` (very high). Used only by a voice in a package's `voices.yaml` that Azure Speech has a binding for; a scenario file's value changes nothing. |
 | `tempo` | float | `1.0` | `0.5` (slow) to `2.0` (fast). Applied to Azure SSML prosody rate; ElevenLabs ignores it. |
 | `style` | string | `"narrator"` | `narrator`, `character`, `whisper`, `dramatic` |
 

@@ -32,7 +32,7 @@ class ElevenLabsTTSService:
 
         Args:
             api_key: The ElevenLabs key.
-            voice_id: The voice.
+            voice_id: The voice of a line whose own voice names none here.
             model: The model, such as ``eleven_multilingual_v2``.
             output_format: The PCM format, such as ``pcm_16000``.
             reverb: Add the voice's reverb before playback.
@@ -59,7 +59,7 @@ class ElevenLabsTTSService:
         return b"".join(chunk for chunk in audio_gen)
 
     async def synthesize(self, text: str, params: VoiceParams) -> bytes:
-        voice_id = self._voice_id_default
+        voice_id = params.bind.get("elevenlabs") or self._voice_id_default
         t0 = time.perf_counter()
         loop = asyncio.get_event_loop()
         pcm = await loop.run_in_executor(None, self._generate_pcm, text, voice_id)
@@ -69,7 +69,7 @@ class ElevenLabsTTSService:
     async def speak(self, text: str, params: VoiceParams) -> None:
         import numpy as np
         import sounddevice as sd
-        voice_id = self._voice_id_default
+        voice_id = params.bind.get("elevenlabs") or self._voice_id_default
         sr = _samplerate_from_format(self.output_format)
         t0 = time.perf_counter()
         loop = asyncio.get_event_loop()

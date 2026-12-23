@@ -97,19 +97,6 @@ _NARRATOR_VOICE = VoiceParams(character_name="Narrator", style="narrator")
 DEFAULT_CHUNK_MIN_CHARS = 200
 
 
-def _node_voice(node) -> VoiceParams:
-    v = node.voice
-    return VoiceParams(
-        character_name=v.character_name,
-        pitch_shift=v.pitch_shift,
-        tempo=v.tempo,
-        emotion=v.emotion,
-        reverb=v.reverb,
-        style=v.style,
-    )
-
-
-
 class _NullTTS:
     """Engine-internal stub. Engine calls synthesize() for state; voice loop handles playback directly."""
 
@@ -527,8 +514,7 @@ async def voice_loop(
 
     async def sink(segment: Segment, stream: AsyncIterator[str] | None) -> None:
         """Speak one segment: a scripted block at once, generated text as it streams."""
-        node = scenario.get_node(segment.node_id)
-        voice = _node_voice(node) if node else _NARRATOR_VOICE
+        voice = segment.voice or _NARRATOR_VOICE
         if segment.delay_seconds:
             await asyncio.sleep(segment.delay_seconds)
         if stream is not None:
@@ -599,7 +585,8 @@ async def voice_loop(
         if result.ended:
             break
 
-        listen_voice = _node_voice(scenario.get_node(result.node_id))
+        listen_node = scenario.get_node(result.node_id)
+        listen_voice = listen_node.voice if listen_node is not None else _NARRATOR_VOICE
         # The scenario's listen line already asked; do not ask twice in a row.
         asked = bool(result.segments) and result.segments[-1].kind == SegmentKind.LISTEN
         if asked:

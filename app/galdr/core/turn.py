@@ -160,6 +160,7 @@ class Segment(BaseModel):
         speaker: Who speaks it: the node voice's character name, or for a
             segment of a package's written opening the cast member who
             speaks that segment.
+        voice: The voice it is spoken in. It is left out of what is dumped.
         text: The words. A generated segment is filled in as it is spoken.
         delay_seconds: Pause before the segment, from an ``auto_delay_seconds``.
         player_text: A written line that inserts a player's words; masking a
@@ -169,6 +170,7 @@ class Segment(BaseModel):
     kind: SegmentKind = SegmentKind.NARRATION
     node_id: str
     speaker: str = ""
+    voice: VoiceParams | None = Field(default=None, exclude=True)
     text: str = ""
     delay_seconds: float = 0.0
     player_text: bool = False
