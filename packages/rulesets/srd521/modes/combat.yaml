@@ -32,6 +32,8 @@ states:
     route:
       - {when: "current.is_pc and current.hp == 0 and not has(current, 'stable') and not has(current, 'dead')", goto: downed_turn}
       - {when: not current.can_act, goto: advance}
+      # Nobody is told that it is the turn of one whose player is away: it acts at once.
+      - {when: current.away, goto: await_pc}
       - {when: current.is_pc, goto: pc_turn}
       - {else: npc_turn}
   pc_turn:
@@ -47,6 +49,7 @@ states:
       - call: {rule: death_save, with: {who: current}}
     # Someone a natural 20 gets on their feet has their turn, which nobody has said yet.
     route:
+      - {when: current.can_go_on and current.away, goto: await_pc}
       - {when: current.can_go_on, goto: pc_turn}
       - {else: end_check}
   await_pc:
@@ -63,6 +66,7 @@ states:
     route:
       - {when: "all(e in enemies: e.out)", exit: victory, announce: {key: victory}}
       - {when: "all(p in party: p.out)", exit: defeat, announce: {key: defeat}}
+      - {when: current.away and current.can_go_on, goto: await_pc}
       - {when: current.is_pc and current.can_go_on, goto: pc_goes_on}
       - {else: advance}
   pc_goes_on:

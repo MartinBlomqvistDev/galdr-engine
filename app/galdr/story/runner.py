@@ -30,6 +30,11 @@ An encounter with zones (``galdr.rules.spatial``) places everyone as it
 begins, by its ``start_positions`` and each combatant's ``zone``, read once
 from the state of the game. After that a rule's ``place`` moves them.
 
+A player character whose player is away for the evening (``GameState.away``) is
+never waited for. Where its turn would wait, its own tactics table chooses from
+the menu a player would have had, a choice at a time (``ByTable``), and gives
+the turn on when the row is done.
+
 Passing the turn on ends what lasted until the end of that turn, and then what
 lasted until the start of the next one's (``galdr.rules.conditions``).
 
@@ -86,10 +91,12 @@ from galdr.pkg.schemas import (
     ModeState,
     RuleAction,
     RuleActionWords,
+    TacticStep,
+    TacticTable,
     TurnOrder,
 )
 from galdr.rules import standing_orders
-from galdr.rules.announcer import action_over, announce, tell, tell_so
+from galdr.rules.announcer import action_over, announce, fact, tell, tell_so
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import beyond_healing, expire
 from galdr.rules.context import Frame, LiveContext, OwnPart, RuleBook
@@ -100,9 +107,9 @@ from galdr.rules.effects import (
     report,
     set_number,
 )
-from galdr.rules.modes import START
+from galdr.rules.modes import START, always_there
 from galdr.rules.spatial import distance
-from galdr.rules.tactics import CHOICE, drawn, fitting, plan
+from galdr.rules.tactics import CHOICE, Plan, drawn, fitting, plan
 from galdr.story.combat_grammar import (
     ACTOR,
     ITEM,
@@ -116,8 +123,8 @@ from galdr.story.combat_grammar import (
     without_slots,
 )
 
-__all__ = ["CHARGES", "CHOICE", "TIMEOUT", "TURN_ORDER", "Choice", "act", "barred", "begin",
-           "leave", "left_by_exit", "lost", "menu", "spoken", "stand", "turn_of", "worded"]
+__all__ = ["CHARGES", "CHOICE", "TIMEOUT", "TURN_ORDER", "ByTable", "Choice", "act", "barred",
+           "begin", "leave", "left_by_exit", "lost", "menu", "spoken", "stand", "turn_of", "worded"]
 
 # The exit an encounter leaves by when its rounds are spent; every mode has it.
 TIMEOUT = "timeout"
@@ -150,6 +157,38 @@ class Choice:
     slots: dict[str, str]
     frame: Frame
     reason: str = ""
+
+
+class ByTable:
+    """Plays a player character's turns by a tactics table, from the menu a player has.
+
+    The table is read once a turn. Each time the encounter waits, the next
+    step of the row that can be done is taken, and when none is left the turn
+    is given on.
+    """
+
+    def __init__(self, table: TacticTable) -> None:
+        self._table = table
+        self._turn: tuple[int, int] | None = None
+        self._plan: Plan | None = None
+        self._steps: list[TacticStep] = []
+
+    def choice(self, ctx: LiveContext) -> Choice:
+        """What the one the encounter waits for does now."""
+        fight = ctx.state.mode
+        assert fight is not None
+        actor, choices = fight.seat, menu(ctx)
+        with facing(ctx, actor):
+            if self._turn != (fight.round, fight.turn):
+                self._turn = fight.round, fight.turn
+                self._plan = plan(ctx, actor, self._table, None, choices)
+                self._steps = list(self._plan.row.do) if self._plan is not None else []
+            while self._plan is not None and self._steps:
+                fit = fitting(ctx, actor, self._steps.pop(0), self._plan.frame, choices)
+                if fit:
+                    return drawn(ctx, fit)
+        rules = ctx.book.ruleset.actions
+        return next(one for one in choices if one.name in rules and always_there(rules[one.name]))
 
 
 def begin(ctx: LiveContext, encounter_id: str) -> None:
@@ -580,6 +619,16 @@ def facing(ctx: LiveContext, actor: str) -> Iterator[None]:
         ctx.facing = None
 
 
+@contextmanager
+def _speaking(ctx: LiveContext, actor: str) -> Iterator[None]:
+    """Let an actor be the ``speaker``, whose checks the turn makes, while it plays on its own."""
+    speaker, ctx.speaker = ctx.speaker, actor
+    try:
+        yield
+    finally:
+        ctx.speaker = speaker
+
+
 def _left(ctx: LiveContext, part: str, item: str) -> int:
     """What the one whose turn it is can pay of a part of the turn, a number or a device's charges."""
     actor = _acting(ctx)
@@ -610,7 +659,7 @@ def _tell_of(ctx: LiveContext, actor: str, choice: Choice) -> None:
 def _take(ctx: LiveContext, choice: Choice) -> CheckResult | None:
     """Pay for a choice, make its check if it has one, and run its effects."""
     actor = _acting(ctx)
-    if actor not in ctx.state.party:
+    if actor not in ctx.state.seated:
         _tell_of(ctx, actor, choice)
     assert ctx.state.mode is not None
     for part, cost in choice.action.cost.items():
@@ -627,6 +676,9 @@ def _take(ctx: LiveContext, choice: Choice) -> CheckResult | None:
         ctx.apply(action.do, choice.frame)
         return None
     dice = ctx.check(action.check, choice.frame)
+    if actor not in ctx.state.seated:  # what a player's check comes to is told as the turn's outcome
+        fact(ctx, "check_made" if dice.success else "check_failed",
+             name=ctx.field("actor", actor, "name"))
     ctx.apply(outcome_effects(action.outcomes, dice.tier, dice.success), choice.frame)
     return dice
 
@@ -697,6 +749,7 @@ def _play(ctx: LiveContext, name: str | None) -> None:
     mode, encounter = _mode(ctx, fight), ctx.book.encounter(fight.id)
     most = ctx.book.compiled.game.limits.steps_per_turn
     trail: list[str] = []
+    tables: dict[str, ByTable] = {}
     while name is not None:
         trail.append(name)
         if len(trail) > most:
@@ -713,8 +766,15 @@ def _play(ctx: LiveContext, name: str | None) -> None:
             if not isinstance(seat, str) or seat not in ctx.state.party:
                 raise EffectError(f"the encounter {fight.id} waits for {seat}, whom no player plays")
             fight.at, fight.seat = name, seat
-            _count_the_dead(ctx, fight)
-            return
+            if seat not in ctx.state.away:
+                _count_the_dead(ctx, fight)
+                return
+            _others_begin(ctx, fight)
+            table = tables.setdefault(seat, ByTable(ctx.book.stand_ins[seat]))
+            with _speaking(ctx, seat):
+                _take(ctx, table.choice(ctx))
+            if left_by_exit(ctx):
+                return
         if state.choose is not None:
             _by_table(ctx, state.choose)
         if state.advance is not None:

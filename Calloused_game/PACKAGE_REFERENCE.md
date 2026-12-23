@@ -145,7 +145,7 @@ How many players the game takes and how seats are bound.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `min` | whole number | required | Fewest players. |
+| `min` | whole number | required | Fewest players. With more characters than that in `party.yaml`, the others can be along without a player for an evening. |
 | `max` | whole number | required | Most players. |
 | `seats` | `roll_call` | `roll_call` | How seats are bound: a roll call at the start. Text mode uses `Name:`. |
 
@@ -533,6 +533,7 @@ A player character.
 | `ac` | whole number | none | Armour class. |
 | `items` | list of id | empty | Starting items, from `content/`. |
 | `numbers` | map from id to whole number | none | What the character begins with of the game's own `numbers` in `rules.yaml`; the number's `start` for one left out. |
+| `tactics` | id | none | The table in `content/tactics.yaml` that plays the character in an encounter while its player is away for the evening. In a game with encounters a player without one cannot be away. |
 
 ### Proficiencies
 
@@ -954,7 +955,7 @@ One thing a row of a tactics table does, when it can be done.
 
 ### TacticTable
 
-What someone no player plays does on its turn: the first row that can be done.
+What someone no player plays does on its turn: the first row that can be done. A player character whose player is away acts by one too.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -1261,6 +1262,7 @@ An encounter played many times on real dice, and how often it may end in which w
 | --- | --- | --- | --- |
 | `persona` | id | required | Who plays the player characters, from `personas`. |
 | `runs` | whole number | `1000` | How many times it is played. |
+| `away` | list of id | empty | The player characters whose players are away: each acts by its own `tactics` in `party.yaml` and not by the persona. |
 | `state` | map from key to any value | empty | The flags and counters it begins with, where they are not what the game begins with. |
 | `exits` | map from id to list of whole number | empty | How many percent of the runs end by an exit, as the least and the most: `victory: [55, 90]`. |
 | `left_with` | map from id to list of whole number | empty | How many percent of the runs leave some player character with a condition, such as `dead`, as the least and the most. |
@@ -1332,7 +1334,7 @@ One line a player says in a scene, and the action it means.
 | --- | --- | --- | --- |
 | `schema` | `galdr/playthrough@2` | required | Always `galdr/playthrough@2`. |
 | `seed` | whole number | required | The dice seed. |
-| `players` | whole number | `1` | How many play. |
+| `players` | whole number | `1` | How many play. A player character who has no seat is along without a player, or, when it has no `tactics`, sits at the table and says nothing. |
 | `seats` | map from key to id | empty | The player character of each seat; without it they are taken in order from `party.yaml`. |
 | `mode` | `text` | `text` | Played as text. |
 | `llm` | `mock` | `mock` | The mock narrator answers. |
@@ -1561,6 +1563,7 @@ The narrator prompt's fixed text in this language.
 | `word_cap_encounter` | text | required | The word cap of one reply in an encounter, with `slot.words`. |
 | `history_line` | text | required | One history line, with `slot.name` and `slot.text`. |
 | `party_line` | text | required | One party line. |
+| `party_line_away` | text | required | The same for a player character whose player is away for the evening. |
 | `speaker_tags` | text | required | The speaker tags a scene's model may use, with `slot.tags`. |
 | `outcome_actor` | text | required | Who acted, with `slot.actor`. |
 | `no_action` | text | required | Said in the outcome slot when nothing was resolved. |

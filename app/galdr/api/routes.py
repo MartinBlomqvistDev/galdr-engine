@@ -98,6 +98,9 @@ class CreateSessionRequest(BaseModel):
             asked about their save, by the question's code.
         seed: The dice seed, or None to draw one.
         keys: The group's own keys, held in memory until the session is over.
+        away: The player characters whose players are not here this evening,
+            by name. Whoever opens the table says so; a client that joins one
+            has no say in it.
     """
 
     character_name: str = Field(default="Traveler", max_length=80)
@@ -105,6 +108,7 @@ class CreateSessionRequest(BaseModel):
     answers: dict[str, str] = Field(default_factory=dict, max_length=8)
     seed: int | None = None
     keys: GroupKeys | None = None
+    away: list[Annotated[str, Field(max_length=80)]] = Field(default_factory=list, max_length=8)
 
 
 class CreateSessionResponse(BaseModel):
@@ -194,7 +198,7 @@ async def create_session(req: CreateSessionRequest, tables: TheTables) -> Create
     """
     try:
         table = await tables.open(req.character_name, req.group, req.answers, req.seed,
-                                  req.keys)
+                                  req.keys, req.away)
     except Refused as refused:
         raise _refusal(refused) from refused
     return CreateSessionResponse(
@@ -239,9 +243,12 @@ async def get_scenario_info(tables: TheTables) -> dict[str, Any]:
     Anyone may ask, and players read the answer, so nothing of the story is
     in it: a scenario file's description is its author's notes.
     """
+    package = tables.game.package.compiled if tables.game.package is not None else None
     return {
         "id": tables.game.scenario.id,
         "title": tables.game.scenario.title,
+        "can_be_away": [package.party.pcs[actor].name for actor in package.can_be_away]
+                       if package is not None else [],
         "language": tables.lang.pack.locale,
         "saves_groups": tables.game.package is not None,
         "speaks": tables.speaks,

@@ -115,6 +115,8 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.roll_call_wait": _NONE,
     # Said in place of it in a game whose players roll dice of their own.
     "engine_lines.roll_call_dice": _NONE,
+    # Said as an evening begins that somebody's player is away from.
+    "engine_lines.away_tonight": _slots("names"),
     "engine_lines.which_addressee": _slots("names"),
     # The voice loop's question when it cannot tell which player spoke.
     "engine_lines.which_speaker": _slots("names"),
@@ -187,6 +189,8 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.word_cap_encounter": _slots("words"),
     "prompt.history_line": _slots("name", "text"),
     "prompt.party_line": _slots("pc", "hp_band"),
+    # The same for a player character whose player is away for the evening.
+    "prompt.party_line_away": _slots("pc", "hp_band"),
     "prompt.outcome_actor": _slots("actor"),
     "prompt.no_action": _NONE,
     "prompt.outcome.heading": _NONE,
@@ -333,6 +337,9 @@ REGISTRY: dict[str, frozenset[str]] = {
     "client.group_hint": _NONE,
     "client.group_letters": _NONE,
     "client.group_playing": _NONE,
+    "client.away": _NONE,
+    "client.away_hint": _NONE,
+    "client.too_few": _NONE,
     "client.name": _NONE,
     "client.keys": _NONE,
     "client.keys_wrong": _NONE,

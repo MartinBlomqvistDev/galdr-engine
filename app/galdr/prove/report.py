@@ -15,7 +15,6 @@ from collections.abc import Iterable, Mapping
 from pydantic import BaseModel, Field
 
 from galdr.pkg.compiler import CheckedPackage
-from galdr.pkg.proofs import seat_actors
 from galdr.prove.proofs import Finding, Proof, find, groups, prove
 from galdr.prove.random_walker import PERSONAS, RandomPlay, Witness
 from galdr.prove.reads import Bounds
@@ -242,7 +241,7 @@ def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
         loops=_loops(engine, walk),
         random=random,
         trials=list(trials),
-        limits=list(_limits(checked, walk, proofs)),
+        limits=list(_limits(checked, engine, walk, proofs)),
     )
 
 
@@ -275,7 +274,8 @@ def _loops(engine: ProofEngine, walk: Walk) -> list[list[str]]:
                   if not any(scenes < other for other in several))
 
 
-def _limits(checked: CheckedPackage, walk: Walk, proofs: list[Proof]) -> Iterable[str]:
+def _limits(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
+            proofs: list[Proof]) -> Iterable[str]:
     """What the walk did not see or tell apart."""
     package = checked.package
     if walk.stopped:
@@ -285,16 +285,19 @@ def _limits(checked: CheckedPackage, walk: Walk, proofs: list[Proof]) -> Iterabl
     elif walk.cut:
         yield (f"The walk was cut at {walk.limits.states} states or {walk.limits.turns} turns: "
                "what it did not meet may still be possible.")
-    seats = seat_actors(package.party)
+    seats = engine.seats
     if len(walk.seats) < len(seats):
         yield (f"Only {walk.seats[0]}'s turns were played: no rule tells the "
                f"{len(seats)} player characters apart.")
+    if engine.away:
+        yield (f"The players of {', '.join(engine.away)} were away from the walk and the random "
+               "evenings: what only those characters can do was not played outside the encounters.")
     if len(seats) > 1:
         yield ("Every line was said by a player character: a line that nobody is named for was "
                "not played.")
-        if package.game.players.min < len(seats):
+        if package.game.players.min < len(seats) and not engine.away:
             yield (f"All {len(seats)} player characters were at the table: an evening for fewer "
-                   "was not played.")
+                   "was not played. --away NAME leaves one out.")
     if walk.begun:
         yield ("The walk did not play the encounters: it took each to end by every one of its "
                "mode's exits, also by one its rules may never reach. It ran an encounter's clock "

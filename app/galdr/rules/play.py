@@ -325,6 +325,17 @@ class PackageRules:
                     "engine_lines.illegal", reason=lang.reason(choice.reason)))
                 for choice in runner.barred(ctx)}
 
+    def stand_in(self, state: GameState, node_id: str) -> str:
+        """What the one an encounter waits for does by its own tactics table, by the action's id.
+
+        For a player character whose player has gone since the encounter began
+        to wait for it.
+        """
+        assert state.mode is not None
+        actor = state.mode.seat
+        ctx = self.context(state.model_copy(deep=True), node_id, speaker=actor)
+        return runner.ByTable(self.book.stand_ins[actor]).choice(ctx).id
+
     def orders(self, state: GameState, node_id: str, seat: str = "") -> dict[str, NodeAction]:
         """The standing orders the player whose turn it is can give, by id.
 

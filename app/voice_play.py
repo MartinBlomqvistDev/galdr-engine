@@ -79,7 +79,7 @@ if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 from galdr.config import SettingsError
-from galdr.core.engine import GaldrEngine
+from galdr.core.engine import GaldrEngine, SeatingError
 from galdr.core.saves import names_a_group
 from galdr.core.state import GameState
 from galdr.core.turn import (
@@ -544,6 +544,7 @@ async def voice_loop(
     buttons: Buttons | None = None,
     written: TTSService | None = None,
     sounds: Sounds | None = None,
+    away: Sequence[str] = (),
 ) -> None:
     """Play a game by voice until its end, a quit word or Ctrl+C.
 
@@ -580,6 +581,10 @@ async def voice_loop(
         written: The speech synthesizer for written lines without a player's
             words, which may keep them on disk; None uses ``tts``.
         sounds: The game's sounds, played among the lines; None plays none.
+        away: The player characters whose players are not here this evening, by name.
+
+    Raises:
+        SeatingError: Those who are here cannot play the game.
     """
     game = source if isinstance(source, Game) else load_game(source)
     scenario = game.scenario
@@ -598,6 +603,7 @@ async def voice_loop(
         metering=metering,
         **(engine_options or {}),
     )
+    absent = engine.absent(away)
     sounds = sounds or Sounds({}, {})
     live = _Live(tts=tts, written=written or tts, stt=stt, chunk_min_chars=chunk_min_chars)
 
@@ -765,12 +771,14 @@ async def voice_loop(
             logger.info("Session ended; the save file was kept.")
             return
         state, resumed = taken
+    company = engine.sit_down(state, absent)
     if resumed:
-        names = lang.words.join([pc.name for pc in state.party.values()], lang.words.and_)
+        names = lang.words.join([state.party[actor].name for actor in state.seated],
+                                lang.words.and_)
         logger.info("[RESUME] Continuing as %s at node %s, seed %s",
                     names, state.current_node_id, state.rng_seed)
         await prompt(lang.text("engine_lines.resume", name=names), narrator)
-        for segment in engine.where(state):
+        for segment in [company] * (company is not None) + engine.where(state):
             if not await tell(segment):
                 break
 
@@ -795,7 +803,7 @@ async def voice_loop(
             carried += seconds
             if lang.is_phrase(answer, "meta.quit"):
                 return None
-            if seat := engine.speaker_in(answer):
+            if (seat := engine.speaker_in(answer)) in state.seated:
                 return seat
         return ""
 
@@ -809,7 +817,7 @@ async def voice_loop(
     async def call_roll(buttons: Buttons) -> bool:
         """Let each player press a button and say who they play; False when they quit instead."""
         nonlocal carried
-        left = {actor: pc.name for actor, pc in state.party.items()}
+        left = {actor: state.party[actor].name for actor in state.seated}
         while len(left) > 1:
             names = lang.words.join(list(left.values()), lang.words.or_)
             await tell(engine.line(state, "roll_call_button", names=names))
@@ -832,14 +840,15 @@ async def voice_loop(
         return True
 
     # 4. The roll call, and the opening: the start signal enters the first node
-    if buttons is not None and len(state.party) > 1 and not await call_roll(buttons):
+    if buttons is not None and len(state.seated) > 1 and not await call_roll(buttons):
         await leave()
         return
     if not resumed:
         if buttons is not None:
             buttons.forget()  # pressed before there was anything to cut
-        if (told := engine.roll_call(state)) is not None:
-            await tell(told)
+        for told in (company, engine.roll_call(state)):
+            if told is not None:
+                await tell(told)
         await take(InputEvent.start())
 
     # 5. Main Loop
@@ -912,6 +921,7 @@ async def _run(
     heard: tuple[int, list[str]] | None = None,
     group: str | None = None,
     with_buttons: bool = False,
+    away: Sequence[str] = (),
 ) -> None:
     """Build the services a runtime profile names and play the game.
 
@@ -925,6 +935,7 @@ async def _run(
             microphone (``journal_lines``), or None to listen.
         group: Whose evening it is in a package; None saves nothing.
         with_buttons: The keys of the keyboard are the players' buttons.
+        away: The player characters whose players are not here this evening, by name.
     """
     game = load_game(game_path)
     if game.package is not None and (unbound := unbound_voices(
@@ -962,6 +973,7 @@ async def _run(
             buttons=buttons,
             written=services.written,
             sounds=sounds,
+            away=away,
         )
     finally:
         if buttons is not None and give_back is not None:
@@ -1007,6 +1019,14 @@ def main(argv: list[str] | None = None) -> None:
         default="table",
         help="whose evening it is: a package is saved under this name, and the group's "
         "characters go with it from game to game (default: table)",
+    )
+    parser.add_argument(
+        "--away",
+        action="append",
+        default=None,
+        metavar="NAME",
+        help="a player character whose player is not here this evening: the character comes "
+        "along and plays by its own table in a fight; repeat for more",
     )
     parser.add_argument(
         "--buttons",
@@ -1058,8 +1078,8 @@ def main(argv: list[str] | None = None) -> None:
 
     try:
         asyncio.run(_run(game_path, journal_path, profile, args.profile, heard, args.group,
-                         args.buttons))
-    except (MissingKeyError, SettingsError, PackageError) as exc:
+                         args.buttons, args.away or ()))
+    except (MissingKeyError, SeatingError, SettingsError, PackageError) as exc:
         parser.exit(2, f"{parser.prog}: error: {exc}\n")
     except KeyboardInterrupt:
         print("\n[interrupted]")

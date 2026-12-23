@@ -54,6 +54,7 @@ from pathlib import Path
 from typing import TextIO
 
 from galdr.config import SettingsError
+from galdr.core.engine import SeatingError
 from galdr.core.saves import names_a_group
 from galdr.pkg.compiler import (
     CheckedPackage,
@@ -161,6 +162,11 @@ def _prove(args: argparse.Namespace) -> int:
     engine = ProofEngine(game)
     if args.replay is not None:
         return _replay_run(checked, engine, args.replay)
+    try:
+        engine.away = engine.absent(args.away or ())
+    except SeatingError as exc:
+        _write(sys.stderr, f"{exc}\n")
+        return 2
     # First, since the walk need not assume an exit of an encounter that a run has met.
     played = play_at_random(
         checked, engine, seed=args.seed, runs=args.runs,
@@ -309,11 +315,11 @@ def _play(args: argparse.Namespace) -> int:
         asyncio.run(play(
             path, read_stdin, sys.stdout, seed=args.seed, profile=args.profile,
             show_direction=args.show_direction, journal_path=journal,
-            mock_replies=args.mock_reply, group=args.group,
+            mock_replies=args.mock_reply, group=args.group, away=args.away or (),
         ))
     except PackageError as exc:
         return _issues(exc.issues, "the game was not played.")
-    except (MissingKeyError, MissingPackageError, SettingsError) as exc:
+    except (MissingKeyError, MissingPackageError, SeatingError, SettingsError) as exc:
         _write(sys.stderr, f"{exc}\n")
         return 2
     except KeyboardInterrupt:
@@ -593,6 +599,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--replay", type=Path, default=None, metavar="JOURNAL",
         help="play a failed run's journal again instead, and say what it comes to",
     )
+    prove_.add_argument(
+        "--away", action="append", default=None, metavar="NAME",
+        help="prove an evening when this player character's player is away; repeat for more. "
+             "Without it everybody is at the table",
+    )
     prove_.set_defaults(run=_prove)
 
     test = commands.add_parser(
@@ -662,6 +673,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--group", default=None,
         help="whose evening it is: a package is saved under this name after every turn, and the "
              "group's characters go with it from game to game (default: not saved)",
+    )
+    play_.add_argument(
+        "--away", action="append", default=None, metavar="NAME",
+        help="a player character whose player is not here this evening: the character comes along "
+             "and plays by its own table in a fight; repeat for more",
     )
     play_.set_defaults(run=_play)
 

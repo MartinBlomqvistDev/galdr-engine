@@ -245,6 +245,9 @@ class GameState(BaseModel):
     # The player characters by actor id: a package's from ``party.yaml``,
     # else one, ``PARTY_OF_ONE``; ``galdr.rules.actors`` builds them.
     party: dict[str, Character] = Field(default_factory=lambda: {PARTY_OF_ONE: Character()})
+    # Those of them whose player is away for the evening: they come along, and a
+    # tactics table plays them in an encounter (decision 29).
+    away: list[str] = Field(default_factory=list)
     world: WorldState = Field(default_factory=WorldState)
 
     current_node_id: str = "start"
@@ -309,6 +312,11 @@ class GameState(BaseModel):
                 variables.setdefault(f"counter.{name}", character.pop(name))
         data.setdefault("party", {PARTY_OF_ONE: character})
         return {**data, "variables": variables}
+
+    @property
+    def seated(self) -> list[str]:
+        """The player characters who have a player this evening, by id."""
+        return [actor for actor in self.party if actor not in self.away]
 
     def pc(self, actor: str | None = None) -> Character:
         """A player character: the one an actor id names, else the party's only one.

@@ -2093,6 +2093,24 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: A group can play when one of them cannot come
+
+**Why:** a game for four could only be played by four. An evening with friends falls when one of them is ill, and the game's `players: {min: 3, max: 4}` meant nothing.
+
+**Change:**
+
+- `--away NAME` in the text runner and the voice loop, and a box on the server's page, say whose player is away this evening. The announcer tells the group that the character is along without a player.
+- In an encounter the character acts by a tactics table of its own, `tactics` in `party.yaml`, with the menu its player would have had. It is never waited for, its rolls do not wait either, and a check it makes there is made with its own numbers.
+- Nobody can speak for the character. With one player left every line is that player's, and nobody is asked who spoke.
+- A fight or a roll that was saved while it waited for somebody who is now away goes on when the group comes back. A turn that stopped at a die is finished with those who were there when it began, so what the table has heard of it stands.
+- `galdr prove --away NAME` proves such an evening, `away` on a fight in `proofs.yaml` plays it many times without a player, and a playthrough with fewer seats than characters leaves the rest without one, if they have a table. `galdr validate` warns of a character who has no table.
+
+**Checks:** 55 tests in `test_away.py`, and the page's boxes in `test_page.py`. A game where everybody is present plays as before, and so does CALLOUSED, which has one player character.
+
+**Not yet:** outside the fights nobody plays the character. A player who has to leave in the middle of an evening is away only from the next start.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

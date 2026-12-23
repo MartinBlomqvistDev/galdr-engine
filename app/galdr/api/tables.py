@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 
 from galdr.api.access import GroupKeys, unlogged
 from galdr.config import Settings
-from galdr.core.engine import GaldrEngine
+from galdr.core.engine import GaldrEngine, SeatingError, TooFewError
 from galdr.core.saves import group_name, names_a_group
 from galdr.core.state import GameState
 from galdr.core.turn import InputEvent, InputKind, Segment, SegmentSource, TurnResult
@@ -200,6 +200,8 @@ class Table:
             that was counted; the next one pays for them.
         listeners: Called with every reply, whichever client it answers, and
             with None when the table is no longer there.
+        company: What the announcer says as the evening begins of those whose
+            players are away; None when everybody is here.
     """
 
     def __init__(self, engine: GaldrEngine, state: GameState, services: Services,
@@ -218,6 +220,7 @@ class Table:
         self.voiced = voiced
         self.listened = 0.0
         self.listeners: set[Listener] = set()
+        self.company: Segment | None = None
         self._playing = asyncio.Lock()
         self._speaking = asyncio.Lock()
         # Lines and replies are counted from the clock's milliseconds, so that a table opened
@@ -241,8 +244,8 @@ class Table:
     @property
     def seats(self) -> list[str]:
         """The player characters a client can choose to speak for; none when there is only one."""
-        party = self.state.party
-        return [pc.name for pc in party.values()] if len(party) > 1 else []
+        seated = self.state.seated
+        return [self.state.party[actor].name for actor in seated] if len(seated) > 1 else []
 
     @property
     def recognizer(self) -> STTService | None:
@@ -258,11 +261,16 @@ class Table:
                 return self._reply()
             if self.replies:
                 return self.replies[-1]
+            first = [self.company] if self.company is not None else []
             if self.state.started and self.engine.package is not None:
-                return await self._tell(self._reply(self.engine.where(self.state)))
-            call = None if self.state.started else self.engine.roll_call(self.state)
+                first += self.engine.where(self.state)
+                while (event := self.evening.said_meanwhile()) is not None:
+                    await self._take(event)
+                return await self._tell(self._reply(first))
+            if not self.state.started and (call := self.engine.roll_call(self.state)) is not None:
+                first.append(call)
             await self._take(InputEvent.start())
-            return await self._tell(self._reply([call] if call is not None else []))
+            return await self._tell(self._reply(first))
 
     async def hear(self, line: str = "", *, seat: str = "", action_id: str = "",
                    lat: float | None = None, lon: float | None = None) -> Reply:
@@ -569,7 +577,7 @@ class Tables:
 
     async def open(self, name: str = "", group: str = "",
                    answers: dict[str, str] | None = None, seed: int | None = None,
-                   keys: GroupKeys | None = None) -> Table:
+                   keys: GroupKeys | None = None, away: Iterable[str] = ()) -> Table:
         """A table: the one a group is playing at, or a new one for a new or saved session.
 
         Args:
@@ -582,14 +590,17 @@ class Tables:
             keys: The group's own keys, which it then plays on alone: none
                 of the server's is used, and only a runtime profile with
                 ``residency: eu`` is played (decision 42).
+            away: The player characters whose players are not here this
+                evening, by name. A table that is open already keeps its own.
 
         Returns:
             The table; ``Table.enter`` begins.
 
         Raises:
             Refused: There is no room, the name cannot be a group's, a key is
-                missing or not taken, the group is playing on other keys, or
-                the players have a question to answer first.
+                missing or not taken, the group is playing on other keys, too
+                few are here, somebody cannot be away, or the players have a
+                question to answer first.
         """
         if group and not names_a_group(group):
             raise Refused("group_name")
@@ -605,7 +616,7 @@ class Tables:
             secrets = keys.secrets() if keys is not None else []
             unlogged.hide(secrets)
             try:
-                table = await self._open(name, group, answers or {}, seed, keys)
+                table = await self._open(name, group, answers or {}, seed, keys, away)
             except BaseException:
                 unlogged.forget(secrets)
                 raise
@@ -617,12 +628,18 @@ class Tables:
         return table
 
     async def _open(self, name: str, group: str, answers: dict[str, str], seed: int | None,
-                    keys: GroupKeys | None) -> Table:
+                    keys: GroupKeys | None, away: Iterable[str]) -> Table:
         if sum(not table.over for table in self._tables.values()) >= self.most:
             raise Refused("server_full")
         metering = self._cost_of(group, keys)
         services = self._services_for(keys, metering.profile)
         engine = self._engine(services, metering)
+        try:
+            absent = engine.absent(away)
+        except TooFewError as exc:
+            raise Refused("too_few") from exc
+        except SeatingError as exc:
+            raise Refused("away") from exc
         save = GroupSave(engine, group) if group else None
         if save is None:
             state = engine.create_session(name or "Traveler", rng_seed=seed)
@@ -639,6 +656,7 @@ class Tables:
                 raise Refused("save_kept")
             state, _ = taken
         table = Table(engine, state, services, save, group, keys, voiced=self.speaks)
+        table.company = engine.sit_down(state, absent)
 
         def switch(name: str, fallback: RuntimeProfile) -> None:
             """The budget guard's switch: everything from the fallback."""

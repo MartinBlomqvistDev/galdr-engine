@@ -370,6 +370,10 @@ class RuleBook:
                                           (compiled.encounters or {}).values())
         self.tactics: Mapping[str, TacticTable] = {
             **self.ruleset.tactics, **(compiled.tactics or {})}
+        self.stand_ins: Mapping[str, TacticTable] = {
+            actor: self.tactics[pc.tactics] for actor, pc in (
+                compiled.party.pcs if compiled.party is not None else {}).items()
+            if pc.tactics is not None}
         self.creatures = Creatures(compiled)
         self.words: TemplateWords = lang.words
         self.announcer = compiled.game.announcer
@@ -620,6 +624,8 @@ class LiveContext:
         pc = state.party.get(ident)
         if name == "is_pc":
             return pc is not None
+        if name == "away":
+            return ident in state.away
         if name in self.book.ruleset.info.actor.fields:
             return self.mark(ident, name)
         combatant = state.mode.combatants.get(ident) if state.mode is not None else None

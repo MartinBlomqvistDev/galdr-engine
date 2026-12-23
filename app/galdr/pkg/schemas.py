@@ -578,7 +578,10 @@ class RulesetUse(StrictModel):
 class Players(StrictModel):
     """How many players the game takes and how seats are bound."""
 
-    min: int = Field(ge=1, description="Fewest players.")
+    min: int = Field(ge=1, description=(
+        "Fewest players. With more characters than that in `party.yaml`, the others can be along "
+        "without a player for an evening."
+    ))
     max: int = Field(ge=1, description="Most players.")
     seats: Literal["roll_call"] = Field(
         default="roll_call",
@@ -1103,6 +1106,11 @@ class PlayerCharacter(StrictModel):
         "What the character begins with of the game's own `numbers` in `rules.yaml`; the number's "
         "`start` for one left out."
     ))
+    tactics: Id | None = Field(default=None, description=(
+        "The table in `content/tactics.yaml` that plays the character in an encounter while its "
+        "player is away for the evening. In a game with encounters a player without one cannot "
+        "be away."
+    ))
 
 
 class PartyFile(StrictModel):
@@ -1368,7 +1376,10 @@ class TacticRow(StrictModel):
 
 
 class TacticTable(StrictModel):
-    """What someone no player plays does on its turn: the first row that can be done."""
+    """What someone no player plays does on its turn: the first row that can be done.
+
+    A player character whose player is away acts by one too.
+    """
 
     rows: list[TacticRow] = Field(min_length=1, description=(
         "The rows, tried from the top. One is passed over when its `when` does not hold, or "
@@ -2178,6 +2189,8 @@ class PromptText(StrictModel):
         description="The word cap of one reply in an encounter, with `slot.words`.")
     history_line: Text = Field(description="One history line, with `slot.name` and `slot.text`.")
     party_line: Text = Field(description="One party line.")
+    party_line_away: Text = Field(
+        description="The same for a player character whose player is away for the evening.")
     speaker_tags: Text = Field(
         description="The speaker tags a scene's model may use, with `slot.tags`.",
     )
@@ -3428,6 +3441,10 @@ class Trial(StrictModel):
 
     persona: Id = Field(description="Who plays the player characters, from `personas`.")
     runs: int = Field(default=1000, ge=1, description="How many times it is played.")
+    away: list[Id] = Field(default_factory=list, description=(
+        "The player characters whose players are away: each acts by its own `tactics` in "
+        "`party.yaml` and not by the persona."
+    ))
     state: dict[VarRef, JsonValue] = Field(default_factory=dict, description=(
         "The flags and counters it begins with, where they are not what the game begins with."
     ))
@@ -3728,7 +3745,10 @@ class PlaythroughFile(StrictModel):
         alias="schema", description="Always `galdr/playthrough@2`.",
     )
     seed: int = Field(description="The dice seed.")
-    players: int = Field(default=1, ge=1, description="How many play.")
+    players: int = Field(default=1, ge=1, description=(
+        "How many play. A player character who has no seat is along without a player, or, "
+        "when it has no `tactics`, sits at the table and says nothing."
+    ))
     seats: dict[int, Id] = Field(
         default_factory=dict,
         description=(

@@ -199,6 +199,24 @@ const SCRIPTS = {
     assert(asked > 0 && asked < spoken, "only what is said from now on is read aloud");
   },
 
+  async away() {
+    const page = new Page();
+    await until("the first page", () => page.shows("begin-form") && page.shows("away-part"));
+    const boxes = page.$("away").querySelectorAll("input");
+    assert.deepEqual(boxes.map((one) => one.name), ["Ada", "Bo", "Cia"]);
+    for (const box of boxes) box.checked = true;
+    await page.begin("fredag");
+    await until("too few", () => page.shows("trouble") && page.shows("begin-form"));
+    boxes[0].checked = boxes[2].checked = false;
+    await page.begin("fredag");
+    await until("the first lines", () => page.lines().length > 1);
+    assert.equal(page.count("Bo är med i kväll utan spelare."), 1);
+    await page.ready();
+    page.press("actions", "Gå till anfall");
+    await until("the question", () => page.shows("ask"));
+    assert.deepEqual(page.$("ask-names").children.map((one) => one.textContent), ["Ada", "Cia"]);
+  },
+
   async token() {
     const page = new Page();
     await page.begin("fredag");

@@ -45,7 +45,6 @@ from galdr.core.turn import (
     TurnResult,
 )
 from galdr.pkg.compiler import CheckedPackage
-from galdr.pkg.proofs import seat_actors
 from galdr.prove.ahead import Ahead
 from galdr.prove.fights import FOUGHT, WITH
 from galdr.prove.standing import EVERYWHERE, minded, standing
@@ -527,7 +526,7 @@ class _Runner:
         self.engine = engine
         self.seed = seed
         self.turns = turns
-        self.seats = seat_actors(checked.package.party)
+        self.seats = engine.seats
         self.texts = player_lines(checked)
         self.checks = invariants(checked, engine.rules.node_ids)
         ruleset = engine.rules.book.ruleset
@@ -641,8 +640,7 @@ class _Runner:
                     self.minded.get(place, (False, False))
                     for place in (EVERYWHERE, session.scene, f"{FOUGHT}{ident}/{exit_}"))):
                 continue
-            seat = next(seat for seat in self.seats if rules.speaker(seat) == actor)
-            if not self.engine.menu(self.engine.position(state), seat):
+            if actor in state.away or not self.engine.menu(self.engine.position(state), actor):
                 continue
             del came[actor]
             forgot.setdefault((ident, exit_, how), actor)
@@ -857,6 +855,7 @@ def replay(checked: CheckedPackage, engine: ProofEngine,
         try:
             for number, record in enumerate(records):
                 if session.state is not None:
+                    session.state.away = list(record.away)
                     await session.turn(replay_event(record))
                 if session.failure is not None:
                     return session.failure, number

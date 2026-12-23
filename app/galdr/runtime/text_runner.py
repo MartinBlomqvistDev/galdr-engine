@@ -27,7 +27,7 @@ such as ``azure`` or ``local``, reads its keys from ``app/.env``.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import TextIO
 
@@ -162,6 +162,7 @@ async def play(
     journal_path: Path | None = None,
     mock_replies: list[str] | None = None,
     group: str | None = None,
+    away: Sequence[str] = (),
 ) -> TurnResult | None:
     """Play a game as text until its end, a quit word or the end of input.
 
@@ -180,6 +181,7 @@ async def play(
         group: Whose evening it is, for a package: it is saved under this
             name, and the group's characters go with it from game to game.
             None saves nothing.
+        away: The player characters whose players are not here this evening, by name.
 
     Returns:
         The last turn's result; None when the group kept a save that cannot be read.
@@ -187,6 +189,7 @@ async def play(
     Raises:
         PackageError: The game or the profile cannot be loaded.
         MissingKeyError: The profile needs a key that is not in ``app/.env``.
+        SeatingError: Those who are here cannot play the game.
     """
     game = load_game(path)
     loaded = load_profile(profile)
@@ -212,6 +215,7 @@ async def play(
         out.write("[" + engine.lang.text("engine_lines.play_budget_switch", profile=name) + "]\n")
 
     metering.on_switch = switch
+    absent = engine.absent(away)
     lang = engine.lang
     if isinstance(narrator, MockAIService):
         narrator.next_response = lang.text("engine_lines.play_mock_reply")
@@ -241,6 +245,8 @@ async def play(
     separator = lang.pack.list_join.sep
     evening = Evening(engine, state, sink, save)
     result = evening.result
+    if (told := engine.sit_down(state, absent)) is not None:
+        out.write(f"[{told.text}]\n")
     if resumed:
         for segment in engine.where(state):
             await sink(segment, None)

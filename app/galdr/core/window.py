@@ -98,6 +98,10 @@ class Waiting:
         asked: Its player has been asked whether to spend what gives it advantage.
         later: What others said while it waited, and the line that let it go
             without answering it.
+        away: Whose players were away when the line was said. The turn is
+            played again from its start for every roll that waits, and what
+            the table has heard of it holds only if the same characters act
+            on their own.
     """
 
     event: InputEvent
@@ -109,6 +113,7 @@ class Waiting:
     lines: list[WrittenLine] = field(default_factory=list)
     asked: bool = False
     later: list[InputEvent] = field(default_factory=list)
+    away: list[str] = field(default_factory=list)
 
 
 def hear(lang: Lang, roll: RollWindow, event: InputEvent, *, own: bool, command: bool,

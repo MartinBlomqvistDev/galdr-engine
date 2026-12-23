@@ -213,7 +213,11 @@ class _Player:
         self.engine = engine
         self.play = play
         actors = seat_actors(self.package.party)
-        self.seats = play.seats or dict(enumerate(actors, start=1))
+        self.seats = play.seats or dict(enumerate(actors[:play.players], start=1))
+        pcs = self.package.party.pcs if self.package.party is not None else {}
+        # Whoever nobody plays has a player who is away, when a table says how they fight.
+        self.away = [actor for actor in actors if actor not in self.seats.values()
+                     and actor in pcs and pcs[actor].tactics is not None]
         self.cast: dict[str, str] = {}
         for member, sheet in self.package.cast.members.items():
             self.cast.setdefault(sheet.name, member)
@@ -227,6 +231,7 @@ class _Player:
         state = None
         try:
             state = engine.create_session(rng_seed=self.play.seed)
+            engine.sit_down(state, engine.absent(self.away))
             await engine.process_turn(state.session_id, InputEvent.start())
             problems += [where + problem for problem in self._silence()]
             for number, step in enumerate(self.play.steps, start=1):

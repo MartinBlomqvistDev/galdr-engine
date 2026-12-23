@@ -245,8 +245,15 @@ class Evening:
         return self.result.ended or bool(self.result.error)
 
     def said_meanwhile(self) -> InputEvent | None:
-        """The next line said while a roll waited, or None while one still does."""
-        return self._later.pop(0) if self._later and self.result.window is None else None
+        """The next input that needs no player: what a client plays before it asks for a line.
+
+        It is the next line said while a roll waited, unless one still does,
+        or what somebody does whom a resumed session waits for and whose
+        player is away.
+        """
+        if self._later and self.result.window is None:
+            return self._later.pop(0)
+        return self.engine.stand_in(self.state)
 
     async def take(self, event: InputEvent, clock: TurnClock | None = None) -> TurnResult:
         """Play one turn, and save it.

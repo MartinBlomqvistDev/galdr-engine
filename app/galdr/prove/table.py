@@ -51,6 +51,7 @@ from galdr.expr.typecheck import BOOL, TField, nodes_of
 from galdr.pkg.compiler import CheckedPackage, CompiledPackage, compiled_json, load_package
 from galdr.pkg.expressions import STATE
 from galdr.pkg.game import PackageGame, scene_view
+from galdr.pkg.proofs import seat_actors
 from galdr.pkg.schemas import Action, Check, CheckArgs, nested
 from galdr.prove import fights
 from galdr.prove.standing import Standing, asks
@@ -626,6 +627,7 @@ class ProofEngine(GaldrEngine):
             (``process_turn``).
         unasked: Why the narrator could not be asked in the last turn; empty
             when it could. In play the engine logs it and says the fallback line.
+        away: The player characters whose players are away in every session it starts.
         rules_type: What its rules are made as.
     """
 
@@ -642,6 +644,18 @@ class ProofEngine(GaldrEngine):
         self.entered: Callable[[GameState, str], None] | None = None
         self.said = Told()
         self.unasked = ""
+        self.away: list[str] = []
+
+    @property
+    def seats(self) -> list[str]:
+        """The player character of each seat that is taken, in ``party.yaml``'s order."""
+        return [actor for actor in seat_actors(self.rules.book.compiled.party)
+                if actor not in self.away]
+
+    def create_session(self, *args: Any, **kwargs: Any) -> GameState:
+        state = super().create_session(*args, **kwargs)
+        state.away = list(self.away)
+        return state
 
     def _apply_entry(self, state, leg, result):
         leg = super()._apply_entry(state, leg, result)

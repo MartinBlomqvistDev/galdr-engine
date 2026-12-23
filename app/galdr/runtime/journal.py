@@ -110,6 +110,7 @@ class TurnRecord(BaseModel):
         kind: ``say``, ``choose`` or ``signal``.
         signal: The signal, for a signal input.
         seat: Who spoke; empty for the single player.
+        away: The player characters whose players were away.
         text: The player's line, in full; for an answer that ran a waiting
             action, the line that asked for the action.
         answer: The line that answered the engine's question and ran the
@@ -165,6 +166,7 @@ class TurnRecord(BaseModel):
     kind: str
     signal: str = ""
     seat: str = ""
+    away: list[str] = Field(default_factory=list)
     text: str = ""
     answer: str = ""
     confirmed: bool = False
@@ -239,6 +241,7 @@ def record_turn(result: TurnResult, state: GameState, from_node: str) -> TurnRec
         kind=event.kind.value,
         signal=event.signal.value if event.signal else "",
         seat=event.seat,
+        away=list(state.away),
         text=event.text,
         answer=event.answer,
         confirmed=event.confirmed,
@@ -443,6 +446,7 @@ async def replay_journal(
         from_node = state.current_node_id
         if record.meant is None and engine.waits_for_roll(state.session_id):
             engine.resume(state)  # as it was when somebody took up a saved session here
+        state.away = list(record.away)
         result = await engine.process_turn(state.session_id, replay_event(record))
         compare_turns(number, record, record_turn(result, state, from_node))
         if record.masked and notes is not None:

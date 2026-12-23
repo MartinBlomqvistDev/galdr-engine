@@ -281,6 +281,7 @@ async function begin() {
       character_name: $("name").value.trim() || undefined,
       group: game.saves_groups ? $("group").value.trim() : "",
       answers, keys: game.needs_keys.length ? keys : undefined,
+      away: [...$("away").querySelectorAll("input")].filter((one) => one.checked).map((one) => one.name),
     });
     say("");
     forgetKeys();
@@ -297,7 +298,8 @@ async function begin() {
     show("begin-form");
     if (code === "save_kept") return say("");
     say({ server_full: game.texts.full, group_name: game.texts.group_letters,
-          group_playing: game.texts.group_playing, missing_key: game.texts.keys_wrong }[code]
+          group_playing: game.texts.group_playing, missing_key: game.texts.keys_wrong,
+          too_few: game.texts.too_few }[code]
         || (error.status === 422 && game.needs_keys.length ? game.texts.keys_wrong : game.texts.failed));
     return;
   }
@@ -505,6 +507,16 @@ async function start() {
   for (const place of document.querySelectorAll("[data-text]")) place.textContent = game.texts[place.dataset.text];
   $("group-part").hidden = $("group").disabled = !game.saves_groups;
   $("name-part").hidden = game.saves_groups;
+  $("away-part").hidden = !game.can_be_away.length;
+  $("away").replaceChildren(...game.can_be_away.map((name) => {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    label.className = "switch";
+    box.type = "checkbox";
+    box.name = name;
+    label.append(box, name);
+    return label;
+  }));
   $("keys-part").hidden = !game.needs_keys.length;
   $("keys").replaceChildren(...game.needs_keys.flatMap((key) => {
     const label = document.createElement("label");

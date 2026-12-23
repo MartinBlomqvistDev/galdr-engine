@@ -17,6 +17,7 @@ import uvicorn
 from galdr import main
 from galdr.config import Settings
 
+from tests.test_away import THREE, _game
 from tests.test_tables import KEYS, STATION, _saves_of_its_own, eu, served, speaking, token  # noqa: F401
 
 NODE = shutil.which("node")
@@ -54,6 +55,11 @@ def _plays(script: str, **environment: str) -> None:
 def test_an_evening_on_two_screens():
     served(STATION)
     _plays("evening")
+
+
+def test_the_page_asks_whose_player_is_away(tmp_path):
+    served(_game(tmp_path, party=THREE))
+    _plays("away")
 
 
 def test_only_what_is_said_after_the_switch_is_read_aloud(speaking):  # noqa: F811

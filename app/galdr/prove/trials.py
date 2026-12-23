@@ -5,7 +5,8 @@ the player characters and how often each may end in which way. A persona is a
 tactics table (``galdr.rules.tactics``): on their turn a player character takes
 the first row that can be done, its steps in order, and then gives the turn on.
 It chooses from the menu a player has, so that it does nothing a player could
-not. Everyone else acts as in play.
+not (``runner.ByTable``). Everyone else acts as in play, and so does a player
+character the trial says is ``away``: by its own table.
 
 A run begins where the encounter does, in the first scene that starts it, with
 the flags and counters the trial gives and otherwise as the game begins. It
@@ -31,16 +32,12 @@ from pydantic import BaseModel, Field
 from galdr.pkg.compiler import CheckedPackage, all_effects
 from galdr.pkg.proofs import literal_value
 from galdr.prove.table import ProofEngine, quiet
-from galdr.rules.modes import always_there
-from galdr.rules.tactics import drawn, fitting, plan
 from galdr.story import runner
 
 if TYPE_CHECKING:
     from galdr.core.state import GameState
-    from galdr.pkg.schemas import TacticStep, TacticTable, Trial
+    from galdr.pkg.schemas import TacticTable, Trial
     from galdr.rules.context import LiveContext
-    from galdr.rules.tactics import Plan
-    from galdr.story.runner import Choice
 
 __all__ = ["CHANCE", "Share", "TrialSeen", "try_encounters"]
 
@@ -137,6 +134,7 @@ def _try(checked: CheckedPackage, engine: ProofEngine, ident: str, trial: Trial,
         state = engine.create_session(rng_seed=number)
         try:
             state.current_node_id = engine.rules.node_ids[begun]
+            state.away = list(dict.fromkeys(trial.away or engine.away))
             for ref, literal in trial.state.items():
                 book.store.write(state, ref, literal_value(
                     checked.package.state, list(book.store.actors), ref, literal), None)
@@ -169,19 +167,14 @@ def _fight(engine: ProofEngine, state: GameState, ident: str,
     """Play an encounter to its end: the exit, what the party was left with and the last round."""
     ctx = _anew(engine, state, None)
     runner.begin(ctx, ident)
-    turn, planned, steps, last, acts = None, None, [], 1, 0
+    played, last, acts = runner.ByTable(table), 1, 0
     while (fight := state.mode) is not None:
         acts = acts + 1 if fight.round == last else 1
         if acts > _ACTS * len(fight.combatants):
             raise RuntimeError(f"the round {fight.round} never ended")
         last = fight.round
         ctx = _anew(engine, state, fight.seat)
-        choices = runner.menu(ctx)
-        if turn != (turn := (fight.round, fight.turn)):
-            with runner.facing(ctx, fight.seat):
-                planned = plan(ctx, fight.seat, table, None, choices)
-            steps = list(planned.row.do) if planned is not None else []
-        runner.act(ctx, _chosen(ctx, fight.seat, planned, steps, choices))
+        runner.act(ctx, played.choice(ctx).id)
     assert ctx.output.left is not None
     return ctx.output.left[1], {name for _, held in ctx.output.stood.values() for name in held}, last
 
@@ -190,18 +183,6 @@ def _anew(engine: ProofEngine, state: GameState, speaker: str | None) -> LiveCon
     """A rules context for the next thing done, with nothing kept of the last."""
     engine.fresh(None)
     return engine.rules.context(state, state.current_node_id, speaker=speaker)
-
-
-def _chosen(ctx: LiveContext, actor: str, planned: Plan | None, steps: list[TacticStep],
-            choices: list[Choice]) -> str:
-    """The next step of the turn that can be done, which is taken off the list, or to give it on."""
-    while planned is not None and steps:
-        with runner.facing(ctx, actor):
-            fit = fitting(ctx, actor, steps.pop(0), planned.frame, choices)
-        if fit:
-            return drawn(ctx, fit).id
-    rules = ctx.book.ruleset.actions
-    return next(one.id for one in choices if one.name in rules and always_there(rules[one.name]))
 
 
 def _judged(what: str, met: int, runs: int, least: int, most: int) -> Share:

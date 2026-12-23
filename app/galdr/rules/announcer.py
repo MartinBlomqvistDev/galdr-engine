@@ -175,7 +175,7 @@ def tell(ctx: LiveContext, key: str, *, of: str, which: str = "", **slots: Any) 
         which: The condition, for one gained or lost.
         **slots: What the holes say.
     """
-    _fact(ctx, ctx.book.lang.text(f"prompt.encounter.{key}", **slots))
+    fact(ctx, key, **slots)
     say(ctx, key, **slots)
     _written_line(ctx, (f"{key}.{which}", key), of, slots)
 
@@ -205,15 +205,20 @@ def _written_line(ctx: LiveContext, keys: Sequence[str], of: str, slots: Mapping
     ctx.output.come_of(key, ctx.scene.present[0], text, template)
 
 
-def tell_so(ctx: LiveContext, fact: str) -> None:
+def tell_so(ctx: LiveContext, text: str) -> None:
     """Give the narrator a fact from an encounter as a game words it, which the announcer says."""
-    _fact(ctx, fact)
-    say_so(ctx, "told", fact)
+    _keep(ctx, text)
+    say_so(ctx, "told", text)
 
 
-def _fact(ctx: LiveContext, fact: str) -> None:
+def fact(ctx: LiveContext, key: str, **slots: Any) -> None:
+    """Give the narrator a fact in the words of ``prompt.encounter.<key>``, which nobody says."""
+    _keep(ctx, ctx.book.lang.text(f"prompt.encounter.{key}", **slots))
+
+
+def _keep(ctx: LiveContext, text: str) -> None:
     """Keep a fact for the narrator."""
-    ctx.output.facts.append(as_sentence(fact))
+    ctx.output.facts.append(as_sentence(text))
 
 
 def announce(ctx: LiveContext, args: AnnounceArgs, frame: Frame) -> None:
@@ -301,7 +306,7 @@ def read_back(ctx: LiveContext, use: str, ability: str | None, by: str, roller: 
     book = ctx.book
     if book.announcer is None:
         return False
-    seated, desk, since = by in ctx.state.party, ctx.desk, len(ctx.output.said)
+    seated, desk, since = by in ctx.state.seated, ctx.desk, len(ctx.output.said)
     own = seated and desk is not None and bool(desk.declared) and by == ctx.speaker \
         and not desk.read and not desk.drawn and not desk.asked
     spent = book.ruleset.info.actor.spent_for_advantage
@@ -374,7 +379,7 @@ def ask_die(ctx: LiveContext, use: str, ability: str | None, by: str, roller: Ro
         Waits: The player has not said it yet.
     """
     desk, book = ctx.desk, ctx.book
-    if desk is None or use not in desk.physical or by not in ctx.state.party or roller.fails:
+    if desk is None or use not in desk.physical or by not in ctx.state.seated or roller.fails:
         return None
     desk.asked += 1
     keep: Literal["", "highest", "lowest"] = \
@@ -431,7 +436,7 @@ def show_dice(ctx: LiveContext, by: str, result: CheckResult) -> None:
     """
     if result.faces and not result.declared and (heard := ctx.book.ruleset.checks.cue) is not None:
         sound(ctx, heard)
-    if ctx.book.announcer is None or by not in ctx.state.party or not result.faces:
+    if ctx.book.announcer is None or by not in ctx.state.seated or not result.faces:
         return
     ctx.output.shown = by, result
     if ctx.book.announcer.numbers_aloud == "always":

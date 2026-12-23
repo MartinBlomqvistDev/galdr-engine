@@ -101,6 +101,7 @@ from galdr.expr.parser import parse, template_expressions
 from galdr.expr.templates import TemplateWords
 from galdr.pkg.expressions import (
     Site,
+    TableUse,
     check_expressions,
     declarations,
     flag_decl,
@@ -248,6 +249,19 @@ class CompiledPackage(StrictModel):
         "the ruleset has them."
     ))
     lang: dict[Locale, LangOverrideFile] = Field(default_factory=dict)
+
+    @property
+    def can_be_away(self) -> list[str]:
+        """The player characters who can come along for an evening without their player.
+
+        None when the game takes no fewer players than it has characters. In
+        a game with encounters somebody has to have said how the character
+        fights on its own.
+        """
+        pcs = self.party.pcs if self.party is not None else {}
+        if self.game.players.min >= len(pcs):
+            return []
+        return [actor for actor, pc in pcs.items() if not self.encounters or pc.tactics is not None]
 
     @model_validator(mode="after")
     def _seated(self) -> CompiledPackage:
@@ -825,6 +839,9 @@ class _Resolver:
             self.scores(doc, ("pcs", pc_id, "abilities"), pc.abilities)
             self.carried(doc, ("pcs", pc_id, "items"), pc.items)
             self.numbers(doc, ("pcs", pc_id, "numbers"), pc.numbers or {})
+            if pc.tactics is not None and pc.tactics not in self.tables():
+                self._unknown(doc, ("pcs", pc_id, "tactics"), "the tactics table", pc.tactics,
+                              set(self.tables()))
 
     def proficiencies(self, doc: SourceDoc, path: DataPath, known: Proficiencies) -> None:
         """Check that proficiencies name the ruleset's abilities, skills and weapon categories."""
@@ -1185,21 +1202,20 @@ class _Resolver:
         own = self.loaded.tactics.tables if self.loaded.tactics is not None else {}
         return {**(self.ruleset.tactics if self.ruleset is not None else {}), **own}
 
-    def tactics(self, blocks: dict[str, StatBlock]) -> dict[
-            str, tuple[TacticTable, set[str], list[EncounterFile]]]:
+    def tactics(self, blocks: dict[str, StatBlock]) -> dict[str, TableUse]:
         """The game's own tactics tables, each with where it is used.
 
-        With each go the zones there are in every encounter it is used in,
-        and those encounters.
-
-        A weapon a table names has to be carried by someone who acts by it.
+        What a table names to use has to be carried by someone who acts by it.
         """
         assert self.ruleset is not None and self.loaded.tactics is not None
         assert self.loaded.cast is not None
         doc, cast = self.loaded.docs["content/tactics.yaml"], self.loaded.cast.members
         items = self.loaded.items.items if self.loaded.items is not None else {}
         every = {zone for _, one in self.loaded.encounters.values() for zone in one.zones or ()}
-        users: dict[str, list[tuple[StatBlock, EncounterFile]]] = {}
+        users: dict[str, list[tuple[Sequence[str], EncounterFile]]] = {}
+        others: set[str] = set()
+        pcs = self.loaded.party.pcs.values() if self.loaded.party is not None else ()
+        players = {pc.tactics for pc in pcs}
         for _, encounter in self.loaded.encounters.values():
             mode = self.ruleset.modes.get(encounter.mode)
             for one in encounter.combatants:
@@ -1209,21 +1225,27 @@ class _Resolver:
                 named = blocks[ref].tactics
                 for table in {named} if named is not None else {
                         state.choose.tactics for state in mode.states.values() if state.choose}:
-                    users.setdefault(table, []).append((blocks[ref], encounter))
+                    users.setdefault(table, []).append((blocks[ref].items, encounter))
+                    others.add(table)
+            for pc in pcs:
+                if pc.tactics is not None:
+                    users.setdefault(pc.tactics, []).append((pc.items, encounter))
         found = {}
         for table_id, table in self.loaded.tactics.tables.items():
             by = users.get(table_id, [])
             for index, row in enumerate(table.rows):
                 for number, step in enumerate(row.do):
                     if by and step.item in items \
-                            and all(step.item not in block.items for block, _ in by):
+                            and all(step.item not in carried for carried, _ in by):
                         self.issues.append(_issue(
                             doc, (table_id, "rows", index, "do", number, "item"),
                             "err.invalid_ref",
                             f"nobody who acts by {table_id} carries '{step.item}'."))
             where = [one for _, one in by] or [one for _, one in self.loaded.encounters.values()]
-            found[table_id] = (table, every.intersection(*(one.zones or () for _, one in by)),
-                               where)
+            found[table_id] = TableUse(
+                table, every.intersection(*(one.zones or () for _, one in by)), where,
+                others=table_id in others or not by,
+                players=table_id in players)
         return found
 
     def encounter(self, rel: str, encounter: EncounterFile,
@@ -1572,7 +1594,7 @@ class _Resolver:
         if items:
             content["items"] = {ident: _dump(item) for ident, item in items.items()}
         if tactics:
-            content["tactics"] = {ident: _dump(table) for ident, (table, *_) in tactics.items()}
+            content["tactics"] = {ident: _dump(use.table) for ident, use in tactics.items()}
         if loaded.rules is not None:
             content["rules"] = _dump(loaded.rules)
             self.unused(content)

@@ -46,6 +46,8 @@ engine_lines:
   confirm_no: "Då låter vi bli."
   roll_call_wait: "Läser jag upp något ni inte sa, säg vänta innan tärningen slås."
   roll_call_dice: "Läser jag upp något ni inte sa, säg vänta innan jag ber er slå."
+  # Sägs när kvällen börjar och någon av rollpersonerna är med utan sin spelare.
+  away_tonight: "{{ slot.names }} är med i kväll utan spelare."
   which_addressee: "Till vem, {{ slot.names }}?"
   # Röstloopens fråga när den inte vet vem av spelarna som talade.
   which_speaker: "Vem var det som sa det, {{ slot.names }}?"
@@ -234,6 +236,7 @@ prompt:
   word_cap_encounter: "Högst {{ slot.words }} ord den här gången."
   history_line: "{{ slot.name }}: {{ slot.text }}"
   party_line: "{{ slot.pc }}: {{ slot.hp_band }}"
+  party_line_away: "{{ slot.pc }}: {{ slot.hp_band }}. Spelaren är borta i kväll. {{ slot.pc }} är med i scenen men säger och bestämmer ingenting."
   speaker_tags: "Taggarna i scenen: {{ slot.tags }}."
   outcome_actor: "{{ slot.actor }} handlade."
   no_action: "Ingen handling har avgjorts. Beskriv inte att något lyckas eller misslyckas."
@@ -540,6 +543,9 @@ client:
   group_hint: "Kvällen sparas under namnet. Skriv samma namn nästa gång, så fortsätter ni där ni slutade."
   group_letters: "Namnet får bara ha bokstäver, siffror, bindestreck och understreck."
   group_playing: "Den gruppen spelar redan. Öppna länken från en skärm som är med."
+  away: "Är någon borta i kväll?"
+  away_hint: "Rollpersonen följer med ändå, och spelet sköter den i strid."
+  too_few: "Ni är för få för det här spelet."
   name: "Ditt namn"
   keys: "Den här servern har inga egna nycklar. Skriv in era. De används i kväll och sparas aldrig."
   keys_wrong: "En nyckel saknas eller är fel skriven."

@@ -40,7 +40,6 @@ from typing import Any
 
 from galdr.core.state import GameState
 from galdr.pkg.compiler import CheckedPackage
-from galdr.pkg.proofs import seat_actors
 from galdr.prove.ahead import Ahead, Kept
 from galdr.prove.fights import FOUGHT, WITH, own_action, told_apart
 from galdr.prove.reads import TURNS, Reads, reads
@@ -328,7 +327,7 @@ class _Walker:
         self.trigger_scenes = {
             trigger_key(self.package.game.id, ref, trigger.id): ref
             for ref, scene in self.package.scenes.items() for trigger in scene.triggers}
-        seats = seat_actors(self.package.party)
+        seats = engine.seats
         # What hurts or heals whoever speaks makes who that is matter.
         self.reads.speaker |= self.standing is not None and len(seats) > 1
         self.walk = Walk(self.reads, limits, seats if self.reads.speaker else seats[:1],

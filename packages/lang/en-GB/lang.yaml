@@ -31,6 +31,8 @@ engine_lines:
   confirm_no: "Then we leave it."
   roll_call_wait: "If I read back something you did not say, say wait before the die is rolled."
   roll_call_dice: "If I read back something you did not say, say wait before I ask you to roll."
+  # Said as the evening begins when one of the characters is there without a player.
+  away_tonight: "{{ slot.names }} will be with you tonight without a player."
   which_addressee: "To whom, {{ slot.names }}?"
   # The voice loop's question when it cannot tell which player spoke.
   which_speaker: "Who said that, {{ slot.names }}?"
@@ -222,6 +224,7 @@ prompt:
   word_cap_encounter: "At most {{ slot.words }} words this time."
   history_line: "{{ slot.name }}: {{ slot.text }}"
   party_line: "{{ slot.pc }}: {{ slot.hp_band }}"
+  party_line_away: "{{ slot.pc }}: {{ slot.hp_band }}. The player is away tonight. {{ slot.pc }} is in the scene but says nothing and decides nothing."
   speaker_tags: "The tags in this scene: {{ slot.tags }}."
   outcome_actor: "Actor: {{ slot.actor }}"
   no_action: "No action has been resolved. Do not describe anything succeeding or failing."
@@ -530,6 +533,9 @@ client:
   group_hint: "Your evening is saved under this name. Type it again next time to go on from where you stopped."
   group_letters: "The name can only have letters, digits, hyphens and underscores."
   group_playing: "That group is already playing. Open the link from a screen that is in the game."
+  away: "Is anyone away tonight?"
+  away_hint: "Their character comes along anyway, and the game plays it in a fight."
+  too_few: "There are too few of you for this game."
   name: "Your name"
   keys: "This server has no keys of its own. Type in yours. They are used this evening and never saved."
   keys_wrong: "A key is missing or mistyped."

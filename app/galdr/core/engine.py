@@ -123,6 +123,15 @@ _WAITING = TypeAdapter(Waiting)
 SESSION_NOT_FOUND = "session_not_found"
 NODE_NOT_FOUND = "node_not_found"
 
+
+class SeatingError(ValueError):
+    """The game cannot be played by those who are here this evening."""
+
+
+class TooFewError(SeatingError):
+    """Fewer players are here than the game takes."""
+
+
 # The fewest tokens a narrator call may write, whatever the word limit, when
 # no runtime profile gives it (``narration.token_floor`` in the profile).
 MIN_NARRATOR_TOKENS = 80
@@ -597,6 +606,100 @@ class GaldrEngine:
         self.sessions[state.session_id] = state
         return state
 
+    def absent(self, names: Iterable[str]) -> list[str]:
+        """The player characters whose players are away for the evening, by id.
+
+        Args:
+            names: What the players call them.
+
+        Raises:
+            TooFewError: Fewer players are left than the game takes.
+            SeatingError: A name is no player character's, or nothing says how
+                the character fights on its own.
+        """
+        if self.package is None:
+            if names := list(names):
+                raise SeatingError(f"no player character is called {names[0]}")
+            return []
+        party = self.package.compiled.party
+        away: list[str] = []
+        for name in names:
+            actor = self.rules.named(name)
+            if party is None or actor not in party.pcs:
+                raise SeatingError(f"no player character is called {name}")
+            if self.package.compiled.encounters and party.pcs[actor].tactics is None:
+                raise SeatingError(f"{party.pcs[actor].name} has no tactics in party.yaml, so "
+                                   "nobody can play the character in an encounter")
+            if actor not in away:
+                away.append(actor)
+        if party is not None and away:
+            least, left = self.package.compiled.game.players.min, len(party.pcs) - len(away)
+            if left < least:
+                raise TooFewError(f"the game takes at least {least} players, and {left} are left")
+        return away
+
+    def sit_down(self, state: GameState, away: Iterable[str] = ()) -> Segment | None:
+        """Begin or go on with a session with the players who are here this evening.
+
+        A player character whose player is away comes along (decision 29). In
+        an encounter it plays by its own table in ``party.yaml``, its rolls
+        never wait, and nobody can speak for it. What such a player said the
+        last evening while a roll waited is not played. Who was away then
+        has no bearing on this evening.
+
+        Args:
+            state: The session, new or resumed.
+            away: Who is away, as ``absent`` gives them.
+
+        Returns:
+            What the announcer tells the group about it; None when everybody is here.
+        """
+        state.away = list(away)
+        if not state.away:
+            return None
+        if (waiting := self._windows.get(state.session_id)) is not None:
+            waiting.later = [event for event in waiting.later
+                             if self.rules.named(event.seat) not in state.away]
+        words = self.lang.words
+        return self._to_the_table(state, "away_tonight", names=words.join(
+            [state.party[actor].name for actor in state.away], words.and_))
+
+    def stand_in(self, state: GameState) -> InputEvent | None:
+        """The input for a player character the session waits for whose player is away.
+
+        A session can have been saved while it waited for somebody who is
+        not here this evening. While it is played nobody away is waited for.
+
+        Returns:
+            What the character's table chooses in an encounter, or what lets
+            its roll go; None when the session waits for no such character.
+        """
+        waiting = self._windows.get(state.session_id)
+        if waiting is not None:
+            if waiting.roll is None or waiting.roll.by not in state.away:
+                return None
+            meant = Meant.ENGINE_ROLLS if waiting.roll.phase == "dice" else Meant.GO
+            return InputEvent.say("").model_copy(update={
+                "seat": waiting.roll.by, "meant": meant})
+        if self.rules is None or state.mode is None or state.mode.seat not in state.away:
+            return None
+        return InputEvent.choose(self.rules.stand_in(state, state.current_node_id)).model_copy(
+            update={"seat": state.mode.seat, "confirmed": True})
+
+    def _from_the_table(self, state: GameState, event: InputEvent) -> InputEvent:
+        """An input with the seat it has at this evening's table.
+
+        Nobody speaks for a player character whose player is away, and with
+        one player left every line is theirs.
+        """
+        if not state.away or event.kind == InputKind.SIGNAL or self.rules is None \
+                or event == self.stand_in(state):
+            return event
+        named, seated = self.rules.named(event.seat), state.seated
+        if named in state.away or (named is None and len(seated) == 1):
+            return event.model_copy(update={"seat": seated[0] if len(seated) == 1 else ""})
+        return event
+
     def waiting_turn(self, session_id: str) -> dict[str, Any] | None:
         """A turn whose roll waits and can no longer be stopped, as a save keeps it.
 
@@ -659,6 +762,7 @@ class GaldrEngine:
         runner. An action's check and its effects need to know, and the engine
         never guesses. A meta command that the engine answers needs no name, unless it asks
         how the speaker is, nor does what is said while a roll waits: it is then its player's.
+        One whose player is away says nothing, so a line for it is for none.
 
         Args:
             state: The session.
@@ -667,12 +771,13 @@ class GaldrEngine:
         Returns:
             Their names, or an empty list when the input can be played as it is.
         """
-        if self.rules is None or len(state.party) < 2 or state.session_id in self._windows \
-                or self.rules.named(event.seat) is not None \
+        seated = state.seated
+        if self.rules is None or len(seated) < 2 or state.session_id in self._windows \
+                or self.rules.named(event.seat) in seated or event == self.stand_in(state) \
                 or (meta := self._meta_command(state, event)) in ANSWERED_META \
                 and meta != "meta.status_self":
             return []
-        return [pc.name for pc in state.party.values()]
+        return [state.party[actor].name for actor in seated]
 
     def expects(self, state: GameState, seat: str = "") -> Expected:
         """What the group may well say next, for a speech recognizer to listen for.
@@ -733,8 +838,9 @@ class GaldrEngine:
         Returns:
             The written opening of the scene, as the session makes it now. In
             an encounter whose turn it is and how each player character is
-            come after it, and then a roll that waits. A package only; a
-            scenario file has nothing here.
+            come after it, and then a roll that waits, unless what is waited
+            for is somebody whose player is away. A package only; a scenario
+            file has nothing here.
         """
         node = self.scenario.nodes[state.current_node_id]
         if self.rules is None:
@@ -747,8 +853,10 @@ class GaldrEngine:
         ]
         if state.mode is not None and state.mode.seat in state.party:
             said += [self._engine_segment(node, self._how_it_stands(state, node, meta, ""))
-                     for meta in ("meta.status_all", "meta.whose_turn")]
-        if (waiting := self._windows.get(state.session_id)) is not None:
+                     for meta in ("meta.status_all", "meta.whose_turn")
+                     if meta != "meta.whose_turn" or state.mode.seat not in state.away]
+        waiting = self._windows.get(state.session_id)
+        if waiting is not None and (waiting.roll is None or waiting.roll.by not in state.away):
             said += [Segment(source=SegmentSource.AUTHORED, node_id=line.node_id,
                              kind=SegmentKind.ANNOUNCER, speaker=line.voice.character_name,
                              voice=line.voice, text=line.text)
@@ -766,8 +874,13 @@ class GaldrEngine:
         if announcer is None or announcer.confirm.mode == "none":
             return None
         key = "roll_call_dice" if announcer.physical_dice else "roll_call_wait"
+        return self._to_the_table(state, key)
+
+    def _to_the_table(self, state: GameState, key: str, **slots: Any) -> Segment:
+        """A line of the engine's own in the announcer's voice."""
+        assert self.package is not None
         voice = self.package.announcer(state.current_node_id, self.lang.text("announcer.name"))
-        return self.line(state, key).model_copy(update={
+        return self.line(state, key, **slots).model_copy(update={
             "kind": SegmentKind.ANNOUNCER, "speaker": voice.character_name, "voice": voice})
 
     def _seat_key(self, state: GameState, seat: str) -> str:
@@ -1017,7 +1130,7 @@ class GaldrEngine:
         async with self._locks.setdefault(session_id, asyncio.Lock()):
             from_node = state.current_node_id
             with running(clock):
-                result = await self._run_turn(state, event, sink)
+                result = await self._run_turn(state, self._from_the_table(state, event), sink)
             result.usage.stt_seconds = clock.heard_seconds
             if clock.billed is not None:
                 result.usage.tts_characters = clock.billed
@@ -1216,6 +1329,7 @@ class GaldrEngine:
             desk=Desk(declared=read.action.label if read.action is not None else "",
                       confirm=self._confirm(), physical=self._physical(),
                       narration=self.rules.book.narration if self.rules is not None else None),
+            away=list(state.away),
         ), result)
 
     def _confirm(self) -> str:
@@ -1233,11 +1347,14 @@ class GaldrEngine:
     def _play_on(self, state: GameState, node: NarrativeNode, waiting: Waiting,
                  result: TurnResult) -> Telling:
         """Play a player's turn to its end, or to a roll that waits for its player."""
-        acting = self._acting(state)
+        acting, here = self._acting(state), state.away
+        state.away = waiting.away
         try:
             resolution, legs = self._resolve_turn(state, node, waiting, result)
         except Waits as asked:
             return self._read_back(state, node, waiting, asked, result)
+        finally:
+            state.away = here
         mark("steps")
         result.resolution = resolution
         result.next = waiting.later
@@ -1761,10 +1878,15 @@ class GaldrEngine:
         """
         node = self.scenario.get_node(state.current_node_id)
         result.node_id = state.current_node_id
+        seat = result.event.seat
+        if state.away and self.rules is not None and self.rules.named(seat) in state.away:
+            # The character played on its own, and what comes next is for the players.
+            seat = state.mode.seat if state.mode is not None else \
+                state.seated[0] if len(state.seated) == 1 else ""
         if node is not None:
             result.available_actions = [
                 {"id": a.id, "label": a.label}
-                for a in self.available_actions(state, node, result.event.seat)
+                for a in self.available_actions(state, node, seat)
             ]
         result.effects = [e for e in result.effects if e]
         waiting = self._windows.get(state.session_id)
@@ -3116,10 +3238,12 @@ class GaldrEngine:
             if self.package.compiled.party is not None and self.package.compiled.party.pcs:
                 bands, words = self.lang.pack.enum_words.get("hp_band", {}), self.lang.pack.conditions
                 party_lines = [
-                    self.lang.text("prompt.party_line", pc=pc.name, hp_band=", ".join(
-                        words.get(name, name) for name in pc.conditions
-                    ) or bands.get(hp_band(pc.hp, pc.max_hp), ""))
-                    for pc in now.party.values()
+                    self.lang.text(
+                        "prompt.party_line_away" if actor in now.away else "prompt.party_line",
+                        pc=pc.name, hp_band=", ".join(
+                            words.get(name, name) for name in pc.conditions
+                        ) or bands.get(hp_band(pc.hp, pc.max_hp), ""))
+                    for actor, pc in now.party.items()
                 ]
         turn = outcome_turn_slots(
             self.lang, beat.kind, actor, player_line, resolution, context, state_lines, party_lines,

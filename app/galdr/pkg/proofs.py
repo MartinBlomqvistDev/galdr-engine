@@ -127,6 +127,8 @@ class _Checker:
         self.scenes = scenes
         self.state = state
         self.actors = list(party.pcs) if party is not None else []
+        self.tactics = {actor: pc.tactics for actor, pc in party.pcs.items()} \
+            if party is not None else {}
         self.seats = len(seat_actors(party))
         self.cast = cast
         self.players = players
@@ -217,6 +219,14 @@ class _Checker:
                               list(proofs.personas)) and ident not in tried[trial.persona]:
                     tried[trial.persona].append(ident)
                 self.values(doc, (*here, "state"), trial.state)
+                for number, actor in enumerate(trial.away):
+                    if self.known(doc, (*here, "away", number), "the player character", actor,
+                                  self.actors) and not self.tactics[actor]:
+                        self.issue(doc, (*here, "away", number), "err.invalid",
+                                   f"{actor} has no tactics in party.yaml.")
+                if trial.away and self.seats - len(set(trial.away)) < self.players[0]:
+                    self.issue(doc, (*here, "away"), "err.invalid",
+                               f"the game takes at least {self.players[0]} players.")
                 for name in trial.exits:
                     self.known(doc, (*here, "exits", name), f"in {ident}, the exit", name,
                                list(self.encounters[ident].exits))

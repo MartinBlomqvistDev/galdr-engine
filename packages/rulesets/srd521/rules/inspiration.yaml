@@ -3,8 +3,9 @@ rules:
   # A game gives Heroic Inspiration with
   # `call: {rule: grant_inspiration, with: {who: speaker}}`, in a scene or in a
   # fight. Nobody holds two: a second passes to the next character in the order
-  # of the party who has none, and is lost when nobody is without. When `who` is
-  # none nothing happens.
+  # of the party who has none, and is lost when nobody is without. It never
+  # passes to one whose player is away, who could not use it. When `who` is none
+  # nothing happens.
   grant_inspiration:
     params: {who: actor}
     do:
@@ -15,14 +16,14 @@ rules:
               - set: {who.heroic_inspiration: true}
               - announce: {key: inspiration_given, slots: {name: who}}
             else:
-              - if: "all(one in party: one.heroic_inspiration)"
+              - if: "all(one in party: one.heroic_inspiration or one.away)"
                 then:
                   - announce: {key: inspiration_lost}
                 else:
                   - for_each:
                       in: after(party, who)
                       as: other
-                      where: not other.heroic_inspiration
+                      where: not other.heroic_inspiration and not other.away
                       first: true
                       do:
                         - set: {other.heroic_inspiration: true}

@@ -2,7 +2,7 @@
 
 A lint names something the dramatist probably wants to fix but that the
 engine can play as it stands. ``galdr validate`` and ``galdr migrate`` print
-every warning and still compile. There are fourteen:
+every warning and still compile:
 
 - An action without ``examples``, which is what ``galdr migrate`` writes for
   a format 1 action that has none.
@@ -33,6 +33,9 @@ every warning and still compile. There are fourteen:
   that no action makes: nothing waits there, so the engine rolls it.
 - A ``level_up`` without ``to`` where the group can come again: everyone gains
   a level each time.
+- What gets in the way of how a game's encounters are told (``narration``).
+- A player character without ``tactics`` in a game with encounters that fewer
+  can play than there are characters: its player cannot be away for an evening.
 """
 
 from __future__ import annotations
@@ -129,6 +132,9 @@ def lint(package: CompiledPackage) -> list[str]:
     warnings += _rolled_by_the_engine(package)
     warnings += _levels_again(package)
     warnings += _told_in_writing(package)
+    if package.game.players.min < len(pcs):
+        warnings += [f"party.yaml: {actor} has no tactics, so its player cannot be away for an "
+                     "evening" for actor in pcs if actor not in package.can_be_away]
     return warnings
 
 

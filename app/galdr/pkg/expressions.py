@@ -51,8 +51,9 @@ the party), ``combatants`` and ``zones``, and an actor's ``side``, ``is_pc``,
 ``init_fixed``, ``death_s``, ``death_f``, ``immune``, ``resist``,
 ``vulnerable``, ``budget``, the game's own ``numbers`` and the ruleset's
 derived values. Where someone
-stands is read with ``zone()``, ``distance()`` and ``engaged_with()``, and how
-far a weapon reaches as ``weapon.reach``. Where a combatant of an encounter
+stands is read with ``zone()``, ``distance()`` and ``engaged_with()``, how
+far a weapon reaches as ``weapon.reach``, and whether a player character's
+player is away for the evening as ``away``. Where a combatant of an encounter
 begins is an expression on the state of the game that gives one of the
 encounter's zones.
 A mode's states also read ``current``, the combatant whose turn it is; the
@@ -248,7 +249,7 @@ RULE_EFFECTS = frozenset({"set", "if", "for_each", "roll", "call", "check", "app
 _CALLED_BY_A_SCENE = frozenset({"set", "if", "for_each", "roll", "call", "spend", "restore",
                                 "announce", "cue"})
 # What such a rule reads of a player character beside the ruleset's own fields.
-_KEPT_BETWEEN = ("name", "is_pc", "hp", "hp_max", "hp_band", "level", "numbers")
+_KEPT_BETWEEN = ("name", "is_pc", "away", "hp", "hp_max", "hp_band", "level", "numbers")
 # The effects of an encounter's clock and of its own actions.
 ENCOUNTER_EFFECTS = (RULE_EFFECTS - {"check"}) | {"add", "line", "direct", "exit"}
 # Those among them that reach out of the fight, into the game.
@@ -413,6 +414,7 @@ def every_actor(ruleset: Ruleset) -> dict[str, Decl]:
     fields = {
         "name": Decl(type=TEXT),
         "is_pc": Decl(type=BOOL),
+        "away": Decl(type=BOOL),
         "side": Decl(type=enum_of(SIDES, "actor.side")),
         "hp": Decl(type=INT, low=0),
         "hp_max": Decl(type=INT, low=1),
@@ -1632,8 +1634,7 @@ def check_expressions(
     ruleset: Ruleset | None = None,
     encounters: dict[str, tuple[str, EncounterFile]] | None = None,
     items: Mapping[str, Item] | None = None,
-    tactics: Mapping[str, tuple[TacticTable, Collection[str], Collection[EncounterFile]]]
-    | None = None,
+    tactics: Mapping[str, TableUse] | None = None,
 ) -> tuple[list[Site], list[PackageIssue]]:
     """Type-check every expression and template hole in a package.
 
@@ -1652,8 +1653,7 @@ def check_expressions(
             does not load, which the compiler reports.
         encounters: Its encounters by id, each with its file.
         items: Its items by id, whose actions read what a mode does.
-        tactics: Its tactics tables by id, each with the zones there are
-            wherever someone acts by it, and the encounters where someone does.
+        tactics: Its tactics tables by id, each with where it is used.
 
     Returns:
         Every checked expression with its place, one issue per expression
@@ -1693,14 +1693,36 @@ def check_expressions(
         fought.encounter(docs[rel], encounter)
         more_sites, more_issues = fought.found()
         sites, issues = [*sites, *more_sites], [*issues, *more_issues]
-    for table_id, (table, zones, where) in (tactics or {}).items():
+    for table_id, use in (tactics or {}).items():
         assert ruleset is not None
-        read = RuleWalker(with_zones(with_combatants(
-            mode_declarations(decls, ruleset, items or {}), where), zones), words, ruleset=ruleset)
-        read.tactics(docs["content/tactics.yaml"], {table_id: table})
-        more_sites, more_issues = read.found()
-        sites, issues = [*sites, *more_sites], [*issues, *more_issues]
+        for by_player in [False] * use.others + [True] * use.players:
+            read = RuleWalker(with_zones(with_combatants(
+                mode_declarations(decls, ruleset, items or {}), use.where), use.zones),
+                words, ruleset=ruleset)
+            read.tactics(docs["content/tactics.yaml"], {table_id: use.table}, played=(
+                read.chosen_by_players(items or {}, use.where) if by_player else None))
+            more_sites, more_issues = read.found()
+            sites += [one for one in more_sites if one not in sites]
+            issues += [one for one in more_issues if one not in issues]
     return sites, issues
+
+
+class TableUse(NamedTuple):
+    """A tactics table and where it is used.
+
+    Attributes:
+        table: The table.
+        zones: The zones there are in every encounter where someone acts by it.
+        where: Those encounters; every one for a table nobody acts by.
+        others: Someone no player plays acts by it, or nobody does.
+        players: A player character does, while its player is away.
+    """
+
+    table: TacticTable
+    zones: Collection[str]
+    where: Collection[EncounterFile]
+    others: bool
+    players: bool
 
 
 def check_personas(doc: SourceDoc, personas: Mapping[str, TacticTable],
