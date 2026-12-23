@@ -419,6 +419,8 @@ Five biomes total. Three locked. Two under development.
 
 **World relationship:** White Sea upward geological force + Kern inward convergence pressure = temporary stability at boundary. Primary structural counterforce to The Kern.
 
+**What the danger is:** Under the crust there is freezing water, and nobody has found the bottom. Whoever stands still sinks into the salt, and it holds on to them. The player sees both already at the edge.
+
 **Finding the way:** The player listens. Solid ground answers with a dull sound, hollow ground a moment late, thin crust sharply. Distance can fool the ear.
 
 **Tankers and vaults:** There are many of them, never just one. The tankers were built to steady the ground. One of them going under while the player sleeps in it is a main event. A collapse can kill, or open a vault. The crews in the vaults knew that they were buying time for others. Some had their families there.
