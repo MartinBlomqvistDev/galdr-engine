@@ -145,9 +145,11 @@ A press while the narrator speaks cuts the narrator short. The announcer is neve
 
 #### Saving an evening
 
-The voice loop saves a package after every turn, in `app/saves/groups/<group>.json`. `--group` names the group and is `table` when it is left out. `galdr play --group <name>` uses the same file, so an evening begun by voice can go on at the keyboard. The next time, the loop asks whether to go on. On a yes it says the scene's opening again, as the session makes it now, and in an encounter also how the player characters are and whose turn it is. Silence or an unclear answer gets the question once more and then counts as a yes. The dice go on from where they were.
+The voice loop saves a package at every turn, before the outcome is told, in `app/saves/groups/<group>.json`. `--group` names the group and is `table` when it is left out. `galdr play --group <name>` uses the same file, so an evening begun by voice can go on at the keyboard. The next time, the loop asks whether to go on. On a yes it says the scene's opening again, as the session makes it now, and in an encounter also how the player characters are and whose turn it is. Silence or an unclear answer gets the question once more and then counts as a yes. The dice go on from where they were.
 
-The player characters belong to the group: they follow it from one package to the next as they were last saved. A group that begins a package anew gets them back as they first came to that package, and the file as it was is kept beside the new one, as `<group>.before-<date>-<time>.json`. The narrator's history is not saved. The model starts the next evening from the scene and the state alone.
+A roll that its player could still stop is not there the next evening. A roll that could not be stopped is: a character who has to resist something makes that roll when the group comes back, and what had already happened in the turn stands. The line that led to it is in the save until the roll has been made. When a new version of the game keeps the same major number, a save from an earlier one still works, and a counter or flag it did not have gets its start value.
+
+The player characters belong to the group: they follow it from one package to the next as they were last saved. A group that begins a package anew gets them back as they first came to that package, and the file as it was is kept beside the new one, as `<group>.before-<date>-<time>.json`. The group's evenings in other packages are left as they were, wounds included. The narrator's history is not saved. The model starts the next evening from the scene and the state alone.
 
 ### Encounters
 

@@ -10,14 +10,14 @@ goes on from, a group's in a package or a scenario file's own.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Protocol
 
 from galdr.core import saves
 from galdr.core.engine import GaldrEngine
 from galdr.core.saves import CheckpointError
 from galdr.core.state import GameState
-from galdr.core.turn import InputEvent, Segment, SegmentSink, TurnResult
+from galdr.core.turn import InputEvent, PlaysSounds, Segment, SegmentSink, TurnResult
 from galdr.pkg.lang import Lang
 from galdr.runtime.metering import TurnClock
 
@@ -105,7 +105,12 @@ class GroupSave:
         if state.current_node_id not in self.engine.scenario.nodes:
             raise CheckpointError(
                 f"the save stands in {state.current_node_id}, which the game no longer has")
-        return self.engine.resume(state)
+        part = saves.saved_part(self.group, self.package) or {}
+        same_game = state.game_version == self.engine.scenario.version
+        state = self.engine.resume(state)
+        if same_game and (waits := part.get("waits")):
+            self.engine.wait_again(state, waits)
+        return state
 
     def begin(self, rng_seed: int | None) -> GameState:
         if saves.saved_part(self.group, self.package) is not None:
@@ -114,10 +119,11 @@ class GroupSave:
             rng_seed=rng_seed, group=saves.group_party(self.group, self.package))
 
     def start_over(self) -> None:
-        saves.set_group_aside(self.group)
+        saves.set_group_aside(self.group, self.package)
 
     def write(self, state: GameState) -> None:
-        saves.save_group(state, self.group, self.package)
+        saves.save_group(state, self.group, self.package,
+                         waits=self.engine.waiting_turn(state.session_id))
 
 
 async def _answer(
@@ -173,7 +179,36 @@ async def take_up(
         if goes_on:
             return state, True
         save.start_over()
-    return save.begin(rng_seed), False
+    try:
+        return save.begin(rng_seed), False
+    except CheckpointError as exc:  # a character who comes from another game cannot be read
+        logger.error("[RESUME] %s", exc)
+        if not await _answer(save, ask, lang, "broken_save_question", unclear=False):
+            return None
+        save.start_over()
+        return save.begin(rng_seed), False
+
+
+class _SavedFirst:
+    """A sink that has the turn saved before anything of it is told."""
+
+    def __init__(self, sink: SegmentSink, write: Callable[[], None]) -> None:
+        self._sink = sink
+        self._write: Callable[[], None] | None = write
+
+    def _save(self) -> None:
+        if self._write is not None:
+            self._write()
+            self._write = None
+
+    async def __call__(self, segment: Segment, stream: AsyncIterator[str] | None) -> None:
+        self._save()
+        await self._sink(segment, stream)
+
+    def sound(self, cue: str) -> None:
+        self._save()
+        if isinstance(self._sink, PlaysSounds):
+            self._sink.sound(cue)
 
 
 class Evening:
@@ -216,9 +251,10 @@ class Evening:
     async def take(self, event: InputEvent, clock: TurnClock | None = None) -> TurnResult:
         """Play one turn, and save it.
 
-        A group's evening is saved after every turn, so that nothing said is
-        lost or can be taken back by starting the game again. A scenario file
-        is saved where the engine reports a save point.
+        A group's evening is saved when a turn has been decided, before any
+        of it is told, and again when it has been told. So nobody can take
+        back what they hear by stopping the game while it is said. A scenario
+        file is saved where the engine reports a save point.
 
         Args:
             event: The input; ``InputEvent.start()`` begins the evening.
@@ -227,10 +263,12 @@ class Evening:
         Returns:
             The turn's result, which is now ``result``.
         """
+        grouped = self.engine.package is not None
         self.result = await self.engine.process_turn(
-            self.state.session_id, event, sink=self._sink, clock=clock)
+            self.state.session_id, event, clock=clock,
+            sink=_SavedFirst(self._sink, self._write) if grouped else self._sink)
         self._later[:0] = self.result.next
-        if not self.result.error and (self.result.checkpoint or self.engine.package is not None):
+        if not self.result.error and (self.result.checkpoint or grouped):
             self._write()
         return self.result
 
@@ -241,20 +279,22 @@ class Evening:
             return
         try:
             self._save.write(self.state)
-        except OSError as exc:
+        except (OSError, CheckpointError) as exc:
             self.saved = False
             logger.error("[SAVE] The evening could not be saved: %s", exc)
 
     def leave(self) -> Segment | None:
         """Stop for the night: save a package where it stands, and tell the group so.
 
-        A roll that waits for its player has not been made, so it is not
-        there the next evening. A scenario file is saved at its save points only.
+        A roll that its player could still stop is not there the next
+        evening; one that cannot be stopped waits then too. A scenario file
+        is saved at its save points only, and an evening that never began is
+        not saved.
 
         Returns:
             The line to say, or None when nothing was saved.
         """
-        if self._save is None or self.engine.package is None:
+        if self._save is None or self.engine.package is None or not self.state.started:
             return None
         self._write()
         return self.engine.line(self.state, "quit") if self.saved else None

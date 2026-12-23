@@ -277,7 +277,7 @@ def test_an_evening_that_breaks_off_goes_on_from_its_last_turn(tmp_path, saves_d
 
 
 def test_a_save_that_cannot_be_written_does_not_end_the_evening(tmp_path, saves_dir, monkeypatch):
-    def locked(*args: Any) -> None:
+    def locked(*args: Any, **kwargs: Any) -> None:
         raise PermissionError("another program has the file open")
 
     monkeypatch.setattr(saves, "save_group", locked)

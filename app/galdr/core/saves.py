@@ -121,12 +121,15 @@ def _read_group(group: str) -> dict[str, Any]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise CheckpointError(f"the group save {path.name} cannot be read: {exc}") from exc
-    if not isinstance(data, dict):
-        raise CheckpointError(f"the group save {path.name} is not an object")
-    return {"party": data.get("party") or {}, "packages": data.get("packages") or {}}
+    parts = {name: data.get(name) or {} for name in ("party", "packages")} \
+        if isinstance(data, dict) else {}
+    if not parts or not all(isinstance(part, dict) for part in parts.values()):
+        raise CheckpointError(f"the group save {path.name} is not a group's save")
+    return parts
 
 
-def save_group(state: GameState, group: str, package: str) -> None:
+def save_group(state: GameState, group: str, package: str,
+               waits: dict[str, Any] | None = None) -> None:
     """Write a session into its group's save, atomically.
 
     The session's characters go into the common part, which every package of
@@ -136,20 +139,38 @@ def save_group(state: GameState, group: str, package: str) -> None:
     first save there on, the characters as they came to it. The dialogue
     history is left out and stays in memory untouched.
 
+    A package begun anew puts the characters back in the common part as they
+    first came to it. Every other package's part then keeps them as they
+    were, so that a fight that was broken off there goes on with the same
+    wounds.
+
     Args:
         state: The session.
         group: The group's id.
         package: The package's id.
+        waits: A turn whose roll waits (``GaldrEngine.waiting_turn``).
+
+    Raises:
+        CheckpointError: The save that is there cannot be read.
+        OSError: The save cannot be written.
     """
     data = _read_group(group)
     state.capture_rng()
     session = state.model_dump(mode="json", exclude={"party", "dialog_history"})
-    came = data["packages"].get(package, {}).get("came")
+    before = data["packages"].get(package, {})
+    if before and before.get("session_id") != state.session_id:
+        for name, part in data["packages"].items():
+            if name != package:
+                part.setdefault("party", {actor: data["party"][actor]
+                                          for actor in part.get("actors", data["party"])
+                                          if actor in data["party"]})
+    came = before.get("came")
     if came is None:
         came = {actor: data["party"][actor] for actor in state.party if actor in data["party"]}
     data["party"].update(
         {actor: pc.model_dump(mode="json") for actor, pc in state.party.items()})
-    data["packages"][package] = {**session, "actors": list(state.party), "came": came}
+    data["packages"][package] = {**session, "actors": list(state.party), "came": came,
+                                 **({"waits": waits} if waits is not None else {})}
     path = _group_path(group)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -175,16 +196,19 @@ def keep_group_copy(group: str) -> None:
     shutil.copy2(_group_path(group), _beside(group, "before"))
 
 
-def set_group_aside(group: str) -> None:
+def set_group_aside(group: str, package: str) -> None:
     """Give a group save that cannot be read another name, so that a new one can be written.
 
-    A save that can be read is left as it is.
+    A save whose characters can be read, both as they are and as they came
+    to the package, is left as it is.
 
     Args:
         group: The group's id.
+        package: The package that is begun anew.
     """
     try:
-        _read_group(group)
+        group_party(group)
+        group_party(group, package)
     except CheckpointError:
         path, aside = _group_path(group), _beside(group, "unread")
         os.replace(path, aside)
@@ -237,8 +261,10 @@ def load_group(group: str, package: str) -> GameState | None:
     part = dict(part)
     actors = part.pop("actors", list(data["party"]))
     part.pop("came", None)
+    part.pop("waits", None)
+    shared = {**data["party"], **part.pop("party", {})}
     try:
-        party = {actor: data["party"][actor] for actor in actors}
+        party = {actor: shared[actor] for actor in actors}
         state = GameState.model_validate({**part, "party": party})
     except (KeyError, ValueError) as exc:
         raise CheckpointError(f"the group save of {group} cannot be resumed: {exc}") from exc

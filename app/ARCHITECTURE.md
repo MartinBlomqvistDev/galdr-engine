@@ -34,7 +34,7 @@ Three patterns keep the pipeline before narration lean and testable. In the May 
 ### 3. Strict State Machines
 `GameState` is a Pydantic v2 model with `extra="forbid"` and `validate_assignment=True`. 
 - Every mutation is validated at write time.
-- The state is the single source of truth for a session. It serialises to JSON, a checkpoint restores it, and its dice go on from where the save left them. A save says which version of the game package it is from (`GameState.game_version`), and the engine refuses one from another major version, since the scenes and flags it speaks of may be gone or mean something else.
+- The state is the single source of truth for a session. It serialises to JSON, a checkpoint restores it, and its dice go on from where the save left them. A save says which version of the game package it is from (`GameState.game_version`), and the engine refuses one from another major version, since the scenes and flags it speaks of may be gone or mean something else. In one from the same major version, a counter or flag that the game has gained since then gets its start value.
 
 ---
 
@@ -213,7 +213,7 @@ Before each line the voice loop asks the engine what may well be said (`engine.e
 
 ## What's deliberately missing
 
-**No database.** Sessions live in memory. Saves are JSON files written atomically by `saves.py`, and turn journals are JSONL files. A scenario file is saved at its checkpoints. A package is saved after every turn, in a file per group that holds the player characters once and each package's part under its id.
+**No database.** Sessions live in memory. Saves are JSON files written atomically by `saves.py`, and turn journals are JSONL files. A scenario file is saved at its checkpoints. A package is saved in a file per group that holds the player characters once and each package's part under its id. It is written when a turn has been decided, before any of it is told, and again when it has been told, so nobody can take back what they hear by closing the program. A roll that can no longer be stopped is kept with the turn that asked for it, and it waits the next evening too (`GaldrEngine.waiting_turn`).
 
 **No authentication.** Sessions are identified by UUID. The server refuses any other session id. The server binds to 127.0.0.1 by default and allows no other browser origin unless `CORS_ORIGINS` lists it. An auth layer would sit in FastAPI middleware and not touch the engine.
 

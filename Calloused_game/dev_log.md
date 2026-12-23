@@ -1979,6 +1979,26 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: What has been decided is saved before it is told
+
+**Why:** a review of the voice loop found seven ways in which a group's save could lose something or stop the evening. In the worst one a player who heard a roll fail could close the program and have it back.
+
+**Change:**
+
+- A turn is saved when it has been decided, before its first line is said, and again when it has been told.
+- A roll that can no longer be stopped is saved with the turn that asked for it. The next evening the engine asks for the same roll, and what was already told stands.
+- A group that quits at the roll call has not begun, so nothing is saved, and an earlier save is left as it was.
+- A save that cannot be read during the evening is logged, and the evening goes on. The next turn tries again.
+- A package that is begun anew gives its characters back as they first came to it. A fight that waits in another package now keeps the wounds it was left with.
+- A save from an earlier version with the same major number gets the start value of every counter and flag the game has gained since then.
+- A character in the save that cannot be read is asked about like any other broken save, and the file is set aside on a yes.
+
+**Checks:** 12 new tests, in `test_evening_saves.py`.
+
+**Not yet:** what others said while a roll waited is forgotten when the program is closed before the roll. The scenario file saves at its checkpoints, as before.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

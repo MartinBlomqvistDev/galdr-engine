@@ -29,7 +29,7 @@ from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from galdr.ambient.context import DEFAULT_CACHE_SECONDS, DEFAULT_TIMEOUT_SECONDS, AmbientSources
 from galdr.core.intent import (
@@ -118,6 +118,8 @@ if TYPE_CHECKING:
     from galdr.pkg.game import PackageGame
 
 logger = logging.getLogger(__name__)
+
+_WAITING = TypeAdapter(Waiting)
 
 # Error codes in ``TurnResult.error``. A code is never spoken; a client maps it
 # to its own answer, such as HTTP 404 for an unknown session.
@@ -618,11 +620,40 @@ class GaldrEngine:
             state.party = {actor: pc for actor, pc in state.party.items() if actor in actors}
         if self.rules is not None and (reason := lost(self.rules.book, state)):
             raise CheckpointError(f"the save stands in {reason}")
+        if self.rules is not None:
+            self.rules.book.store.fill(state)
         for memory in (self._pending, self._windows, self._seats, self._aimed, self._last_spoken,
                        self._shown, self._spendable, self._menu_shown):
             memory.pop(state.session_id, None)
         self.sessions[state.session_id] = state
         return state
+
+    def waiting_turn(self, session_id: str) -> dict[str, Any] | None:
+        """A turn whose roll waits and can no longer be stopped, as a save keeps it.
+
+        What led to such a roll has been told and stands, although the
+        session is as it was before the turn. A roll that its player can
+        still stop has decided nothing, and gives None.
+        """
+        waiting = self._windows.get(session_id)
+        if waiting is None or waiting.roll is None or waiting.roll.stoppable:
+            return None
+        return _WAITING.dump_python(waiting, mode="json")
+
+    def wait_again(self, state: GameState, kept: dict[str, Any]) -> None:
+        """Let a resumed session wait for the roll that ``waiting_turn`` kept.
+
+        Raises:
+            CheckpointError: The turn cannot be read.
+        """
+        try:
+            waiting = _WAITING.validate_python(kept)
+        except ValidationError as exc:
+            raise CheckpointError(f"the turn that waits for a roll cannot be read: {exc}") from exc
+        waiting.player_index = len(state.dialog_history)
+        state.record_dialog("player", waiting.player_line, node_id=state.current_node_id,
+                            seat=waiting.event.seat)
+        self._windows[state.session_id] = waiting
 
     def waits_for_roll(self, session_id: str) -> bool:
         """Whether a roll waits for its player in a session."""
@@ -733,7 +764,8 @@ class GaldrEngine:
         Returns:
             The written opening of the scene, as the session makes it now. In
             an encounter whose turn it is and how each player character is
-            come after it. A package only; a scenario file has nothing here.
+            come after it, and then a roll that waits. A package only; a
+            scenario file has nothing here.
         """
         node = self.scenario.nodes[state.current_node_id]
         if self.rules is None:
@@ -747,6 +779,11 @@ class GaldrEngine:
         if state.mode is not None and state.mode.seat in state.party:
             said += [self._engine_segment(node, self._how_it_stands(state, node, meta, ""))
                      for meta in ("meta.status_all", "meta.whose_turn")]
+        if (waiting := self._windows.get(state.session_id)) is not None:
+            said += [Segment(source=SegmentSource.AUTHORED, node_id=line.node_id,
+                             kind=SegmentKind.ANNOUNCER, speaker=line.voice.character_name,
+                             voice=line.voice, text=line.text)
+                     for line in waiting.lines if not line.cue]
         self._last_spoken[state.session_id] = said
         return said
 

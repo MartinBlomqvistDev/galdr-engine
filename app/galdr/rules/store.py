@@ -41,7 +41,7 @@ them once the prompt is composed from data (step 7).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -240,17 +240,28 @@ class StateStore:
             known: The player characters who have played before and keep
                 their weights.
         """
-        newcomers = [actor for actor in state.party if actor not in known]
+        for path, value, actor in self._starts([one for one in state.party if one not in known]):
+            self.write(state, path, value, actor)
+
+    def fill(self, state: GameState) -> None:
+        """Give what the game has come to declare since a session was saved its start value."""
+        for path, value, actor in self._starts(state.party):
+            if self.read(state, path, actor) is UNSET:
+                self.write(state, path, value, actor)
+
+    def _starts(self, actors: Iterable[str]) -> Iterator[tuple[str, Any, str | None]]:
+        """Every variable that has a start value, with it and with whose it is."""
+        actors = list(actors)
         for path, counter in self._counters.items():
             # A weight is each player character's own.
-            for actor in newcomers if path in self._weights else [None]:
-                self.write(state, path, counter.start, actor)
+            for actor in actors if path in self._weights else [None]:
+                yield path, counter.start, actor
         unset = self.declared.flag_start == "legacy_unset"
         for path, flag in self._flags.items():
             if flag.type == "actor":
-                self.write(state, path, None)
+                yield path, None, None
             elif flag.type == "text" or not unset:
-                self.write(state, path, flag.default)
+                yield path, flag.default, None
 
     def read(self, state: GameState, name: str, actor: str | None = None) -> Any:
         """The value of a declared variable, or ``UNSET`` for a flag nothing has set.
