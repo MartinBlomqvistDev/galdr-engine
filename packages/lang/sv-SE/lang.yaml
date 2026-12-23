@@ -109,17 +109,17 @@ matcher:
   # En rad som börjar så här frågar eller tänker sig något. Då gör den ingenting.
   asking_words: [kan, får, ska, skall, skulle, borde, bör, vågar, hinner, når, finns, är, om, ifall, tänk, går det, kommer jag, kommer den, kommer han, kommer hon, kommer dom, kommer de]
   # De här före verbet gör det till något man bara tänker på, eller som någon annan ska göra.
-  maybe_words: [kan, kunde, skulle, borde, bör, hade, vågar, hinner, orkar, hoppas, önskar, undrar, vägrar, hotar, låtsas, låter, ber, kanske, ni att, du att, istället för, i stället för, innan, medan, tills, utan att]
+  maybe_words: [kan, kunde, skulle, borde, bör, hade, vågar, hinner, orkar, hoppas, önskar, undrar, vägrar, hotar, låtsas, låter, ber, kanske, ni att, du att, istället för, i stället för, innan, medan, tills, utan att, tänker på, tänkte, känns som, ser ut som, verkar som]
   # Säger att det händer på ett villkor, vid en annan tid eller mot ingen. Då händer inget nu.
-  supposing_words: [ingen, varken, om, ifall, när, annars, såvida, så fort, så snart, nästa runda, nästa tur, nästa gång, nästa varv, förra rundan, förra turen]
+  supposing_words: [ingen, varken, om, ifall, när, annars, såvida, så fort, så snart, nästa runda, nästa tur, nästa gång, nästa varv, förra rundan, förra turen, förra gången, senaste gången]
   # Låter som något man gör, men är det inte.
-  sayings: [skulle vilja, till nästa runda, till nästa tur, till nästa varv, så fort jag kan, så snabbt jag kan, går bra, går det bra, går inte, det går, rör på oss, rör på er, går med på, gå med på, slår vad, slå vad, slår mig att, nu kör vi, då kör vi]
+  sayings: [skulle vilja, till nästa runda, till nästa tur, till nästa varv, så fort jag kan, så snabbt jag kan, går bra, går det bra, går inte, det går, rör på oss, rör på er, passar på, passa på, passa dig, passa er, drar mig till minnes, dra mig till minnes, går med på, gå med på, slår vad, slå vad, slår mig att, nu kör vi, då kör vi]
   # Tar tillbaka det som sagts så långt.
   taking_back: [nej, nä, näe, nej vänta, nä vänta, nej förresten, nä förresten, eller nej, eller nä, vänta, stryk det]
   or_words: [eller]
   with_words: [med]
   from_words: [från, ifrån, ur]
-  small_words: [i, på, av, till, från, mot, med, vid, åt, om, ut, in, upp, ner, ned, fram, bort, över, under, genom, för, att, en, ett, de, som, så, är, ska, skall, vill, kan, tänker, försöker, försöka, tar, ta, ger, ge, gör, göra, får, nu, då, där, här, min, sig, sin, mer, hos, bakom, bredvid, framför, mellan, hårt, snabbt, fort, genast, direkt, bra, ju, väl, nog, lite, bara, tillbaka, vilt, omkring, runt, först, okej, ok, ja, jo, förresten, liksom, typ, alltså, faktiskt, helt, enkelt, rakt, iväg, undan, vänder, tror, försiktigt, försiktig, sakta, tyst, snabb, varsamt, kraft, full, fulla, all, styrka, händerna, händer, båda, bägge, vrål, flit, fart, ordentligt, rejält, allt, kvickt, åter, hela, vägen, gång, gånger, två, ingenting, fortsätter, fortsätta, börjar, börja, ha, vara, låta, lämna, komma]
+  small_words: [i, på, av, till, från, mot, med, vid, åt, om, ut, in, upp, ner, ned, fram, bort, över, under, genom, för, att, en, ett, de, som, så, är, ska, skall, vill, kan, tänker, försöker, försöka, tar, ta, ger, ge, gör, göra, får, nu, då, där, här, min, sig, sin, mer, hos, bakom, bredvid, framför, mellan, hårt, snabbt, fort, genast, direkt, bra, ju, väl, nog, lite, bara, tillbaka, vilt, omkring, runt, först, okej, ok, ja, jo, förresten, liksom, typ, alltså, faktiskt, helt, enkelt, rakt, iväg, undan, vänder, tror, försiktigt, försiktig, sakta, tyst, snabb, varsamt, kraft, full, fulla, all, styrka, händerna, händer, båda, bägge, vrål, flit, fart, ordentligt, rejält, allt, kvickt, åter, hela, vägen, gång, gånger, två, ingenting, fortsätter, fortsätta, börjar, börja, ha, vara, låta, lämna, komma, ens, eh, öh, asså]
   # Det som säger vilken man menar, efter hur den är.
   descriptors:
     hurt: [skadad, skadade, sårad, sårade, blodig, blodiga, blöder]
@@ -276,16 +276,16 @@ actions:
     examples: ["jag slår {{ slot.target }}", "jag slår {{ slot.target }} med {{ slot.weapon }}", "jag anfaller {{ slot.target }} med {{ slot.weapon }}", "jag hugger mot {{ slot.target }}"]
     narration: "Rollpersonen anfaller {{ slot.target }} med {{ slot.weapon }}."
     # Ord som ensamma säger att det är den här handlingen man menar i en strid.
-    verbs: [slår, slå, slår till, slår mot, går till anfall, gå till anfall, går till attack, gå till attack, rusar på, rusa på, hugger, hugga, hugg, anfaller, anfalla, anfall, attackerar, attackera, skjuter, skjuta, skjut, avfyrar, avfyra, klubbar, klubba, drämmer, drämma, sparkar, sparka, ger mig på, dödar, döda]
+    verbs: [slår, slå, slår till, slår mot, går till anfall, gå till anfall, går till attack, gå till attack, rusar på, rusa på, hugger, hugga, hugg, anfaller, anfalla, anfall, attackerar, attackera, skjuter, skjuta, skjut, avfyrar, avfyra, klubbar, klubba, drämmer, drämma, drämmer till, drämma till, smäller, smälla, smäller till, smälla till, klipper till, klippa till, klappar till, klappa till, drar till, dra till, bankar, banka, dunkar, dunka, nitar, nita, mosar, mosa, krossar, krossa, svingar, svinga, stöter, stöta, boxar, boxa, pangar, panga, trycker av, trycka av, skickar en bult, skicka en bult, skickar en pil, skicka en pil, sparkar, sparka, ger mig på, ge mig på, går lös på, gå lös på, går loss på, gå loss på, tar ner, ta ner, dödar, döda]
   subdue:
     label: "Slå ner {{ slot.target }} med {{ slot.weapon }} utan att döda"
     examples: ["jag slår ner {{ slot.target }} men inte för att döda", "jag slår ner {{ slot.target }} utan att döda", "jag vill slå {{ slot.target }} medvetslös"]
     narration: "Rollpersonen anfaller {{ slot.target }} med {{ slot.weapon }} för att slå ner, utan att döda."
-    verbs: [golvar, golva, däckar, däcka, slår ut, slå ut]
+    verbs: [golvar, golva, däckar, däcka, knockar, knocka, slår ut, slå ut, bedövar, bedöva, söver, söva, söv, oskadliggör, oskadliggöra]
     # En rad om ett anfall som säger något av detta menar den här handlingen. Små ord får stå
     # emellan: "inte döda" är också "inte för att döda" och "inte vill döda".
     instead_of: attack
-    when_said: [inte döda, inte dödar, utan döda, döda inte, dödar inte, inte dör, inte dö, inte ihjäl, utan ihjäl, inte livet, utan livet, medvetslös, avsvimmad, svimmar, svimma, sanslös, tuppar av, utan dör, utan dö, ingen dö, icke dödligt, icke dödlig, levande, leva, överleva, överlever, vid liv, skona, skonar]
+    when_said: [inte döda, inte dödar, utan döda, döda inte, dödar inte, inte dör, inte dö, inte ihjäl, utan ihjäl, inte till döds, inte livet, utan livet, inte dödande, inte skada, utan skada, medvetslös, avsvimmad, svimmar, svimma, sanslös, tuppar av, tuppa av, somnar, somna, utan dör, utan dö, ingen dö, ingen dör, inget dödligt, inte dödligt, icke dödligt, icke dödlig, levande, leva, överleva, överlever, vid liv, skona, skonar]
   # Byts i menyn mot det som rollpersonens prylar kan användas till.
   use_item:
     label: "Använd en pryl"
@@ -296,7 +296,7 @@ actions:
     label: "Gå till {{ slot.to }}"
     examples: ["jag går till {{ slot.to }}", "jag springer till {{ slot.to }}", "jag tar mig till {{ slot.to }}", "jag rör mig mot {{ slot.to }}"]
     narration: "Rollpersonen är på väg till {{ slot.to }}."
-    verbs: [går, gå, springer, springa, spring, rusar, rusa, smyger, smyga, flyttar mig, flytta mig, förflyttar mig, förflytta mig, tar mig, ta mig, rör mig, röra mig, beger mig, kliver, kliva, klättrar, klättra, hoppar, hoppa, hoppar över, hoppa över, kryper, krypa, backar, backa, drar mig undan, dra mig undan, drar mig tillbaka, dra mig tillbaka, retirerar, retirera]
+    verbs: [går, gå, springer, springa, spring, rusar, rusa, skyndar, skynda, skyndar mig, skynda mig, sprintar, sprinta, kutar, kuta, joggar, jogga, sticker upp, sticka upp, sticker ner, sticka ner, sticker till, sticka till, sticker bort, sticka bort, smyger, smyga, flyttar mig, flytta mig, förflyttar mig, förflytta mig, tar mig, ta mig, rör mig, röra mig, beger mig, kliver, kliva, klättrar, klättra, hoppar, hoppa, hoppar över, hoppa över, kryper, krypa, backar, backa, drar mig upp, dra mig upp, drar mig ner, dra mig ner, drar mig bort, dra mig bort, drar mig undan, dra mig undan, drar mig tillbaka, dra mig tillbaka, retirerar, retirera]
   withdraw:
     label: "Dra dig undan till {{ slot.to }}"
     examples: ["jag drar mig undan till {{ slot.to }}", "jag backar till {{ slot.to }}", "jag tar mig ur striden och går till {{ slot.to }}", "jag retirerar till {{ slot.to }}"]
@@ -311,12 +311,12 @@ actions:
     label: "Ducka och parera"
     examples: [jag duckar, jag värjer mig, jag försvarar mig]
     narration: "Rollpersonen ägnar turen åt att undvika slag."
-    verbs: [duckar, ducka, parerar, parera, värjer mig, värja mig, försvarar mig, försvara mig]
+    verbs: [duckar, ducka, parerar, parera, värjer mig, värja mig, försvarar mig, försvara mig, skyddar mig, skydda mig, gardar mig, garda mig, håller garden uppe, hålla garden uppe, håller upp garden, hålla upp garden, höjer garden, höja garden, hoppar undan, hoppa undan, kastar mig undan, kasta mig undan, rullar undan, rulla undan]
   pass_turn:
     label: "Avstå"
     examples: [jag avstår, jag gör ingenting, jag avvaktar]
     narration: "Rollpersonen avvaktar och gör ingenting den här turen."
-    verbs: [avstår, avstå, gör ingenting, göra ingenting, avvaktar, avvakta, väntar, står över, stå över, hoppar över, hoppa över, hoppar över den här, hoppar över min]
+    verbs: [avstår, avstå, gör ingenting, göra ingenting, avvaktar, avvakta, väntar, passar, passa, skippar, skippa, gör inget, göra inget, står över, stå över, hoppar över, hoppa över, hoppar över den här, hoppar över min]
 # Varför något i en strid inte går, efter skälets id, så som det sägs efter ett kolon.
 reason_words:
   out_of_range: "du når inte dit härifrån"

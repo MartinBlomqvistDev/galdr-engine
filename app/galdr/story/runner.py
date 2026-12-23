@@ -272,8 +272,7 @@ def spoken(ctx: LiveContext) -> Fight:
                             slots=_slot_kinds(ctx, one, MODE), item=item)
                       for one in ctx.book.items[item].actions]
     known += [Known(id=one.id, lines=_lines(one), label=with_slot_names(one.label),
-                    verbs=tuple(one.verbs or ()),
-                    slots=_slot_kinds(ctx, one, TURN))
+                    verbs=tuple(one.verbs or ()), slots=_slot_kinds(ctx, one, TURN), fixed=True)
               for one in ctx.book.extra_actions[fight.id]]
     return Fight(
         speaker=_acting(ctx), things=tuple(_things(ctx, fight)), actions=tuple(known),

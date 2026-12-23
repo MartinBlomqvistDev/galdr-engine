@@ -111,7 +111,7 @@ def _fight(locale: str = "sv-SE", speaker: str = "kestrel", *, items: tuple[str,
         known.append(Known("gel/inject", without_slots(OWN[locale]["gel"]),
                            tuple(words["use_item"].verbs or ()), {"target": ACTOR}, item="gel"))
         add("gel/inject", {"target": ACTOR}, [(one,) for one in PARTY])
-    known.append(Known("stop", without_slots(OWN[locale]["stop"])))
+    known.append(Known("stop", without_slots(OWN[locale]["stop"]), fixed=True))
     if zone[speaker] == "pit":
         add("stop", {}, [()])
     return Fight(speaker, tuple(things), tuple(known), tuple(options))
@@ -159,6 +159,13 @@ WITH_GEL = {"speaker": "ana", "items": ("hammer", "gel")}
     ("Jag stänger av dräkten vid konsolen", "stop", {"pit": ("kestrel",)}),
     ("Jag ger mig själv medgel", "gel/inject/ana", {"speaker": "ana", "items": ("gel",)}),
     ("Jag använder sprutan på Kestrel", "gel/inject/kestrel", {"speaker": "ana", "items": ("gel",)}),
+    ("Asså jag klipper till dräkten med hammaren", "attack/hammer/suit", {}),
+    ("Jag nitar den igen", "attack/hammer/blade", {"memory": ON_BLADE}),
+    ("Jag går lös på dräkten", "attack/hammer/suit", {}),
+    ("Jag passar på att slå dräkten", "attack/hammer/suit", {}),
+    ("Jag skyndar mig ner i gropen", "move/pit", {}),
+    ("Jag håller garden uppe", "dodge", {}),
+    ("Jag passar", "pass_turn", {}),
 ])
 def test_a_line_names_an_action_and_what_it_holds(line, expected, place):
     assert _read(line, **place) == expected
@@ -186,6 +193,12 @@ def test_a_line_names_an_action_and_what_it_holds(line, expected, place):
     ("I hit the table", "nothing", {}),
     ("I go mad", "nothing", {}),
     ("I pull the lever", "impossible", {}),
+    ("Uh, I'm gonna whack the suit", "attack/hammer/suit", {}),
+    ("I keep hitting it", "attack/hammer/blade", {"memory": ON_BLADE}),
+    ("I put a bolt in the drone", "attack/bow/blade", {"speaker": "lina", "items": ("bow",)}),
+    ("I'm jumping down into the pit", "move/pit", {}),
+    ("Imma dodge", "dodge", {}),
+    ("I'll sit this one out", "pass_turn", {}),
 ])
 def test_the_same_holds_in_english(line, expected, place):
     assert _read(line, "en-GB", **place) == expected
@@ -200,6 +213,10 @@ def test_the_same_holds_in_english(line, expected, place):
     "Jag slår dräkten. Döda den inte",
     "Jag slår dräkten men jag vill ha den levande",
     "Jag slår dräkten, och slår den medvetslös",
+    "Jag slår dräkten men bara så den däckar",
+    "Jag slår dräkten så att den somnar",
+    "Jag knockar dräkten, döda den inte",
+    "Jag vill bara oskadliggöra dräkten",
 ])
 def test_a_blow_not_meant_to_kill_never_is(line):
     assert _read(line) == "subdue/hammer/suit"
@@ -207,11 +224,21 @@ def test_a_blow_not_meant_to_kill_never_is(line):
     assert _read(line, subdue=False) == "impossible"
 
 
+@pytest.mark.parametrize("line", [
+    "Smash the suit but like not to death", "No killing, I'm going for the suit",
+    "I whack the suit just hard enough to drop it, nobody dies", "I hit the suit so it sleeps",
+    "I pull my punch and hit the suit",
+])
+def test_neither_is_one_in_english(line):
+    assert _read(line, "en-GB") == "subdue/hammer/suit"
+
+
 @pytest.mark.parametrize(("line", "locale"), [
     ("Jag slår dräkten, den ska inte överleva", "sv-SE"),
     ("Jag slår dräkten så den inte överlever", "sv-SE"),
     ("Jag vill inte ha den levande, jag slår dräkten", "sv-SE"),
     ("I hit the suit, don't leave it alive", "en-GB"),
+    ("Jag slår dräkten, den ska inte däcka", "sv-SE"),
 ])
 def test_a_blow_that_is_to_kill_does(line, locale):
     assert _read(line, locale) == "attack/hammer/suit"
@@ -241,6 +268,11 @@ def test_a_bow_does_not_spare_anyone():
     "Jag slår dräkten eller duckar",
     # What only sounds like it.
     "Det går bra", "Så fort jag kan", "Jag slår vad om att dräkten är trasig",
+    "Det känns som jag slår dräkten", "Jag tänker på att slå dräkten",
+    # What is asked after it is said, what was, and what only tells where something is.
+    "Jag vill slå dräkten men går det ens", "Jag slår dräkten, går det?",
+    "Förra gången jag slår dräkten", "Spaken är där va", "Jag går på den flygande grejen",
+    "Jag smäller upp dörren", "Jag krossar rutan",
 ])
 def test_what_is_no_declaration_of_the_speakers_is_none(line):
     assert _read(line, memory=ON_BLADE) == "nothing"
@@ -251,6 +283,9 @@ def test_what_is_no_declaration_of_the_speakers_is_none(line):
     "You go down into the pit", "Can I hit the suit", "Maybe I hit the suit",
     "If it moves I hit the suit", "I hit the suit if it moves", "I hit the suit next turn",
     "I hit the suit or I dodge", "I pretend to hit the suit", "Here we go", "Way to go",
+    "Last time I hit the drone it went horribly", "Ow that thing just cut me", "Go Lina",
+    "I hold off on hitting the suit", "I think about hitting the suit",
+    "It looks like I hit the suit", "The suit is swinging at me", "I slam the door",
 ])
 def test_what_is_no_declaration_in_english(line):
     assert _read(line, "en-GB", memory=ON_BLADE) == "nothing"
@@ -362,6 +397,11 @@ def test_a_way_nobody_names_is_the_only_one_when_the_rest_cannot_be_done_here():
     assert (found.option, found.rest) == ("move/pit", "drar i spaken")
     there = read(line, _fight(pit=("kestrel",)), _words(), Memory())
     assert (there.option, there.rest) == ("stop", "")
+
+
+def test_a_way_nobody_names_is_kept_when_the_rest_can_be_done_anywhere():
+    found = read("Jag hoppar ner och sen duckar jag", _fight(), _words(), Memory())
+    assert (found.option, found.rest) == ("move/pit", "duckar jag")
 
 
 def test_a_question_is_answered_with_what_tells_them_apart():

@@ -94,6 +94,7 @@ class Known:
         instead_of: The action it takes the place of when a line says so.
         when_said: The phrases that say so.
         label: Its label with the name of each slot in place of what fills it.
+        fixed: It belongs to a place in this encounter, such as a lever, and may take a walk there.
     """
 
     id: str
@@ -104,6 +105,7 @@ class Known:
     instead_of: str = ""
     when_said: tuple[str, ...] = ()
     label: str = ""
+    fixed: bool = False
 
     def of(self, kind: str) -> list[str]:
         """Its slots for one kind of thing, in the order its label names them.
@@ -493,6 +495,7 @@ class _Reader:
                        for thing in fight.things for name in thing.names]
         self.named: dict[_Phrase, list[_Mention]] = {}
         self.undone = (*words.maybe, *words.supposing)
+        self.said: list[_Word] = []  # the line, without what only sounds like something done
         # By what the line said: an action, what it becomes, and the words that said so.
         self.turned: dict[str, tuple[str, range]] = {}
 
@@ -525,7 +528,8 @@ class _Reader:
         what makes it something not done: "I run up so you can hit him".
         """
         found = []
-        for clause in _clauses(self.turn(_words_of(line)), self.words):
+        self.said = self.turn(_words_of(line))
+        for clause in _clauses(self.said, self.words):
             said, cuts, whose = clause.words, [0], frozenset[str]()
             before = 0
             for places, ids in self.verbs_in(said) if not self.words.asks(said) else ():
@@ -657,6 +661,8 @@ class _Reader:
             return False
         if after and after[0] in words.doer:
             return True  # "him I hit" in the languages that put the verb first
+        if verb is None and after and any(phrase == (after[0],) for phrase in words.asking):
+            return False  # "the lever is there"
         mentions = self.mentions(clause)
         others = {place for one in mentions if one.of(ACTOR) - {self.fight.speaker}
                   for place in one.places}
@@ -676,7 +682,11 @@ class _Reader:
         aimed = {one.things for one in mentions if one.of(ACTOR)}
         if len(aimed) > max(1, list(meant[0].action.slots.values()).count(ACTOR)):
             return False  # "Bo hits the guard" where the verb comes first, or "hit him, Bo"
-        return not before or start - 1 in known or before[-1] in words.small
+        if verb is not None and stop in others and self.goes(meant[0].action):
+            return False  # "go Bo"
+        # A verb needs only the word before it to fit; without one, all that comes before does.
+        return all(place in known or word in words.small
+                   for place, word in enumerate(before) if verb is None or place == start - 1)
 
     def supposes(self, clause: _Clause) -> bool:
         """Whether a clause says when or whether something is done: "if he moves"."""
@@ -786,8 +796,8 @@ class _Reader:
                 if not named and kind == ACTOR and again and self.memory.target in there \
                         and not self.described(clause):
                     named = [frozenset({self.memory.target})]
-                if not named and kind != ITEM and not vague \
-                        and (not again or self.goes(action)) \
+                if not named and kind != ITEM \
+                        and (self.goes(action) or not again and not vague) \
                         and not self.described(clause) \
                         and self.unexplained(said or action, clause):
                     return NOTHING  # "I go mad" is no way to anywhere, "I hit the table" no blow
@@ -911,6 +921,10 @@ class _Reader:
                 begun, shut, unsure, hangs = len(found), False, False, 0
             if clause.unsays:
                 taken, found, ahead, begun = found[-1:], [], [], 0
+            if found and self.wonders(clause):
+                del found[-1]
+                begun, shut = min(begun, len(found)), True
+                continue
             if not meant:
                 if supposed:
                     unsure, hangs = True, len(found)
@@ -951,6 +965,12 @@ class _Reader:
         if taken and ahead and not found:
             found = self.instead(taken[0][0], _Clause(ahead))
         return found
+
+    def wonders(self, clause: _Clause) -> bool:
+        """Whether a clause only asks if what was said can be done: "I hit him, can I do that"."""
+        said, words = clause.words, self.words
+        return words.asks(said) and any((word,) in words.back for word in said) and all(
+            word in words.small - words.persons for word in said if (word,) not in self.verbs)
 
     def instead(self, last: _Clause, named: _Clause) -> list[tuple[_Clause, list[_Meant]]]:
         """What was taken back with what was named after it: "I hit Bo, no, the guard"."""
@@ -1049,7 +1069,8 @@ class _Reader:
             sets = self.sets(action, clause)
             near = self.beside(action, clause, sets, others)
             here = self.where({self.fight.speaker})
-            if near is None and set(action.slots.values()) == {ZONE} and self.possible(others) \
+            if near is None and set(action.slots.values()) == {ZONE} \
+                    and others and self.possible(others) \
                     and (sets[ZONE] == [here] or not sets[ZONE] and not self.left(clause)):
                 declared = others  # "I run up and pull the lever", which is here
                 continue
@@ -1059,20 +1080,36 @@ class _Reader:
                     declared = others  # the one it goes to stands here already
                     self.memory = replace(self.memory, target=near)
                     continue
-            turned, _ = self.turned.get(action.id, (action.id, None))
+            turned, _ = self.turned.get(action.id, (self.softer(action, clause, others), None))
             found = self.fill(self.actions[turned], clause, sets, action)
             return replace(found, said=said, rest=rest, target=near or "")
         return NOTHING
 
+    def softer(self, action: Known, clause: _Clause,
+               others: list[tuple[_Clause, list[_Meant]]]) -> str:
+        """The action that takes another's place where a verb of its own tells how it is to end.
+
+        "I hit him so he drops" is that action also when somebody else is the
+        one who does it there, up to the next thing the speaker does.
+        """
+        last = others[0][0].begins if others else len(self.said) and self.said[-1].at + 1
+        said = [one for one in self.said if clause.begins <= one.at < last]
+        for places, ids in self.verbs_in([one.word for one in said]):
+            found = next((ident for ident in ids - {action.id}
+                          if self.actions[ident].instead_of == action.id), None)
+            if found is not None and action.id not in ids \
+                    and self.denied(said, places.start) is None:
+                return found
+        return action.id
+
     def possible(self, declared: list[tuple[_Clause, list[_Meant]]]) -> bool:
-        """Whether the first of some declarations can be done where the speaker stands."""
-        if not declared:
-            return False
+        """Whether the first of some declarations is what the speaker went to do, and stands by."""
         clause, meant = declared[0]
         found = [self.fill(one.action, clause, self.sets(one.action, clause)) for one in meant]
         return any(one.outcome == Outcome.ASK or (
             (option := self.fight.option(one.option)) is not None and not option.reason)
-                   for one in found)
+                   for one in found) and any(
+            one.action.fixed or ACTOR in one.action.slots.values() for one in meant)
 
     def beside(self, action: Known, clause: _Clause, sets: dict[str, list[frozenset[str]]],
                others: list[tuple[_Clause, list[_Meant]]]) -> str | None:
@@ -1093,7 +1130,7 @@ class _Reader:
         if not named and others and len(others[0][1]) == 1:
             named = self.sets(others[0][1][0].action, others[0][0])[ACTOR]
         ids = named[0] if named else frozenset()
-        if not ids and _find(clause.words, self.words.back) is not None and self.memory.target:
+        if not ids and self.memory.target and self.points(action, clause)[0]:
             ids = frozenset({self.memory.target})
         only = [ident for ident in ids if self.where({ident})]
         return only[0] if len(only) == 1 else None
