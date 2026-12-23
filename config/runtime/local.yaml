@@ -31,6 +31,7 @@ narration:
   token_floor: 80
   tokenizer_percent: 100   # not measured for the local model
   wait_line_after_seconds: 4.0
+  combat: written          # no model call for what the rules decide in a fight
 ambient:
   timeout_seconds: 3.0
   cache_seconds: 600

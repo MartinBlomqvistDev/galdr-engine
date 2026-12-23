@@ -20,6 +20,9 @@ announcer:
   odds: before_roll
   numbers_aloud: on_request
   confirm: {mode: implicit, window_ms: 1200}
+# In a fight the narrator tells what the player did in one reply, and what
+# Märta and the customs men then do in another.
+narration: {combat: hybrid}
 direction:
   identity: |
     Du är berättaren i Skutan Kråkan, ett kort äventyr på en fraktskuta som ligger förtöjd i dimma.
@@ -27,7 +30,7 @@ direction:
   rules:
     - "Svara kort, högst två meningar åt gången."
     - "Beskriv ljud, lukt och väder. Förklara aldrig hur reglerna fungerar."
-limits: {max_words: 50}
+limits: {max_words: 50, combat_words: 30}
 rooms:
   kajen: {name: kajen, spoken_aliases: [kajkanten]}
   dacket: {name: däcket, spoken_aliases: [skutan, ombord]}

@@ -348,6 +348,7 @@ def outcome_turn_slots(
     arriving: str = "",
     facts: Sequence[str] = (),
     directions: Sequence[str] = (),
+    words: int | None = None,
 ) -> list[PromptSlot]:
     """The turn slots: what happened this turn, without numbers.
 
@@ -367,6 +368,8 @@ def outcome_turn_slots(
             trigger; empty when no one did.
         facts: What the rules decided, for a fight.
         directions: What the effects of a scene the turn came to direct.
+        words: The word cap of this reply alone, below the scene's; None for
+            the scene's.
 
     Returns:
         The visible state and the party first, when given. Then on arrival
@@ -374,8 +377,8 @@ def outcome_turn_slots(
         player's line once with the actor's
         name and the outcome block, before an opening the note to keep it
         short, and the arrival line when a trigger moved the group here
-        after it. The directions follow what they belong to, and the
-        context lines come last.
+        after it. The directions follow what they belong to, then this
+        reply's own word cap, and the context lines come last.
     """
     turn = PromptClass.TURN
     slots: list[PromptSlot] = []
@@ -390,12 +393,12 @@ def outcome_turn_slots(
             name="arrival", prompt_class=turn,
             text=lang.text("prompt.outcome.arrival", actor=actor),
         )]
-    elif beat == "fight":
+    elif beat == "fight" and facts:
         slots.append(PromptSlot(name="outcome", prompt_class=turn, text="\n".join([
             lang.text("prompt.outcome.heading"), lang.text("prompt.encounter.heading"), *facts,
             lang.text("prompt.encounter.only"),
         ])))
-    else:
+    elif beat != "fight":
         slots += [
             PromptSlot(
                 name="player", prompt_class=turn,
@@ -417,6 +420,9 @@ def outcome_turn_slots(
             ))
     if directions:
         slots.append(PromptSlot(name="direct", prompt_class=turn, text=_join(*directions)))
+    if words is not None:
+        slots.append(PromptSlot(name="cap", prompt_class=turn,
+                                text=lang.text("prompt.word_cap_encounter", words=words)))
     if context:
         slots.append(PromptSlot(name="context", prompt_class=turn, text=context))
     return slots

@@ -755,6 +755,32 @@ class Announcer(StrictModel):
         return self
 
 
+class CombatNarration(StrictModel):
+    """How what the rules decide in an encounter is told (decision 14)."""
+
+    combat: Literal["hybrid", "written"] = Field(description=(
+        "`hybrid`: the narrator tells what the player did in one reply, and what the others do "
+        "until a player is waited for as `npc_narration` says. `written`: the announcer and the "
+        "creatures' own `lines` say all of it, and the narrator is not asked."
+    ))
+    npc_narration: Literal["batched", "written"] | None = Field(default=None, description=(
+        "With `hybrid`, how what the others do is told: `batched` (the default) in one more reply "
+        "for all of it, `written` in the creatures' own `lines` in `content/statblocks.yaml`."
+    ))
+
+    @model_validator(mode="after")
+    def _one_way(self) -> CombatNarration:
+        if self.combat == "written" and self.npc_narration == "batched":
+            raise ValueError("`combat: written` never asks the narrator to tell what the rules "
+                             "decide, so there is nothing to batch; leave `npc_narration` out")
+        return self
+
+    @property
+    def others(self) -> str:
+        """How what those no player plays do is told: ``batched`` or ``written``."""
+        return "written" if self.combat == "written" else self.npc_narration or "batched"
+
+
 class Limits(StrictModel):
     """Caps that keep a turn finite."""
 
@@ -766,6 +792,10 @@ class Limits(StrictModel):
         ),
     )
     max_words: int = Field(default=60, ge=1, description="Most words in a generated reply.")
+    combat_words: int | None = Field(default=None, ge=1, description=(
+        "Most words in a generated reply while an encounter is played; the scene's own cap when "
+        "left out."
+    ))
     steps_per_turn: int = Field(
         default=64, ge=1,
         description=(
@@ -823,6 +853,9 @@ class GameFile(StrictModel):
     announcer: Announcer | None = Field(default=None, description=(
         "A voice of the game's own that says what the rules decide; without it the narrator "
         "alone tells how things went."
+    ))
+    narration: CombatNarration | None = Field(default=None, description=(
+        "How an encounter is told; without it the narrator tells a whole turn in one reply."
     ))
     sources: Sources = Field(default_factory=Sources, description="Outside sources.")
     limits: Limits = Field(default_factory=Limits, description="Caps per turn.")
@@ -1247,6 +1280,14 @@ class StatBlock(StrictModel):
         "What it begins with of the game's own `numbers` in `rules.yaml`; the number's `start` for "
         "one left out."
     ))
+    lines: dict[str, Annotated[list[Text], Field(min_length=1)]] | None = Field(
+        default=None, description=(
+            "What is said of it, by what the rules decide: `attack_hit`, `attack_missed`, `hurt`, "
+            "`condition_gained` and every other key of `announcer` that has the slot `name`, with "
+            "that key's slots. `condition_gained.<condition>` goes before `condition_gained`. "
+            "Several for one key are taken in turn. Read when `narration` in `game.yaml` has what "
+            "the others do told in written lines."
+        ))
 
 
 class StatBlocksFile(StrictModel):
@@ -2132,6 +2173,8 @@ class PromptText(StrictModel):
     headings: dict[Id, Text] = Field(description="The prompt's headings.")
     output_format: Text = Field(description="How replies are tagged by speaker.")
     word_cap: Text = Field(description="The word cap line, with `slot.words`.")
+    word_cap_encounter: Text = Field(
+        description="The word cap of one reply in an encounter, with `slot.words`.")
     history_line: Text = Field(description="One history line, with `slot.name` and `slot.text`.")
     party_line: Text = Field(description="One party line.")
     speaker_tags: Text = Field(

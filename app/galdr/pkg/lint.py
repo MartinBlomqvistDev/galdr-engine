@@ -128,7 +128,27 @@ def lint(package: CompiledPackage) -> list[str]:
         warnings += _spending(package, spent)
     warnings += _rolled_by_the_engine(package)
     warnings += _levels_again(package)
+    warnings += _told_in_writing(package)
     return warnings
+
+
+def _told_in_writing(package: CompiledPackage) -> Iterator[str]:
+    """What gets in the way of how a game's encounters are told."""
+    told, limits, blocks = package.game.narration, package.game.limits, package.statblocks or {}
+    if limits.combat_words is not None and limits.combat_words >= limits.max_words:
+        yield (f"game.yaml: limits.combat_words is {limits.combat_words} and limits.max_words "
+               f"{limits.max_words}, so a reply in an encounter is no shorter than another")
+    if told is None:
+        yield from (f"stat block {ident} has lines and nothing says them; add narration to "
+                    "game.yaml" for ident, block in blocks.items() if block.lines)
+    elif told.others == "written":
+        cast = package.cast.members
+        fighting = {cast[one.ref].statblock if one.ref in cast else one.ref
+                    for encounter in (package.encounters or {}).values()
+                    for one in encounter.combatants}
+        yield from (f"stat block {ident} has no lines, so only the announcer says what it does and "
+                    "what happens to it" for ident, block in blocks.items()
+                    if ident in fighting and not block.lines)
 
 
 def _levels_again(package: CompiledPackage) -> Iterator[str]:

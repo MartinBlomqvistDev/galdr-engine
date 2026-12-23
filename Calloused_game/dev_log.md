@@ -1835,6 +1835,24 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-23: How a fight is told
+
+**Why:** one turn in a fight can hold the player's blow and four opponents' turns, and the narrator told all of it in one reply after the announcer had said it all. A slow or local model cannot keep up with a reply to every turn.
+
+**Change:** `narration` in `game.yaml` sets how a fight is told. With `combat: hybrid` the narrator answers what the player did before the announcer goes on to the opponents, and then tells what they did in a second reply. With `npc_narration: written` the second part is said in lines the author wrote on the stat blocks, and with `combat: written` the first part too. `limits.combat_words` caps a reply in a fight. A runtime profile can ask for written lines, and `local` does. A game without `narration` is told as before, CALLOUSED among them.
+
+- The first request is given the session as it was before the opponents acted. With the state from the end of the turn it would have told the narrator that somebody was unconscious before the announcer had said so.
+- The guard against a false hit reads the two parts apart, so a miss by the player is not hidden by an opponent's hit.
+- How a turn is told is fixed when it begins. The budget guard can switch profiles while a roll waits, and the lines already heard are dropped by number.
+- Several lines for one outcome are taken in turn and no die is drawn for them, so the same seed gives the same fight however it is told.
+- What a player's standing order did among the opponents' turns is told by the narrator also when the rest of that part is written.
+
+**Checks:** 42 new tests. 40 seeded fights in `fixture_ship` over 114 player turns made 114 model calls as before, 204 with `hybrid`, 114 with written lines for the opponents and 8 with written lines for everything.
+
+**Not yet:** the second request is made only when the announcer has said the opponents' part, so the first reply comes sooner and the whole turn takes longer. No real model has been tried with it.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

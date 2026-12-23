@@ -222,6 +222,7 @@ prompt:
     player: "Spelaren"
   output_format: "Börja varje replik med talarens id inom hakparentes, till exempel [narrator] eller [ines]. Skriv inget annat än repliker."
   word_cap: "Högst {{ slot.words }} ord."
+  word_cap_encounter: "Högst {{ slot.words }} ord den här gången."
   history_line: "{{ slot.name }}: {{ slot.text }}"
   party_line: "{{ slot.pc }}: {{ slot.hp_band }}"
   speaker_tags: "Taggarna i scenen: {{ slot.tags }}."

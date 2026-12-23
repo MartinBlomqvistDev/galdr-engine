@@ -210,6 +210,7 @@ prompt:
     player: "The player"
   output_format: "Begin every line with the speaker's id in square brackets, for example [narrator]. Write nothing but lines."
   word_cap: "At most {{ slot.words }} words."
+  word_cap_encounter: "At most {{ slot.words }} words this time."
   history_line: "{{ slot.name }}: {{ slot.text }}"
   party_line: "{{ slot.pc }}: {{ slot.hp_band }}"
   speaker_tags: "The tags in this scene: {{ slot.tags }}."

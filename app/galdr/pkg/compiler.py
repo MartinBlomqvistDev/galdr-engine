@@ -110,6 +110,7 @@ from galdr.pkg.expressions import (
 )
 from galdr.pkg.lang import (
     dice_issues,
+    fact_slots,
     load_lang,
     normalize_phrase,
     override_issues,
@@ -609,6 +610,15 @@ class _Resolver:
                     f"not {_yaml(value)}.",
                 ))
 
+    def narration(self, doc: SourceDoc) -> None:
+        """Check that somebody says what the rules decide where the narrator is not asked to."""
+        told = self.game.narration
+        if told is not None and told.others == "written" and self.game.announcer is None:
+            where = "combat" if told.combat == "written" else "npc_narration"
+            self.issues.append(_issue(doc, ("narration", where), "err.invalid", (
+                "a fight told in written lines needs an announcer, or nobody says what the rules "
+                "decide; add announcer to this file.")))
+
     def physical_dice(self, doc: SourceDoc) -> None:
         """Check the kinds of check whose die the players roll themselves."""
         announcer = self.game.announcer
@@ -1070,6 +1080,7 @@ class _Resolver:
                     self.issues.append(_issue(doc, (block_id, "multiattack", index),
                                               "err.invalid_ref", (
                         f"'{item}' is not one of the weapons in the block's items.")))
+            self.written_lines(doc, (block_id, "lines"), block.lines or {})
             tables = self.tables()
             if block.tactics is not None and block.tactics not in tables:
                 self._unknown(doc, (block_id, "tactics"), "the tactics table", block.tactics,
@@ -1081,6 +1092,26 @@ class _Resolver:
                         self._unknown(doc, (block_id, key, index), "the damage type", kind,
                                       set(types))
         return blocks
+
+    def written_lines(self, doc: SourceDoc, here: DataPath, lines: dict[str, list[str]]) -> None:
+        """Check a stat block's lines: what each is for, and the slots it says."""
+        facts = fact_slots()
+        conditions = self.ruleset.conditions if self.ruleset is not None else {}
+        of_conditions = sorted(fact for fact, slots in facts.items() if "condition" in slots)
+        for key, texts in lines.items():
+            fact, _, condition = key.partition(".")
+            if fact not in facts:
+                self._unknown(doc, (*here, key), "the outcome", fact, set(facts))
+                continue
+            if condition and fact not in of_conditions:
+                self.issues.append(_issue(doc, (*here, key), "err.invalid", (
+                    f"'{fact}' is said of no condition; only {' and '.join(of_conditions)} take "
+                    "one after a dot.")))
+            elif condition and self.ruleset is not None and condition not in conditions:
+                self._unknown(doc, (*here, key), "the condition", condition, set(conditions))
+            for index, text in enumerate(texts):
+                self.issues += [_issue(doc, (*here, key, index), "err.template", f"{message}.")
+                                for message in slot_issues(text, facts[fact])]
 
     def happenings(self, doc: SourceDoc, encounter: EncounterFile, data: dict[str, Any]) -> None:
         """Resolve an encounter's clock and its own actions: names, checks, words and exits."""
@@ -1339,6 +1370,7 @@ class _Resolver:
         game_pack = self._game_pack(game_doc)
         self.resolve_ruleset(game_doc)
         self.physical_dice(game_doc)
+        self.narration(game_doc)
         game["start"] = self.scene_ref(game_doc, ("start",), game["start"], "")
         for index, evening in enumerate(game["evenings"]):
             path = ("evenings", index, "start")

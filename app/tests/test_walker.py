@@ -300,7 +300,7 @@ def test_triggers_that_send_the_group_round_are_an_error_with_the_shortest_way(t
 
     game = path / "game.yaml"
     game.write_text(game.read_text(encoding="utf-8").replace(
-        "limits: {max_words: 50}", "limits: {max_words: 50, trigger_chain: 1}"), encoding="utf-8")
+        "limits: {", "limits: {trigger_chain: 1, "), encoding="utf-8")
     _, found = proved(path)
     loop = next(f for f in found.findings if f.code == "trigger_loop")
     assert loop.level == "error" and not found.ok

@@ -29,6 +29,7 @@ narrator this way.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -39,7 +40,7 @@ from galdr.expr.templates import Word
 from galdr.expr.typecheck import GelType
 from galdr.pkg.expressions import Param
 from galdr.pkg.lang import ROLL_LINE, as_sentence
-from galdr.pkg.schemas import AnnounceArgs, FirstOf
+from galdr.pkg.schemas import AnnounceArgs, CombatNarration, FirstOf
 from galdr.rules.checks import CheckResult, Roller, check_odds
 
 if TYPE_CHECKING:
@@ -98,6 +99,7 @@ class Desk:
         faces: What their dice have shown, in the order they were asked
             for; None for one the player had the engine roll.
         asked: The dice asked for in this attempt.
+        narration: How the encounter is told, as it was when the turn began.
     """
 
     declared: str = ""
@@ -112,6 +114,7 @@ class Desk:
     physical: frozenset[str] = frozenset()
     faces: list[int | None] = field(default_factory=list)
     asked: int = 0
+    narration: CombatNarration | None = None
 
     def again(self) -> None:
         """Start an attempt."""
@@ -158,14 +161,47 @@ def say_so(ctx: LiveContext, key: str, text: str, *, last: bool = False) -> None
         ctx.output.announce(key, as_sentence(text), last=last)
 
 
-def tell(ctx: LiveContext, key: str, **slots: Any) -> None:
+def tell(ctx: LiveContext, key: str, *, of: str, which: str = "", **slots: Any) -> None:
     """Give the narrator a fact from an encounter, in the words of ``prompt.encounter.<key>``.
 
     In a game with an announcer, the announcer says it first, in the words of
-    ``announcer.<key>``.
+    ``announcer.<key>``. What a creature's stat block has written for it comes
+    after that, where the encounter is told with written lines.
+
+    Args:
+        ctx: The rules context.
+        key: What happened.
+        of: The id of the one it happened to or who did it, whom the slot ``name`` names.
+        which: The condition, for one gained or lost.
+        **slots: What the holes say.
     """
     _fact(ctx, ctx.book.lang.text(f"prompt.encounter.{key}", **slots))
     say(ctx, key, **slots)
+    _written_line(ctx, (f"{key}.{which}", key), of, slots)
+
+
+def _written_line(ctx: LiveContext, keys: Sequence[str], of: str, slots: Mapping[str, Any]) -> None:
+    """Say what a creature's stat block has written for the first of some outcomes it has lines for.
+
+    Several lines for one outcome are taken in turn, from one round to the
+    next and within a turn, so no die is drawn for them.
+    """
+    told, fight = ctx.narration, ctx.state.mode
+    if told is None or fight is None or of in ctx.state.party:
+        return
+    if told.combat != "written" and (
+            told.others != "written" or ctx.output.own is None or ctx.ordered):
+        return
+    block = ctx.book.creatures.block(ctx.state, of)
+    lines = (block.lines or {}) if block is not None else {}
+    key = next((key for key in keys if key in lines), None)
+    if key is None:
+        return
+    texts = lines[key]
+    said = sum(line.outcome == key and line.template in texts for line in ctx.output.said)
+    template = texts[(fight.round - 1 + said) % len(texts)]
+    text = as_sentence(ctx.book.lang.fill(template, slots))
+    ctx.output.come_of(key, ctx.scene.present[0], text, template)
 
 
 def tell_so(ctx: LiveContext, fact: str) -> None:

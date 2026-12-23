@@ -92,7 +92,7 @@ from galdr.rules import standing_orders
 from galdr.rules.announcer import action_over, announce, tell, tell_so
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import beyond_healing, expire
-from galdr.rules.context import Frame, LiveContext, RuleBook
+from galdr.rules.context import Frame, LiveContext, OwnPart, RuleBook
 from galdr.rules.effects import (
     EffectError,
     conditions_over,
@@ -538,9 +538,21 @@ def _choices(ctx: LiveContext, action: RuleAction | ItemAction | EncounterAction
         yield Choice("/".join([*path, *held.values()]), action, name, item, held, frame, reason)
 
 
+def _others_begin(ctx: LiveContext, fight: EncounterState) -> None:
+    """Keep where the player's part of a turn ended, for a game that tells the two parts apart."""
+    if ctx.narration is None or ctx.output.own is not None:
+        return
+    ctx.output.own = OwnPart(
+        facts=len(ctx.output.facts), directions=len(ctx.output.directions),
+        line=len(ctx.output.said), dead=_anybody_dead(ctx, fight),
+        state=ctx.state.model_copy(deep=True))
+
+
 def _by_table(ctx: LiveContext, how: ModeChoose) -> None:
     """Act for the one whose turn it is by its tactics table (``galdr.rules.tactics``)."""
     actor, book = _acting(ctx), ctx.book
+    assert ctx.state.mode is not None
+    _others_begin(ctx, ctx.state.mode)
     block = book.creatures.block(ctx.state, actor)
     table = book.tactics[block.tactics if block is not None and block.tactics else how.tactics]
 
@@ -591,7 +603,7 @@ def _tell_of(ctx: LiveContext, actor: str, choice: Choice) -> None:
     if isinstance(action, GameRuleAction) and action.told is not None:
         tell_so(ctx, ctx.book.lang.fill(action.told, {**slots, "name": name}))
     else:
-        tell(ctx, "does", name=name, action=ctx.book.lang.fill(action.label, slots))
+        tell(ctx, "does", of=actor, name=name, action=ctx.book.lang.fill(action.label, slots))
 
 
 def _take(ctx: LiveContext, choice: Choice) -> CheckResult | None:
@@ -642,6 +654,7 @@ def _new_round(ctx: LiveContext, fight: EncounterState) -> bool:
     clock = ctx.book.encounter(fight.id).clock
     if clock is None:
         return False
+    _others_begin(ctx, fight)
     said = len(ctx.output.lines)
     ctx.between = True
     try:
@@ -656,8 +669,9 @@ def _say_last(ctx: LiveContext, said: int) -> None:
     """Move the written lines said after the first ``said`` to those that close the turn.
 
     What the announcer said of it stays where it was said, before the narrator
-    tells the same. A sound goes with the line after it, or with the one before
-    when it is the last.
+    tells the same, and so does what a creature's stat block has written for
+    that. A sound goes with the line after it, or with the one before when it
+    is the last.
     """
     lines = ctx.output.lines[said:]
     del ctx.output.lines[said:]
@@ -665,7 +679,8 @@ def _say_last(ctx: LiveContext, said: int) -> None:
     for place, line in enumerate(lines):
         beside = line if not line.cue else next(
             (other for other in lines[place + 1:] if not other.cue), written[-1] if written else line)
-        (ctx.output.lines if beside.announced else ctx.output.closing).append(line)
+        stays = beside.announced or beside.outcome
+        (ctx.output.lines if stays else ctx.output.closing).append(line)
 
 
 def _play(ctx: LiveContext, name: str | None) -> None:
@@ -715,8 +730,12 @@ def _play(ctx: LiveContext, name: str | None) -> None:
 
 def _count_the_dead(ctx: LiveContext, fight: EncounterState) -> None:
     """Keep whether anybody in the encounter is dead, for the guard on what the narrator says."""
-    ctx.output.dead = any(beyond_healing(ctx.book.ruleset, ctx.state, ident)
-                          for ident in fight.combatants)
+    ctx.output.dead = _anybody_dead(ctx, fight)
+
+
+def _anybody_dead(ctx: LiveContext, fight: EncounterState) -> bool:
+    """Whether anybody in the encounter is beyond healing."""
+    return any(beyond_healing(ctx.book.ruleset, ctx.state, ident) for ident in fight.combatants)
 
 
 def _pass_on(ctx: LiveContext, fight: EncounterState) -> None:

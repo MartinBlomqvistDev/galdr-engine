@@ -186,11 +186,13 @@ class _Beat(BaseModel):
             line), ``outcome`` (generated from the player's line before the
             opening of the node a roll led to), ``arrival`` (generated on
             entering a node without text), ``fight`` (generated from what
-            the rules decided as a trigger began an encounter) or ``lines``
-            (only the written lines).
+            the rules decided as a trigger began an encounter, or of what the
+            others did after a player in one) or ``lines`` (only the written
+            lines).
         opening: For an ``opening``: its segments, each with its speaker's
             voice and the words the session gives it.
-        facts: What the rules decided, for a ``fight``.
+        facts: What the rules decided, for a ``fight`` and for the player's
+            part of a turn told in two.
         directions: What the node's effects told the narrator, for a beat
             generated in it.
         delay_seconds: Pause before the beat.
@@ -198,6 +200,12 @@ class _Beat(BaseModel):
             after the beat's own words.
         arrived: For a reply: a trigger moved the session here after the
             action, so the narrator is told of the arrival too.
+        seen: For the player's part of a turn told in two: the session as it
+            was before the others acted, which the narrator reads.
+        ruled_out: What the narrator would contradict the announcer with in
+            this reply; None for what holds for the whole turn.
+        after: It does not answer the player's line, which then stands in the
+            history it is given.
     """
     node: NarrativeNode
     kind: str
@@ -207,6 +215,32 @@ class _Beat(BaseModel):
     facts: list[str] = []
     directions: list[str] = []
     arrived: bool = False
+    seen: GameState | None = None
+    ruled_out: list[str] | None = None
+    after: bool = False
+
+
+@dataclass(frozen=True)
+class _Parted:
+    """A turn in an encounter that is told in two parts: the player's, then what the others did.
+
+    Attributes:
+        facts: How many of the turn's facts belong to the player's part.
+        directions: How many of what its effects told the narrator do.
+        lines: How many of its written lines do.
+        told: What the narrator is given of what the others did; the rest of
+            it is said in written lines.
+        seen: The session as the player's part left it.
+        ruled_out: What the narrator would contradict the announcer with, in
+            each part.
+    """
+
+    facts: int
+    directions: int
+    lines: int
+    told: list[str]
+    seen: GameState
+    ruled_out: tuple[list[str], list[str]]
 
 
 class _LegCause(StrEnum):
@@ -237,6 +271,10 @@ class _Leg:
         opening: What its written opening says, when it is read: filled in
             as the session came there, before anything else happened.
         directions: What the effects run there told the narrator.
+        parted: For the node a turn started in: where the turn is told in
+            two parts; None when it is told in one.
+        written: What the rules decided there has been said in written lines,
+            so the narrator is not asked to tell it.
     """
     node: NarrativeNode
     cause: _LegCause
@@ -247,6 +285,8 @@ class _Leg:
     closing: list[WrittenLine] = field(default_factory=list)
     opening: list[tuple[NodeVoice, str]] = field(default_factory=list)
     directions: list[str] = field(default_factory=list)
+    parted: _Parted | None = None
+    written: bool = False
 
 
 @dataclass(frozen=True)
@@ -375,6 +415,7 @@ class GaldrEngine:
         token_floor: int = MIN_NARRATOR_TOKENS,
         tokenizer_percent: int = 100,
         intent_min_confidence: float | None = None,
+        written_fights: bool = False,
         ambient_timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         ambient_cache_seconds: float = DEFAULT_CACHE_SECONDS,
         metering: Metering | None = None,
@@ -411,6 +452,11 @@ class GaldrEngine:
                 below this is no action, and the word matcher does not run
                 (the runtime profile's ``roles.intent.min_confidence``). None
                 takes every match.
+            written_fights: What the rules decide in an encounter is said in
+                written lines and the narrator is not asked, in a game whose
+                ``game.yaml`` has ``narration`` and an announcer (the runtime
+                profile's ``narration.combat``). It holds from the next turn
+                that begins.
             ambient_timeout_seconds: Seconds before a daylight or weather
                 request is given up (``ambient.timeout_seconds``); used when
                 ``ambient`` is None.
@@ -444,6 +490,7 @@ class GaldrEngine:
         self.set_turn_options(
             wait_after_seconds=wait_after_seconds, token_floor=token_floor,
             tokenizer_percent=tokenizer_percent, intent_min_confidence=intent_min_confidence,
+            written_fights=written_fights,
         )
         self.sessions: dict[str, GameState] = {}
         # Per session, in memory only: the last turn's spoken segments, for
@@ -481,6 +528,7 @@ class GaldrEngine:
         token_floor: int,
         tokenizer_percent: int,
         intent_min_confidence: float | None,
+        written_fights: bool,
     ) -> None:
         """Take the runtime profile's values that every turn reads.
 
@@ -493,6 +541,8 @@ class GaldrEngine:
         self.token_floor = token_floor
         self.tokenizer_percent = tokenizer_percent
         self.intent_min_confidence = intent_min_confidence
+        if self.rules is not None:
+            self.rules.book.written_fights = written_fights
 
     # ----- Session management -----
 
@@ -1065,7 +1115,8 @@ class GaldrEngine:
         return self._play_on(state, node, Waiting(
             event=event, read=read, player_line=player_line, player_index=player_index,
             desk=Desk(declared=read.action.label if read.action is not None else "",
-                      confirm=self._confirm(), physical=self._physical()),
+                      confirm=self._confirm(), physical=self._physical(),
+                      narration=self.rules.book.narration if self.rules is not None else None),
         ), result)
 
     def _confirm(self) -> str:
@@ -1644,6 +1695,10 @@ class GaldrEngine:
           nothing follows the node's ``unmatched_input``: a generated reply,
           the scenario's listen line, or silence.
           A roll the player stopped in an encounter gives the listen line.
+        - A turn in an encounter is told in one reply, or as the game's
+          ``narration`` says: the player's part in one reply and what the
+          others did in another, or in the creatures' written lines. What a
+          ``direct`` effect told the narrator is always given to it.
         - A turn that enters nodes tells each of them but the ones a trigger
           moved the session on from, of which only the written lines are
           said. A node with opening text reads it on the first visit. When
@@ -1672,6 +1727,13 @@ class GaldrEngine:
             if resolution.closing else []
         said_here = [_Beat(node=here.node, kind="lines", lines=here.lines)] if here.lines else []
         said_here += self._fight_beats(here)
+        if not entered and here.parted is not None:
+            return self._parted_beats(here, here.parted, resolution) + closing + said_here
+        if not entered and here.written:
+            if resolution.directions:
+                beats.append(_Beat(node=here.node, kind="fight", after=True,
+                                   directions=resolution.directions))
+            return beats + closing + said_here
         if not entered:
             answer = "" if resolution.action is not None else self._unmatched_input(here.node)
             # In an encounter a stopped roll leaves the turn and the action to the player.
@@ -1684,7 +1746,8 @@ class GaldrEngine:
         first = next(leg for leg in entered if not leg.passed)
         opens = self._opens(state, first.node)
         if ((resolution.dice is not None or resolution.facts) and opens
-                and self._narrate_outcome_on_entry(first.node)):
+                and self._narrate_outcome_on_entry(first.node)
+                and (resolution.directions or not here.written)):
             beats.append(_Beat(node=first.node, kind="outcome"))
         if opens:
             beats += closing
@@ -1699,12 +1762,30 @@ class GaldrEngine:
         return beats
 
     @staticmethod
-    def _fight_beats(leg: _Leg) -> list[_Beat]:
+    def _parted_beats(here: _Leg, parted: _Parted, resolution: TurnResolution) -> list[_Beat]:
+        """The player's part of a turn in an encounter, then what the others did, each told once."""
+        node, lines, directions = here.node, resolution.lines, resolution.directions
+        beats = [
+            _Beat(node=node, kind="lines", lines=lines[:parted.lines]),
+            _Beat(node=node, kind="reply", facts=resolution.facts[:parted.facts],
+                  directions=directions[:parted.directions], seen=parted.seen,
+                  ruled_out=parted.ruled_out[0]),
+            _Beat(node=node, kind="lines", lines=lines[parted.lines:]),
+            _Beat(node=node, kind="fight", facts=parted.told,
+                  directions=directions[parted.directions:], ruled_out=parted.ruled_out[1],
+                  after=True),
+        ]
+        return [beat for beat in beats
+                if beat.kind == "reply" or beat.lines or beat.facts or beat.directions]
+
+    def _fight_beats(self, leg: _Leg) -> list[_Beat]:
         """What was decided in a node as a trigger began an encounter, and the exit's lines."""
-        if not leg.facts and not leg.closing:
+        how = self.rules.book.narration if self.rules is not None else None
+        facts = leg.facts if how is None or how.others != "written" else []
+        if not facts and not leg.closing:
             return []
-        kind = "fight" if leg.facts else "lines"
-        return [_Beat(node=leg.node, kind=kind, facts=leg.facts, lines=leg.closing)]
+        kind = "fight" if facts else "lines"
+        return [_Beat(node=leg.node, kind=kind, facts=facts, lines=leg.closing)]
 
     def _opens(self, state: GameState, node: NarrativeNode) -> bool:
         """Whether a node just entered reads its written opening."""
@@ -2019,7 +2100,8 @@ class GaldrEngine:
                 await self._emit(segment, None, sink)
         else:
             try:
-                messages = self._compose(state, beat, player_line, player_index, context, result)
+                messages = self._compose(state, beat, player_line,
+                                         None if beat.after else player_index, context, result)
             except Exception as exc:
                 logger.error("Narrator request for %s could not be built: %s", node.id, exc)
                 segment = Segment(
@@ -2046,7 +2128,8 @@ class GaldrEngine:
                 present = compiled.scenes[self.package.scene_refs[node.id]].present
                 tags = TagStream(present=list(present), cast=list(compiled.cast.members))
                 labels = self._encounter_labels(state) if unresolved else []
-                stream = self._sentences(node, messages, spoken, result, unresolved, tags, labels)
+                stream = self._sentences(node, messages, spoken, result, unresolved, tags, labels,
+                                         beat.ruled_out, self._combat_words(state, beat))
                 await self._narrate_tagged(
                     state, node, stream, tags, beat.delay_seconds, result, sink)
                 return
@@ -2187,6 +2270,8 @@ class GaldrEngine:
         unresolved: bool = False,
         tags: TagStream | None = None,
         labels: list[str] | None = None,
+        ruled_out: list[str] | None = None,
+        words: int | None = None,
     ) -> AsyncIterator[str]:
         """Stream the narrator's answer sentence by sentence through the guards.
 
@@ -2218,14 +2303,18 @@ class GaldrEngine:
                 of a stopped sentence still hold for the text after it.
             labels: The labels of what can be done in the encounter being
                 played, beside the scene's.
+            ruled_out: What the narrator would contradict the announcer with
+                in this answer; None for what holds for the whole turn.
+            words: The word cap of this answer; None for the scene's.
 
         Yields:
             Sentences ready for speech.
         """
         spec = self._guard_spec(node, messages, unresolved)
         spec.action_labels += labels or []
+        spec.max_words = words or spec.max_words
         if result.resolution is not None:
-            spec.ruled_out = result.resolution.ruled_out
+            spec.ruled_out = result.resolution.ruled_out if ruled_out is None else ruled_out
         guard = ReplyGuard(self.lang, spec)
 
         def stopped(kind: GuardKind, sentence: str) -> None:
@@ -2246,7 +2335,7 @@ class GaldrEngine:
             return True
 
         sentences = split_sentences(
-            self._text_chunks(messages, self._max_tokens(node), result, stops),
+            self._text_chunks(messages, self._max_tokens(node, words), result, stops),
             self.lang.pack.sentence_split.abbreviations,
             unfinished,
         )
@@ -2797,6 +2886,8 @@ class GaldrEngine:
         facts: list[str] = []
         directions: list[str] = []
         dead: list[bool] = []
+        parted: _Parted | None = None
+        written = False  # what was decided in an encounter has been said in written lines
         told: list[str] = []  # by the announcer, before a roll that waited
 
         if read.asked:
@@ -2835,6 +2926,9 @@ class GaldrEngine:
             state_changes.extend(changes)
             kept, facts = resolved.output.kept, resolved.output.facts
             directions = resolved.output.directions
+            parted = self._parted(waiting.desk, output, told, action_lines, closing, in_encounter)
+            how = waiting.desk.narration
+            written = how is not None and how.combat == "written" and in_encounter
             dead += [] if resolved.output.dead is None else [resolved.output.dead]
         elif matched_action:
             consequences = matched_action.consequences
@@ -2886,7 +2980,7 @@ class GaldrEngine:
         result.effects.extend(effects)
         if blocked:
             result.blocked.append(blocked)
-        legs = [_Leg(node, _LegCause.START)]
+        legs = [_Leg(node, _LegCause.START, parted=parted, written=written)]
         if next_node_id != state.current_node_id:
             new_node = self.scenario.get_node(next_node_id)
             assert new_node is not None  # checked above, before the consequences
@@ -2927,6 +3021,38 @@ class GaldrEngine:
                 told, [*action_lines, *closing, *(line for leg in legs
                                             for line in (*leg.lines, *leg.closing))], dead),
         ), legs
+
+    def _parted(self, desk: Desk, output: TurnOutput, told: list[str], lines: list[WrittenLine],
+                closing: list[WrittenLine], in_encounter: bool) -> _Parted | None:
+        """Where a turn in an encounter is told in two parts; None for one that is told in one.
+
+        It is told in one when nothing was decided in one of the parts, unless
+        the others' part is said in written lines, and when the table has
+        heard some of the others' part already, before a roll in it that waited.
+
+        Args:
+            desk: What the announcer knows of the action, with how the turn is told.
+            output: What the turn's effects left, without the lines heard before.
+            told: The keys of what the announcer said before a roll that waited.
+            lines: The turn's written lines.
+            closing: The lines that close it.
+            in_encounter: Whether the encounter was played before the turn.
+        """
+        how, own, facts = desk.narration, output.own, output.facts
+        if how is None or own is None or len(facts) == own.facts \
+                or any(number >= own.line for number in desk.heard):
+            return None
+        if how.combat == "written" and in_encounter or how.others == "batched" and not own.facts:
+            return None
+        split = sum(line.number < own.line for line in output.lines)
+        ordered = [fact for first, end in output.ordered if first >= own.facts
+                   for fact in facts[first:end]]
+        return _Parted(
+            facts=own.facts, directions=own.directions, lines=split, seen=own.state,
+            told=facts[own.facts:] if how.others == "batched" else ordered,
+            ruled_out=(self._ruled_out(told, lines[:split], [own.dead]),
+                       self._ruled_out([], [*lines[split:], *closing],
+                                       [] if output.dead is None else [output.dead])))
 
     def _ruled_out(self, told: list[str], lines: list[WrittenLine],
                    dead: list[bool]) -> list[str]:
@@ -2983,6 +3109,11 @@ class GaldrEngine:
             The messages, system first and user last.
         """
         resolution, seat = result.resolution, result.event.seat
+        now, directions = beat.seen or state, beat.directions
+        if beat.seen is not None and resolution is not None:  # the player's part of the turn
+            resolution = resolution.model_copy(update={
+                "facts": beat.facts, "directions": directions})
+            directions = []
         actor = self._arriving(state, seat) if beat.kind == "arrival" \
             else self._speaker_name(state, seat)
         entries = [
@@ -2997,23 +3128,34 @@ class GaldrEngine:
         state_lines: list[str] = []
         party_lines: list[str] = []
         if self.rules is not None and self.package is not None:
-            state_lines = self.rules.renderings(state, beat.node.id, seat)
+            state_lines = self.rules.renderings(now, beat.node.id, seat)
             if self.package.compiled.party is not None and self.package.compiled.party.pcs:
                 bands, words = self.lang.pack.enum_words.get("hp_band", {}), self.lang.pack.conditions
                 party_lines = [
                     self.lang.text("prompt.party_line", pc=pc.name, hp_band=", ".join(
                         words.get(name, name) for name in pc.conditions
                     ) or bands.get(hp_band(pc.hp, pc.max_hp), ""))
-                    for pc in state.party.values()
+                    for pc in now.party.values()
                 ]
         turn = outcome_turn_slots(
             self.lang, beat.kind, actor, player_line, resolution, context, state_lines, party_lines,
             arriving=self._arriving(state, seat) if beat.arrived else "", facts=beat.facts,
-            directions=beat.directions,
+            directions=directions, words=self._combat_words(state, beat),
         )
         return compose(
             self.lang, self._game_direction(), self._scene_direction(beat.node), turn, history
         ).messages
+
+    def _combat_words(self, state: GameState, beat: _Beat) -> int | None:
+        """The word cap of a reply given while an encounter is played, or of what was decided in one.
+
+        None where the scene's own cap holds: outside an encounter, and in a
+        game whose ``combat_words`` is not below it.
+        """
+        words = self.package.compiled.game.limits.combat_words if self.package is not None else None
+        if words is None or words >= beat.node.max_response_length:
+            return None
+        return words if state.mode is not None or beat.facts else None
 
     def _history_text(self, node: NarrativeNode, speaker: str, text: str) -> str:
         """A history line as the narrator reads it (REGI-12).
@@ -3060,15 +3202,15 @@ class GaldrEngine:
             self.lang, self._game_direction(), self._scene_direction(node), []
         ).prefix
 
-    def _max_tokens(self, node: NarrativeNode) -> int:
+    def _max_tokens(self, node: NarrativeNode, words: int | None = None) -> int:
         """The narrator's token limit for a node, from its word limit.
 
         The language package's ``tokens_per_word`` (in tenths), scaled by the
         model's ``tokenizer_percent``, converts words to tokens, never below
-        ``token_floor``.
+        ``token_floor``. ``words`` is the limit of one reply below the node's.
         """
         tokens = (
-            node.max_response_length * self.lang.pack.tokens_per_word
+            (words or node.max_response_length) * self.lang.pack.tokens_per_word
             * self.tokenizer_percent // 1000
         )
         return max(self.token_floor, tokens)

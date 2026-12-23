@@ -217,7 +217,7 @@ def _set_field(ctx: LiveContext, ident: str, name: str, value: Any) -> None:
     if name in ("death_s", "death_f") and value > getattr(combatant, name):
         kind = "death_save_made" if name == "death_s" else "death_save_failed"
         report(ctx, kind, name=_name(ctx, ident), now=value)
-        tell(ctx, kind, name=_name(ctx, ident))
+        tell(ctx, kind, of=ident, name=_name(ctx, ident))
     setattr(combatant, name, value)
 
 
@@ -237,7 +237,7 @@ def _set_hp(ctx: LiveContext, ident: str, value: int) -> None:
     name = _name(ctx, ident)
     if same and ctx.state.mode is not None:
         report(ctx, "unharmed", name=name)
-        tell(ctx, "unharmed", name=name)
+        tell(ctx, "unharmed", of=ident, name=name)
     if value == old:
         return
     report(ctx, "creature_hp_gained" if value > old else "creature_hp_lost",
@@ -261,7 +261,7 @@ def set_number(ctx: LiveContext, ident: str, name: str, value: int) -> None:
     report(ctx, "number_changed", name=who, number=called, now=value)
     word = spec.word(value)
     if ctx.state.mode is not None and word != spec.word(old):
-        tell(ctx, "number", name=who, word=word)
+        tell(ctx, "number", of=ident, name=who, word=word)
 
 
 def _set(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
@@ -352,8 +352,11 @@ def _hurt_aloud(ctx: LiveContext, ident: str, old: int, now: int, most: int) -> 
     if now == old:
         return
     band = ctx.book.lang.pack.enum_words.get("hp_band", {}).get(hp_band(now, most), "")
-    saying = tell if ctx.state.mode is not None else say
-    saying(ctx, "healed" if now > old else "hurt", name=_name(ctx, ident), hp_band=band)
+    key, slots = "healed" if now > old else "hurt", {"name": _name(ctx, ident), "hp_band": band}
+    if ctx.state.mode is not None:
+        tell(ctx, key, of=ident, **slots)
+    else:
+        say(ctx, key, **slots)
 
 
 def _bars_healing(ctx: LiveContext, target: Any) -> bool:
@@ -485,7 +488,7 @@ def _condition(ctx: LiveContext, kind: str, ident: str, condition: str) -> None:
     """Report that someone got a condition or lost one, and tell the narrator."""
     word = ctx.book.lang.pack.conditions[condition]
     report(ctx, kind, name=_name(ctx, ident), condition=word)
-    tell(ctx, kind, name=_name(ctx, ident), condition=word)
+    tell(ctx, kind, of=ident, which=condition, name=_name(ctx, ident), condition=word)
 
 
 def conditions_over(ctx: LiveContext, over: Sequence[tuple[str, str]]) -> None:
@@ -551,7 +554,7 @@ def _place(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     if place(fight, target, zone):
         slots = {"name": _name(ctx, target), "zone": zones[zone].name}
         report(ctx, "moved", **slots)
-        tell(ctx, "moved", **slots)
+        tell(ctx, "moved", of=target, **slots)
     return frame
 
 
@@ -690,7 +693,7 @@ def _report_roll(ctx: LiveContext, args: CheckArgs, result: CheckResult, frame: 
         if result.ability is not None:
             what = "save" if kind.proficiency == "save" else "check"
             tell(ctx, f"{what}_{'made' if result.success else 'failed'}",
-                 name=_name(ctx, _actor(ctx, args.by, frame)))
+                 of=_actor(ctx, args.by, frame), name=_name(ctx, _actor(ctx, args.by, frame)))
         return
     assert args.target is not None and args.weapon is not None
     kind = "attack_missed" if not result.success else \
@@ -700,7 +703,7 @@ def _report_roll(ctx: LiveContext, args: CheckArgs, result: CheckResult, frame: 
              "target": _name(ctx, _actor(ctx, args.target, frame)),
              "weapon": ctx.book.items[str(weapon)].name}
     report(ctx, kind, **slots)
-    tell(ctx, kind, **slots)
+    tell(ctx, kind, of=_actor(ctx, args.by, frame), **slots)
 
 
 def _keep_line(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:

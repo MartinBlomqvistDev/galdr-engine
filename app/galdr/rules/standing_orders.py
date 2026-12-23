@@ -103,8 +103,8 @@ def _carry_out(ctx: LiveContext, ident: str, order: StandingOrder, who: str) -> 
     budget, wanted = fight.combatants[ident].budget, {**order.slots, spec.whom: who}
     if any(budget.get(part, 0) < cost for part, cost in spec.cost.items()):
         return
-    before = ctx.current, ctx.facing
-    ctx.current, ctx.facing = ident, None
+    before, since = (ctx.current, ctx.facing, ctx.ordered), len(ctx.output.facts)
+    ctx.current, ctx.facing, ctx.ordered = ident, None, True
     try:
         frame = next((at for held, at in ctx.slot_ways(action.slots, Frame(MODE))
                       if held == wanted), None)
@@ -120,4 +120,6 @@ def _carry_out(ctx: LiveContext, ident: str, order: StandingOrder, who: str) -> 
         action_over(ctx)  # nobody chose this roll now, so it is not read back and cannot be stopped
         ctx.apply(action.do, frame)
     finally:
-        ctx.current, ctx.facing = before
+        ctx.current, ctx.facing, ctx.ordered = before
+        if not ctx.ordered and len(ctx.output.facts) > since:
+            ctx.output.ordered.append((since, len(ctx.output.facts)))

@@ -25,6 +25,7 @@ Generated from the schemas in `app/galdr/pkg/schemas.py` by `galdr schema --refe
 | `direction` | [Direction] | required | The narrator's identity and rules. |
 | `turn_policy` | [TurnPolicy] | see the model | Turn rules. |
 | `announcer` | [Announcer] | none | A voice of the game's own that says what the rules decide; without it the narrator alone tells how things went. |
+| `narration` | [CombatNarration] | none | How an encounter is told; without it the narrator tells a whole turn in one reply. |
 | `sources` | [Sources] | see the model | Outside sources. |
 | `limits` | [Limits] | see the model | Caps per turn. |
 | `budget` | [Budget] | none | The cost ceiling per evening. |
@@ -62,6 +63,15 @@ The hour of the local clock each daylight phase begins at, without a position.
 | `afternoon` | whole number | `15` | Afternoon begins at this hour. |
 | `dusk` | whole number | `18` | Dusk begins at this hour. |
 | `night` | whole number | `21` | Night begins at this hour. |
+
+### CombatNarration
+
+How what the rules decide in an encounter is told (decision 14).
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `combat` | `hybrid` or `written` | required | `hybrid`: the narrator tells what the player did in one reply, and what the others do until a player is waited for as `npc_narration` says. `written`: the announcer and the creatures' own `lines` say all of it, and the narrator is not asked. |
+| `npc_narration` | `batched` or `written` | none | With `hybrid`, how what the others do is told: `batched` (the default) in one more reply for all of it, `written` in the creatures' own `lines` in `content/statblocks.yaml`. |
 
 ### Confirm
 
@@ -126,6 +136,7 @@ Caps that keep a turn finite.
 | --- | --- | --- | --- |
 | `trigger_chain` | whole number | `8` | Most triggers one turn may fire. When more are due the rest do not fire, and the chain is logged as an error and written to the journal. |
 | `max_words` | whole number | `60` | Most words in a generated reply. |
+| `combat_words` | whole number | none | Most words in a generated reply while an encounter is played; the scene's own cap when left out. |
 | `steps_per_turn` | whole number | `64` | Most states an encounter may pass for one combatant's turn; one more is an error in the mode. |
 
 ### Players
@@ -831,6 +842,7 @@ What the rules know of a creature that no player plays.
 | `multiattack` | list of id | empty | The weapons among its `items` it strikes with, one after the other, when it attacks several times in one action. A weapon named twice strikes twice. |
 | `tactics` | id | none | The table in `content/tactics.yaml` that says what it does on its turn; the ruleset's own when left out. |
 | `numbers` | map from id to whole number | none | What it begins with of the game's own `numbers` in `rules.yaml`; the number's `start` for one left out. |
+| `lines` | map from key to list of text | none | What is said of it, by what the rules decide: `attack_hit`, `attack_missed`, `hurt`, `condition_gained` and every other key of `announcer` that has the slot `name`, with that key's slots. `condition_gained.<condition>` goes before `condition_gained`. Several for one key are taken in turn. Read when `narration` in `game.yaml` has what the others do told in written lines. |
 
 ### StatBlockHp
 
@@ -1545,6 +1557,7 @@ The narrator prompt's fixed text in this language.
 | `headings` | map from id to text | required | The prompt's headings. |
 | `output_format` | text | required | How replies are tagged by speaker. |
 | `word_cap` | text | required | The word cap line, with `slot.words`. |
+| `word_cap_encounter` | text | required | The word cap of one reply in an encounter, with `slot.words`. |
 | `history_line` | text | required | One history line, with `slot.name` and `slot.text`. |
 | `party_line` | text | required | One party line. |
 | `speaker_tags` | text | required | The speaker tags a scene's model may use, with `slot.tags`. |

@@ -288,11 +288,16 @@ class Narration(StrictModel):
             tokens for the same words.
         wait_line_after_seconds: Seconds without a first narrated sentence
             before the scenario's ``wait_line`` is said; ``null`` never says it.
+        combat: ``written`` for a slow or local model: what the rules decide
+            in an encounter is said in written lines and the narrator is not
+            asked, in a game whose ``game.yaml`` has ``narration`` and an
+            announcer. ``null`` or left out tells it as the game says.
     """
 
     token_floor: int = Field(gt=0)
     tokenizer_percent: int = Field(gt=0)
     wait_line_after_seconds: Seconds | None
+    combat: Literal["written"] | None = None
 
 
 class Ambient(StrictModel):

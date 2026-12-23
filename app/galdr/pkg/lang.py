@@ -175,6 +175,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.headings.player": _NONE,
     "prompt.output_format": _NONE,
     "prompt.word_cap": _slots("words"),
+    "prompt.word_cap_encounter": _slots("words"),
     "prompt.history_line": _slots("name", "text"),
     "prompt.party_line": _slots("pc", "hp_band"),
     "prompt.outcome_actor": _slots("actor"),
@@ -959,6 +960,13 @@ def with_rule_words(lang: Lang, rules: GameRulesFile | None) -> Lang:
         "actions": {**lang.pack.actions, **actions},
         "conditions": {**lang.pack.conditions, **conditions},
         "orders": {**lang.pack.orders, **orders}}))
+
+
+def fact_slots() -> dict[str, frozenset[str]]:
+    """What the rules can decide of someone in an encounter, by key, with the slots it is said with."""
+    return {key.removeprefix("prompt.encounter."): slots for key, slots in REGISTRY.items()
+            if key.startswith("prompt.encounter.") and "name" in slots
+            and key.replace("prompt.encounter.", "announcer.") in REGISTRY}
 
 
 def slot_issues(text: str, slots: Collection[str]) -> list[str]:

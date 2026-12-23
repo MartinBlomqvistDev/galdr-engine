@@ -650,7 +650,7 @@ class ProofEngine(GaldrEngine):
         return leg
 
     async def _tell(self, state, telling, result, sink):
-        self.said = self.told(telling)
+        self.said = self.told(state, telling)
         await super()._tell(state, telling, result, sink)
 
     def _compose(self, *args, **kwargs):
@@ -729,8 +729,8 @@ class ProofEngine(GaldrEngine):
         return Turn(position, result, telling, self.rules.contexts, self.rules.begun,
                     self.rules.fired, self.rules.refused, from_node)
 
-    def told(self, telling: Telling) -> Told:
-        """How much a turn has left to say."""
+    def told(self, state: GameState, telling: Telling) -> Told:
+        """How much a turn has left to say, with the session as the turn left it."""
         written = sum(len(segment.text) for segment in telling.said)
         replies = words = 0
         for beat in telling.beats or []:
@@ -741,7 +741,7 @@ class ProofEngine(GaldrEngine):
                 written += len(self.listen_line)
             elif beat.kind != "lines":
                 replies += 1
-                words += beat.node.max_response_length
+                words += self._combat_words(state, beat) or beat.node.max_response_length
         return Told(written, replies, words)
 
     def prompt(self, state: GameState, seat: str, node_id: str) -> str:

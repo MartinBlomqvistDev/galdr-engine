@@ -26,3 +26,14 @@ tullare:
   proficiencies: {weapons: [simple]}
   items: [batong]
   tactics: tullare
+  # Said in place of the narrator with a runtime profile that has fights told in
+  # written lines, such as config/runtime/local.yaml.
+  lines:
+    attack_hit:
+      - "Batongen träffar {{ slot.target }} över armen."
+      - "Batongen träffar {{ slot.target }} i sidan."
+    attack_missed:
+      - "Batongen slår i relingen."
+      - "{{ slot.target }} hinner undan."
+    hurt: ["{{ slot.name }} stönar och tar sig åt axeln."]
+    condition_gained.surrendered: ["{{ slot.name }} släpper batongen och håller upp händerna."]

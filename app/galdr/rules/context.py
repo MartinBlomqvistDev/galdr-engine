@@ -92,6 +92,7 @@ from galdr.pkg.expressions import (
 from galdr.pkg.schemas import (
     Check,
     CheckArgs,
+    CombatNarration,
     EncounterAction,
     Item,
     Proficiencies,
@@ -142,6 +143,8 @@ class SpokenLine:
         last: Said when the turn has been told.
         cue: A sound in the line's place, which then has no words; empty
             for a line.
+        outcome: What a creature's written line tells of, as its stat block's
+            ``lines`` name it; empty for any other line.
         number: Which of the turn's lines it is, the first being 0. A line
             keeps it wherever in the turn it is said.
     """
@@ -154,6 +157,7 @@ class SpokenLine:
     announced: str = ""
     last: bool = False
     cue: str = ""
+    outcome: str = ""
     number: int = 0
 
 
@@ -172,6 +176,25 @@ class Rolled:
     sides: int
     faces: tuple[int, ...]
     source: Literal["rng", "declared"] = "rng"
+
+
+@dataclass(frozen=True)
+class OwnPart:
+    """How far a turn had come when somebody no player plays, or a round's clock, took over.
+
+    Attributes:
+        facts: How many facts the narrator had been given.
+        directions: How many ``direct`` effects had run.
+        line: The number of the next line.
+        dead: Whether anybody in the encounter was beyond healing.
+        state: The session as it was then.
+    """
+
+    facts: int
+    directions: int
+    line: int
+    dead: bool
+    state: GameState
 
 
 @dataclass
@@ -204,6 +227,10 @@ class TurnOutput:
             roll, for a player who asks the announcer for its numbers.
         checks: The checks made inside the effects.
         saved: A ``save`` ran: the turn reached a checkpoint.
+        own: Where the player's part of a turn in an encounter ended, in a
+            game that tells the two parts apart; None before that.
+        ordered: Which of the facts came of a standing order, each from its
+            first to the one after its last.
     """
 
     events: list[EffectEvent] = field(default_factory=list)
@@ -225,6 +252,8 @@ class TurnOutput:
     shown: tuple[str, CheckResult] | None = None
     checks: list[CheckResult] = field(default_factory=list)
     saved: bool = False
+    own: OwnPart | None = None
+    ordered: list[tuple[int, int]] = field(default_factory=list)
 
     def say(self, line: SpokenLine) -> None:
         """Add a line to the lines, with its number."""
@@ -233,6 +262,10 @@ class TurnOutput:
     def announce(self, key: str, text: str, *, last: bool = False) -> None:
         """Add a line the announcer says to the lines."""
         self.say(SpokenLine(cast="", text=text, history="", announced=key, last=last))
+
+    def come_of(self, outcome: str, cast: str, text: str, template: str) -> None:
+        """Add what a creature's stat block has written for an outcome to the lines."""
+        self.say(SpokenLine(cast=cast, text=text, history=text, template=template, outcome=outcome))
 
     def sound(self, cue: str, *, last: bool = False) -> None:
         """Add a sound to the lines, in the place it is heard."""
@@ -340,12 +373,25 @@ class RuleBook:
         self.creatures = Creatures(compiled)
         self.words: TemplateWords = lang.words
         self.announcer = compiled.game.announcer
+        self.written_fights = False
         system = compiled.voices.system
         self.cues = frozenset((system.cues if system is not None else None) or ())
         self.dice: Callable[[GameState, DiceMode], Rng] = session_rng
         self._expressions: dict[tuple[object, ...], Checked] = {}
         self._assignments: dict[tuple[object, ...], Checked] = {}
         self._templates: dict[tuple[object, ...], CheckedTemplate] = {}
+
+    @property
+    def narration(self) -> CombatNarration | None:
+        """How the game's encounters are told; None for one reply to a whole turn.
+
+        A runtime profile's ``written_fights`` puts written lines in the place of what the game
+        asks for, in a game that says how its encounters are told and has an announcer.
+        """
+        own = self.compiled.game.narration
+        if own is not None and self.written_fights and self.announcer is not None:
+            return CombatNarration(combat="written")
+        return own
 
     def scope(self, frame: Frame) -> Scope:
         """The names an expression reads where it stands."""
@@ -460,6 +506,7 @@ class LiveContext:
         between: Whether an encounter's clock runs, between two turns.
         desk: What the announcer knows of the action a player takes; None
             for effects no player's action runs.
+        ordered: Whether a standing order is being carried out.
         run: The effect interpreter; ``galdr.rules.effects.run``.
     """
 
@@ -477,7 +524,13 @@ class LiveContext:
     facing: str | None = None
     between: bool = False
     desk: announcer.Desk | None = None
+    ordered: bool = False
     named: dict[str, CheckResult] = field(default_factory=dict)
+
+    @property
+    def narration(self) -> CombatNarration | None:
+        """How the encounter is told: for a player's action as it was when the turn began."""
+        return self.desk.narration if self.desk is not None else self.book.narration
 
     @property
     def scene(self) -> SceneFile:

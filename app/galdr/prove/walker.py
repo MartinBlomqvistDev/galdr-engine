@@ -519,7 +519,7 @@ class _Walker:
         assumed = walk.assumed(source.assumed if source is not None else (0, 0), step.move)
         turns = source.turns + 1 if source is not None else 0
         self._later(assumed, turns, len(walk.places))
-        told = self.engine.told(turn.telling)
+        told = self.engine.told(state, turn.telling)
         walk.places.append(Place(
             node=state.current_node_id, before=index, step=step,
             turns=turns, assumed=assumed,
