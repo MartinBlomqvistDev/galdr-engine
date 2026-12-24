@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from galdr.cli import main
+from galdr.core import saves
 from galdr.pkg.lang import load_lang
 from galdr.runtime import text_runner
 from galdr.runtime.journal import read_journal
@@ -101,6 +102,24 @@ def test_a_question_about_the_menu_needs_no_name(tmp_path):
                    players=("Ada", "Bo"))
     text, _ = _play(["vad kan vi göra", "avsluta"], game)
     assert "Ni kan: Lyft." in text and "vem säger det" not in text
+
+
+@pytest.mark.parametrize("line", ["avsluta", "Ada: avsluta", "Bo: Vi avslutar."])
+def test_the_evening_ends_whoever_says_the_quit_word(tmp_path, line):
+    game = package(tmp_path, {"start": KAJEN, "slut": "title: Slut\nend: true\n"},
+                   players=("Ada", "Bo"))
+    text, result = _play([line, "Bo: jag lyfter"], game)
+    assert "vem säger det" not in text and not result.ended
+
+
+def test_a_quit_word_after_a_name_answers_the_question_about_a_saved_evening(tmp_path, monkeypatch):
+    monkeypatch.setattr(saves, "_SAVES_DIR", tmp_path / "saves")
+    game = package(tmp_path, {"start": KAJEN, "slut": "title: Slut\nend: true\n"},
+                   players=("Ada", "Bo"))
+    _play(["Ada: hej", "avsluta"], game, group="table")
+    text, result = _play(["Bo: avsluta"], game, group="table")
+    assert text.count(load_lang("sv-SE").text("engine_lines.resume_question")) == 1
+    assert result is None
 
 
 def test_a_swedish_player_can_tell_a_character_to_stop(tmp_path):

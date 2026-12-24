@@ -294,7 +294,8 @@ class Table:
             if self.over:
                 return self._reply()
             self.used = time.monotonic()
-            if not action_id and lang.is_phrase(line, "meta.quit"):
+            words = line if seat else parse_line(line).text
+            if not action_id and lang.is_phrase(words, "meta.quit"):
                 goodbye = self.evening.leave()
                 self.closed = True
                 return await self._tell(self._reply([goodbye] if goodbye is not None else []))

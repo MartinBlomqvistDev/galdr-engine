@@ -251,6 +251,13 @@ def test_a_quit_phrase_saves_and_closes_the_session(over):
     assert tables.get(session).over
 
 
+def test_a_quit_phrase_after_a_name_closes_the_session_too():
+    client, tables = served(STATION)
+    session = begun(client, group="fredag")
+    assert said(client, session, "Lina: avsluta")["closed"]
+    assert tables.get(session).over
+
+
 def test_a_scenario_file_is_never_said_to_be_saved():
     client, _ = served(CALLOUSED)
     session = begun(client)

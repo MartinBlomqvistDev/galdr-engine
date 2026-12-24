@@ -10,8 +10,8 @@ Each line typed is one turn. Several players share the keyboard by starting
 a line with a name and a colon, ``Ines: I force the hatch``; the name is the
 turn's seat, which the journal records and the ``outcome`` narrator input
 names as the actor. In a game with several player characters a line that
-names none of them is no turn: the runner asks who says it. A quit word or
-the end of the input ends the session.
+names none of them is no turn: the runner asks who says it. A quit word, with
+or without a name before it, or the end of the input ends the session.
 
 Every line the runner writes itself comes from the game's language package
 (``engine_lines.play_*``), so a Swedish game is played without an English
@@ -222,7 +222,7 @@ async def play(
 
     async def ask(key: str) -> str:
         out.write("[" + lang.text(f"engine_lines.{key}") + "]\n")
-        return await read_line() or ""
+        return parse_line(await read_line() or "").text
 
     save = GroupSave(engine, group) if group is not None and game.package is not None else None
     taken = await take_up(save, ask, lang, seed) if save is not None \
@@ -264,7 +264,7 @@ async def play(
                 options = separator.join(a["label"] for a in result.available_actions)
                 out.write("  " + lang.text("engine_lines.play_options", options=options) + "\n")
             line = await read_line()
-            if line is None or lang.is_phrase(line, "meta.quit"):
+            if line is None or lang.is_phrase(parse_line(line).text, "meta.quit"):
                 if (goodbye := evening.leave()) is not None:
                     out.write(f"[{goodbye.text}]\n")
                 break

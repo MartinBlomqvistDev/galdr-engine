@@ -2131,6 +2131,14 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-24: A quit word counts after a name too
+
+**The fault:** in a game with several player characters every typed line starts with a name. "Tora: avsluta" was read as something Tora said in the story, and the game went on. The server did the same with such a line when the client sent no seat. In answer to the question about a saved evening, the line only got the question again.
+
+**Change:** `galdr play` and the server look for the quit phrase in what comes after the name. A line that the client sends with a seat is read as before.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)
