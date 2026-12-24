@@ -2121,6 +2121,16 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-24: A Swedish player can tell a character to stop
+
+**The fault:** "Sluta" alone ended the evening in every Swedish game. It is also what players say to a character who is doing something they want stopped, and then the program closed in the middle of the scene.
+
+**Change:** the Swedish pack's quit phrases are now "avsluta", "avsluta spelet", "vi avslutar", "vi avslutar för i kväll" and "vi slutar för i kväll". Five more questions read out what the group can do: "vad ska vi göra", "vad ska jag göra", "vad gör vi nu", "vad finns det att göra" and "vad har vi för val".
+
+**Not changed:** the British pack has the same word, "stop", among its quit phrases. CALLOUSED is played with that pack.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

@@ -159,4 +159,4 @@ def test_the_silences_come_from_the_profile():
 def test_stop_with_a_full_stop_is_the_quit_phrase():
     english = load_lang("en-GB")
     assert "stop" in {phrase.casefold() for phrase in english.phrases("meta.quit")}
-    assert english.is_phrase("Stop.", "meta.quit") and SWEDISH.is_phrase("Sluta!", "meta.quit")
+    assert english.is_phrase("Stop.", "meta.quit") and SWEDISH.is_phrase("Avsluta!", "meta.quit")

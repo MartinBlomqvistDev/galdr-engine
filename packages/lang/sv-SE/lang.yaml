@@ -104,11 +104,12 @@ engine_lines:
   # Mockberättarens svar när inget --mock-reply ger den ord.
   play_mock_reply: "(berättarens svar)"
 meta:
-  quit: [sluta, avsluta, avsluta spelet, vi slutar för i kväll]
+  # Inte "sluta" ensamt: det säger spelare till någon i berättelsen.
+  quit: [avsluta, avsluta spelet, vi avslutar, vi avslutar för i kväll, vi slutar för i kväll]
   repeat: [repetera, upprepa, säg det igen, vad sa du]
   # Ett ensamt "vänta" ångrar ingenting; det får scenens regel för omatchad inmatning.
   retract: [vänta, nej vänta]
-  menu: [meny, vad kan vi göra, vad kan jag göra]
+  menu: [meny, vad kan vi göra, vad kan jag göra, vad ska vi göra, vad ska jag göra, vad gör vi nu, vad finns det att göra, vad har vi för val]
   menu_more: [fler, fler val]
   again: [en gång till]
   # Svaret säger vad det senaste slaget visade, när spelets announcer.numbers_aloud tillåter det.

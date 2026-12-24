@@ -99,8 +99,29 @@ def test_a_line_without_a_name_in_a_party_of_several_asks_who_speaks(tmp_path):
 def test_a_question_about_the_menu_needs_no_name(tmp_path):
     game = package(tmp_path, {"start": KAJEN, "slut": "title: Slut\nend: true\n"},
                    players=("Ada", "Bo"))
-    text, _ = _play(["vad kan vi göra", "sluta"], game)
+    text, _ = _play(["vad kan vi göra", "avsluta"], game)
     assert "Ni kan: Lyft." in text and "vem säger det" not in text
+
+
+def test_a_swedish_player_can_tell_a_character_to_stop(tmp_path):
+    """The word alone is a line to somebody in the story, not the end of the evening."""
+    scene = """\
+title: Kajen
+actions:
+  - {id: hejda, label: Säg åt Bosse att låta bli, examples: [sluta], do: [{goto: slut}]}
+"""
+    game = package(tmp_path, {"start": scene, "slut": "title: Slut\nend: true\n"},
+                   players=("Ada",))
+    _, result = _play(["Sluta!"], game)
+    assert result.ended
+
+
+@pytest.mark.parametrize("line", ["Vad ska vi göra?", "Vad gör vi nu?", "Vad har vi för val?"])
+def test_a_swedish_group_can_ask_what_to_do_in_more_than_one_way(tmp_path, line):
+    game = package(tmp_path, {"start": KAJEN, "slut": "title: Slut\nend: true\n"},
+                   players=("Ada",))
+    text, _ = _play([line, "avsluta"], game)
+    assert "Ni kan: Lyft." in text
 
 
 def _priced_mock(tmp_path: Path, fallback: str) -> Path:

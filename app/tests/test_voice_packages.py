@@ -281,7 +281,7 @@ def test_a_save_that_cannot_be_written_does_not_end_the_evening(tmp_path, saves_
         raise PermissionError("another program has the file open")
 
     monkeypatch.setattr(saves, "save_group", locked)
-    speaker, _ = _evening(SHIP, ["Vi går till däcket", "Sluta"], group="table")
+    speaker, _ = _evening(SHIP, ["Vi går till däcket", "Avsluta"], group="table")
     assert load_game(SHIP).package.openings["dacket"][0].text in speaker.texts
     assert SWEDISH.text("engine_lines.quit") not in speaker.texts
 
@@ -300,13 +300,13 @@ def test_silence_never_costs_a_group_its_evening(tmp_path, saves_dir):
 def test_a_group_that_quits_at_the_question_changes_nothing(tmp_path, saves_dir):
     _evening(SHIP, ["Vi går till däcket"], group="table")
     before = (saves_dir / "groups" / "table.json").read_bytes()
-    speaker, _ = _evening(SHIP, ["Sluta"], group="table")
+    speaker, _ = _evening(SHIP, ["Avsluta"], group="table")
     assert speaker.texts == [SWEDISH.text("engine_lines.resume_question")]
     assert [path.read_bytes() for path in saves_dir.glob("groups/*")] == [before]
 
 
 def test_the_group_can_quit_when_it_is_asked_who_spoke(tmp_path, saves_dir):
-    speaker, _ = _evening(_ship(tmp_path, "Bo"), ["Vi går till däcket", "Sluta"], group="table")
+    speaker, _ = _evening(_ship(tmp_path, "Bo"), ["Vi går till däcket", "Avsluta"], group="table")
     assert speaker.texts[-2:] == [
         SWEDISH.text("engine_lines.which_speaker", names="Hanna eller Bo"),
         SWEDISH.text("engine_lines.quit")]
@@ -334,7 +334,7 @@ def test_a_group_save_that_cannot_be_read_is_never_replaced_without_asking(tmp_p
 
 def test_the_text_runner_goes_on_with_an_evening_begun_by_voice(tmp_path, saves_dir, capsys):
     _evening(SHIP, ["Vi går till däcket"], group="table")
-    typed, out = iter(["ja", "sluta"]), io.StringIO()
+    typed, out = iter(["ja", "avsluta"]), io.StringIO()
 
     async def read_line() -> str | None:
         return next(typed, None)

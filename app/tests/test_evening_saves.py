@@ -109,7 +109,7 @@ def test_a_forced_roll_waits_the_next_evening_too(tmp_path, saves_dir, leaves):
 
 
 def test_a_roll_that_can_be_stopped_is_not_kept(tmp_path, saves_dir):
-    _evening(SHIP, [HATCH[0], "Sluta"], group="table")
+    _evening(SHIP, [HATCH[0], "Avsluta"], group="table")
     assert "waits" not in _part(saves_dir)
     assert _part(saves_dir)["draw_index"] == 0
 

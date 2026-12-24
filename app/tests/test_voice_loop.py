@@ -290,7 +290,7 @@ def test_the_voice_loop_speaks_the_scenario_language(tmp_path, spoken, saves_dir
     assert spoken == [load_lang("sv-SE").text("engine_lines.broken_save_question")]
     (saves_dir / "loop_test.json").unlink()
     spoken.clear()
-    _play(path, ["vad är det här", "Sluta."], end="sluta")
+    _play(path, ["vad är det här", "Avsluta."], end="avsluta")
     assert spoken[:2] == ["You stand at the start.", "Jag lyssnar."]
 
 
@@ -325,7 +325,7 @@ def test_a_swedish_yes_resumes_and_a_swedish_quit_ends(tmp_path, spoken, saves_d
     data = json.loads(path.read_text(encoding="utf-8"))
     data["language"] = "sv-SE"
     path.write_text(json.dumps(data), encoding="utf-8")
-    _play(path, ["go"], end="sluta")
+    _play(path, ["go"], end="avsluta")
     assert (saves_dir / "loop_test.json").exists()
     spoken.clear()
     _play(path, ["Ja!"], end="Avsluta spelet.")

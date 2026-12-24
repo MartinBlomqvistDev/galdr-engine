@@ -232,7 +232,7 @@ pip install -e ".[azure,elevenlabs,anthropic,audio,dev]"
 # Text runner: galdr play takes a game package folder, its build/compiled.json or a
 # format 1 scenario file. No audio and no keys with the default mock profile. Each line
 # is one turn; "Name: line" sets the speaker, which a party of several needs. A quit
-# word from the game's language package (quit in English, sluta in Swedish) ends the
+# word from the game's language package (quit in English, avsluta in Swedish) ends the
 # session. --show-direction
 # prints every request the narrator model would get, each --mock-reply "text" gives
 # the mock narrator's next reply word for word, and --journal writes every turn to a
