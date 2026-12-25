@@ -320,7 +320,7 @@ def _told(table: Table, result: TurnResult) -> list[str]:
 
 @pytest.mark.parametrize("held", [False, True])
 def test_a_roll_the_rounds_clock_forces_waits_and_every_line_is_heard_once(tmp_path, held):
-    """The clock's own line closes the turn, but comes before a roll that waits for its player."""
+    """The clock's own line comes before the rolls it asks for, whoever they wait for."""
     path = _tabled(tmp_path, SWORD, encounter=STRID + FALLS,
                    blocks=GUARD.replace("initiative: {fixed: 5}", "initiative: {fixed: 30}"))
     (path / "rules.yaml").write_text(ROCK, encoding="utf-8")
@@ -332,12 +332,10 @@ def test_a_roll_the_rounds_clock_forces_waits_and_every_line_is_heard_once(tmp_p
         table.state.party["ada"].marks["heroic_inspiration"] = True
     said = _told(table, table.choose("pass_turn", seat="Bo"))
     odds = [line for line in said if line.endswith("odds.")]
-    falls = ["Taket rasar."]
     assert [line for line in said if line not in odds] == [
-        *(falls if held else []),
-        "Ada måste stå emot.", "Ada står emot.", "Bo måste stå emot.", "Bo står inte emot.",
+        "Taket rasar.", "Ada måste stå emot.", "Ada står emot.", "Bo måste stå emot.", "Bo står inte emot.",
         "Bo är skadad.", "Vakten anfaller Bo med värjan.", "Träff.", "Bo är svårt skadad.",
-        "*", *([] if held else falls), "Ada, din tur. Efter dig kommer Bo."]
+        "*", "Ada, din tur. Efter dig kommer Bo."]
     assert len(odds) == 2 and _dice(table).faces == []
 
 

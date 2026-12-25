@@ -75,6 +75,8 @@ class InputEvent(BaseModel):
             engine already knows; empty lets the line decide (decision 32).
         refused: True for a line that a journal recorded as a no to the
             engine's question.
+        talk: True for a line that a journal recorded as one for the others at
+            the table.
         walk_to: The node a line walked the group to, by a journal's record.
         meant: What a line said while a roll waited was read as, by a journal's record.
         face: What the player's own die showed, by a journal's record.
@@ -94,6 +96,7 @@ class InputEvent(BaseModel):
     answer: str = ""
     addressee: str = ""
     refused: bool = False
+    talk: bool = False
     walk_to: str = ""
     meant: Meant | None = None
     face: int = 0
@@ -319,7 +322,10 @@ class TurnResolution(BaseModel):
             ``offline``, ``grammar`` (a line in an encounter, read by
             ``galdr.story.combat_grammar``), ``any`` (``match: any``), ``move`` (a walk to a
             room among the scene's exits, with no action), ``no`` (a no to
-            the engine's question, which is not counted as a turn), ``wait``
+            the engine's question, which is not counted as a turn), ``talk``
+            (a line for the others in another player's turn in an encounter,
+            which nobody answers), ``patience`` (the turn of a player who got
+            nowhere with it went on), ``wait``
             (the player stopped the roll), or ``none`` when nothing matched.
         confidence: The intent model's confidence from 0 to 1, when the
             model decided and gave one.

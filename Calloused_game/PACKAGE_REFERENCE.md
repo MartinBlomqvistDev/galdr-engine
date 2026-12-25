@@ -721,6 +721,7 @@ Effects that run when a condition holds after a turn.
 | `start_positions` | [StartPositions] | none | Where the player characters stand as it begins; needed when there are zones. |
 | `clock` | [EncounterClock] | none | What happens as each round begins, such as a voice that counts down. |
 | `extra_actions` | list of [EncounterAction] | none | What the players can do in this encounter only; it stands last on their menu. |
+| `patience` | [Patience] | none | What happens when a player gets nowhere with their turn, by the lines they say; nothing when left out. |
 | `max_rounds` | whole number | required | The encounter leaves by `timeout` when this many rounds have passed. |
 | `exits` | map from id to [EncounterExit] | required | Where each exit leads: those of the mode, of which every mode has `timeout`, and any that an `exit` effect of the encounter names. |
 
@@ -772,6 +773,15 @@ One way an encounter ends.
 | --- | --- | --- | --- |
 | `goto` | text | required | The scene it leads to, as `evening/scene`. |
 | `do` | list of [Effect] | empty | Effects run before the scene is entered; they cannot read the combatants. |
+
+### Patience
+
+How many lines a player can say in one turn of an encounter without anything coming of them. Such a line asks for something that is not possible now, or is talk that names nothing the character does. What they do begins the count again.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `menu_after` | whole number | none | After this many, the player hears what they can do. |
+| `pass_after` | whole number | none | After this many, the turn goes on without them, by the action of the mode's menu that only gives the turn up, and they are told so. |
 
 ### Slot
 
@@ -1546,6 +1556,7 @@ The offline matcher's words and the intent prompt.
 | `ready_words` | list of text | required | What a player says of being ready for something, before what it is: `am ready to` in `I am ready to hit him if he leaves`. It tells nothing in a standing order. |
 | `intent_prompt` | text | required | The intent model's prompt, with `slot.` templates. |
 | `fight_prompt` | text | required | The intent model's prompt for a line in an encounter that the words above do not tell, with `slot.` templates. |
+| `fight_places` | text | required | Where everybody stands in an encounter with zones, in that prompt; `slot.places` holds each zone with those who are there. |
 | `intent_menu_line` | text | required | One available action in the intent prompt's menu, with `slot.` templates. |
 | `intent_examples` | text | required | An action's written examples in its menu line; left out when it has none. |
 | `intent_no_history` | text | required | The intent prompt's history when nothing has been said yet. |

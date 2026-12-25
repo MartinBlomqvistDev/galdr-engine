@@ -841,6 +841,8 @@ class _Reader:
         for one in self.mentions(clause):
             if one in left:
                 continue
+            if self.goes(action) and self.passing(one, clause):
+                continue
             # A word for two kinds of things means the one that can be chosen.
             one = replace(one, things=one.things & held or one.things)
             if one.of(ZONE) and not self.goes(action) and all(
@@ -862,6 +864,22 @@ class _Reader:
         """Whether an action only takes the speaker somewhere."""
         kinds = set(action.slots.values())
         return ZONE in kinds and ACTOR not in kinds
+
+    def passing(self, one: _Mention, clause: _Clause) -> bool:
+        """Whether a zone is named by a part of its name only, after somebody to go to.
+
+        "I go to Bo, step by step with my boots on the hull" is no way to the
+        zone that is called the gap in the hull.
+        """
+        if not one.of(ZONE) or one.of(ACTOR):
+            return False
+        said = clause.words[one.places.start:one.places.stop]
+        whole = any(len(name) == len(said) and all(map(self.words.same, said, name))
+                    for (kind, ident), name in self.called if kind == ZONE and ident in one.of(ZONE))
+        left = self.left(clause)
+        return not whole and any(
+            other.of(ACTOR) - {self.fight.speaker} and other not in left
+            and other.places.start < one.places.start for other in self.mentions(clause))
 
     def left(self, clause: _Clause) -> list[_Mention]:
         """What a clause says that somebody goes away from."""
@@ -908,7 +926,7 @@ class _Reader:
         options = [one for one in self.fight.options if one.action == action.id]
         again, vague = self.points(said or action, clause)
         if ITEM in action.slots.values() and not sets[ITEM] and self.odd_tool(clause):
-            return IMPOSSIBLE
+            return NOTHING
         if self.goes(action):
             zones = [ident for one in self.left(clause)
                      for ident in one.of(ZONE) or self.where(one.of(ACTOR))]
@@ -919,7 +937,8 @@ class _Reader:
                 held = frozenset(option.slots[name] for option in options)
                 named = [ids & held for ids in left if ids & held]
                 if left and not named:
-                    return IMPOSSIBLE
+                    # What is said of a tool they do not have is for the model to make out.
+                    return NOTHING if kind == ITEM else IMPOSSIBLE
                 if named and len(slots) > 1:
                     left.remove(next(ids for ids in left if ids & held))
                     named = named[:1]
@@ -995,8 +1014,7 @@ class _Reader:
         """The one choice left of an action's, or what has to be asked to tell them apart."""
         possible = [option for option in options if not option.reason]
         if not possible:
-            reasons = {option.reason for option in options}
-            return Reading(Outcome.TAKEN, options[0].id) if len(reasons) == 1 else IMPOSSIBLE
+            return Reading(Outcome.TAKEN, options[0].id) if options else IMPOSSIBLE
         for kind in _ASKED_FIRST:
             for name in action.of(kind):
                 held = list(dict.fromkeys(option.slots[name] for option in possible))
@@ -1280,10 +1298,22 @@ class _Reader:
             whole = [one for one in self.said if clause.begins <= one.at < until]
             becomes = self.becomes(action.id, whole)
             found = self.fill(self.actions[becomes], clause, sets, action)
+            if self.stays(self.actions[becomes], found):
+                if others:
+                    declared = others  # "I go over to Bo and pull the lever", and stands beside him
+                    continue
+                if self.unexplained(action, clause):
+                    return NOTHING  # "I crawl over to Bo and mend his suit"
             other = self.other(found, _Clause([one for one in whole if one.word != _BREAK])) \
                 if becomes == action.id else ""
             return replace(found, said=said, rest=rest, target=near or "", other=other)
         return NOTHING
+
+    def stays(self, action: Known, found: Reading) -> bool:
+        """Whether what was read only takes the speaker to where they already stand."""
+        option = self.fight.option(found.option)
+        return option is not None and bool(option.reason) and self.goes(action) \
+            and set(option.slots.values()) == self.where({self.fight.speaker})
 
     def becomes(self, action: str, said: Sequence[_Word]) -> str:
         """The action that one is with what is said of how it is to end; often the same one.
@@ -1334,7 +1364,8 @@ class _Reader:
         kinds = set(action.slots.values())
         if ZONE not in kinds or ACTOR in kinds:
             return None
-        left, mentions = self.left(clause), self.mentions(clause)
+        left = self.left(clause)
+        mentions = [one for one in self.mentions(clause) if not self.passing(one, clause)]
         if any(one.of(ZONE) for one in mentions if one not in left):
             return None
         named = [ids for one in mentions if one not in left and (ids := one.of(ACTOR))]
@@ -1474,10 +1505,21 @@ class _InAdvance:
     def condition(self, start: int, stop: int) -> _Condition | None:
         """The first condition in a sentence that is about somebody or something else."""
         said = self.plain[start:stop]
-        when = min(_all(said, self.words.whenever), key=lambda at: (at.start, -at.stop),
-                   default=None)
-        if when is None or when.start and (
-                self.words.asks(said) or (said[0],) in self.words.questions):
+        place = 0
+        for when in sorted(_all(said, self.words.whenever), key=lambda at: (at.start, -at.stop)):
+            if when.start < place:
+                continue  # "so soon as" is one, and no "as" after it
+            place = when.stop
+            found = self.condition_at(start, said, when)
+            # "The one who lies there" tells who it is, where nothing the game knows happens.
+            if found is None or found.moment is not None \
+                    or tuple(said[when.start:when.stop]) not in self.words.anyone:
+                return found
+        return None
+
+    def condition_at(self, start: int, said: Sequence[str], when: range) -> _Condition | None:
+        """The condition that a word such as "if" begins, if it is one."""
+        if when.start and (self.words.asks(said) or (said[0],) in self.words.questions):
             return None
         begins, ends, after = start + when.start, start + when.stop, said[when.stop:]
         for moment in self.fight.moments:

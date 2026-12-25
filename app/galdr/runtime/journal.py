@@ -120,7 +120,8 @@ class TurnRecord(BaseModel):
         matched: The action the turn resolved to, or empty.
         method: How it was found: ``choose``, ``exact``, ``grammar``, ``intent``,
             ``offline``, ``any``, ``move`` for a walk, ``no`` for a no to the engine's
-            question, or ``none``.
+            question, ``talk`` for a line to the others at the table,
+            ``patience`` for a turn that went on without its player, or ``none``.
         addressee: The cast member the line talked to, by id.
         asked: What the engine said in place of running the action, its
             question or why the action is not possible now; the action did
@@ -365,7 +366,7 @@ def replay_event(record: TurnRecord) -> InputEvent:
     """The input to send again for a record, with the record's seat.
 
     A resolved action is chosen by id, and a line that matched nothing is
-    said again without matching, with the walk or the no it was read as, so
+    said again without matching, with the walk, the no or the talk it was read as, so
     the replay depends on no intent model: a journal recorded with one
     replays on an engine that has none. What was said while a roll waited
     means again what it meant.
@@ -390,7 +391,7 @@ def replay_event(record: TurnRecord) -> InputEvent:
     return InputEvent(
         kind=InputKind.SAY, text=record.text, seat=record.seat, match_input=False,
         addressee=record.addressee, walk_to=record.walk_to, refused=record.method == "no",
-        asked=record.asked, answer=record.answer,
+        talk=record.method == "talk", asked=record.asked, answer=record.answer,
     )
 
 

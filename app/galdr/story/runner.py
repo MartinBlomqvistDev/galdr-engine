@@ -108,7 +108,7 @@ from galdr.rules.effects import (
     set_number,
 )
 from galdr.rules.modes import START, always_there
-from galdr.rules.spatial import distance
+from galdr.rules.spatial import distance, steps
 from galdr.rules.tactics import CHOICE, Plan, drawn, fitting, plan
 from galdr.story.combat_grammar import (
     ACTOR,
@@ -263,6 +263,50 @@ def menu(ctx: LiveContext) -> list[Choice]:
 def barred(ctx: LiveContext) -> list[Choice]:
     """What the player who is waited for could choose if it were possible now, with the reasons."""
     return [one for one in _awaited(ctx) if one.reason]
+
+
+def giving_up(ctx: LiveContext) -> str:
+    """The choice that only gives the turn up, by its id; empty when the menu has none."""
+    return next((one.id for one in menu(ctx)
+                 if isinstance(one.action, RuleAction) and one.action.gives_up_turn), "")
+
+
+def closer(ctx: LiveContext, choice_id: str) -> str:
+    """The zone to go to first for a choice that is not possible from here, by its id.
+
+    It is one the player can go to now, and where the choice is possible or,
+    failing that, from where the way there is shorter. Empty when no way
+    helps, or when nothing about where they stand is what stops it.
+    """
+    fight, listed = ctx.state.mode, list(_awaited(ctx))
+    assert fight is not None
+    wanted = next((one for one in listed if one.id == choice_id and one.reason), None)
+    me, zones = fight.combatants[_acting(ctx)], ctx.book.zones(fight.id)
+    here = me.zone
+    if wanted is None or here is None or here in wanted.slots.values():
+        return ""  # going somewhere else first is no way to go where one stands
+
+    def possible(zone: str) -> bool:
+        me.zone = zone
+        try:
+            return all(ctx.holds(source, wanted.frame)
+                       for source in wanted.action.legal_when.values())
+        finally:
+            me.zone = here
+
+    ways = [zone for one in listed if not one.reason and one.id != choice_id
+            and [one.frame.kind(name) for name in one.slots] == ["zone"]
+            for zone in one.slots.values()]
+    there = [zone for zone in zones if zone != here and possible(zone)]
+    if not ways or not there:
+        return ""
+
+    def left(zone: str) -> int:
+        return min((many for goal in there
+                    if (many := steps(zones, zone, goal)) is not None), default=len(zones))
+
+    best = min(ways, key=left)
+    return best if left(best) < left(here) else ""
 
 
 def worded(ctx: LiveContext, choice: Choice) -> NodeAction:
@@ -723,16 +767,17 @@ def _say_last(ctx: LiveContext, said: int) -> None:
 
     What the announcer said of it stays where it was said, before the narrator
     tells the same, and so does what a creature's stat block has written for
-    that. A sound goes with the line after it, or with the one before when it
-    is the last.
+    that. A line written before one of those stays before it: what tears loose
+    is heard of before whom it hits. A sound goes with the line after it, or
+    with the one before when it is the last.
     """
     lines = ctx.output.lines[said:]
     del ctx.output.lines[said:]
-    written = [line for line in lines if not line.cue]
+    told = max((place for place, line in enumerate(lines) if line.announced or line.outcome),
+               default=-1)
+    words = max((place for place, line in enumerate(lines) if not line.cue), default=-1)
     for place, line in enumerate(lines):
-        beside = line if not line.cue else next(
-            (other for other in lines[place + 1:] if not other.cue), written[-1] if written else line)
-        stays = beside.announced or beside.outcome
+        stays = place <= told or place > words == told >= 0
         (ctx.output.lines if stays else ctx.output.closing).append(line)
 
 

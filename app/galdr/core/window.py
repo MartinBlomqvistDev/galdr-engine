@@ -69,6 +69,8 @@ class Read:
             encounter declares more than one thing.
         rest: The part that says the others, to be read once this has been
             played.
+        rest_told: Whether the player hears of it when the turn is over
+            before the rest has been played.
     """
 
     action: NodeAction | None = None
@@ -81,6 +83,7 @@ class Read:
     asked: str = ""
     said: str = ""
     rest: str = ""
+    rest_told: bool = True
 
 
 @dataclass

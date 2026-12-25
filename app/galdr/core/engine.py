@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
@@ -107,7 +108,7 @@ from galdr.services.interfaces import (
     collect_usage,
 )
 from galdr.story import combat_grammar
-from galdr.story.combat_grammar import Fight, Memory, Outcome, Reading, Words
+from galdr.story.combat_grammar import Fight, Known, Memory, Outcome, Reading, Words
 from galdr.story.runner import lost
 from galdr.story.seats import Seats, called_on, named_members
 from galdr.utils.sentence_splitter import split_sentences
@@ -331,6 +332,13 @@ _SUCCEEDED = frozenset({"attack_hit", "attack_crit", "check_made", "made", "hurt
                         "condition_gained", "save_failed"})
 
 
+# An answer's part of at most this many words says nothing by itself: "Well, ", "Oh, right, ".
+_FILLER = 2
+
+# How many of an action's lines the intent model is given in an encounter.
+_FIGHT_EXAMPLES = 4
+
+
 def _last_said(beats: list[_Beat]) -> list[_Beat]:
     """The beats with the lines that wait for the turn to be told said after them all."""
     last = [line for beat in beats for line in beat.lines if line.last]
@@ -504,6 +512,8 @@ class GaldrEngine:
         self._seats: dict[str, Seats] = {}
         # Whom each player last aimed at in the encounter a session is in, and with what.
         self._aimed: dict[str, dict[str, Memory]] = {}
+        # The turn in an encounter whose player has got nowhere, and by how many lines.
+        self._nowhere: dict[str, tuple[tuple[int, int] | None, int]] = {}
         self.llm = llm
         self.tts = tts
         self.intent_llm = intent_llm
@@ -610,8 +620,8 @@ class GaldrEngine:
         if self.rules is not None:
             self.rules.book.store.fill(state)
         for memory in (self._pending, self._unanswered, self._windows, self._seats, self._aimed,
-                       self._last_spoken, self._told,
-                       self._shown, self._spendable, self._menu_shown):
+                       self._nowhere, self._last_spoken, self._told, self._shown,
+                       self._spendable, self._menu_shown):
             memory.pop(state.session_id, None)
         self.sessions[state.session_id] = state
         return state
@@ -1299,7 +1309,7 @@ class GaldrEngine:
             return Telling(beats)
         pending = self._pending.get(state.session_id)
         self._unanswered.pop(state.session_id, None)
-        taken = None
+        taken = no = None
         if pending is not None and self._may_answer(state, node, pending, event.seat):
             taken = self._answered(pending, event) if pending.which is None \
                 else self._told_which(state, node, pending.which, pending.text, event)
@@ -1316,12 +1326,15 @@ class GaldrEngine:
                                and not (pending.which is not None
                                         and self._says_more(state, node, event))):
             self._pending.pop(state.session_id, None)
-            state.record_dialog("player", event.text, node_id=node.id, seat=event.seat)
-            result.resolution = TurnResolution(
+            no = TurnResolution(
                 method="no", from_node=node.id, node_id=node.id,
                 stopped=pending.action_id if pending is not None else "")
-            return Telling(said=[
-                self._engine_segment(node, self.lang.text("engine_lines.confirm_no"))])
+            more = "" if event.refused or state.mode is not None else self._after_no(event.text)
+            if not more:
+                state.record_dialog("player", event.text, node_id=node.id, seat=event.seat)
+                return self._dropped(node, no, result)
+            refusal, event = event, event.model_copy(update={"text": more, "answer": event.text})
+            result.event = event
         elif pending is not None and self._meta_command(state, event) not in ANSWERED_META:
             del self._pending[state.session_id]
         if event.meant == Meant.WRONG_SEAT:
@@ -1337,22 +1350,89 @@ class GaldrEngine:
         player_index = len(state.dialog_history)
         state.record_dialog("player", player_line, node_id=node.id, seat=event.seat)
         read = await self._read(state, node, event, result)
-        if read.action is None and not (read.asked or read.walk_to or read.stopped) \
-                and self._asks_menu(node, event):
-            state.dialog_history.pop()
-            return Telling(said=self._meta_answer(state, node, "meta.menu", event.seat),
-                           remember=False)
+        if read.action is None and not (read.asked or read.walk_to or read.stopped):
+            if self._asks_menu(node, event):
+                state.dialog_history.pop()
+                return Telling(said=self._meta_answer(state, node, "meta.menu", event.seat),
+                               remember=False)
+            if no is not None:
+                result.event = refusal
+                return self._dropped(node, no, result)
+        if read.method == "talk":
+            result.resolution = TurnResolution(
+                method=read.method, from_node=node.id, node_id=node.id)
+            return Telling()
+        late = self._gets_nowhere(state, node, event, read)
+        if late == "pass":
+            read = Read(action=self._gives_up(state, node, event.seat), method="patience")
         if read.said:  # the rest of the line is a turn of its own, once this one is played
             event = result.event = event.model_copy(update={"text": read.said})
             if not event.answer:
                 player_line = state.dialog_history[-1].text = read.said
-        return self._play_on(state, node, Waiting(
+        let_go = self.lang.text("engine_lines.turn_let_go", name=self._speaker_name(
+            state, event.seat)) if late == "pass" else ""
+        telling = self._play_on(state, node, Waiting(
             event=event, read=read, player_line=player_line, player_index=player_index,
             desk=Desk(declared=read.action.label if read.action is not None else "",
                       confirm=self._confirm(), physical=self._physical(),
                       narration=self.rules.book.narration if self.rules is not None else None),
             away=list(state.away),
         ), result)
+        if let_go and telling.beats is not None:
+            telling.beats.insert(0, self._aside(node, let_go))
+        elif late == "menu":
+            for segment in self._meta_answer(state, node, "meta.menu", event.seat):
+                if telling.beats is None:
+                    telling.said.append(segment)
+                else:
+                    telling.beats.append(self._aside(node, segment.text))
+        return telling
+
+    def _dropped(self, node: NarrativeNode, no: TurnResolution, result: TurnResult) -> Telling:
+        """Answer a no to the engine's question, which is no turn."""
+        result.resolution = no
+        return Telling(said=[self._engine_segment(node, self.lang.text("engine_lines.confirm_no"))])
+
+    @staticmethod
+    def _aside(node: NarrativeNode, text: str) -> _Beat:
+        """A line of the engine's own among a turn's, which the dialog history does not keep."""
+        return _Beat(node=node, kind="lines", lines=[WrittenLine(
+            node_id=node.id, voice=node.voice, text=text, history="")])
+
+    def _gets_nowhere(self, state: GameState, node: NarrativeNode, event: InputEvent,
+                      read: Read) -> str:
+        """What is done about a line that nothing comes of in a player's turn in an encounter.
+
+        The encounter's ``patience`` says after how many of them. A question
+        which of several was meant neither counts nor begins the count again.
+
+        Returns:
+            ``menu`` when the player is to hear what they can do, ``pass``
+            when the turn goes on without them, and nothing otherwise.
+        """
+        patience = self.rules.patience(state) if self.rules is not None else None
+        if patience is None or event.kind != InputKind.SAY or not event.match_input \
+                or not self._still_acts(state, event.seat) or state.session_id in self._pending:
+            return ""
+        turn = self._acting(state)
+        if read.action is not None and read.action.id not in self.rules.barred(
+                state, node.id, event.seat):
+            self._nowhere.pop(state.session_id, None)
+            return ""
+        counted, lines = self._nowhere.get(state.session_id, (None, 0))
+        lines = lines + 1 if counted == turn else 1
+        self._nowhere[state.session_id] = turn, lines
+        if patience.pass_after is not None and lines >= patience.pass_after \
+                and self._gives_up(state, node, event.seat) is not None:
+            return "pass"
+        return "menu" if lines == patience.menu_after else ""
+
+    def _gives_up(self, state: GameState, node: NarrativeNode, seat: str) -> NodeAction | None:
+        """What gives up the turn of the player an encounter waits for, when they can choose it."""
+        assert self.rules is not None
+        ident = self.rules.giving_up(state, node.id)
+        return next((one for one in self.available_actions(state, node, seat) if one.id == ident),
+                    None)
 
     def _confirm(self) -> str:
         """How a roll the player chose waits when it has been read back."""
@@ -1390,7 +1470,11 @@ class GaldrEngine:
         self._spendable[state.session_id] = waiting.desk.spendable
         beats = _last_said(self._turn_beats(state, legs, resolution))
         if waiting.read.rest:
-            beats += self._go_on(state, waiting, legs[-1].node, result, acting)
+            undone = self._go_on(state, waiting, legs[-1].node, result, acting)
+            # Before the next one is called, who would else take it for theirs.
+            calls = bool(beats) and beats[-1].kind == "lines" and all(
+                line.last for line in beats[-1].lines)
+            beats[len(beats) - calls:len(beats) - calls] = undone
         if self._briefed and legs[-1].node.id != node.id and state.session_id in self._seats:
             self._seats[state.session_id].forget()
         self._hear_openings(state, beats)
@@ -1416,10 +1500,10 @@ class GaldrEngine:
             self._aim(state, waiting.event.seat).rest = waiting.read.rest
             result.next = [InputEvent.say(waiting.read.rest).model_copy(update={
                 "seat": waiting.event.seat}), *waiting.later]
-        elif state.mode is not None and not result.left:
-            return [_Beat(node=node, kind="lines", lines=[WrittenLine(
-                node_id=node.id, voice=node.voice, text=self.lang.text("engine_lines.rest_undone"),
-                history="")])]
+        elif state.mode is not None and not result.left and waiting.read.rest_told:
+            return [self._aside(node, self.lang.text(
+                "engine_lines.rest_undone",
+                name=self._speaker_name(state, waiting.event.seat)))]
         return []
 
     def _read_back(self, state: GameState, node: NarrativeNode, waiting: Waiting, asked: Waits,
@@ -1598,9 +1682,9 @@ class GaldrEngine:
     def _answered(self, pending: _Pending, event: InputEvent) -> InputEvent | None:
         """The waiting action as an input, when a line is the answer that runs it.
 
-        A read-back takes a yes: a line that begins with a yes word and holds
-        no refusal (``_says_no``), and a line that ends as a question only
-        when it is nothing but the yes word. The question whom a line is for
+        A read-back takes a yes: a line that begins with one (``_says_yes``)
+        and does not refuse (``_says_no``), and a line that ends as a question
+        only when it is nothing but the yes word. The question whom a line is for
         takes the name of one of those asked about, alone or after one short
         word ("till Torga").
         """
@@ -1620,7 +1704,7 @@ class GaldrEngine:
             if len(named) != 1:
                 return None
             addressee = named[0]
-        elif not self.lang.is_yes(event.text) or (
+        elif not self._says_yes(event.text) or (
                 event.text.rstrip().endswith("?")
                 and said not in map(normalize_phrase, self.lang.pack.yes_words)):
             return None
@@ -1726,11 +1810,65 @@ class GaldrEngine:
                               names=self.lang.words.join(names, self.lang.words.or_))
 
     def _says_no(self, answer: str) -> bool:
-        """Whether an answer refuses: a no word, a negation or a word that takes it back."""
-        said = f" {normalize_phrase(answer)} "
-        return self.lang.is_no(answer) or any(
-            f" {normalize_phrase(phrase)} " in said
-            for phrase in self.lang.phrases("meta.retract"))
+        """Whether an answer refuses: a no word, a negation or a word that takes it back.
+
+        A no word counts where something begins with it, as in "hmm, no". A
+        negation counts in the first part of the answer that says anything,
+        since "tie a line round me, so I don't drift off" refuses nothing. A
+        word that takes it back counts when little else is said: "wait" does,
+        and "wait, how can she hear us?" asks something.
+        """
+        return self._no_in(answer) is not None
+
+    def _says_yes(self, answer: str) -> bool:
+        """Whether an answer begins with a yes, a word or two aside: "Erm, yes, do it"."""
+        for said, _ in self._parts(answer):
+            if self.lang.is_yes(said):
+                return True
+            if len(said.split()) > _FILLER:
+                break
+        return False
+
+    @staticmethod
+    def _parts(answer: str) -> list[tuple[str, int]]:
+        """The parts of an answer between its punctuation, each with where it ends."""
+        parts, at = [], 0
+        for part in re.split(r"(?<=[.,;:!?…])", answer):
+            at += len(part)
+            if said := normalize_phrase(part):
+                parts.append((said, at))
+        return parts
+
+    def _no_in(self, answer: str) -> int | None:
+        """Where the part of an answer that refuses ends in it; None when none does."""
+        parts = self._parts(answer)
+        nos, backs = ([normalize_phrase(word) for word in words] for words in (
+            self.lang.pack.no_words, self.lang.phrases("meta.retract")))
+
+        def begins(said: str, words: list[str]) -> str:
+            return max((word for word in words if f"{said} ".startswith(f"{word} ")),
+                       key=len, default="")
+
+        for said, end in parts:
+            if begins(said, nos):
+                return end
+        taken = [begins(said, backs) for said, _ in parts]
+        if any(taken) and all(len(said.split()) - len(back.split()) <= _FILLER
+                              for (said, _), back in zip(parts, taken, strict=True)):
+            return len(answer)
+        for said, end in parts:
+            if self.lang.is_no(said):
+                return end
+            if len(said.split()) > _FILLER:
+                break
+        return None
+
+    def _after_no(self, answer: str) -> str:
+        """What an answer goes on to say after its no; empty when that is no line of its own."""
+        end = self._no_in(answer)
+        more = answer[end:].strip() if end is not None else ""
+        return more if len(normalize_phrase(more).split()) > _FILLER \
+            and self._no_in(more) is None else ""
 
     def _meta_command(self, state: GameState, event: InputEvent) -> str | None:
         """The meta command a whole line is, if any (decision 36).
@@ -2891,8 +3029,14 @@ class GaldrEngine:
         walk_to = ""
         if event.asked:  # the question a journal has, or the next one after an answer
             return Read(method="grammar", asked=event.asked)
+        if event.talk:
+            return Read(method="talk")
         if state.mode is not None and state.mode.seat in state.party and event.match_input \
                 and not self._still_acts(state, event.seat):
+            if self._only_talks(state, node, event):
+                asks = event.text.rstrip().endswith("?") and not called_on(
+                    event.text, self.rules.others(node.id, self._seat_key(state, event.seat)))
+                return Read(method="none" if asks else "talk", addressee=addressee)
             return Read(method="none", asked=self.lang.text(
                 "engine_lines.not_your_turn", name=state.party[state.mode.seat].name))
         if event.kind == InputKind.SAY and event.match_input \
@@ -2932,6 +3076,16 @@ class GaldrEngine:
         return Read(action=matched_action, method=method, confidence=confidence,
                     declined=declined, walk_to=walk_to, addressee=addressee,
                     rest=event.rest if matched_action is not None else "")
+
+    def _only_talks(self, state: GameState, node: NarrativeNode, event: InputEvent) -> bool:
+        """Whether a line said in another player's turn does nothing, by the words the engine knows."""
+        assert self.rules is not None and state.mode is not None
+        fight = self.rules.spoken(state, node.id, state.mode.seat)
+        if event.kind != InputKind.SAY or fight is None:
+            return False
+        theirs = replace(fight, speaker=self.rules.speaker(event.seat))
+        return combat_grammar.read(
+            event.text, theirs, self._words, Memory()).outcome == Outcome.NOTHING
 
     async def _read_in_fight(self, state: GameState, node: NarrativeNode, event: InputEvent,
                              result: TurnResult) -> Read:
@@ -2986,11 +3140,30 @@ class GaldrEngine:
         if found.outcome != Outcome.TAKEN:
             return Read(method=method, confidence=confidence, asked=self._which(
                 state, node, fight, found, event.text, event.seat))
+        told = bool(found.rest) and self._left_to_do(state, node, fight, found, memory)
         self._keep_aim(state, fight.about((found.option,)), found, event.seat)
         if found.option in barred:  # the line is answered whole: nothing of it is played
             return Read(action=barred[found.option], method=method, confidence=confidence)
         return Read(action=(orders if found.option in orders else available)[found.option],
-                    method=method, confidence=confidence, said=found.said, rest=found.rest)
+                    method=method, confidence=confidence, said=found.said, rest=found.rest,
+                    rest_told=told)
+
+    def _left_to_do(self, state: GameState, node: NarrativeNode, fight: Fight, found: Reading,
+                    memory: Memory) -> bool:
+        """Whether the rest of a line does something else than its first part, and not nothing.
+
+        "I hold on to Bo, and that's me done" leaves nothing, and neither does
+        "I hit the guard, I hit him as hard as I can".
+        """
+        assert self.rules is not None
+        later = combat_grammar.read(found.rest, fight, self._words, replace(memory))
+        then, first = (fight.option(one) for one in (
+            later.option or next(iter(later.among), ""), found.option))
+        gives_up = self.rules.giving_up(state, node.id)
+        if later.outcome == Outcome.NOTHING or gives_up in (found.option, later.option):
+            return False
+        return then is None or first is None or then.action != first.action \
+            or (later.outcome == Outcome.TAKEN and then.slots != first.slots)
 
     def _resolve_turn(
         self,
@@ -3063,6 +3236,8 @@ class GaldrEngine:
             asked, addressee = self._ask_first(state, node, event, matched_action, addressee)
             if not asked and matched_action.id in barred:
                 asked = barred[matched_action.id][1]
+                if zone := self.rules.closer(state, node.id, matched_action.id):
+                    asked = f"{asked} {self.lang.text('engine_lines.go_there_first', zone=zone)}"
             ordered = "" if asked else self.rules.give_order(
                 state, node.id, matched_action.id, event.seat)
             if asked or ordered:
@@ -3160,6 +3335,7 @@ class GaldrEngine:
             self._menu_shown.pop(state.session_id, None)
         if state.mode is None or result.left:  # one fight can lead into the next
             self._aimed.pop(state.session_id, None)
+            self._nowhere.pop(state.session_id, None)
         step_times["transition"] = (time.perf_counter() - t0) * 1000
 
         return TurnResolution(
@@ -3674,19 +3850,41 @@ class GaldrEngine:
         known = {one.id: one for one in fight.actions}
         actions = {option.action: known[option.action] for option in fight.options}
         slots: dict[str, dict[str, str]] = {}
+        me = fight.thing(combat_grammar.ACTOR, fight.speaker)
+        here = me.zone if me is not None else ""
         for option in fight.options:
             for name, ident in option.slots.items():
-                thing = fight.thing(known[option.action].slots[name], ident)
+                kind = known[option.action].slots[name]
+                if kind == combat_grammar.ZONE and ident == here:
+                    continue  # nobody goes to where they stand
+                thing = fight.thing(kind, ident)
                 slots.setdefault(name, {})[ident] = ", ".join(thing.names) if thing else ident
         schema = fight_schema(list(actions), {name: list(held) for name, held in slots.items()})
         raw = await self._ask_intent(
             "matcher.fight_prompt", player_input, state, seat, schema, longest_answer(schema),
-            menu="\n".join(f"- {name}: {action.label}" for name, action in actions.items()),
-            slots="\n".join(f"- {name}: " + "; ".join(
+            menu="\n".join(self._fight_row(action) for action in actions.values()),
+            slots="\n".join([*(f"- {name}: " + "; ".join(
                 f"{ident} ({said})" for ident, said in held.items())
-                for name, held in slots.items()))
+                for name, held in slots.items()), *self._fight_places(fight)]))
         return IntentResult(outcome=IntentOutcome.ERROR) if raw is None else parse_fight_answer(
             raw, {name: action.slots for name, action in actions.items()}, slots)
+
+    def _fight_row(self, action: Known) -> str:
+        """An action in an encounter on the intent model's menu, with a few lines that mean it."""
+        lines = [line for line in dict.fromkeys(action.lines) if line != action.label]
+        examples = self.lang.text("matcher.intent_examples", examples=", ".join(
+            _as_data(line) for line in lines[:_FIGHT_EXAMPLES])) if lines else ""
+        return f"- {action.id}: {action.label}{examples}"
+
+    def _fight_places(self, fight: Fight) -> list[str]:
+        """Who stands where, for the intent model; empty in an encounter without zones."""
+        stands: dict[str, list[str]] = {}
+        for one in fight.things:
+            if one.kind == combat_grammar.ACTOR and one.zone:
+                stands.setdefault(one.zone, []).append(one.names[0])
+        places = [f"{zone.names[0]} ({', '.join(stands[zone.id])})" for zone in fight.things
+                  if zone.kind == combat_grammar.ZONE and zone.id in stands]
+        return [self.lang.text("matcher.fight_places", places="; ".join(places))] if places else []
 
     async def _ask_intent(self, key: str, player_input: str, state: GameState, seat: str,
                           schema: dict[str, Any], room: int = 0, **slots: str) -> str | None:

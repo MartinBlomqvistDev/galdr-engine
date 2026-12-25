@@ -77,7 +77,7 @@ _NONE: frozenset[str] = frozenset()
 # The keys whose slots the rules fill with names and, for these slots, whole numbers.
 _PLAIN = ("prompt.encounter.", "effects.creature_", "effects.attack_", "effects.condition_",
           "effects.death_save_", "effects.charge_spent", "effects.unharmed", "effects.moved",
-          "effects.number_", "effects.level_",
+          "effects.number_", "effects.level_", "engine_lines.go_there_first",
           "engine_lines.illegal", "announcer.")
 _NUMBERS = frozenset({"amount", "now", "face", "total"})
 
@@ -126,10 +126,14 @@ REGISTRY: dict[str, frozenset[str]] = {
     # Said when what a player asks for in an encounter is not possible now; the
     # reason is the ``reason_words`` a ruleset's or a device's action names.
     "engine_lines.illegal": _slots("reason"),
+    # Said after it when it is possible from a place the player can get to, or closer to, now.
+    "engine_lines.go_there_first": _slots("zone"),
+    # Said before the turn of a player who has got nowhere with it goes on (``Patience``).
+    "engine_lines.turn_let_go": _slots("name"),
     # Said when a line in an encounter names what no choice fits, and when several fit it.
     "engine_lines.not_now": _NONE,
     # Said when a line declared two things and the turn ended with the first.
-    "engine_lines.rest_undone": _NONE,
+    "engine_lines.rest_undone": _slots("name"),
     # Said to a player who does something while the encounter waits for another.
     "engine_lines.not_your_turn": _slots("name"),
     "engine_lines.no_order": _NONE,
@@ -162,6 +166,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     # The intent model's prompt.
     "matcher.intent_prompt": _slots("speaker", "history", "text", "menu"),
     "matcher.fight_prompt": _slots("speaker", "history", "text", "menu", "slots"),
+    "matcher.fight_places": _slots("places"),
     "matcher.intent_menu_line": _slots("id", "label", "description", "examples"),
     "matcher.intent_examples": _slots("examples"),
     "matcher.intent_no_history": _NONE,

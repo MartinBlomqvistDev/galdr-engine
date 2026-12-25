@@ -1664,6 +1664,31 @@ class Surprised(StrictModel):
     )
 
 
+class Patience(StrictModel):
+    """How many lines a player can say in one turn of an encounter without anything coming of them.
+
+    Such a line asks for something that is not possible now, or is talk that
+    names nothing the character does. What they do begins the count again.
+    """
+
+    menu_after: int | None = Field(default=None, ge=1, description=(
+        "After this many, the player hears what they can do."
+    ))
+    pass_after: int | None = Field(default=None, ge=2, description=(
+        "After this many, the turn goes on without them, by the action of the mode's menu that "
+        "only gives the turn up, and they are told so."
+    ))
+
+    @model_validator(mode="after")
+    def _in_order(self) -> Patience:
+        if self.menu_after is None and self.pass_after is None:
+            raise ValueError("patience needs menu_after, pass_after or both")
+        if self.menu_after is not None and self.pass_after is not None \
+                and self.menu_after >= self.pass_after:
+            raise ValueError("menu_after has to be lower than pass_after")
+        return self
+
+
 class EncounterClock(StrictModel):
     """What happens in an encounter as time passes, whoever's turn it is."""
 
@@ -1746,6 +1771,10 @@ class EncounterFile(StrictModel):
     ))
     extra_actions: list[EncounterAction] | None = Field(default=None, min_length=1, description=(
         "What the players can do in this encounter only; it stands last on their menu."
+    ))
+    patience: Patience | None = Field(default=None, description=(
+        "What happens when a player gets nowhere with their turn, by the lines they say; nothing "
+        "when left out."
     ))
     max_rounds: int = Field(
         ge=1, description="The encounter leaves by `timeout` when this many rounds have passed.",
@@ -2176,6 +2205,10 @@ class Matcher(StrictModel):
     fight_prompt: Text = Field(description=(
         "The intent model's prompt for a line in an encounter that the words above do not tell, "
         "with `slot.` templates."
+    ))
+    fight_places: Text = Field(description=(
+        "Where everybody stands in an encounter with zones, in that prompt; `slot.places` holds "
+        "each zone with those who are there."
     ))
     intent_menu_line: Text = Field(
         description="One available action in the intent prompt's menu, with `slot.` templates.",
@@ -3083,6 +3116,11 @@ class RuleAction(StrictModel):
             raise ValueError("an action that expands has no slots, legal_when, cost or effects of "
                              "its own")
         return self
+
+    @property
+    def gives_up_turn(self) -> bool:
+        """Whether all it does is to spend what is left of the turn."""
+        return bool(self.do) and not self.slots and all(one.spend is not None for one in self.do)
 
     @model_validator(mode="before")
     @classmethod

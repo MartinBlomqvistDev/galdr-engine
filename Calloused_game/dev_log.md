@@ -2167,6 +2167,16 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-25: A turn in a fight that does not get stuck
+
+**The fault:** in four free evenings of the Swedish game the fight took more than forty of the 70 or so lines, and three of the evenings ended in it. The robot stood a zone away, twelve blows were answered with "du når inte dit härifrån", and nobody said where to go. "Jag är klar" did not end a turn. "Jag väntar tills den svänger bort, och då dyker jag in" did, because of the word "väntar". The intent model was given the names of the actions and none of their written lines, and named the right one under the floor again and again. "Akta dig!" from another player got "Vänta, nu är det Malte som står på tur." And "Nja, en lina i mig, så jag inte flyger iväg" was heard as a no because it holds the word "inte".
+
+**Change:** a refusal says where to go first, when there is a zone that helps. An encounter can set `patience`: the player hears what they can do after so many lines that led nowhere, and after so many more the turn goes on. Several ways of saying that one is done now give up the turn, and a wait for something is read by what comes after it. The intent model gets up to four of each action's lines and who stands where. What the others say to each other in someone's turn is heard and not answered. A second half that the player had no time for is mentioned before the next one is called, by name, and only when it was something else. A line the clock has written is said before what it leads to.
+
+**A no** is heard in how an answer begins, outside fights as well, and what follows it is read as a line of its own. The seeded CALLOUSED evenings are unchanged.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

@@ -45,7 +45,11 @@ engine_lines:
   illegal: "That can't be done right now: {{ slot.reason }}."
   # Answers in a fight when a line names something that cannot be chosen, and when several fit.
   not_now: "That can't be done right now."
-  rest_undone: "You didn't get to the rest of it."
+  rest_undone: "{{ slot.name }}, you didn't get to the rest of it."
+  # After the reason, when it can be done from a place the player can reach or get closer to now.
+  go_there_first: "Go to {{ slot.zone }} first."
+  # To someone who gets nowhere with their turn in a fight (encounters: patience), before it goes on.
+  turn_let_go: "We'll move on for now, {{ slot.name }}. You get another go next round."
   # Said to someone who does something in a fight on another's turn, and the answers to
   # meta.whose_turn, meta.status_self and meta.status_all.
   # To someone who decides something in advance that no standing order can be, before
@@ -94,7 +98,7 @@ meta:
   repeat: [repeat, repeat that, say that again, what did you say]
   # A lone "wait" takes nothing back; it gets the scene's rule for unmatched input.
   retract: [wait, no wait]
-  menu: [menu, what can we do, what can i do]
+  menu: [menu, what can we do, what can i do, what are my options, what are our options, list my options]
   # After one of them in a longer question: "okay, what can we do from here, really?"
   menu_after: [here, from here, in here, now, right now, then, instead]
   menu_more: [more, more options]
@@ -143,7 +147,7 @@ matcher:
   # Says that it happens on a condition, at another time or to nobody. Then nothing happens now.
   supposing_words: [nobody, neither, "if", when, unless, otherwise, or else, as soon as, next turn, next round, next time, last turn, last round, last time, soon, later, ago, earlier, in a minute, in a second, in a sec, in a moment, in a bit, some day, someday, one day, sometime, some time, tomorrow]
   # Sounds like something done, and is not.
-  sayings: [would like to, if that's all right, if that's alright, if that's okay, if that's ok, if that's fine, if possible, if i can, if i may, if i'm allowed, d like to, d love to, have to, ve got to, got to, let's go, lets go, here we go, here goes, my go, your go, my move, your move, until next turn, until next round, until my next turn, good to go, off we go, way to go, go for it, heads up, m hit, am hit, m shot, am shot, as fast as i can, as soon as i can, go ahead, go on, no go, go again, going again, moving on, backing you up, back you up, pass the dice, pass me the, passing the dice, pass you the]
+  sayings: [see if, look if, check if, find out if, feel if, listen if, wonder if, ask if, now that, wait until, wait for, waiting until, waiting for, would like to, if that's all right, if that's alright, if that's okay, if that's ok, if that's fine, if possible, if i can, if i can reach, if i may, if i'm allowed, d like to, d love to, have to, ve got to, got to, let's go, lets go, here we go, here goes, my go, your go, my move, your move, until next turn, until next round, until my next turn, good to go, off we go, way to go, go for it, heads up, m hit, am hit, m shot, am shot, as fast as i can, as soon as i can, go ahead, go on, no go, go again, going again, moving on, backing you up, back you up, pass the dice, pass me the, passing the dice, pass you the]
   # Takes back what has been said so far.
   taking_back: ["no", no wait, no actually, no hold on, or no, scratch that, never mind]
   or_words: [or]
@@ -195,8 +199,10 @@ matcher:
     What the actions can be about:
     {{ slot.slots }}
 
-    Choose the action the speaker says they take now, and what it is about. Write none for what the line does not say. If the line says several actions, choose the first. If the line is a question, says no to something or tells what somebody else does, the action is none. Do not guess.
+    Choose the action the speaker says they take now, and what it is about; synonyms and creative phrasings count. Write none for what the line does not say. A line often holds a remark, somebody's name and something the speaker does: choose what the speaker does, and the first of them if there are several. The rest of the line does not make the choice less certain. If the whole line is a question, says no to something or tells what somebody else does, the action is none. Do not guess.
     Answer with JSON only: {"action": "<an action ID or none>", "slots": {"<name>": "<an ID or none>"}, "confidence": <a number from 0 to 1>}
+  # Where everybody stands in a fight with places, last in what the actions can be about.
+  fight_places: "Where everybody stands: {{ slot.places }}."
   intent_menu_line: "- ID: {{ slot.id }} | Label: {{ slot.label }} | Description: {{ slot.description }}{{ slot.examples }}"
   intent_examples: " | Examples: {{ slot.examples }}"
   intent_no_history: "(nothing yet)"
@@ -347,7 +353,7 @@ actions:
     label: "Move to {{ slot.to }}"
     examples: ["I move to {{ slot.to }}", "I go to {{ slot.to }}", "I run to {{ slot.to }}", "I head for {{ slot.to }}"]
     narration: "The character sets off for {{ slot.to }}."
-    verbs: [move, go, go back, run back, going into, going over, going up, going down, going back, head for, head to, head over, head into, head up, head down, head back, heading for, heading to, heading over, heading into, heading up, heading down, heading back, moving, run, running, walk, walking, sneak, sneaking, step, stepping, climb, climbing, jump, jumping, hop, hopping, leap, leaping, sprint, sprinting, dash, dashing, crawl, crawling, rush, rushing, charge, charging, back away, backing away, back off, backing off, withdraw, withdrawing, fall back, falling back, retreat, retreating, drop back, dropping back, drop down, dropping down, dive, diving, slide, sliding, get down to, get down into, get up to, get back to, make my way, making my way, take the stairs, take the ladder, i back up, back up to, backing up to]
+    verbs: [move, go, go closer, move closer, get closer, take a step, pull myself, go back, run back, going into, going over, going up, going down, going back, head for, head to, head over, head into, head up, head down, head back, heading for, heading to, heading over, heading into, heading up, heading down, heading back, moving, run, running, walk, walking, sneak, sneaking, step, stepping, climb, climbing, jump, jumping, hop, hopping, leap, leaping, sprint, sprinting, dash, dashing, crawl, crawling, rush, rushing, charge, charging, back away, backing away, back off, backing off, withdraw, withdrawing, fall back, falling back, retreat, retreating, drop back, dropping back, drop down, dropping down, dive, diving, slide, sliding, get down to, get down into, get up to, get back to, make my way, making my way, take the stairs, take the ladder, i back up, back up to, backing up to]
   withdraw:
     label: "Withdraw to {{ slot.to }}"
     examples: ["I withdraw to {{ slot.to }}", "I back away to {{ slot.to }}", "I back off to {{ slot.to }}", "I fall back to {{ slot.to }}", "I retreat to {{ slot.to }}"]
@@ -365,9 +371,9 @@ actions:
     verbs: [dodge, dodging, parry, parrying, defend myself, defending myself, keep my guard up, keeping my guard up, guard myself, dive aside, roll aside, jump aside, duck, ducking, get out of the way, getting out of the way, stay out of the way, staying out of the way, keep my head down, keeping my head down, stay moving]
   pass_turn:
     label: "Pass"
-    examples: [I pass, I do nothing, I hold back]
+    examples: [I pass, I do nothing, I hold back, I wait, "I'm done", "I'm done, your turn", "that's all from me"]
     narration: "The character holds back and does nothing this turn."
-    verbs: [do nothing, doing nothing, hold back, holding back, skip, skipping, sit this one out, sit this out, sit it out, sitting this one out, i wait, i'll wait, i'm waiting, not doing anything, not do anything, don't do anything, nothing from me, nothing for me, stay put, staying put, hang back, hanging back]
+    verbs: [do nothing, doing nothing, hold back, holding back, skip, skipping, sit this one out, sit this out, sit it out, sitting this one out, wait this one out, wait this turn, wait this round, wait and see, waiting to see, am done, m done, all done, am finished, m finished, that's all from me, that's it from me, that's me done, end my turn, ending my turn, not doing anything, not do anything, don't do anything, nothing from me, nothing for me, stay put, staying put, hang back, hanging back]
 # Why something in a fight cannot be done, by the reason's id, as it is said after a colon.
 reason_words:
   out_of_range: "it is out of reach from here"

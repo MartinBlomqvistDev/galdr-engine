@@ -39,7 +39,7 @@ from galdr.core.nodes import NodeAction
 from galdr.core.state import Character, GameState
 from galdr.pkg.expressions import ACTION, OUTCOME, STATE
 from galdr.pkg.lang import as_sentence, normalize_phrase
-from galdr.pkg.schemas import Action, Effect, SceneFile, Trigger, effect_name, nested
+from galdr.pkg.schemas import Action, Effect, Patience, SceneFile, Trigger, effect_name, nested
 from galdr.rules import standing_orders
 from galdr.rules.actors import party_actors
 from galdr.rules.announcer import Desk, Waits
@@ -336,6 +336,21 @@ class PackageRules:
         return {choice.id: (runner.worded(ctx, choice), lang.text(
                     "engine_lines.illegal", reason=lang.reason(choice.reason)))
                 for choice in runner.barred(ctx)}
+
+    def closer(self, state: GameState, node_id: str, action_id: str) -> str:
+        """The name of the zone to go to first for what is not possible from here, or nothing."""
+        assert state.mode is not None
+        zone = runner.closer(self.context(state, node_id, speaker=state.mode.seat), action_id)
+        return self.book.zones(state.mode.id)[zone].name if zone else ""
+
+    def patience(self, state: GameState) -> Patience | None:
+        """How long the encounter waits for a player who gets nowhere with their turn."""
+        return self.book.encounter(state.mode.id).patience if state.mode is not None else None
+
+    def giving_up(self, state: GameState, node_id: str) -> str:
+        """What the player whose turn it is can choose to give the turn up, by its id."""
+        assert state.mode is not None
+        return runner.giving_up(self.context(state, node_id, speaker=state.mode.seat))
 
     def stand_in(self, state: GameState, node_id: str) -> str:
         """What the one an encounter waits for does by its own tactics table, by the action's id.

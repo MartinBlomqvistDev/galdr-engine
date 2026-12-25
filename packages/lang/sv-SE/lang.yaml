@@ -60,7 +60,11 @@ engine_lines:
   illegal: "Det går inte just nu: {{ slot.reason }}."
   # Svar i en strid när raden nämner något som inte går att välja, och när flera saker passar.
   not_now: "Det går inte just nu."
-  rest_undone: "Resten hann du inte med."
+  rest_undone: "{{ slot.name }}, resten hann du inte med."
+  # Efter skälet, när det går från en plats spelaren kan ta sig till eller närma sig nu.
+  go_there_first: "Gå till {{ slot.zone }} först."
+  # Till den som inte kommer någon vart med sin tur i striden (encounters: patience), innan den går vidare.
+  turn_let_go: "Vi går vidare så länge, {{ slot.name }}. Du får en ny chans nästa runda."
   # Till den som gör något i en strid när det är någon annans tur, och svaren på meta.whose_turn,
   # meta.status_self och meta.status_all.
   # Till den som bestämmer något i förväg som ingen stående order kan vara, före orders.<id>.hint.
@@ -109,7 +113,7 @@ meta:
   repeat: [repetera, upprepa, säg det igen, vad sa du]
   # Ett ensamt "vänta" ångrar ingenting; det får scenens regel för omatchad inmatning.
   retract: [vänta, nej vänta]
-  menu: [meny, vad kan vi göra, vad kan jag göra, vad ska vi göra, vad ska jag göra, vad gör vi nu, vad finns det att göra, vad har vi för val]
+  menu: [meny, vad kan vi göra, vad kan jag göra, vad ska vi göra, vad ska jag göra, vad gör vi nu, vad finns det att göra, vad har vi för val, vad har jag för val, vad går att göra, räkna upp allt]
   # Efter en av dem i en längre fråga: "okej, vad kan vi göra härifrån egentligen?"
   menu_after: [här, härifrån, nu, då, just nu, i stället, istället]
   menu_more: [fler, fler val]
@@ -157,7 +161,7 @@ matcher:
   # Säger att det händer på ett villkor, vid en annan tid eller mot ingen. Då händer inget nu.
   supposing_words: [ingen, varken, om, ifall, när, annars, såvida, så fort, så snart, nästa runda, nästa tur, nästa gång, nästa varv, förra rundan, förra turen, förra gången, senaste gången, snart, strax, senare, tidigare, nyss, förut, om en stund, nästa omgång, någon gång, nån gång, en vacker dag, imorgon, i morgon]
   # Låter som något man gör, men är det inte.
-  sayings: [skulle vilja, om det går bra, om det går, om det är okej, om det är ok, om det är möjligt, om jag får, om jag kan, tycker synd om, till nästa runda, till nästa tur, till nästa varv, så fort jag kan, så snabbt jag kan, går bra, går det bra, går inte, det går, rör på oss, rör på er, passar på, passa på, passa dig, passa er, drar mig till minnes, dra mig till minnes, går med på, gå med på, slår vad, slå vad, slår mig att, nu kör vi, då kör vi, ingen nåd, utan nåd, ingen pardon, passar bra, passar mig, passar inte, passar perfekt, passar in, passar tärningen, passar över tärningen]
+  sayings: [ser efter om, se efter om, ser om, se om, tittar om, titta om, kollar om, kolla om, känner efter om, känner om, lyssnar om, lyssnar efter om, hör om, höra om, undrar om, frågar om, fråga om, nu när, väntar tills, väntar in, skulle vilja, om det går bra, om det går, om det är okej, om det är ok, om det är möjligt, om jag får, om jag kan, om jag når, om jag hinner, om jag orkar, tycker synd om, till nästa runda, till nästa tur, till nästa varv, så fort jag kan, så snabbt jag kan, går bra, går det bra, går inte, det går, rör på oss, rör på er, passar på, passa på, passa dig, passa er, drar mig till minnes, dra mig till minnes, går med på, gå med på, slår vad, slå vad, slår mig att, nu kör vi, då kör vi, ingen nåd, utan nåd, ingen pardon, passar bra, passar mig, passar inte, passar perfekt, passar in, passar tärningen, passar över tärningen]
   # Tar tillbaka det som sagts så långt.
   taking_back: [nej, nä, näe, nej vänta, nä vänta, nej förresten, nä förresten, eller nej, eller nä, vänta, stryk det]
   or_words: [eller]
@@ -208,8 +212,10 @@ matcher:
     Det som handlingarna kan gälla:
     {{ slot.slots }}
 
-    Välj den handling som talaren säger sig göra nu, och det som den gäller. Skriv none för det som raden inte säger. Säger raden flera handlingar, välj den första. Om raden är en fråga, säger nej till något eller handlar om vad någon annan gör, är handlingen none. Gissa inte.
+    Välj den handling som talaren säger sig göra nu, och det som den gäller; andra ord och påhittiga sätt att säga det räknas. Skriv none för det som raden inte säger. En rad rymmer ofta en kommentar, ett tilltal och något som talaren gör: välj det som talaren gör, och det första om det är flera. Resten av raden gör inte valet mindre säkert. Om hela raden är en fråga, säger nej till något eller handlar om vad någon annan gör, är handlingen none. Gissa inte.
     Svara bara med JSON: {"action": "<handlingens id eller none>", "slots": {"<namn>": "<id eller none>"}, "confidence": <ett tal från 0 till 1>}
+  # Var alla står i en strid med platser, sist i det som handlingarna kan gälla.
+  fight_places: "Var alla står: {{ slot.places }}."
   intent_menu_line: "- id: {{ slot.id }} | Etikett: {{ slot.label }} | Beskrivning: {{ slot.description }}{{ slot.examples }}"
   intent_examples: " | Exempel: {{ slot.examples }}"
   intent_no_history: "(inget än)"
@@ -360,7 +366,7 @@ actions:
     label: "Gå till {{ slot.to }}"
     examples: ["jag går till {{ slot.to }}", "jag springer till {{ slot.to }}", "jag tar mig till {{ slot.to }}", "jag rör mig mot {{ slot.to }}"]
     narration: "Rollpersonen är på väg till {{ slot.to }}."
-    verbs: [går, gå, springer, springa, spring, rusar, rusa, skyndar, skynda, skyndar mig, skynda mig, sprintar, sprinta, kutar, kuta, joggar, jogga, sticker upp, sticka upp, sticker ner, sticka ner, sticker till, sticka till, sticker bort, sticka bort, smyger, smyga, flyttar mig, flytta mig, förflyttar mig, förflytta mig, tar mig, ta mig, rör mig, röra mig, beger mig, kliver, kliva, klättrar, klättra, hoppar, hoppa, hoppar över, hoppa över, kryper, krypa, backar, backa, drar mig upp, dra mig upp, drar mig ner, dra mig ner, drar mig bort, dra mig bort, drar mig undan, dra mig undan, drar mig tillbaka, dra mig tillbaka, retirerar, retirera, vill upp på, vill upp till, vill ner i, vill ner till, vill tillbaka till, ska upp på, ska upp till, ska ner i, ska ner till, ska tillbaka till]
+    verbs: [går, gå, går närmare, gå närmare, tar ett steg, ta ett steg, springer, springa, spring, rusar, rusa, skyndar, skynda, skyndar mig, skynda mig, sprintar, sprinta, kutar, kuta, joggar, jogga, sticker upp, sticka upp, sticker ner, sticka ner, sticker till, sticka till, sticker bort, sticka bort, smyger, smyga, flyttar mig, flytta mig, förflyttar mig, förflytta mig, tar mig, ta mig, rör mig, röra mig, beger mig, kliver, kliva, klättrar, klättra, hoppar, hoppa, hoppar över, hoppa över, kryper, krypa, backar, backa, drar mig till, dra mig till, drar mig mot, dra mig mot, drar mig in, dra mig in, drar mig längs, dra mig längs, drar mig upp, dra mig upp, drar mig ner, dra mig ner, drar mig bort, dra mig bort, drar mig undan, dra mig undan, drar mig tillbaka, dra mig tillbaka, retirerar, retirera, vill upp på, vill upp till, vill ner i, vill ner till, vill tillbaka till, ska upp på, ska upp till, ska ner i, ska ner till, ska tillbaka till]
   withdraw:
     label: "Dra dig undan till {{ slot.to }}"
     examples: ["jag drar mig undan till {{ slot.to }}", "jag backar till {{ slot.to }}", "jag tar mig ur striden och går till {{ slot.to }}", "jag retirerar till {{ slot.to }}"]
@@ -378,9 +384,9 @@ actions:
     verbs: [duckar, ducka, parerar, parera, värjer mig, värja mig, försvarar mig, försvara mig, skyddar mig, skydda mig, gardar mig, garda mig, håller garden uppe, hålla garden uppe, håller upp garden, hålla upp garden, höjer garden, höja garden, hoppar undan, hoppa undan, kastar mig undan, kasta mig undan, rullar undan, rulla undan, undviker, undvika, dodgar, dodga, håller mig undan, hålla mig undan]
   pass_turn:
     label: "Avstå"
-    examples: [jag avstår, jag gör ingenting, jag avvaktar]
+    examples: [jag avstår, jag gör ingenting, jag avvaktar, jag väntar, jag är klar, "jag är klar, nu är det din tur", det var allt från mig, jag säger pass]
     narration: "Rollpersonen avvaktar och gör ingenting den här turen."
-    verbs: [avstår, avstå, gör ingenting, göra ingenting, avvaktar, avvakta, väntar, passar, passa, skippar, skippa, gör inget, göra inget, står över, stå över, hoppar över, hoppa över, hoppar över den här, hoppar över min, avslutar min tur, avsluta min tur]
+    verbs: [avstår, avstå, gör ingenting, göra ingenting, avvaktar, avvakta, väntar den här turen, väntar den här rundan, väntar och ser, säger pass, säga pass, är klar, är färdig, klart för min del, färdig för min del, var allt från mig, nöjer mig, passar, passa, skippar, skippa, gör inget, göra inget, står över, stå över, hoppar över, hoppa över, hoppar över den här, hoppar över min, avslutar min tur, avsluta min tur]
 # Varför något i en strid inte går, efter skälets id, så som det sägs efter ett kolon.
 reason_words:
   out_of_range: "du når inte dit härifrån"

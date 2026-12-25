@@ -232,8 +232,44 @@ def test_an_answer_that_holds_a_word_for_waiting_is_a_no(tmp_path, answer):
     assert table.state.variables["counter.guld"] == 5
 
 
+@pytest.mark.parametrize("answer", ["absolut inte", "gör det inte", "ja, gör det inte", "hm, nej"])
+def test_a_negation_in_what_the_answer_first_says_is_a_no(tmp_path, answer):
+    table = _gate(tmp_path)
+    table.choose("betala", "jag betalar")
+    assert spoken(table.say(answer)) == [("Berättaren", "Då låter vi bli.")]
+
+
+@pytest.mark.parametrize("answer", [
+    "Vänta, hur kan hon se oss, det är ju mörkt?",
+    "Nja, alltså en lina i mig, så jag inte trillar i."])
+def test_a_question_or_a_wish_with_such_a_word_later_in_it_is_no_no(tmp_path, answer):
+    table = _gate(tmp_path)
+    table.choose("betala", "jag betalar")
+    result = table.say(answer)
+    assert ("Berättaren", "Då låter vi bli.") not in spoken(result)
+    assert result.resolution.method != "no" and table.state.variables["counter.guld"] == 5
+    table.say("ja")  # the question is gone, as after any other line
+    assert table.state.variables["counter.guld"] == 5
+
+
+def test_what_follows_a_no_is_a_line_of_its_own(tmp_path):
+    table = _gate(tmp_path)
+    table.choose("betala", "jag betalar")
+    result = table.say("Nej, jag väntar lite.")
+    assert result.resolution.action.id == "vanta" and table.state.variables["counter.guld"] == 5
+    # The dialogue has the whole answer, and so does the journal's record.
+    assert table.state.dialog_history[-2].text == "Nej, jag väntar lite."
+    assert result.event.answer == "Nej, jag väntar lite."
+    table.choose("betala", "jag betalar")
+    result = table.say("Nej, det var en dum idé.")
+    assert spoken(result) == [("Berättaren", "Då låter vi bli.")]
+    assert result.resolution.stopped == "betala" and result.event.text == "Nej, det var en dum idé."
+
+
 @pytest.mark.parametrize(("answer", "guld"), [
     ("kör vi till hallen nu?", 5), ("ok, vad kostar det?", 5), ("ja?", 4), ("ja, gör det", 4),
+    # A yes a word in, and a yes that goes on to say something that is not to happen.
+    ("öh, ja... ja, vi gör det.", 4), ("ja, vi betalar nu, så vi inte blir stående", 4),
 ])
 def test_a_question_that_begins_with_a_yes_word_is_no_yes(tmp_path, answer, guld):
     table = _gate(tmp_path)

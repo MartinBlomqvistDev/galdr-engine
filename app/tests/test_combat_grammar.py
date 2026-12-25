@@ -204,7 +204,8 @@ def test_a_line_names_an_action_and_what_it_holds(line, expected, place):
     ("Can I hit the suit", "nothing", {}),
     ("I look around", "nothing", {}),
     ("I hit the blade in the head in one move", "attack/hammer/blade", {}),
-    ("I wait for the drone to move", "pass_turn", {}),
+    ("I wait this turn", "pass_turn", {}),
+    ("I wait for the drone to move", "nothing", {}),
     ("I hit the table", "nothing", {}),
     ("I go mad", "nothing", {}),
     ("I pull the lever", "impossible", {}),
@@ -335,7 +336,9 @@ def test_what_is_no_declaration_in_english(line):
     ("Jag går ner i gropen medan Lina skjuter klingan", "move/pit", {}),
     ("Jag går ner i gropen och nästa runda slår jag dräkten", "move/pit", {}),
     ("Istället för att slå dräkten duckar jag", "dodge", {}),
-    ("Jag väntar tills Lina slår dräkten", "pass_turn", {}),
+    # What comes after the wait is what they do, so the words alone do not settle it.
+    ("Jag väntar tills Lina slår dräkten", "nothing", {}),
+    ("Jag väntar tills dräkten vänder sig bort, då springer jag ner i gropen", "move/pit", {}),
     ("Jag väntar till nästa runda", "pass_turn", {}),
     ("Jag gör ingenting", "pass_turn", {}),
 ])
@@ -470,13 +473,19 @@ def test_a_question_beside_a_declaration_does_not_undo_it(line):
 @pytest.mark.parametrize(("line", "place"), [
     ("Jag drar i spaken", {}),  # it stands in the pit
     ("Jag slår Lina", {}),  # one of their own
-    ("Jag slår dräkten med armborstet", {}),  # not carried
     ("Jag skjuter dräkten", {}),  # not with a hammer
-    ("Jag slår dräkten med yxan", {}),  # there is none
-    ("Jag slår dräkten med näven", {}),
 ])
 def test_what_cannot_be_chosen_never_becomes_something_else(line, place):
     assert read(line, _fight(**place), _words(), Memory()).outcome == IMPOSSIBLE.outcome
+
+
+@pytest.mark.parametrize("line", [
+    "Jag slår dräkten med armborstet",  # not carried
+    "Jag slår dräkten med yxan",  # there is none
+    "Jag slår dräkten med näven"])
+def test_a_tool_one_does_not_have_is_left_to_the_narrator(line):
+    # "That cannot be done now" would be no answer to it.
+    assert read(line, _fight(), _words(), Memory()).outcome == Outcome.NOTHING
 
 
 def test_a_choice_that_is_barred_is_taken_with_its_reason():

@@ -1148,6 +1148,18 @@ class _Resolver:
                 self.issues += [_issue(doc, (*here, key, index), "err.template", f"{message}.")
                                 for message in slot_issues(text, facts[fact])]
 
+    def gives_up(self, doc: SourceDoc, encounter: EncounterFile) -> None:
+        """Check that the turn of a player who gets nowhere has a way to go on without them."""
+        assert self.ruleset is not None
+        for name, state in self.ruleset.modes[encounter.mode].states.items():
+            menu = self.ruleset.menus.get(state.await_.menu, ()) if state.await_ is not None else ()
+            if state.await_ is not None and not any(
+                    self.ruleset.actions[one].gives_up_turn for one in menu
+                    if one in self.ruleset.actions):
+                self.issues.append(_issue(doc, ("patience", "pass_after"), "err.not_playable", (
+                    f"the mode {encounter.mode} waits for a player in its state '{name}' with a "
+                    "menu where no action only gives the turn up.")))
+
     def happenings(self, doc: SourceDoc, encounter: EncounterFile, data: dict[str, Any]) -> None:
         """Resolve an encounter's clock and its own actions: names, checks, words and exits."""
         listed: list[tuple[DataPath, list[Any], Sequence[Effect]]] = []
@@ -1302,6 +1314,8 @@ class _Resolver:
                 if name not in mode.exits and name not in named:
                     self._unknown(doc, ("exits", name), f"the exit of the mode {encounter.mode}",
                                   name, set(mode.exits))
+            if encounter.patience is not None and encounter.patience.pass_after is not None:
+                self.gives_up(doc, encounter)
         self.happenings(doc, encounter, data)
         for name, way in data["exits"].items():
             way["goto"] = self.scene_ref(doc, ("exits", name, "goto"), way["goto"], "")

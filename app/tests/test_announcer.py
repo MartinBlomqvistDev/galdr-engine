@@ -353,12 +353,12 @@ clock:
 
 
 @pytest.mark.parametrize(("who", "amount", "faces", "said"), [
-    # The guard acts after the clock has hurt Ada, and that is heard in this order.
-    ("ada", "3", [19, 3], ["Ada är skadad.", "Vakten anfaller Ada med värjan.", "Träff.",
-                           "Ada är svårt skadad.", "*", "Klockan slår två.",
-                           "Ada, din tur. Efter dig kommer Bo."]),
+    # What the clock says is heard before whom it hurts, and the guard acts after that.
+    ("ada", "3", [19, 3], ["Klockan slår två.", "Ada är skadad.",
+                           "Vakten anfaller Ada med värjan.", "Träff.", "Ada är svårt skadad.",
+                           "*", "Ada, din tur. Efter dig kommer Bo."]),
     # The clock fells the last opponent, which is said before the fight is over.
-    ("vakt", "50", [], ["Vakten är död.", "Striden är över.", "*", "Klockan slår två."]),
+    ("vakt", "50", [], ["Klockan slår två.", "Vakten är död.", "Striden är över.", "*"]),
 ])
 def test_what_a_clock_does_is_said_when_it_happens(tmp_path, who, amount, faces, said):
     encounter = STRID + CLOCK.replace("WHO", who).replace("AMOUNT", amount)

@@ -170,7 +170,7 @@ def test_what_a_rounds_clock_directs_belongs_to_the_others_part(tmp_path):
     turn = table.choose("attack/varja/vakt", seat="Bo")
     own, others = _asked(table)
     assert "Regnet tilltar." in others and "Regnet tilltar." not in own
-    assert _said(turn).index("Klockan slår två.") > _said(turn).index("Bo är skadad.")
+    assert _said(turn).index("Klockan slår två.") < _said(turn).index("Bo är skadad.")
 
 
 @pytest.mark.parametrize("held", [False, True])
@@ -352,7 +352,7 @@ def test_what_a_clock_does_to_a_creature_is_followed_by_its_line(tmp_path):
     said = _said(table.choose("pass_turn", seat="Bo"))
     hurt = said.index("Vakten är skadad.")
     assert said[hurt + 1] == "Vakten tar sig åt axeln."
-    assert said.index("Klockan slår två.") > hurt + 1
+    assert said.index("Klockan slår två.") == hurt - 1
 
 
 def test_a_direction_is_given_to_the_narrator_in_a_written_fight_too(tmp_path):

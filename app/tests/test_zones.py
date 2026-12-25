@@ -63,6 +63,8 @@ actions:
   - {id: anfall, label: Gå till anfall, do: [{start: {encounter: strid}}]}
 """
 OUT_OF_REACH = "Det går inte just nu: du når inte dit härifrån."
+# From the quay everything out of reach is closer from the gangway.
+CLOSER = f"{OUT_OF_REACH} Gå till landgången först."
 
 
 def _fight(tmp_path: Path, faces: list[int], encounter: str = ZONED, **files: str) -> Table:
@@ -140,8 +142,8 @@ def test_a_blow_out_of_reach_gets_the_line_with_the_reason(tmp_path, line):
     talk = {"dialog_history", "updated_at"}
     before, told = table.state.model_dump_json(exclude=talk), len(table.ai.requests)
     result = table.say(line, seat="Ada")
-    assert spoken(result) == [("Berättaren", OUT_OF_REACH)]
-    assert _asked(result) == OUT_OF_REACH
+    assert spoken(result) == [("Berättaren", CLOSER)]
+    assert _asked(result) == CLOSER
     # Nothing is rolled, spent, counted or narrated, and it is still Ada's turn.
     assert table.state.model_dump_json(exclude=talk) == before
     assert len(table.ai.requests) == told and result.effects == []
@@ -149,7 +151,7 @@ def test_a_blow_out_of_reach_gets_the_line_with_the_reason(tmp_path, line):
 
 def test_a_choice_out_of_reach_gets_the_same_line(tmp_path):
     table = _fight(tmp_path, [])
-    assert spoken(table.choose("subdue/varja/vakt", seat="Ada")) == [("Berättaren", OUT_OF_REACH)]
+    assert spoken(table.choose("subdue/varja/vakt", seat="Ada")) == [("Berättaren", CLOSER)]
     assert _mode(table).seat == "ada"
     # What Ada chose stands in the dialogue as a choice within reach does.
     assert table.state.dialog_history[-1].text == "Slå ner vakten med värjan utan att döda"
@@ -160,7 +162,7 @@ def test_two_weapons_out_of_reach_give_the_reason_and_no_device_is_used_instead(
     table = _fight(tmp_path, [], ZONED.replace("zone: bro}", "zone: dack}"))
     assert "flaska/kasta/vakt" in _menu(table)
     for line in ("jag slår vakten", "jag hugger mot vakten"):
-        assert _asked(table.say(line, seat="Ada")) == OUT_OF_REACH
+        assert _asked(table.say(line, seat="Ada")) == CLOSER
     assert _mode(table).combatants["vakt"].hp == 7
 
 
@@ -180,7 +182,7 @@ def test_a_question_or_a_remark_is_no_choice(tmp_path, line):
 def test_a_line_about_someone_out_of_reach_is_not_taken_for_someone_within_it(tmp_path):
     table = _fight(tmp_path, [2], TWO)
     assert "attack/varja/vakt" in _menu(table) and "attack/varja/ek" not in _menu(table)
-    assert _asked(table.say("jag slår Ek med värjan", seat="Ada")) == OUT_OF_REACH
+    assert _asked(table.say("jag slår Ek med värjan", seat="Ada")) == CLOSER
     # Without a weapon in the line the bow is the one that can.
     assert table.say("jag slår Ek", seat="Ada").resolution.action.id == "attack/bage/ek"
 
@@ -197,7 +199,7 @@ def test_the_intent_model_reads_what_is_out_of_reach_too(tmp_path):
     table = _fight(tmp_path, [], TWO)
     table.engine.intent_llm = ScriptedLLM([json.dumps({
         "action": "attack", "slots": {"weapon": "varja", "target": "ek"}, "confidence": 0.9})])
-    assert _asked(table.say("jag vill åt han där borta", seat="Ada")) == OUT_OF_REACH
+    assert _asked(table.say("jag vill åt han där borta", seat="Ada")) == CLOSER
 
 
 def test_the_line_is_the_same_when_the_journal_is_played_again(tmp_path):
@@ -224,7 +226,7 @@ def test_the_line_is_the_same_when_the_journal_is_played_again(tmp_path):
 
     asyncio.run(play())
     records = read_journal(journal)
-    assert [record.asked for record in records[-2:]] == [OUT_OF_REACH, ""]
+    assert [record.asked for record in records[-2:]] == [CLOSER, ""]
     assert records[-2].matched == "attack/varja/vakt"
     again = asyncio.run(replay_journal(engine(), records))
     assert again.mode == state.mode and [
@@ -309,7 +311,7 @@ def test_withdrawing_costs_the_action_and_draws_no_blow(tmp_path):
 
 
 @pytest.mark.parametrize(("line", "reason"), [
-    ("jag går till däcket", "det är för långt att gå på en gång"),
+    ("jag går till däcket", "det är för långt att gå på en gång. Gå till landgången först"),
     ("jag springer till kajen", "du är redan där"),
 ])
 def test_a_zone_one_cannot_go_to_gets_the_line_with_the_reason(tmp_path, line, reason):
@@ -325,6 +327,12 @@ def test_a_second_move_in_a_turn_gets_the_reason(tmp_path):
     assert _asked(table.say("jag går till däcket", seat="Ada")) == (
         "Det går inte just nu: du har redan förflyttat dig den här turen.")
     assert _stands(table)["ada"] == "bro" and _mode(table).seat == "ada"
+
+
+def test_nobody_is_told_to_go_when_the_move_of_the_turn_is_spent(tmp_path):
+    table = _fight(tmp_path, [], ZONED.replace("zone: bro}", "zone: dack}"))
+    table.choose("move/bro", seat="Ada")
+    assert _asked(table.say("jag slår vakten med värjan", seat="Ada")) == OUT_OF_REACH
 
 
 @pytest.mark.parametrize("condition", ["grappled", "restrained"])
@@ -529,7 +537,7 @@ def test_a_device_gives_a_reason_in_the_games_own_words(tmp_path):
     table.choose("anfall", seat="Ada")
     assert "rep/dra/vakt" not in _menu(table) and "rep/dra/bo" in _menu(table)
     said = table.say("jag drar vakten till mig med repet", seat="Ada")
-    assert _asked(said) == "Det går inte just nu: repet är för kort."
+    assert _asked(said) == "Det går inte just nu: repet är för kort. Gå till landgången först."
 
 
 @pytest.mark.parametrize(("old", "new"), [
