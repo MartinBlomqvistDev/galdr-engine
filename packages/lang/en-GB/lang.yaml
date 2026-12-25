@@ -95,6 +95,8 @@ meta:
   # A lone "wait" takes nothing back; it gets the scene's rule for unmatched input.
   retract: [wait, no wait]
   menu: [menu, what can we do, what can i do]
+  # After one of them in a longer question: "okay, what can we do from here, really?"
+  menu_after: [here, from here, in here, now, right now, then, instead]
   menu_more: [more, more options]
   again: [once more, one more time]
   # The answer says what the last roll showed, when the game's announcer.numbers_aloud lets it.
@@ -230,7 +232,7 @@ prompt:
   no_action: "No action has been resolved. Do not describe anything succeeding or failing."
   # The lines below are sent only for a game with direction.version: 2.
   made_up: "Never make up things, buttons, ways or people that the players could make use of. When somebody looks for something that hasn't been mentioned, say that they can't see any."
-  free_line: "The line is none of the game's actions, and nothing in the situation changes because of it. Answer it with what is already in the scene. When the player tries something that would change the situation, say what stands in the way, so that the attempt is over. Never say that it remains to be seen how it goes."
+  free_line: "The line is none of the game's actions. Nothing in the situation changes because of it, and everybody stays where they are. Answer it with what is already in the scene. When the player tries something that would change the situation, tell in a few words that it comes to nothing, so that the attempt is over. Speak only of what can be seen and heard in the place and what is said there."
   free_line_player: "If it was said to another player, don't answer for that player. Only say something that can be seen or heard right now."
   free_line_actions: "This is what can be done here right now. Lean the answer towards it when that helps the player on, but never list it:"
   outcome:

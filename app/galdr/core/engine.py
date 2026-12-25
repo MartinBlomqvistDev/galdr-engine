@@ -487,6 +487,8 @@ class GaldrEngine:
         self._menu_shown: dict[str, tuple[str, int]] = {}
         # The action each session waits for an answer about.
         self._pending: dict[str, _Pending] = {}
+        # The one that this turn's line did not answer, which it may still say again.
+        self._unanswered: dict[str, _Pending] = {}
         # The turn each session is in the middle of, while a roll in it waits for its player,
         # and whether rolls wait at all: nobody can answer in a measurement or a walk.
         self._windows: dict[str, Waiting] = {}
@@ -601,7 +603,8 @@ class GaldrEngine:
             raise CheckpointError(f"the save stands in {reason}")
         if self.rules is not None:
             self.rules.book.store.fill(state)
-        for memory in (self._pending, self._windows, self._seats, self._aimed, self._last_spoken,
+        for memory in (self._pending, self._unanswered, self._windows, self._seats, self._aimed,
+                       self._last_spoken,
                        self._shown, self._spendable, self._menu_shown):
             memory.pop(state.session_id, None)
         self.sessions[state.session_id] = state
@@ -1285,12 +1288,15 @@ class GaldrEngine:
             mark("steps")
             return Telling(beats)
         pending = self._pending.get(state.session_id)
-        if pending is not None and self._seat_key(state, event.seat) != pending.seat:
-            pending = None
+        self._unanswered.pop(state.session_id, None)
         taken = None
-        if pending is not None:
+        if pending is not None and self._may_answer(state, node, pending, event.seat):
             taken = self._answered(pending, event) if pending.which is None \
                 else self._told_which(state, node, pending.which, pending.text, event)
+        if taken is None and pending is not None:
+            self._unanswered[state.session_id] = pending
+            if self._seat_key(state, event.seat) != pending.seat:
+                pending = None
         if taken is not None:
             if self._pending[state.session_id] is pending:  # and not a question more
                 del self._pending[state.session_id]
@@ -1321,6 +1327,11 @@ class GaldrEngine:
         player_index = len(state.dialog_history)
         state.record_dialog("player", player_line, node_id=node.id, seat=event.seat)
         read = await self._read(state, node, event, result)
+        if read.action is None and not (read.asked or read.walk_to or read.stopped) \
+                and self._asks_menu(node, event):
+            state.dialog_history.pop()
+            return Telling(said=self._meta_answer(state, node, "meta.menu", event.seat),
+                           remember=False)
         if read.said:  # the rest of the line is a turn of its own, once this one is played
             event = result.event = event.model_copy(update={"text": read.said})
             if not event.answer:
@@ -1557,6 +1568,16 @@ class GaldrEngine:
                                      context, result, sink)
         step_times["llm_gen"] = (time.perf_counter() - t0) * 1000
 
+    def _may_answer(self, state: GameState, node: NarrativeNode, pending: _Pending,
+                    seat: str) -> bool:
+        """Whether a seat may answer: the one that was asked, or any for what the party does."""
+        if self._seat_key(state, seat) == pending.seat:
+            return True
+        if self.package is None or pending.candidates or pending.which is not None:
+            return False
+        scene = self.package.compiled.scenes[self.package.scene_refs[node.id]]
+        return any(one.id == pending.action_id and one.by == "party" for one in scene.actions)
+
     def _answered(self, pending: _Pending, event: InputEvent) -> InputEvent | None:
         """The waiting action as an input, when a line is the answer that runs it.
 
@@ -1716,6 +1737,15 @@ class GaldrEngine:
         return next((key for key in (*ANSWERED_META, *UNMATCHED_META)
                      if heard.get(key, True) and self.lang.is_phrase(event.text, key)), None)
 
+    def _asks_menu(self, node: NarrativeNode, event: InputEvent) -> bool:
+        """Whether a line that takes no action asks the table's master what can be done.
+
+        A line that names somebody who is present asks that one.
+        """
+        return (self.package is not None and self.rules is not None
+                and event.kind == InputKind.SAY and self.lang.asks_menu(event.text)
+                and not named_members(event.text, self.rules.addressees(node.id)))
+
     @property
     def _spends(self) -> bool:
         """Whether a player can spend something for advantage before a roll."""
@@ -1807,7 +1837,9 @@ class GaldrEngine:
         that names another): when the rules of decision 32 name none of them
         and more than one is present, the engine asks whom, and the name
         runs it; one present is taken. An action with ``confirm`` is read
-        back once, and the seat's yes runs it.
+        back once, and the seat's yes runs it, or anyone's when the party
+        acts (``_may_answer``). Taking the same action again, other than as
+        a question, is a yes too.
 
         Returns:
             The question, or empty when the action runs now, and the addressee.
@@ -1832,7 +1864,12 @@ class GaldrEngine:
                     join = self.lang.pack.list_join
                     said = f"{join.sep.join(names[:-1])} {join.or_} {names[-1]}"
                     return self.lang.text("engine_lines.which_addressee", names=said), None
-        if confirm and not event.confirmed:
+        asked = self._unanswered.pop(state.session_id, None)
+        if (asked is not None and asked.action_id == action.id and not asked.candidates
+                and not event.text.rstrip().endswith("?")
+                and self._may_answer(state, node, asked, event.seat)):
+            self._pending.pop(state.session_id, None)
+        elif confirm and not event.confirmed:
             self._pending[state.session_id] = _Pending(
                 seat=self._seat_key(state, event.seat), action_id=action.id, text=event.text,
                 addressee=addressee or "")

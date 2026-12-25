@@ -1871,7 +1871,8 @@ class Action(StrictModel):
     )
     confirm: bool = Field(
         default=False,
-        description="Read the action back and wait for a yes from the seat that took it.",
+        description="Read the action back and wait for a yes from the seat that took it, or from "
+        "any seat when the action is the whole party's. Saying the action again is a yes.",
     )
     addressees: list[Id] = Field(
         default_factory=list,

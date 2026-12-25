@@ -17,7 +17,7 @@ steps:
     mock_reply: "[vega] Varning. Obehörig personal."
     expect: {action: none, guard_events: [off_stage, off_stage]}
   - seat: 1
-    say: Vad gör vi nu då?
+    say: Vad var det som lät?
     mock_reply: "[ines] I don't know, just open the hatch."
     expect: {action: none, guard_events: [language]}
   - seat: 2

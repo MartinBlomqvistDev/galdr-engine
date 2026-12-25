@@ -157,6 +157,37 @@ def test_the_menu_names_three_actions_at_a_time(tmp_path):
     assert _texts(_say(engine, state, "fler")) == ["Ni kan: Fyra."]
 
 
+ASKED = "title: Hallen\npresent: [narrator, torga]\nactions:\n" + "".join(
+    f"  - {{id: {name}, label: {label}, examples: [{label}], do: []}}\n"
+    for name, label in (("a", "Öppna luckan"), ("b", "Sova")))
+TORGA = """\
+schema: galdr/cast@2
+narrator: {name: Berättaren, voice: narrator}
+torga: {name: Torga, voice: narrator}
+"""
+
+
+@pytest.mark.parametrize(("line", "menu"), [
+    ("Okej, spelledaren, snabbt, vad kan jag göra härifrån som faktiskt funkar?", True),
+    ("Hm, vad kan vi göra här inne?", True),
+    ("Torga, vad kan vi göra här?", False),
+    ("Vad kan vi göra åt taket?", False),
+    ("Jag undrar vad kan vi göra här", False),
+])
+def test_a_longer_question_for_what_can_be_done_gets_the_menu(tmp_path, line, menu):
+    table = Table(package(tmp_path, {"start": ASKED}, cast=TORGA))
+    before = len(table.state.dialog_history)
+    answered = [text for _, text in spoken(table.say(line))]
+    assert (answered == ["Ni kan: Öppna luckan, Sova."]) is menu
+    assert (len(table.state.dialog_history) == before) is menu
+
+
+def test_a_question_that_takes_an_action_takes_it_and_gets_no_menu(tmp_path):
+    table = Table(package(tmp_path, {"start": ASKED}, cast=TORGA))
+    result = table.say("Öppna luckan")
+    assert result.resolution is not None and result.resolution.action is not None
+
+
 @pytest.mark.parametrize("action", [
     "{id: x, label: X, match: any, confirm: true}",
     ("{id: x, label: X, match: any, check: {use: skill_check, ability: wisdom, dc: 10},"

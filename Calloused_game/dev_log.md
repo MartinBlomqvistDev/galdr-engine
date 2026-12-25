@@ -2149,6 +2149,14 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-25: The table can answer for the group, and ask what there is to do
+
+**The fault:** three tables played again with the new briefing. A player said that the group should go out and fasten the lines, and the engine asked "Gå ut och fäst linorna, stämmer det?". The next player to speak said yes, and so did the one after. Each was asked again, because only the one who took the action could confirm it and saying the action again counted as taking it anew. The table spent four turns on one door. Two tables also asked what they could do, in sentences longer than the phrases in the language package, and the narrator answered with a description instead of the choices.
+
+**Change:** anyone at the table can say yes to an action with `by: party`, and taking a read-back action again is a yes. A no still counts only from the one who was asked. A question that holds a menu phrase followed by a word such as "här" or "härifrån" gets the menu when it takes no action and names nobody present. The words are in the language packages as `meta.menu_after`. The rule for a line that is none of the game's actions now says that everybody stays where they are, since the narrator had walked a player to a room the game did not move them to.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

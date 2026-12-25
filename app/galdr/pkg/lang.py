@@ -378,9 +378,9 @@ REGISTRY: dict[str, frozenset[str]] = {
 # Phrase lists the engine reads from the free ``meta`` section, and what a line in an
 # encounter says of the one it means (``galdr.story.combat_grammar``).
 PHRASE_KEYS: frozenset[str] = frozenset({
-    "meta.quit", "meta.repeat", "meta.retract", "meta.menu", "meta.menu_more", "meta.again",
-    "meta.back", "meta.go", "meta.numbers", "meta.spend_inspiration", "meta.inspiration_words",
-    "meta.roll_for_me", "meta.status_self", "meta.status_all", "meta.whose_turn",
+    "meta.quit", "meta.repeat", "meta.retract", "meta.menu", "meta.menu_after", "meta.menu_more",
+    "meta.again", "meta.back", "meta.go", "meta.numbers", "meta.spend_inspiration",
+    "meta.inspiration_words", "meta.roll_for_me", "meta.status_self", "meta.status_all", "meta.whose_turn",
     "matcher.descriptors.hurt", "matcher.descriptors.unhurt", "matcher.descriptors.worst_hurt",
     "matcher.descriptors.nearest", "matcher.descriptors.other", "matcher.descriptors.ranged",
 })
@@ -836,6 +836,23 @@ class Lang:
         """
         said = normalize_phrase(line)
         return any(said == normalize_phrase(phrase) for phrase in self._phrases[key])
+
+    def asks_menu(self, line: str) -> bool:
+        """Whether a question holds the question for the menu among other words.
+
+        One part of the line, from one punctuation mark to the next, must be a
+        phrase for the menu (``meta.menu``), alone or followed by a word for
+        where or when (``meta.menu_after``) and whatever comes after it.
+        """
+        if "?" not in line:
+            return False
+        asked = [normalize_phrase(phrase) for phrase in self._phrases["meta.menu"]]
+        after = [normalize_phrase(phrase) for phrase in self._phrases["meta.menu_after"]]
+        for part in map(normalize_phrase, re.split(r"[.,;:!?\u2026]", line)):
+            if part in asked or any(f"{part} ".startswith(f"{phrase} {word} ")
+                                    for phrase in asked for word in after):
+                return True
+        return False
 
     def number(self, value: int) -> str:
         """A number as a word."""

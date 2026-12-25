@@ -110,6 +110,8 @@ meta:
   # Ett ensamt "vänta" ångrar ingenting; det får scenens regel för omatchad inmatning.
   retract: [vänta, nej vänta]
   menu: [meny, vad kan vi göra, vad kan jag göra, vad ska vi göra, vad ska jag göra, vad gör vi nu, vad finns det att göra, vad har vi för val]
+  # Efter en av dem i en längre fråga: "okej, vad kan vi göra härifrån egentligen?"
+  menu_after: [här, härifrån, nu, då, just nu, i stället, istället]
   menu_more: [fler, fler val]
   again: [en gång till]
   # Svaret säger vad det senaste slaget visade, när spelets announcer.numbers_aloud tillåter det.
@@ -243,7 +245,7 @@ prompt:
   no_action: "Ingen handling har avgjorts. Beskriv inte att något lyckas eller misslyckas."
   # Raderna här under går bara ut till spel med direction.version: 2.
   made_up: "Hitta aldrig på saker, knappar, vägar eller personer som spelarna kan ha nytta av. Letar någon efter något som inte är nämnt säger du att det inte syns till."
-  free_line: "Repliken är ingen av handlingarna i spelet, och ingenting i läget ändras av den. Svara på den med det som redan finns i scenen. Försöker spelaren göra något som skulle ändra läget säger du vad som är i vägen, så att försöket är över. Säg aldrig att det återstår att se hur det går."
+  free_line: "Repliken är ingen av handlingarna i spelet. Ingenting i läget ändras av den, och alla är kvar där de är. Svara på den med det som redan finns i scenen. Försöker spelaren göra något som skulle ändra läget berättar du kort att det inte ger något, så att försöket är över. Tala bara om det som syns, hörs och sägs på platsen."
   free_line_player: "Är den sagd till en annan spelare svarar du inte åt den spelaren. Säg bara något som syns eller hörs just nu."
   free_line_actions: "Det här går att göra här just nu. Luta svaret åt det när det hjälper spelaren vidare, men räkna aldrig upp det:"
   outcome:

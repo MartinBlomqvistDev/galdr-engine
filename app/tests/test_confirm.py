@@ -254,6 +254,44 @@ def test_a_seat_is_its_player_character_however_the_name_is_written(
     assert table.state.variables["counter.guld"] == 4
 
 
+def test_anyone_says_yes_to_what_the_whole_party_does(tmp_path):
+    together = PAY.replace("confirm: true", "by: party, confirm: true")
+    for answer in ("ja, kom nu Ada", "Betala vakten"):
+        table = Table(package(tmp_path / answer[:2], {"start": together}, state=GULD,
+                              players=("Ada", "Bo")))
+        table.choose("betala", "vi betalar", seat="Ada")
+        table.say(answer, seat="Bo")
+        assert table.state.variables["counter.guld"] == 4
+        table.say("ja", seat="Ada")  # nothing waits any longer
+        assert table.state.variables["counter.guld"] == 4
+
+
+def test_a_no_from_another_seat_leaves_the_question_with_the_one_who_was_asked(tmp_path):
+    together = PAY.replace("confirm: true", "by: party, confirm: true")
+    table = Table(package(tmp_path, {"start": together}, state=GULD, players=("Ada", "Bo")))
+    table.choose("betala", "vi betalar", seat="Ada")
+    table.say("nej, inte än", seat="Bo")
+    assert table.state.variables["counter.guld"] == 5
+    table.say("ja", seat="Ada")
+    assert table.state.variables["counter.guld"] == 4
+
+
+@pytest.mark.parametrize(("again", "guld"), [("Betala vakten", 4), ("Betala vakten?", 5)])
+def test_saying_the_action_again_is_a_yes_and_asking_it_is_not(tmp_path, again, guld):
+    table = _gate(tmp_path)
+    table.say("Betala vakten")
+    table.say(again)
+    assert table.state.variables["counter.guld"] == guld
+
+
+def test_another_seat_saying_the_same_of_its_own_is_asked_for_itself(tmp_path):
+    table = _gate(tmp_path, "Ada", "Bo")
+    table.say("Betala vakten", seat="Ada")
+    asked = table.say("Betala vakten", seat="Bo")
+    assert spoken(asked) == [("Berättaren", "Betala vakten, stämmer det?")]
+    assert table.state.variables["counter.guld"] == 5
+
+
 def test_a_yes_without_a_name_confirms_nothing_when_two_could_have_said_it(tmp_path):
     table = _gate(tmp_path, "Ada", "Bo")
     table.choose("betala", "jag betalar", seat="Ada")
