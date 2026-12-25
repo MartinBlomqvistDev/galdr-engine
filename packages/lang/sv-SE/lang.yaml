@@ -232,7 +232,7 @@ prompt:
     party: "Rollpersonerna"
     outcome: "Utfall"
     player: "Spelaren"
-  output_format: "Börja varje replik med talarens id inom hakparentes, till exempel [narrator] eller [ines]. Skriv inget annat än repliker."
+  output_format: "Börja varje stycke med taggen för den som talar, till exempel [narrator]. Skriv aldrig ut vem som talar på något annat sätt. Allt efter taggen läses upp högt."
   word_cap: "Högst {{ slot.words }} ord."
   word_cap_encounter: "Högst {{ slot.words }} ord den här gången."
   history_line: "{{ slot.name }}: {{ slot.text }}"
@@ -241,6 +241,11 @@ prompt:
   speaker_tags: "Taggarna i scenen: {{ slot.tags }}."
   outcome_actor: "{{ slot.actor }} handlade."
   no_action: "Ingen handling har avgjorts. Beskriv inte att något lyckas eller misslyckas."
+  # Raderna här under går bara ut till spel med direction.version: 2.
+  made_up: "Hitta aldrig på saker, knappar, vägar eller personer som spelarna kan ha nytta av. Letar någon efter något som inte är nämnt säger du att det inte syns till."
+  free_line: "Repliken är ingen av handlingarna i spelet, och ingenting i läget ändras av den. Svara på den med det som redan finns i scenen. Försöker spelaren göra något som skulle ändra läget säger du vad som är i vägen, så att försöket är över. Säg aldrig att det återstår att se hur det går."
+  free_line_player: "Är den sagd till en annan spelare svarar du inte åt den spelaren. Säg bara något som syns eller hörs just nu."
+  free_line_actions: "Det här går att göra här just nu. Luta svaret åt det när det hjälper spelaren vidare, men räkna aldrig upp det:"
   outcome:
     heading: "[Utfall]"
     action: "Handling: {{ slot.label }}"
@@ -250,6 +255,8 @@ prompt:
     rolled: "Resultat ({{ slot.ability }}): {{ slot.tier }}"
     blocked: "Vägen vidare är stängd för stunden; den som handlade stannar där den är."
     entry_note: "Berätta bara detta utfall, i en eller två korta meningar. Scenens skrivna öppning följer."
+    said: "Det här har redan sagts högt efter det. Säg det inte igen, inte heller med andra ord:"
+    leaving_note: "Berätta bara detta utfall, i en eller två korta meningar. De lämnar platsen nu, och det som väntar där de kommer fram berättas efter dig. Säg ingenting om det."
     arrival: |-
       [Ankomst]
       {{ slot.actor }} kommer hit. Beskriv platsen och bjud in till handling.
@@ -275,6 +282,7 @@ prompt:
     standing: "Plats: {{ slot.zone }}. Där är {{ slot.names }}."
     with_conditions: "{{ slot.name }} ({{ slot.conditions }})"
     only: "Berätta bara detta, i en eller två korta meningar."
+    same_turn: "Turen ligger kvar hos {{ slot.name }}. Säg inte att det är någon annans tur."
   tiers:
     spectacular: "Lysande framgång. Beskriv ett enastående resultat, bättre än någon vågat hoppas."
     solid: "Framgång. Beskriv ett kunnigt och säkert resultat."

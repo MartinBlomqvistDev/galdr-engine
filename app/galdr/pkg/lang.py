@@ -89,11 +89,9 @@ def _slots(*names: str) -> frozenset[str]:
 # Every text a language package must hold, by dotted key, with the slots its
 # template may use. Most are read today. Some are required now so that every
 # package is complete before the code that reads them lands, and nothing reads
-# them yet: stt.locale and tts.language (the voice loop, step 10), and
-# prompt.output_format, prompt.party_line and the headings format, state,
-# party, outcome and player (the composer's speaker tags and turn slots,
-# step 7). A key outside this registry is rejected because nothing will read
-# it.
+# them yet: stt.locale and tts.language (the voice loop, step 10), and the
+# headings outcome and player. A key outside this registry is rejected because
+# nothing will read it.
 REGISTRY: dict[str, frozenset[str]] = {
     "stt.locale": _NONE,
     "tts.language": _NONE,
@@ -193,6 +191,10 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.party_line_away": _slots("pc", "hp_band"),
     "prompt.outcome_actor": _slots("actor"),
     "prompt.no_action": _NONE,
+    "prompt.made_up": _NONE,
+    "prompt.free_line": _NONE,
+    "prompt.free_line_player": _NONE,
+    "prompt.free_line_actions": _NONE,
     "prompt.outcome.heading": _NONE,
     "prompt.outcome.action": _slots("label"),
     "prompt.outcome.addressee": _slots("name"),
@@ -202,6 +204,10 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.outcome.rolled": _slots("ability", "tier"),
     "prompt.outcome.blocked": _NONE,
     "prompt.outcome.entry_note": _NONE,
+    # For a game with direction.version 2: before the lines said in the turn, and in place of
+    # entry_note for an outcome told in the scene the players leave.
+    "prompt.outcome.said": _NONE,
+    "prompt.outcome.leaving_note": _NONE,
     "prompt.outcome.arrival": _slots("actor"),
     # What the rules decided in an encounter, for the narrator.
     "prompt.encounter.heading": _NONE,
@@ -229,6 +235,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     # One of them without a player, with what they are, such as dead.
     "prompt.encounter.with_conditions": _slots("name", "conditions"),
     "prompt.encounter.only": _NONE,
+    "prompt.encounter.same_turn": _slots("name"),
     # What the announcer says, in a game with one. The first ones say what an
     # encounter gives the narrator under the same key.
     "announcer.attack_hit": _slots("name", "target", "weapon"),

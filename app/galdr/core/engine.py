@@ -71,6 +71,7 @@ from galdr.regi.composer import (
     GameDirection,
     SceneDirection,
     compose,
+    free_line,
     node_direction,
     outcome_turn_slots,
     package_direction,
@@ -1924,7 +1925,9 @@ class GaldrEngine:
           moved the session on from, of which only the written lines are
           said. A node with opening text reads it on the first visit. When
           the action rolled dice and the node's ``narrate_outcome_on_entry``
-          holds, a generated outcome comes before the first opening. Without
+          holds, a generated outcome comes before the first opening, told in
+          that node or, with ``direction.version: 2``, in the one the turn
+          started in. Without
           an opening to read, the first node told gets a generated reply to
           the action, or an arrival when no action matched, and the nodes
           after it an arrival. A turn that ends an encounter told in written
@@ -1970,7 +1973,7 @@ class GaldrEngine:
         opens = self._opens(state, first.node)
         if ((resolution.dice is not None or resolution.facts) and opens
                 and self._narrate_outcome_on_entry(first.node) and not here.written):
-            beats.append(_Beat(node=first.node, kind="outcome"))
+            beats.append(_Beat(node=here.node if self._briefed else first.node, kind="outcome"))
         if here.written and opens and resolution.directions:
             beats.append(_Beat(node=first.node, kind="fight", after=True,
                                directions=resolution.directions))
@@ -2361,7 +2364,10 @@ class GaldrEngine:
             if self.package is not None:
                 compiled = self.package.compiled
                 present = compiled.scenes[self.package.scene_refs[node.id]].present
-                tags = TagStream(present=list(present), cast=list(compiled.cast.members))
+                # With one voice, every other tag is unknown and so the first member's.
+                tags = TagStream(present=present[:1], cast=[]) \
+                    if compiled.game.direction.one_voice \
+                    else TagStream(present=list(present), cast=list(compiled.cast.members))
                 labels = self._encounter_labels(state) if unresolved else []
                 stream = self._sentences(node, messages, spoken, result, unresolved, tags, labels,
                                          beat.ruled_out, self._combat_words(state, beat))
@@ -3225,6 +3231,11 @@ class GaldrEngine:
         entries = [
             entry for index, entry in enumerate(state.dialog_history) if index != player_index
         ]
+        said: list[str] = []
+        if self._briefed and player_index is not None:
+            said = [self._history_text(beat.node, e.speaker, e.text)
+                    for e in entries[player_index:]]
+            entries = entries[:player_index]
         turns = self._history_turns()
         history = [
             {"role": "user" if e.speaker == "player" else "assistant",
@@ -3245,14 +3256,29 @@ class GaldrEngine:
                         ) or bands.get(hp_band(pc.hp, pc.max_hp), ""))
                     for actor, pc in now.party.items()
                 ]
+        words = self._combat_words(state, beat)
         turn = outcome_turn_slots(
             self.lang, beat.kind, actor, player_line, resolution, context, state_lines, party_lines,
             arriving=self._arriving(state, seat) if beat.arrived else "", facts=beat.facts,
-            directions=directions, words=self._combat_words(state, beat),
+            directions=directions, said=said,
+            leaving=self._briefed and beat.node.id != state.current_node_id,
+            words=words or beat.node.max_response_length if self._briefed else words,
+            free=self._free_line(state, beat, seat),
         )
         return compose(
             self.lang, self._game_direction(), self._scene_direction(beat.node), turn, history
         ).messages
+
+    def _free_line(self, state: GameState, beat: _Beat, seat: str) -> list[str]:
+        """How a line that is no action is answered, in a game with ``direction.version: 2``."""
+        if not self._briefed or beat.kind != "reply":
+            return []
+        assert self.package is not None
+        turn_of = state.party[state.mode.seat].name \
+            if state.mode is not None and state.mode.seat in state.party else ""
+        return free_line(
+            self.lang, table=self.package.compiled.game.players.max > 1, turn_of=turn_of,
+            actions=[one.label for one in self.available_actions(state, beat.node, seat)])
 
     def _combat_words(self, state: GameState, beat: _Beat) -> int | None:
         """The word cap of a reply given while an encounter is played, or of what was decided in one.
@@ -3271,13 +3297,24 @@ class GaldrEngine:
         In a package's scene where more than one cast member is present, a
         line the cast said carries its speaker's name, so the model can tell
         the voices apart; with one voice, the line stands as it was said.
+        With ``direction.version: 2`` it carries the speaker's tag in every
+        scene, as the narrator is to write its own answer.
         """
         if self.package is None or speaker == "player":
             return text
+        if self._briefed:
+            members = self.package.compiled.cast.members
+            tag = next((one for one, member in members.items() if member.name == speaker), None)
+            return f"[{tag}] {text}" if tag else text
         present = self.package.compiled.scenes[self.package.scene_refs[node.id]].present
         if len(present) < 2:
             return text
         return self.lang.text("prompt.history_line", name=speaker, text=text)
+
+    @property
+    def _briefed(self) -> bool:
+        """Whether the game's narrator is briefed by version 2 (``direction.version``)."""
+        return self.package is not None and self.package.compiled.game.direction.version == 2
 
     def _history_turns(self) -> int:
         """Dialog lines the narrator gets: the package's ``history_turns``, else 8."""

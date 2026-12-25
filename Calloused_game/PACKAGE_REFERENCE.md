@@ -101,6 +101,8 @@ The narrator's identity and the game's rules for it.
 | --- | --- | --- | --- |
 | `identity` | text | required | Who the narrator is and what the game is. |
 | `rules` | list of text | empty | Rules the narrator follows. |
+| `version` | `1` or `2` | none | How the narrator is briefed for a turn. With 2 every line in the history and in the answer begins with its speaker's tag, what was said after the player's line in the same turn is given after it, an outcome before a scene's written opening is told in the scene it happened in, and the word cap stands last in every turn. A line that is none of the game's actions is answered from what the scene has and what can be done there, and the narrator is told to make up nothing the players could use. None is 1: names in the history, and no rule for how an answer is tagged. |
+| `one_voice` | true or false | none | With `version: 2`: the narrator is the only one who speaks and tells what the others say. The scene lists the narrator's tag alone, and an answer under any other tag is the narrator's. |
 
 ### Evening
 
@@ -1558,15 +1560,19 @@ The narrator prompt's fixed text in this language.
 | `player_text` | text | required | What the dialogue history holds in place of a player's words kept in a line. |
 | `invariants` | map from id to text | required | The engine's invariants; a game cannot override them. |
 | `headings` | map from id to text | required | The prompt's headings. |
-| `output_format` | text | required | How replies are tagged by speaker. |
+| `output_format` | text | required | How replies are tagged by speaker, for a game with `direction.version: 2`. |
 | `word_cap` | text | required | The word cap line, with `slot.words`. |
-| `word_cap_encounter` | text | required | The word cap of one reply in an encounter, with `slot.words`. |
+| `word_cap_encounter` | text | required | The word cap of one reply, with `slot.words`: in an encounter, or in every turn of a game with `direction.version: 2`. |
 | `history_line` | text | required | One history line, with `slot.name` and `slot.text`. |
 | `party_line` | text | required | One party line. |
 | `party_line_away` | text | required | The same for a player character whose player is away for the evening. |
 | `speaker_tags` | text | required | The speaker tags a scene's model may use, with `slot.tags`. |
 | `outcome_actor` | text | required | Who acted, with `slot.actor`. |
 | `no_action` | text | required | Said in the outcome slot when nothing was resolved. |
+| `made_up` | text | required | The rule against making up what the players could use. This line and the `free_line` ones are for a game with `direction.version: 2`. |
+| `free_line` | text | required | How a line that is none of the game's actions is answered. It stands where `no_action` does in other games. |
+| `free_line_player` | text | required | What to do when that line was said to another player; for games of several. |
+| `free_line_actions` | text | required | Stands before the labels of what can be done in the scene. |
 | `outcome` | map from id to text | required | The lines of the outcome the narrator is told, by key. |
 | `encounter` | map from id to text | required | What the rules decided in an encounter, told to the narrator, without numbers. |
 | `tiers` | map from id to text | required | What each result tier asks the narrator for. |

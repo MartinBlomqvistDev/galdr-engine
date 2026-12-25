@@ -219,7 +219,7 @@ prompt:
     party: "The characters"
     outcome: "Outcome"
     player: "The player"
-  output_format: "Begin every line with the speaker's id in square brackets, for example [narrator]. Write nothing but lines."
+  output_format: "Begin every passage with the tag of the one who speaks, for example [narrator]. Never write out who is speaking in any other way. Everything after the tag is read aloud."
   word_cap: "At most {{ slot.words }} words."
   word_cap_encounter: "At most {{ slot.words }} words this time."
   history_line: "{{ slot.name }}: {{ slot.text }}"
@@ -228,6 +228,11 @@ prompt:
   speaker_tags: "The tags in this scene: {{ slot.tags }}."
   outcome_actor: "Actor: {{ slot.actor }}"
   no_action: "No action has been resolved. Do not describe anything succeeding or failing."
+  # The lines below are sent only for a game with direction.version: 2.
+  made_up: "Never make up things, buttons, ways or people that the players could make use of. When somebody looks for something that hasn't been mentioned, say that they can't see any."
+  free_line: "The line is none of the game's actions, and nothing in the situation changes because of it. Answer it with what is already in the scene. When the player tries something that would change the situation, say what stands in the way, so that the attempt is over. Never say that it remains to be seen how it goes."
+  free_line_player: "If it was said to another player, don't answer for that player. Only say something that can be seen or heard right now."
+  free_line_actions: "This is what can be done here right now. Lean the answer towards it when that helps the player on, but never list it:"
   outcome:
     heading: "[Outcome]"
     action: "Action: {{ slot.label }}"
@@ -237,6 +242,8 @@ prompt:
     rolled: "Result ({{ slot.ability }}): {{ slot.tier }}"
     blocked: "The way on is closed for now; the actor stays where they are."
     entry_note: "Narrate only this outcome, in one or two short sentences. The scene's written opening follows."
+    said: "This has already been said aloud after that. Do not say it again, not in other words either:"
+    leaving_note: "Narrate only this outcome, in one or two short sentences. They are leaving this place now, and what waits where they arrive is told after you. Say nothing about it."
     arrival: |-
       [Arrival]
       {{ slot.actor }} arrived here just now. Describe the scene and invite interaction.
@@ -262,6 +269,7 @@ prompt:
     standing: "Place: {{ slot.zone }}. There: {{ slot.names }}."
     with_conditions: "{{ slot.name }} ({{ slot.conditions }})"
     only: "Narrate only this, in one or two short sentences."
+    same_turn: "It is still {{ slot.name }}'s turn. Don't say that it is anybody else's."
   tiers:
     spectacular: "Spectacular success. Describe an outstanding result, beyond what was hoped for."
     solid: "Success. Describe a competent, confident result."

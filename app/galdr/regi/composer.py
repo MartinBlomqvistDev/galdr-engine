@@ -31,8 +31,8 @@ The same composer serves a game package (``compose_package``, from its
 ``build/compiled.json``) and a format 1 scenario (``scenario_direction`` and
 ``node_direction``).
 
-Speaker tags (``prompt.output_format``), visible state and the party come
-with the tag parser and the composer's turn slots in step 7.
+With ``direction.version: 2`` a game's narrator tags every passage with its
+speaker (``prompt.output_format``), as the history it reads is tagged.
 """
 
 from __future__ import annotations
@@ -104,6 +104,9 @@ class GameDirection(BaseModel):
             engine's invariant against numbers is part of the prompt.
         tiers: The tiers of the game's ruleset, in its order, whose tone
             the prompt gives; ``galdr-classic``'s for format 1.
+        tagged: Whether the narrator is told to begin each passage with its
+            speaker's tag and to make up nothing the players could use (a
+            package's ``direction.version: 2``).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -112,6 +115,7 @@ class GameDirection(BaseModel):
     rules: list[str] = Field(default_factory=list)
     numbers_aloud: bool = False
     tiers: list[str] = Field(default_factory=_classic_tiers)
+    tagged: bool = False
 
 
 class CastDirection(BaseModel):
@@ -226,6 +230,8 @@ def stable_slots(lang: Lang, game: GameDirection) -> list[PromptSlot]:
         lang.text(key) for key in INVARIANT_KEYS
         if not (game.numbers_aloud and key == NUMBERS_INVARIANT)
     ]
+    if game.tagged:
+        invariants.append(lang.text("prompt.made_up"))
     slots = [
         PromptSlot(
             name="language_rule", prompt_class=PromptClass.STABLE,
@@ -248,15 +254,21 @@ def stable_slots(lang: Lang, game: GameDirection) -> list[PromptSlot]:
         text=_join(_heading(lang, "tiers"),
                    *(f"- {lang.ruleset_word(f'prompt.tiers.{tier}')}" for tier in game.tiers)),
     ))
+    if game.tagged:
+        slots.append(PromptSlot(
+            name="format", prompt_class=PromptClass.STABLE,
+            text=_join(_heading(lang, "format"), lang.text("prompt.output_format")),
+        ))
     return slots
 
 
-def scene_slots(lang: Lang, scene: SceneDirection) -> list[PromptSlot]:
+def scene_slots(lang: Lang, scene: SceneDirection, tagged: bool = False) -> list[PromptSlot]:
     """The slots that stay the same within one scene.
 
     Args:
         lang: The game's language package.
         scene: The scene's direction.
+        tagged: Whether the answer is tagged also with one member present.
 
     Returns:
         The present cast, each member as an item that starts with its name
@@ -265,10 +277,11 @@ def scene_slots(lang: Lang, scene: SceneDirection) -> list[PromptSlot]:
         and the scene with its heading, direction and word cap. The heading
         and the word cap are there in every scene. A package's scene with
         more than one cast member present lists the speaker tags the model
-        may use there; with one, every line is that member's.
+        may use there; with one, every line is that member's, and the tag is
+        listed only in a game whose answers are always tagged.
     """
     members = [_join(f"- {m.name}", m.direction, m.cover) for m in scene.present]
-    if len(scene.tags) > 1:
+    if len(scene.tags) > 1 or tagged:
         tags = lang.pack.list_join.sep.join(f"[{tag}]" for tag in scene.tags)
         members.append(lang.text("prompt.speaker_tags", tags=tags))
     return [
@@ -287,7 +300,33 @@ def scene_slots(lang: Lang, scene: SceneDirection) -> list[PromptSlot]:
     ]
 
 
-def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang: Lang) -> str:
+def free_line(
+    lang: Lang, *, table: bool, turn_of: str = "", actions: Sequence[str] = (),
+) -> list[str]:
+    """How a line that is none of the game's actions is answered (``direction.version: 2``).
+
+    Args:
+        lang: The game's language package.
+        table: Whether the game has more than one player.
+        turn_of: Whose turn it still is in an encounter, or empty.
+        actions: The labels of what can be done here now.
+
+    Returns:
+        The lines, which stand in the outcome in place of ``prompt.no_action``.
+    """
+    lines = [lang.text("prompt.free_line")]
+    if table:
+        lines.append(lang.text("prompt.free_line_player"))
+    if turn_of:
+        lines.append(lang.text("prompt.encounter.same_turn", name=turn_of))
+    if actions:
+        lines += [lang.text("prompt.free_line_actions"), *(f"- {label}" for label in actions)]
+    return lines
+
+
+def build_outcome_direction(
+    resolution: TurnResolution | None, actor: str, lang: Lang, free: Sequence[str] = (),
+) -> str:
     """State what the engine decided this turn, in words and without numbers.
 
     Every word comes from the language package: the heading and lines under
@@ -300,6 +339,8 @@ def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang:
         resolution: The turn's resolution, or None when there was none.
         actor: Who acted.
         lang: The scenario's language package.
+        free: What stands in place of ``prompt.no_action`` when no action
+            was resolved, as ``free_line`` gives it.
 
     Returns:
         An outcome block: actor, the matched action's label, whom the line
@@ -313,7 +354,8 @@ def build_outcome_direction(resolution: TurnResolution | None, actor: str, lang:
         if resolution is not None and resolution.addressee else []
     directions = resolution.directions if resolution is not None else []
     if resolution is None or resolution.action is None:
-        return "\n".join([heading, *said_to, lang.text("prompt.no_action"), *directions])
+        return "\n".join(
+            [heading, *said_to, *(free or [lang.text("prompt.no_action")]), *directions])
     action = resolution.action
     lines = [
         heading,
@@ -349,6 +391,9 @@ def outcome_turn_slots(
     facts: Sequence[str] = (),
     directions: Sequence[str] = (),
     words: int | None = None,
+    said: Sequence[str] = (),
+    leaving: bool = False,
+    free: Sequence[str] = (),
 ) -> list[PromptSlot]:
     """The turn slots: what happened this turn, without numbers.
 
@@ -370,14 +415,20 @@ def outcome_turn_slots(
         directions: What the effects of a scene the turn came to direct.
         words: The word cap of this reply alone, below the scene's; None for
             the scene's.
+        said: What has been said aloud since the player's line, as the
+            history gives it.
+        leaving: For an ``outcome``: it is told in the scene the players
+            leave.
+        free: How a line that is no action is answered, as ``free_line``
+            gives it.
 
     Returns:
         The visible state and the party first, when given. Then on arrival
         the arrival line, and for a fight what was decided; otherwise the
         player's line once with the actor's
-        name and the outcome block, before an opening the note to keep it
-        short, and the arrival line when a trigger moved the group here
-        after it. The directions follow what they belong to, then this
+        name and the outcome block, what has been said since, before an
+        opening the note to keep it short, and the arrival line when a
+        trigger moved the group here after it. The directions follow what they belong to, then this
         reply's own word cap, and the context lines come last.
     """
     turn = PromptClass.TURN
@@ -406,12 +457,16 @@ def outcome_turn_slots(
             ),
             PromptSlot(
                 name="outcome", prompt_class=turn,
-                text=build_outcome_direction(resolution, actor, lang),
+                text=build_outcome_direction(resolution, actor, lang, free),
             ),
         ]
+        if said:
+            slots.append(PromptSlot(name="said", prompt_class=turn,
+                                    text=_join(lang.text("prompt.outcome.said"), *said)))
         if beat == "outcome":
+            note = "leaving_note" if leaving else "entry_note"
             slots.append(PromptSlot(
-                name="entry_note", prompt_class=turn, text=lang.text("prompt.outcome.entry_note"),
+                name="entry_note", prompt_class=turn, text=lang.text(f"prompt.outcome.{note}"),
             ))
         if arriving:
             slots.append(PromptSlot(
@@ -452,7 +507,7 @@ def compose(
         PromptOrderError: A slot comes after a slot of a later class, such
             as a turn slot passed with a stable class.
     """
-    slots = [*stable_slots(lang, game), *scene_slots(lang, scene), *turn]
+    slots = [*stable_slots(lang, game), *scene_slots(lang, scene, game.tagged), *turn]
     validate_order(slots)
     system = SLOT_SEPARATOR.join(s.text for s in slots if s.prompt_class < PromptClass.TURN)
     user = SLOT_SEPARATOR.join(s.text for s in slots if s.prompt_class == PromptClass.TURN)
@@ -529,7 +584,8 @@ def package_direction(package: CompiledPackage) -> GameDirection:
         package: The compiled game.
 
     Returns:
-        The identity, the rules and whether numbers may be said.
+        The identity, the rules, whether numbers may be said and whether
+        answers are tagged.
     """
     game = package.game
     return GameDirection(
@@ -537,6 +593,7 @@ def package_direction(package: CompiledPackage) -> GameDirection:
         rules=list(game.direction.rules),
         numbers_aloud=game.turn_policy.numbers_aloud,
         tiers=game_ruleset(package).tier_ids,
+        tagged=game.direction.version == 2,
     )
 
 
@@ -550,7 +607,8 @@ def package_scene(package: CompiledPackage, scene_ref: str) -> SceneDirection:
     Returns:
         The scene's title and direction, its ``max_words`` or the game's
         ``limits.max_words``, and its ``present`` cast with each member's
-        name, direction and cover line. ``never_reveal`` is not read.
+        name, direction and cover line. ``never_reveal`` is not read. With
+        ``direction.one_voice`` the first member's tag is the only one.
 
     Raises:
         KeyError: The package has no such scene.
@@ -569,7 +627,7 @@ def package_scene(package: CompiledPackage, scene_ref: str) -> SceneDirection:
             )
             for member in scene.present
         ],
-        tags=list(scene.present),
+        tags=scene.present[:1] if package.game.direction.one_voice else list(scene.present),
     )
 
 

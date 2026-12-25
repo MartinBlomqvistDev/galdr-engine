@@ -2139,6 +2139,16 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-25: The narrator is told how to mark who is speaking
+
+**The fault:** the games were played through on Claude, with Sonnet 5.5 as the narrator and Haiku 5.5 as the reader of intents. In the Swedish game the narrator wrote out who was speaking in 117 of 181 answers, "Berättaren: Graça: Nej.", and all of it would have been read aloud in the narrator's voice. The history showed the lines with names, the prompt listed tags without saying what they were for, and the line in the language packages that explains them, `prompt.output_format`, was never sent. Three more faults came from how a turn was put to the model. A cast member's written answer stood in the history before the line it answered, so the model let the same person answer again. An outcome that led to a new scene was told with that scene's cast, who spoke before the players had come there. And the word cap stood far from the end of the prompt: it cut 97 of the 181 answers.
+
+**Change:** `direction.version: 2` in `game.yaml`. Every passage and every line in the history begins with a speaker's tag, what the turn has already said is given after the player's line, an outcome before a written opening is told in the scene it happened in, and the word cap stands last. In three evenings with 82 answers no name was written out and the cap cut five. `one_voice: true` is for a game where the narrator tells what everybody says: only the narrator has a tag. Without `version: 2` the prompt is what it was.
+
+**Playing freely:** seven tables then played without a script, 50 to 70 lines each. In a fight the narrator answered the question of whether the robot had a stop button with a red one under a flap. The game has no such button, so the player pressed it for eight turns while the narrator said that nothing was settled yet. With `version: 2` the narrator is therefore told never to make up what the players could use, and a line that is none of the game's actions no longer gets the rule against telling a success or a failure. It gets what can be done in the scene, the instruction to say what stands in the way, and in a fight whose turn it still is.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

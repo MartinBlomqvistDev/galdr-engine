@@ -607,6 +607,27 @@ class Direction(StrictModel):
 
     identity: Text = Field(description="Who the narrator is and what the game is.")
     rules: list[Text] = Field(default_factory=list, description="Rules the narrator follows.")
+    version: Literal[1, 2] | None = Field(default=None, description=(
+        "How the narrator is briefed for a turn. With 2 every line in the history and in the "
+        "answer begins with its speaker's tag, what was said after the player's line in the same "
+        "turn is given after it, an outcome before a scene's written opening is told in the scene "
+        "it happened in, and the word cap stands last in every turn. A line that is none of the "
+        "game's actions is answered from what the scene has and what can be done there, and the "
+        "narrator is told to make up nothing the players could use. None is 1: names in the "
+        "history, and no rule for how an answer is tagged."
+    ))
+    one_voice: bool | None = Field(default=None, description=(
+        "With `version: 2`: the narrator is the only one who speaks and tells what the others "
+        "say. The scene lists the narrator's tag alone, and an answer under any other tag is the "
+        "narrator's."
+    ))
+
+    @model_validator(mode="after")
+    def _one_voice_needs_tags(self) -> Direction:
+        """``one_voice`` says which tags there are, and only version 2 has a rule for tags."""
+        if self.one_voice and self.version != 2:
+            raise ValueError("one_voice needs version: 2, since version 1 has no rule for tags")
+        return self
 
 
 class ExplorationPolicy(StrictModel):
@@ -2183,10 +2204,12 @@ class PromptText(StrictModel):
         description="The engine's invariants; a game cannot override them.",
     )
     headings: dict[Id, Text] = Field(description="The prompt's headings.")
-    output_format: Text = Field(description="How replies are tagged by speaker.")
+    output_format: Text = Field(
+        description="How replies are tagged by speaker, for a game with `direction.version: 2`.")
     word_cap: Text = Field(description="The word cap line, with `slot.words`.")
     word_cap_encounter: Text = Field(
-        description="The word cap of one reply in an encounter, with `slot.words`.")
+        description="The word cap of one reply, with `slot.words`: in an encounter, or in every "
+        "turn of a game with `direction.version: 2`.")
     history_line: Text = Field(description="One history line, with `slot.name` and `slot.text`.")
     party_line: Text = Field(description="One party line.")
     party_line_away: Text = Field(
@@ -2196,6 +2219,16 @@ class PromptText(StrictModel):
     )
     outcome_actor: Text = Field(description="Who acted, with `slot.actor`.")
     no_action: Text = Field(description="Said in the outcome slot when nothing was resolved.")
+    made_up: Text = Field(description=(
+        "The rule against making up what the players could use. This line and the `free_line` "
+        "ones are for a game with `direction.version: 2`."))
+    free_line: Text = Field(
+        description="How a line that is none of the game's actions is answered. It stands where "
+        "`no_action` does in other games.")
+    free_line_player: Text = Field(
+        description="What to do when that line was said to another player; for games of several.")
+    free_line_actions: Text = Field(
+        description="Stands before the labels of what can be done in the scene.")
     outcome: dict[Id, Text] = Field(
         description="The lines of the outcome the narrator is told, by key.",
     )
