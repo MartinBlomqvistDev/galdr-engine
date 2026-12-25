@@ -42,6 +42,8 @@ engine_lines:
   repeat: "Jag har inte sagt något än."
   menu: "Ni kan: {{ slot.actions }}."
   menu_more: "Säg fler för fler val."
+  go_to: "Gå till {{ slot.room }}"
+  ways_out: "Härifrån kommer ni till {{ slot.rooms }}."
   confirm: "{{ slot.action }}, stämmer det?"
   confirm_no: "Då låter vi bli."
   roll_call_wait: "Läser jag upp något ni inte sa, säg vänta innan tärningen slås."
@@ -125,7 +127,7 @@ meta:
   status_all: [hur mår vi, hur är det med oss, hur mår alla, hur mår de andra, hur mår dom andra]
   whose_turn: [vems tur är det, vems tur, vems tur är det nu, vem står på tur, är det min tur]
   back: [gå tillbaka, tillbaka, vi går tillbaka, backa]
-  go: [gå till, går till, gå in i, går in i, gå ut på, går ut på, gå upp på, går upp på, gå ner i, går ner i, tillbaka till]
+  go: [gå till, går till, gå in i, går in i, gå in till, går in till, gå ut på, går ut på, gå ut till, går ut till, gå ut i, går ut i, gå upp på, går upp på, gå upp till, går upp till, gå upp i, går upp i, gå ner i, går ner i, gå ner till, går ner till, gå bort till, går bort till, gå fram till, går fram till, gå över till, går över till, gå vidare till, går vidare till, dra till, drar till, åka till, åker till, sticka till, sticker till, ta oss till, tar oss till, tar mig till, tillbaka till]
   # Hela raden från den som slår, sagd innan tärningen slås. En rad som bara nämner
   # ett av orden under den får frågan "Med inspiration?".
   spend_inspiration: [med inspiration, jag använder min inspiration, jag använder inspirationen, jag använder inspiration]
@@ -250,10 +252,12 @@ prompt:
   outcome_actor: "{{ slot.actor }} handlade."
   no_action: "Ingen handling har avgjorts. Beskriv inte att något lyckas eller misslyckas."
   # Raderna här under går bara ut till spel med direction.version: 2.
-  made_up: "Hitta aldrig på saker, knappar, vägar eller personer som spelarna kan ha nytta av. Letar någon efter något som inte är nämnt säger du att det inte syns till. Tala aldrig om dig själv, om vad du har fått veta eller om vad som är bestämt. Det som har lästs upp är sant: rätta det aldrig och ta aldrig tillbaka det."
-  free_line: "Repliken är ingen av handlingarna i spelet. Ingenting i läget ändras av den, och alla är kvar på platsen som står under Scenen, även om tidigare repliker säger något annat. Svara på den med det som redan finns i scenen. Försöker spelaren göra något får spelaren göra det, och du berättar kort att det inte leder till något, så att försöket är över. De får röra sig på platsen: säg aldrig att de inte har rört sig, och ta aldrig tillbaka något som har berättats. Vill någon härifrån kommer de fram till vägen ut men inte längre. Påstår spelaren att något lyckades, till exempel att något gav efter eller vad en tärning visade, så har det inte hänt: säg kort hur det är. Det som de minns att de har hört eller sett tidigare har hänt. Tala bara om det som syns, hörs och sägs på platsen."
+  made_up: "Hitta aldrig på saker, knappar, vägar eller personer som spelarna kan ha nytta av. Letar någon efter något som inte är nämnt säger du att det inte syns till. Säg eller tänk aldrig något åt en spelare, och svara aldrig på en fråga som har ställts till spelarna. Tala aldrig om dig själv, om vad du har fått veta eller om vad som är bestämt, och kalla aldrig det spelarna säger för repliker eller försök. Det som har lästs upp är sant: rätta det aldrig och ta aldrig tillbaka det."
+  free_line: "Repliken är ingen av handlingarna i spelet. Ingenting i läget ändras av den, och alla är kvar på platsen som står under Scenen, även om tidigare repliker säger något annat. Svara på den med det som redan finns i scenen. Försöker spelaren göra något får spelaren göra det, och du berättar kort vad spelaren märker, med allt kvar som det var. De får röra sig på platsen men kommer aldrig ut från den: säg aldrig att de inte har rört sig, och ta aldrig tillbaka något som har berättats. Vill spelaren höra något igen säger du det igen med samma ord. Påstår spelaren att något lyckades, till exempel att något gav efter eller vad en tärning visade, så har det inte hänt: säg kort hur det är. Det som de minns att de har hört eller sett tidigare har hänt. Tala bara om det som syns, hörs och sägs på platsen."
+  free_line_leave: "Vill någon härifrån kommer de fram till vägen ut men inte längre."
+  free_line_rooms: "Härifrån kan de gå till {{ slot.rooms }}, men de har inte gått än. Säg aldrig att det saknas en väg dit. Vill de någon annanstans säger du vart de kan gå."
   free_line_player: "Är den sagd till en annan spelare svarar du inte åt den spelaren. Säg bara något som syns eller hörs just nu."
-  free_line_actions: "Det här går att göra här just nu. Luta svaret åt det när det hjälper spelaren vidare, genom något på platsen som pekar ditåt. Nämn aldrig handlingarna, och säg aldrig vad spelaren kan göra:"
+  free_line_actions: "Det här går att göra här just nu. Luta svaret åt det när det hjälper spelaren vidare, genom något på platsen som pekar ditåt. Nämn aldrig handlingarna, säg aldrig vad spelaren kan göra och berätta aldrig att något av det är gjort eller påbörjat:"
   state_known: "Det här vet spelarna redan. Nämn det bara när repliken handlar om det:"
   outcome:
     heading: "[Utfall]"

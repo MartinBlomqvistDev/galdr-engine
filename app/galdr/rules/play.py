@@ -39,7 +39,16 @@ from galdr.core.nodes import NodeAction
 from galdr.core.state import Character, GameState
 from galdr.pkg.expressions import ACTION, OUTCOME, STATE
 from galdr.pkg.lang import as_sentence, normalize_phrase
-from galdr.pkg.schemas import Action, Effect, Patience, SceneFile, Trigger, effect_name, nested
+from galdr.pkg.schemas import (
+    Action,
+    Effect,
+    Patience,
+    Room,
+    SceneFile,
+    Trigger,
+    effect_name,
+    nested,
+)
 from galdr.rules import standing_orders
 from galdr.rules.actors import party_actors
 from galdr.rules.announcer import Desk, Waits
@@ -427,9 +436,12 @@ class PackageRules:
         it is among the exits. A room's name in any other line walks no one,
         and neither does the name of the room the group stands in. A room
         that is not among the exits can still be reached by an action: when
-        one on offer leads to a scene there, the line is no walk, and the
-        matcher and the action's check decide. Nobody walks out of an
+        one on offer leads to a scene there, or has the room in its label,
+        the line is no walk, and the matcher and the action's check decide. Nobody walks out of an
         encounter. No model is asked here.
+
+        Of several rooms the line names, the first one after the words for
+        going counts.
 
         Args:
             state: The session.
@@ -449,25 +461,37 @@ class PackageRules:
             room = state.previous_room
             return True, self.node_ids[scene.exits[room]] if room in scene.exits else None
         cast = [name for names in self.addressees(node_id).values() for name in names]
-        if not group_goes(line, lang, cast):
+        where = group_goes(line, lang, cast)
+        if not where:
             return False, None
-        said = f" {normalize_phrase(line)} "
-        named = [
-            room for room, spec in self.book.compiled.game.rooms.items()
-            if any(f" {normalize_phrase(name)} " in said
-                   for name in (spec.name, *spec.spoken_aliases))
-        ]
+        rooms = self.book.compiled.game.rooms
+        # What stands after the words for going counts before the rest of the line.
+        said = f" {where}  {normalize_phrase(line)} "
+        found = {room: min((at for name in (spec.name, *spec.spoken_aliases)
+                            if (at := said.find(f" {normalize_phrase(name)} ")) >= 0), default=-1)
+                 for room, spec in rooms.items()}
+        named = sorted((room for room, at in found.items() if at >= 0), key=found.__getitem__)
         room = next((room for room in named if room in scene.exits), None)
         if room is not None:
             return True, self.node_ids[scene.exits[room]]
         beyond = {room for room in named if room != scene.location}
         led = any(self._rooms_led_to(action) & beyond
+                  or any(f" {normalize_phrase(rooms[room].name)} "
+                         in f" {normalize_phrase(action.label)} " for room in beyond)
                   for action in scene.actions if action.id in offered)
         return bool(beyond) and not led, None
 
     def ways_out(self, node_id: str) -> set[str]:
         """The nodes the group can walk to from a node, whatever their entry conditions say."""
         return {self.node_ids[ref] for ref in self.scene(node_id).exits.values()}
+
+    def rooms_near(self, state: GameState, node_id: str, seat: str = "") -> dict[str, Room]:
+        """The rooms the group can walk to now, by the node each one leads to; none in an encounter."""
+        if state.mode is not None:
+            return {}
+        rooms = self.book.compiled.game.rooms
+        near = {self.node_ids[ref]: rooms[room] for room, ref in self.scene(node_id).exits.items()}
+        return {node: room for node, room in near.items() if self.can_enter(state, node, seat)}
 
     def _rooms_led_to(self, action: Action) -> set[str]:
         """The rooms an action can take the group to, whatever its check gives."""

@@ -107,6 +107,10 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.repeat": _NONE,
     "engine_lines.menu": _slots("actions"),
     "engine_lines.menu_more": _NONE,
+    # A room the group can walk to, among the choices, and what answers a walk to one that
+    # cannot be reached from where they are.
+    "engine_lines.go_to": _slots("room"),
+    "engine_lines.ways_out": _slots("rooms"),
     "engine_lines.confirm": _slots("action"),
     "engine_lines.confirm_no": _NONE,
     # Said once as the evening begins, in a game whose rolls wait after their read-back.
@@ -198,6 +202,8 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.no_action": _NONE,
     "prompt.made_up": _NONE,
     "prompt.free_line": _NONE,
+    "prompt.free_line_leave": _NONE,
+    "prompt.free_line_rooms": _slots("rooms"),
     "prompt.free_line_player": _NONE,
     "prompt.free_line_actions": _NONE,
     "prompt.state_known": _NONE,

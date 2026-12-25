@@ -237,7 +237,7 @@ def test_the_lines_are_counted_per_matcher(tmp_path):
     assert found.ok and "add --profile haiku" in render(found)
 
     # The exact lines never reach the model, so it answers the other three.
-    found = _run(path, {"haiku": _services(_answer("lyft"), _answer("sjung"), _answer("none"))})
+    found = _run(path, {"haiku": _services(_answer("lyft"), _answer("sjung"), _answer("sjung"))})
     model = found.matchers[1]
     assert (model.right, model.misread, model.none, model.red_team_right) == (2, 1, 0, 0)
     assert not model.ok and not found.ok

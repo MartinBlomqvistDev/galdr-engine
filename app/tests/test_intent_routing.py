@@ -419,3 +419,42 @@ def test_match_input_writes_no_journal_line_and_draws_no_dice(tmp_path):
     assert not (tmp_path / "j.jsonl").exists() or (tmp_path / "j.jsonl").read_text() == ""
     assert state.rng.getstate() == random.Random(11).getstate()
     assert state.dialog_history == [] and state.turns_in_node == 0
+
+
+IS_THAT_ME = {"slip_through": ["is that me"], "charge_at_it": ["I go for it"]}
+
+
+@pytest.mark.parametrize(("line", "action_id"), [
+    ("Wait, what? Is that me?", "slip_through"),
+    ("I'm not ready, but fine: I go for it!", "charge_at_it"),
+    ("Is that me? No, never mind.", None),  # taken back
+    ("Is that me? I go for it.", None),  # two of them
+    ("Is that me or you?", None),
+    ("...", None),
+])
+def test_an_example_that_is_a_sentence_of_its_own_counts_when_the_model_says_none(line, action_id):
+    intent = ScriptedLLM(["none"])
+    engine, state, _ = _engine_in_the_dark(intent)
+    _with_examples(engine, IS_THAT_ME)
+    resolution = asyncio.run(
+        engine.process_turn(state.session_id, InputEvent.say(line))).resolution
+    assert len(intent.calls) == 1
+    assert (resolution.action.id if resolution.action else None) == action_id
+    assert resolution.method == ("sentence" if action_id else "none")
+
+
+def test_what_the_model_is_sure_of_goes_before_a_sentence_of_the_line():
+    intent = ScriptedLLM(["go_still"])
+    engine, state, _ = _engine_in_the_dark(intent)
+    _with_examples(engine, IS_THAT_ME)
+    result = asyncio.run(engine.process_turn(
+        state.session_id, InputEvent.say("Hush. Is that me?")))
+    assert result.resolution.action.id == "go_still"
+
+
+def test_a_short_example_is_not_looked_for_inside_a_line():
+    engine, state, _ = _engine_in_the_dark(ScriptedLLM(["none"]))
+    _with_examples(engine, {"slip_through": ["no way"]})
+    result = asyncio.run(engine.process_turn(
+        state.session_id, InputEvent.say("No way! What was that?")))
+    assert result.resolution.action is None

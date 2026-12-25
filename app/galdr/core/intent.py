@@ -32,6 +32,10 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+# How many words an example needs to count as a sentence in a longer line: "hello" and "no way"
+# are said about much else.
+_SENTENCE_WORDS = 3
+
 # The answer that says no action fits.
 NO_ACTION = "none"
 
@@ -273,6 +277,39 @@ def match_exact(player_input: str, available: Sequence[MatchableAction],
     meant = named(available)
     if not meant:
         meant = [action for action in barred if action.id.lower() == text] or named(barred)[:1]
+    return meant[0] if len(meant) == 1 else None
+
+
+def match_sentence(player_input: str, available: Sequence[MatchableAction],
+                   refusals: Collection[str]) -> MatchableAction | None:
+    """The one action whose written example stands as a whole sentence in a longer line.
+
+    "Wait, what? Is that me?" says "is that me", which its author wrote as a
+    way to take an action. It is for a line the intent model found nothing
+    sure in: a part of a line says less than all of it does, so the model
+    that read all of it goes first. A part counts when it stands between two
+    punctuation marks and has at least three words.
+
+    Args:
+        player_input: The player's line.
+        available: The actions the player can take now.
+        refusals: The language's words for no and not. A part that begins with
+            one takes back the part before it: "I press the button, no, wait".
+
+    Returns:
+        The action, or None when no part of the line names one, or the parts
+        name several.
+    """
+    line = player_input
+    for mark in ".!?;:,":
+        line = line.replace(mark, "\n")
+    parts = [" ".join(part.lower().strip(_INPUT_TRIM).split()) for part in line.splitlines()]
+    parts = [part for part in parts if part]
+    said = {part for part, after in zip(parts, [*parts[1:], ""], strict=False)
+            if len(part.split()) >= _SENTENCE_WORDS
+            and not any(f"{after} ".startswith(f"{word} ") for word in refusals)}
+    meant = [action for action in available
+             if any(_normalize_line(example) in said for example in action.examples)]
     return meant[0] if len(meant) == 1 else None
 
 

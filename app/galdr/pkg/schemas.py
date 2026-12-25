@@ -2261,6 +2261,10 @@ class PromptText(StrictModel):
     free_line: Text = Field(
         description="How a line that is none of the game's actions is answered. It stands where "
         "`no_action` does in other games.")
+    free_line_leave: Text = Field(
+        description="What to do when somebody wants to leave a scene without exits.")
+    free_line_rooms: Text = Field(
+        description="Where the players can walk from the scene, with `slot.rooms`.")
     free_line_player: Text = Field(
         description="What to do when that line was said to another player; for games of several.")
     free_line_actions: Text = Field(

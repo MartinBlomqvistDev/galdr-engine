@@ -132,6 +132,14 @@ def test_a_turn_with_something_decided_in_one_part_is_told_in_one_reply(tmp_path
     assert _said(turn).count("*") == 1
 
 
+def test_the_half_of_a_line_that_was_missed_is_said_before_what_the_others_do(tmp_path):
+    table, _ = _fight(_path(tmp_path, encounter=TWO.replace("exits:", OWN + "exits:")), MISS,
+                      ada=10, bo=9)
+    said = _said(table.say("jag slår vakten med värjan och släcker lanternan", seat="Ada"))
+    assert said[2:5] == ["Miss.", "*", "Ada, resten hann du inte med."]
+    assert said[5].startswith("Vakten anfaller Bo")
+
+
 def test_a_roll_that_leaves_no_fact_is_answered_before_the_others_act(tmp_path):
     path = _path(tmp_path, encounter=TWO + OWN)
     table, _ = _fight(path, [2, 19, 3, 1], bo=9)

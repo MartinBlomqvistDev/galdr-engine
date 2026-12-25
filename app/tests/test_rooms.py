@@ -13,9 +13,11 @@ from galdr.pkg.game import load_game
 from galdr.pkg.lang import load_lang
 from galdr.pkg.lint import lint
 from galdr.runtime import text_runner
+from galdr.runtime.journal import TurnJournal, read_journal
 from galdr.services.mock_service import MockAIService
 
 from tests.small_game import Table, package, spoken
+from tests.test_intent_routing import ScriptedLLM
 
 FIXTURE_SHIP = Path(__file__).resolve().parents[2] / "packages" / "games" / "fixture_ship"
 KAJEN_OPENING = "Dimman ligger så tät att lanternorna bara syns som gula fläckar."
@@ -205,12 +207,18 @@ async def _seen(asked: list[str], text: str):
     return None, "none", None, ""
 
 
-def _hall(tmp_path, seed: int = 1, hall: str = HALL) -> Table:
-    return Table(package(tmp_path, {
+def _hall(tmp_path, seed: int = 1, hall: str = HALL, answers: list[str] | None = None,
+          version: int = 1) -> Table:
+    """The hall, with an intent model where ``answers`` gives what it says."""
+    path = package(tmp_path, {
         "start": hall,
         "gard": "title: Gården\nlocation: gard\nexits: {hall: start}\n",
         "kallare": "title: Källaren\nlocation: kallare\n",
-    }, state="flags:\n  spikad: {type: bool, default: false}\n", game=ROOMS), seed=seed)
+    }, state="flags:\n  spikad: {type: bool, default: false}\n", game=ROOMS)
+    game = path / "game.yaml"
+    game.write_text(game.read_text(encoding="utf-8").replace(
+        "direction:\n", f"direction:\n  version: {version}\n"), encoding="utf-8")
+    return Table(path, ScriptedLLM(answers) if answers is not None else None, seed=seed)
 
 
 @pytest.mark.parametrize("line", [
@@ -302,3 +310,92 @@ def test_a_walk_back_is_told_as_an_arrival(tmp_path):
     assert "[Ankomst]" in table.prompt and "Ingen handling har avgjorts" not in table.prompt
     assert [text for _, text in spoken(back)] == ["Ni öppnar dörren och kliver in i hallen igen."]
     assert back.guard_events == []
+
+
+# -- the rooms are among the choices ---------------------------------------------
+
+WAYS = "Härifrån kommer ni till gården."
+# Nothing here leads to the cellar.
+NO_CELLAR = HALL.replace("not flag.spikad", "flag.spikad")
+
+
+def test_the_rooms_near_are_among_the_choices_and_come_last(tmp_path):
+    table = _hall(tmp_path)
+    result = table.say("vad kan vi göra")
+    menu = "Ni kan: Stå kvar och lyssna, Bryt upp dörren till källaren, Gå till gården."
+    assert spoken(result) == [("Berättaren", menu)]
+    assert [one["id"] for one in result.available_actions] == ["vanta", "bryt", "walk.gard"]
+    assert result.available_actions[-1]["label"] == "Gå till gården"
+
+
+def test_a_room_can_be_chosen_as_an_action_is(tmp_path):
+    table = _hall(tmp_path)
+    result = table.choose("walk.gard")
+    assert result.resolution.method == "move" and table.state.current_node_id == "gard"
+    # From here there is no way to the cellar, whatever a client sends.
+    assert table.choose("walk.kallare").resolution.method == "none"
+    assert table.state.current_node_id == "gard"
+
+
+def test_a_room_that_cannot_be_entered_is_no_choice(tmp_path):
+    path = package(tmp_path, {
+        "start": HALL,
+        "gard": "title: Gården\nlocation: gard\nenter_when: flag.spikad\n",
+        "kallare": "title: Källaren\nlocation: kallare\n",
+    }, state="flags:\n  spikad: {type: bool, default: false}\n", game=ROOMS)
+    assert "Gå till gården" not in str(Table(path).say("vad kan vi göra").available_actions)
+
+
+def test_the_intent_model_can_say_that_a_line_is_a_walk(tmp_path):
+    table = _hall(tmp_path, answers=['{"action_id": "walk.gard", "confidence": 0.9}'])
+    result = table.say("ut i friska luften med oss")
+    prompt = table.engine.intent_llm.calls[0][0]["content"]
+    assert "walk.gard" in prompt and "gårdsplanen" in prompt
+    assert (result.resolution.method, result.resolution.action) == ("move", None)
+    assert table.state.current_node_id == "gard"
+
+
+def test_a_walk_to_a_room_that_is_not_near_is_answered_with_those_that_are(tmp_path):
+    table = _hall(tmp_path, hall=NO_CELLAR)
+    before = table.state.player_turns
+    result = table.say("vi går ner i källaren")
+    assert spoken(result) == [("Berättaren", WAYS)] and result.resolution.asked == WAYS
+    assert table.state.player_turns == before and table.state.current_node_id == "start"
+
+
+def test_the_intent_model_goes_before_the_answer_that_there_is_no_way(tmp_path):
+    answers = ['{"action_id": "vanta", "confidence": 0.9}', '{"action_id": "none", "confidence": 1}']
+    table = _hall(tmp_path, hall=NO_CELLAR, answers=answers)
+    assert table.say("vi går ner i källaren").resolution.action.id == "vanta"
+    assert table.say("vi går ner i källaren").resolution.asked == WAYS
+
+
+def test_a_question_about_the_choices_is_not_for_the_model(tmp_path):
+    table = _hall(tmp_path, answers=[])
+    assert spoken(table.say("Vad kan vi göra nu?"))[0][1].startswith("Ni kan: ")
+    assert table.engine.intent_llm.calls == []
+
+
+def test_the_first_room_after_the_words_for_going_is_where_they_go(tmp_path):
+    table = _hall(tmp_path)
+    table.say("Källaren får vänta. Vi går ut på gården, inte till hallen")
+    assert table.state.current_node_id == "gard"
+
+
+@pytest.mark.parametrize(("hall", "said"), [
+    (HALL, "Härifrån kan de gå till gården, men de har inte gått än."),
+    (HALL.replace("exits: {gard: gard}\n", ""), "Vill någon härifrån kommer de fram till vägen ut"),
+])
+def test_the_narrator_knows_where_they_can_walk(tmp_path, hall, said):
+    table = _hall(tmp_path, hall=hall, version=2)
+    table.say("det luktar rök")
+    assert said in table.prompt
+
+
+def test_a_walk_the_model_read_plays_the_same_from_the_journal(tmp_path):
+    path = tmp_path / "kvall.jsonl"
+    table = _hall(tmp_path, answers=['{"action_id": "walk.gard", "confidence": 0.9}'])
+    table.engine.journal = TurnJournal(path)
+    table.say("ut i friska luften med oss")
+    record = read_journal(path)[-1]
+    assert (record.method, record.walk_to, record.to_node) == ("move", "gard", "gard")

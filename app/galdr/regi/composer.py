@@ -302,6 +302,7 @@ def scene_slots(lang: Lang, scene: SceneDirection, tagged: bool = False) -> list
 
 def free_line(
     lang: Lang, *, table: bool, turn_of: str = "", actions: Sequence[str] = (),
+    rooms: Sequence[str] = (),
 ) -> list[str]:
     """How a line that is none of the game's actions is answered (``direction.version: 2``).
 
@@ -310,11 +311,14 @@ def free_line(
         table: Whether the game has more than one player.
         turn_of: Whose turn it still is in an encounter, or empty.
         actions: The labels of what can be done here now.
+        rooms: The names of the rooms the players can walk to from here.
 
     Returns:
         The lines, which stand in the outcome in place of ``prompt.no_action``.
     """
-    lines = [lang.text("prompt.free_line")]
+    lines = [lang.text("prompt.free_line"), lang.text(
+        "prompt.free_line_rooms", rooms=lang.words.join(list(rooms), lang.words.and_))
+        if rooms else lang.text("prompt.free_line_leave")]
     if table:
         lines.append(lang.text("prompt.free_line_player"))
     if turn_of:
@@ -344,8 +348,9 @@ def build_outcome_direction(
             was resolved, as ``free_line`` gives it.
         only_this: Say that nothing else in the player's line has happened
             (``direction.version: 2``).
-        told: Written lines have told the result, so its tier is left out:
-            next to them it only invites telling it again, or otherwise.
+        told: Written lines have told the result, so neither its tier nor
+            that it happens is said: next to them it only invites telling it
+            again, or otherwise.
 
     Returns:
         An outcome block: actor, the matched action's label, whom the line
@@ -370,9 +375,11 @@ def build_outcome_direction(
     ]
     if action.description:
         lines.append(lang.text("prompt.outcome.meaning", description=action.description))
-    if resolution.dice is None and not resolution.facts:
+    if told:
+        pass
+    elif resolution.dice is None and not resolution.facts:
         lines.append(lang.text("prompt.outcome.no_roll"))
-    elif resolution.dice is not None and not told:
+    elif resolution.dice is not None:
         tier = lang.ruleset_word(f"prompt.tiers.{resolution.dice.tier}")
         ability = lang.ruleset_word(f"prompt.abilities.{resolution.dice.ability}")
         lines.append(lang.text("prompt.outcome.rolled", ability=ability, tier=tier))

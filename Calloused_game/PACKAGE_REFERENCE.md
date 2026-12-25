@@ -1582,6 +1582,8 @@ The narrator prompt's fixed text in this language.
 | `no_action` | text | required | Said in the outcome slot when nothing was resolved. |
 | `made_up` | text | required | The rule against making up what the players could use. This line and the `free_line` ones are for a game with `direction.version: 2`. |
 | `free_line` | text | required | How a line that is none of the game's actions is answered. It stands where `no_action` does in other games. |
+| `free_line_leave` | text | required | What to do when somebody wants to leave a scene without exits. |
+| `free_line_rooms` | text | required | Where the players can walk from the scene, with `slot.rooms`. |
 | `free_line_player` | text | required | What to do when that line was said to another player; for games of several. |
 | `free_line_actions` | text | required | Stands before the labels of what can be done in the scene. |
 | `state_known` | text | required | Stands before the lines of the state that the last turn already had, in a game with `direction.version: 2`. |

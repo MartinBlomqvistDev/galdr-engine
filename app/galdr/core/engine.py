@@ -38,6 +38,7 @@ from galdr.core.intent import (
     intent_schema,
     longest_answer,
     match_exact,
+    match_sentence,
     parse_fight_answer,
     parse_intent_answer,
 )
@@ -157,6 +158,9 @@ WORDS_AFTER_LINES = 25
 
 # The actions ``meta.menu`` names at a time; ``meta.menu_more`` names the next.
 MENU_SIZE = 3
+# What the id of a walk to a room begins with where the scene's exits stand among its actions.
+# No package's id holds a full stop.
+WALK_ID = "walk."
 # What a player can ask of the encounter they are in.
 FIGHT_META = ("meta.status_self", "meta.status_all", "meta.whose_turn")
 # Meta commands the engine answers itself (decision 36). Those after ``meta.menu_more``
@@ -788,6 +792,15 @@ class GaldrEngine:
             self._seat_key(state, seat), "", self.rules.addressees(node.id))
         return self.rules.available(state, node, seat, addressee)
 
+    def ways(self, state: GameState, node: NarrativeNode, seat: str = "") -> list[NodeAction]:
+        """The rooms the group can walk to now, as choices beside the scene's actions."""
+        if self.rules is None:
+            return []
+        return [NodeAction(
+            id=f"{WALK_ID}{node_id}", label=self.lang.text("engine_lines.go_to", room=room.name),
+            description=", ".join(room.spoken_aliases),
+        ) for node_id, room in self.rules.rooms_near(state, node.id, seat).items()]
+
     def who_speaks(self, state: GameState, event: InputEvent) -> list[str]:
         """The player characters to choose between when a line says for none of several.
 
@@ -978,11 +991,14 @@ class GaldrEngine:
             that is not among the scene's exits (the scene's rule for
             unmatched input answers it), or None when the line is no walk.
         """
-        if self.rules is None or event.kind != InputKind.SAY:
+        if self.rules is None:
             return None
         if event.walk_to:
             return event.walk_to if event.walk_to in self.rules.ways_out(node.id) else ""
-        if not event.match_input or not event.text.strip():
+        if event.kind == InputKind.CHOOSE and (event.action_id or "").startswith(WALK_ID):
+            chosen = event.action_id.removeprefix(WALK_ID)
+            return chosen if chosen in self.rules.ways_out(node.id) else ""
+        if event.kind != InputKind.SAY or not event.match_input or not event.text.strip():
             return None
         available = self.available_actions(state, node, event.seat)
         if match_exact(event.text, available) is not None:
@@ -1484,10 +1500,13 @@ class GaldrEngine:
         beats = _last_said(self._turn_beats(state, legs, resolution))
         if waiting.read.rest:
             undone = self._go_on(state, waiting, legs[-1].node, result, acting)
-            # Before the next one is called, who would else take it for theirs.
+            # Before what the others did and before the next one is called, who would else
+            # take it for theirs.
             calls = bool(beats) and beats[-1].kind == "lines" and all(
                 line.last for line in beats[-1].lines)
-            beats[len(beats) - calls:len(beats) - calls] = undone
+            place = next((number for number, beat in enumerate(beats, 1) if beat.kind == "reply"),
+                         len(beats) - calls)
+            beats[place:place] = undone
         if self._briefed and legs[-1].node.id != node.id and state.session_id in self._seats:
             self._seats[state.session_id].forget()
         self._hear_openings(state, beats)
@@ -1967,7 +1986,7 @@ class GaldrEngine:
             if not segments:
                 segments = [self._engine_segment(node, self.lang.text("engine_lines.repeat"))]
             return [segment.model_copy(update={"delay_seconds": 0.0}) for segment in segments]
-        labels = [a.label for a in self.available_actions(state, node, seat)]
+        labels = [a.label for a in self._told_choices(state, node, seat)]
         if not labels and state.mode is not None:  # another player's turn
             return [self._engine_segment(node, self.listen_line)]
         menu_of, shown = self._menu_shown.get(state.session_id, (node.id, 0))
@@ -1979,6 +1998,18 @@ class GaldrEngine:
         if shown + len(chunk) < len(labels):
             text = f"{text} {self.lang.text('engine_lines.menu_more')}"
         return [self._engine_segment(node, text)]
+
+    def _told_choices(self, state: GameState, node: NarrativeNode, seat: str) -> list[NodeAction]:
+        """The choices in the order they are read out.
+
+        In an encounter its own actions come first: a player can guess that
+        there is a blow, and not that there is a switch. Rooms come last.
+        """
+        choices = [*self.available_actions(state, node, seat), *self.ways(state, node, seat)]
+        if state.mode is None or self.rules is None:
+            return choices
+        own = {action.id for action in self.rules.book.extra_actions[state.mode.id]}
+        return sorted(choices, key=lambda choice: choice.id.partition("/")[0] not in own)
 
     def _how_it_stands(self, state: GameState, node: NarrativeNode, meta: str, seat: str) -> str:
         """What answers a question about the encounter: whose turn it is, or how someone is."""
@@ -2092,7 +2123,8 @@ class GaldrEngine:
         if node is not None:
             result.available_actions = [
                 {"id": a.id, "label": a.label}
-                for a in self.available_actions(state, node, seat)
+                for a in (*self.available_actions(state, node, seat),
+                          *self.ways(state, node, seat))
             ]
         result.effects = [e for e in result.effects if e]
         waiting = self._windows.get(state.session_id)
@@ -3057,7 +3089,9 @@ class GaldrEngine:
             read = await self._read_in_fight(state, node, event, result)
             result.step_latencies["intent_match"] = (time.perf_counter() - t0) * 1000
             return replace(read, addressee=addressee)
-        if event.kind == InputKind.CHOOSE:
+        if event.kind == InputKind.CHOOSE and (walk := self._walk(state, node, event)) is not None:
+            matched_action, method, walk_to = None, "move" if walk else "none", walk
+        elif event.kind == InputKind.CHOOSE:
             barred = self.rules.barred(state, node.id, event.seat) \
                 if self.rules is not None else {}
             matched_action = next(
@@ -3072,8 +3106,10 @@ class GaldrEngine:
             if matched_action and self._still_acts(state, event.seat):
                 self._keep_aim(state, self.rules.spoken(state, node.id, event.seat),
                                Reading(Outcome.TAKEN, matched_action.id), event.seat)
-        elif (walk := self._walk(state, node, event)) is not None:
-            matched_action, method, walk_to = None, "move" if walk else "none", walk
+        elif (walk := self._walk(state, node, event)) or walk == "" and self.intent_llm is None:
+            if not walk:
+                return self._no_way(state, node, event)
+            matched_action, method, walk_to = None, "move", walk
         elif not event.match_input:
             matched_action, method = None, "none"
         elif (only := self._takes_any_line(state, node, event)) is not None:
@@ -3082,6 +3118,12 @@ class GaldrEngine:
             matched_action, method, confidence, declined = await self._match_action(
                 event.text, node, state, result
             )
+            if matched_action is not None and matched_action.id.startswith(WALK_ID):
+                walk_to, method = matched_action.id.removeprefix(WALK_ID), "move"
+                matched_action = None
+            elif matched_action is None and walk == "":
+                return replace(self._no_way(state, node, event),
+                               confidence=confidence, declined=declined)
         result.step_latencies["intent_match"] = (time.perf_counter() - t0) * 1000
         if (self.rules is not None and matched_action is not None
                 and self._for_someone_else(state, node, event, matched_action)):
@@ -3111,6 +3153,9 @@ class GaldrEngine:
         a fight. The model also says which of two forms an action has, when the
         line holds words the grammar cannot tell: "I hit him, but gently".
 
+        What the grammar finds nothing possible in goes to the model too: a
+        name in it may be only talk, as in "hold on, Bo, I hit him".
+
         A match the model is only half sure of (``intent_fight_confidence``)
         is asked about, and the player's yes runs it. The same match from the
         player's next line is a yes too.
@@ -3130,9 +3175,10 @@ class GaldrEngine:
             method, found = "exact", Reading(Outcome.TAKEN, exact.id)
         else:
             found = combat_grammar.read(event.text, fight, self._words, memory)
-        if found.outcome == Outcome.NOTHING:
-            if self.intent_llm is None:
-                return Read(method="none")
+        ruled_out = found if found.outcome == Outcome.IMPOSSIBLE else None
+        if found.outcome == Outcome.NOTHING and self.intent_llm is None:
+            return Read(method="none")
+        if self.intent_llm is not None and (found.outcome == Outcome.NOTHING or ruled_out):
             verdict, declined = await self._weighed(
                 self._read_fight_llm(event.text, fight, state, event.seat), node, result)
             method, confidence = "intent", verdict.confidence
@@ -3147,7 +3193,11 @@ class GaldrEngine:
                 found = first
             if found.outcome == Outcome.NOTHING or (
                     half_sure and found.outcome not in (Outcome.TAKEN, Outcome.ASK)):
-                return Read(method="none", confidence=confidence, declined=declined)
+                if ruled_out is None:
+                    return Read(method="none", confidence=confidence, declined=declined)
+                found = ruled_out
+            if found is ruled_out:
+                method = "grammar"
         elif found.other and self.intent_llm is not None:
             verdict, _ = await self._weighed(
                 self._read_fight_llm(found.said or event.text, fight, state, event.seat),
@@ -3175,6 +3225,14 @@ class GaldrEngine:
         return Read(action=(orders if found.option in orders else available)[found.option],
                     method=method, confidence=confidence, said=found.said, rest=found.rest,
                     rest_told=told)
+
+    def _no_way(self, state: GameState, node: NarrativeNode, event: InputEvent) -> Read:
+        """What a walk to a room that is not near is read as: the player hears where they can go."""
+        near = [room.name for room in self.rules.rooms_near(state, node.id, event.seat).values()] \
+            if self.rules is not None else []
+        words = self.lang.words
+        return Read(method="none", asked=self.lang.text(
+            "engine_lines.ways_out", rooms=words.join(near, words.and_)) if near else "")
 
     def _worth_asking(self, verdict: IntentResult) -> bool:
         """Whether a match in an encounter that was not taken is sure enough to ask about."""
@@ -3551,7 +3609,9 @@ class GaldrEngine:
         return free_line(
             self.lang, table=self.package.compiled.game.players.max > 1, turn_of=turn_of,
             actions=[one.label for one in self.available_actions(state, beat.node, seat)]
-            if beat.kind == "reply" else [])
+            if beat.kind == "reply" else [],
+            rooms=[room.name for room in self.rules.rooms_near(state, beat.node.id, seat).values()]
+            if self.rules is not None else [])
 
     def _combat_words(self, state: GameState, beat: _Beat) -> int | None:
         """The word cap of a reply given while an encounter is played, or of what was decided in one.
@@ -3669,7 +3729,9 @@ class GaldrEngine:
         none. An answer that names no available action, or JSON that breaks
         the answer's schema, is a miss: it is logged as an error and
         journalled as the guard event ``intent_miss`` with the answer as it
-        came. A call that fails is counted in the usage's ``intent_errors``.
+        came. A line the model finds nothing sure in, or that no model has
+        read, can still hold an example as a sentence of its own
+        (``match_sentence``). A call that fails is counted in the usage's ``intent_errors``.
         The offline word matcher runs only when the model call fails or
         misses, and when no intent model was passed in. A line in an encounter
         never comes here (``_read_in_fight``).
@@ -3682,25 +3744,34 @@ class GaldrEngine:
 
         Returns:
             The matched action or None, the method that decided (``exact``,
-            ``intent``, ``offline`` or ``none``), the intent model's
+            ``intent``, ``sentence``, ``offline`` or ``none``), the intent model's
             confidence when it decided and gave one, and the action it named
             below the floor, or empty.
         """
         available = self.available_actions(state, node, result.event.seat)
-        if not available:
+        ways = self.ways(state, node, result.event.seat) if self.intent_llm is not None else []
+        if not available and not ways:
             return None, "none", None, ""
         exact = match_exact(player_input, available)
         if exact is not None:
             return exact, "exact", None, ""
+        if self._asks_menu(node, result.event):  # the choices answer it, not the likest of them
+            return None, "none", None, ""
 
+        pack = self.lang.pack
+        named = match_sentence(player_input, available,
+                               [*pack.no_words, *pack.matcher.negations])
         if self.intent_llm is not None:
             verdict, declined = await self._weighed(self._match_action_llm(
-                player_input, available, state, result.event.seat), node, result)
+                player_input, [*available, *ways], state, result.event.seat), node, result)
             if verdict.outcome == IntentOutcome.MATCH:
                 return verdict.action, "intent", verdict.confidence, ""
             if verdict.outcome == IntentOutcome.NONE:
-                return None, "none", verdict.confidence, declined
-        action = self._match_action_offline(player_input, available, self.lang.pack.matcher)
+                return named, "sentence" if named else "none", verdict.confidence, \
+                    "" if named else declined
+        if named is not None:
+            return named, "sentence", None, ""
+        action = self._match_action_offline(player_input, available, pack.matcher)
         return action, "offline" if action else "none", None, ""
 
     async def _weighed(self, asking: Awaitable[IntentResult], node: NarrativeNode,

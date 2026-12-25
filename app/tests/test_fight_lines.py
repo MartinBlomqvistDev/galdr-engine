@@ -533,6 +533,30 @@ def test_the_model_has_room_for_the_whole_answer(tmp_path, own, more):
     assert given >= len(answer) and (given > own) == more
 
 
+def test_the_model_is_asked_when_the_words_only_seem_impossible(tmp_path):
+    line = "Håll i dig, Bo! Jag slår till den där borta"
+    table = _fight(tmp_path, [2] * 6, CLOSE)
+    assert _asked(table.say(line, seat="Ada")) == NOT_NOW  # it names Bo, who cannot be hit
+    _model(table, "attack", target="ek", weapon="varja")
+    result = table.say(line, seat="Ada")
+    assert (_done(result), result.resolution.method) == ("attack/varja/ek", "intent")
+
+
+@pytest.mark.parametrize("confidence", [0.9, 0.7])
+def test_what_the_model_finds_nothing_in_either_is_still_impossible(tmp_path, confidence):
+    table = _fight(tmp_path, [2] * 6, CLOSE)
+    table.engine.intent_fight_confidence = HALF
+    _model(table, "none", confidence)
+    result = table.say("jag slår Bo med värjan", seat="Ada")
+    assert _asked(result) == NOT_NOW and result.resolution.method == "grammar"
+
+
+def test_an_encounters_own_actions_come_first_among_the_choices(tmp_path):
+    table = _alone(tmp_path, [2, 2, 2], CLOSE.replace("exits:", SHOUT))
+    menu = spoken(table.say("vad kan jag göra", seat="Ada"))[0][1]
+    assert menu.startswith("Ni kan: Ropa på hjälp, ")
+
+
 def test_what_the_model_leaves_open_is_asked_and_not_guessed(tmp_path):
     table = _alone(tmp_path, [2, 2, 2])
     _model(table, "attack")

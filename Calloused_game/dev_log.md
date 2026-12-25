@@ -2189,6 +2189,20 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-25: Walking between rooms, and a line that names its action
+
+**The fault:** in four new evenings of the Swedish game 65 lines named a room while the group stood in one, and five of them moved it. "Vi drar till ryggen" held none of the phrases for going. "Vad var det? Vi går till masten" was stopped by the question in front of it. The narrator, who did not know the ways out, then said that there was no way to a room next door. The rooms were in no menu and the intent model never heard of them. In a fight a name in a line could make a possible blow impossible: "Håll i dig, Viggo! Jag skjuter en bult rakt i ryggen på den" got "Det går inte just nu."
+
+**Change:** a line about going is read one sentence at a time, the language packages have many more ways to say it, and the first room after the words for going is the one. The rooms near stand last among the choices, for a player who asks, for buttons and for the intent model. Who wants to go somewhere that is not near hears where they can go, and it is no turn. With `direction.version: 2` the narrator is told which rooms the group can walk to. "Vad kan vi göra?" is answered before any model is asked. It got the likest action before.
+
+**In a fight** a line that the words find nothing possible in is read by the intent model before it is refused. The encounter's own actions are said first when somebody asks what they can do. "Resten hann du inte med" comes right after the player's own blow. It used to come after the robot's turn and sounded as if it was about the robot.
+
+**A line that names its action:** some lines the intent model says none to hold an example word for word among other sentences. In twenty free evenings that was 23 of 586, and read one by one they all meant what the example said. Such a sentence now takes its action when the model has found nothing sure. Many of the examples had been written from those same evenings, so the figure is no measure of how often it helps in a new one.
+
+**The narrator** is told never to answer for a player, never to tell something on the list of choices as done, and to say a thing again in the same words when somebody asks to hear it again. In the English game it had let a player pick up a card that the engine still had on the table. When a written line has told what happened, "det sker" is left out of the request as well.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

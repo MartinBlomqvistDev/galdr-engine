@@ -27,6 +27,8 @@ engine_lines:
   repeat: "I haven't said anything yet."
   menu: "You can: {{ slot.actions }}."
   menu_more: "Say more for more options."
+  go_to: "Go to {{ slot.room }}"
+  ways_out: "From here you can get to {{ slot.rooms }}."
   confirm: "{{ slot.action }}, is that right?"
   confirm_no: "Then we leave it."
   roll_call_wait: "If I read back something you did not say, say wait before the die is rolled."
@@ -110,7 +112,7 @@ meta:
   status_all: [how are we, how are we doing, how is everyone, how are the others]
   whose_turn: [whose turn is it, whose turn, who's turn is it, who is up, is it my turn]
   back: [go back, back, we go back, let's go back]
-  go: [go to, go into, go out on, go up on, go down into, walk to, head to, back to]
+  go: [go to, go into, go out on, go out to, go up on, go up to, go down into, go down to, go over to, walk to, walk into, walk over to, head to, head into, head for, get to, going to the, back to]
   # The whole line from the one who rolls, said before the die is drawn. A line that
   # only mentions one of the words below it is answered "With inspiration?".
   spend_inspiration: [with inspiration, i use my inspiration, i'll use my inspiration, i use inspiration]
@@ -237,10 +239,12 @@ prompt:
   outcome_actor: "Actor: {{ slot.actor }}"
   no_action: "No action has been resolved. Do not describe anything succeeding or failing."
   # The lines below are sent only for a game with direction.version: 2.
-  made_up: "Never make up things, buttons, ways or people that the players could make use of. When somebody looks for something that hasn't been mentioned, say that they can't see any. Never speak of yourself, of what you have been told or of what has been decided. What has been read out is true: never correct it and never take it back."
-  free_line: "The line is none of the game's actions. Nothing in the situation changes because of it, and everybody is still in the place under The scene, also when earlier lines say something else. Answer it with what is already in the scene. When the player tries something, let them do it and tell in a few words that it comes to nothing, so that the attempt is over. They may move about the place: never say that they haven't moved, and never take back anything that has been told. When somebody wants to leave, they get as far as the way out and no further. When the player claims a result, such as that something gave way or what a die showed, it has not happened: say in a few words how things are. What they remember having heard or seen earlier did happen. Speak only of what can be seen and heard in the place and what is said there."
+  made_up: "Never make up things, buttons, ways or people that the players could make use of. When somebody looks for something that hasn't been mentioned, say that they can't see any. Never say or think anything for a player, and never answer a question that was put to the players. Never speak of yourself, of what you have been told or of what has been decided, and never call what the players say a line or an attempt. What has been read out is true: never correct it and never take it back."
+  free_line: "The line is none of the game's actions. Nothing in the situation changes because of it, and everybody is still in the place under The scene, also when earlier lines say something else. Answer it with what is already in the scene. When the player tries something, let them do it and tell in a few words what they notice, with everything still as it was. They may move about the place but never come out of it: never say that they haven't moved, and never take back anything that has been told. When the player wants to hear something again, say it again in the same words. When the player claims a result, such as that something gave way or what a die showed, it has not happened: say in a few words how things are. What they remember having heard or seen earlier did happen. Speak only of what can be seen and heard in the place and what is said there."
+  free_line_leave: "When somebody wants to leave, they get as far as the way out and no further."
+  free_line_rooms: "From here they can walk to {{ slot.rooms }}, but they haven't gone yet. Never say that there is no way there. When they want to go somewhere else, say where they can go."
   free_line_player: "If it was said to another player, don't answer for that player. Only say something that can be seen or heard right now."
-  free_line_actions: "This is what can be done here right now. Lean the answer towards it when that helps the player on, by something in the place that points there. Never name these actions, and never say what the player can do:"
+  free_line_actions: "This is what can be done here right now. Lean the answer towards it when that helps the player on, by something in the place that points there. Never name these actions, never say what the player can do, and never tell any of it as done or begun:"
   state_known: "The players know this already. Mention it only when the line is about it:"
   outcome:
     heading: "[Outcome]"

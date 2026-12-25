@@ -154,6 +154,13 @@ def test_version_2_leaves_the_result_out_when_a_written_line_has_told_it(tmp_pat
     assert ("Resultat (" in _asked(table)[2]) is (version == 1)
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_version_2_does_not_say_that_it_happens_when_a_written_line_has_told_it(tmp_path, version):
+    table = _table(tmp_path, version)
+    table.say("ge oss bröd")
+    assert ("Resultat: det sker" in _asked(table)[2]) is (version == 1)
+
+
 def test_version_2_tells_the_result_of_a_roll_nothing_written_has_told(tmp_path):
     table = _table(tmp_path, 2)
     table.say("vi smyger ut")
