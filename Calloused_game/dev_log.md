@@ -2280,6 +2280,20 @@ A sixth turned up on the way: "Bo, you're mad! I hit the guard" was asked about,
 
 ---
 
+## 2026-12-25: Lo gives the same answer wherever they are told
+
+**What changed:** the player can tell Lo about the people under the glass before the two are together again, up the shaft or across the cracked glass. Lo's written answer, "What, now?", was only read in `lo_aftermath`, and a player who had told Lo earlier never heard it. Now `tell_lo_through_the_glass` and `tell_lo_across_the_glass` end with the same line, word for word.
+
+**Checked with Claude:** nine openings were played, five by way of the shaft and four across the glass. The line was read once in each, and Lo never said afterwards that it had not been mentioned. In six it came straight after the telling. In the other three it came too early, after a hint.
+
+**A hint is not the telling:** "You're not gonna believe what's down here" made Lo ask "They're down there now?" before the player had said a word about people. The descriptions of the three actions now say that a line has to mention people, and the example "you won't believe what's down there" is gone. Eleven hints were read twice in each of the two places by Haiku, the model that reads the lines in the `claude` profile. It took 36 of the 44 for the telling before the change and 27 after it, so most of the fault is still there. Lines that do tell were read twice as well, thirteen in the two places together. All 26 were understood before, and 25 after. Sonnet read each line once with the new texts. It took one of the 22 hints for the telling and missed two of the thirteen.
+
+**On the ledge:** "Stop cutting! You're right on top of them, there's people sleeping under there" was taken for a warning about the glass, or for no action at all. `tell_them` and `tell_them_with_proof` have two more examples. Three such lines were read twice each. None of the six counted as telling before, and four do now.
+
+**Tests:** two new playthroughs, `tells_in_the_shaft` and `tells_on_the_glass`, check the line, and two lines for the ledge are in `intents.yaml`. The recorded walks 17 and 72 are written again, since Lo is told early in both.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

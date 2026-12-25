@@ -39,8 +39,8 @@ actions:
       - line: {cast: narrator, text: "You tear the lining out of your coat and wrap Lo's hands in it. It takes a while. \"You're going to want that tonight,\" Lo says."}
   - id: tell_about_the_sleepers
     label: Tell Lo that there are people asleep down there
-    examples: ["there are people down there", "i found hundreds of people asleep", "they're alive, lo, they're sleeping in glass boxes", "you won't believe what's down there"]
-    narration: "The player tells Lo about the people asleep down there."
+    examples: ["there are people down there", "i found hundreds of people asleep", "they're alive, lo, they're sleeping in glass boxes"]
+    narration: "The player tells Lo that there are people down there. A line that doesn't mention people, somebody or them is not that."
     available_when: flag.told_lo != 'told'
     do:
       - {set: {flag.told_lo: told}}

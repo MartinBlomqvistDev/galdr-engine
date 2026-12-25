@@ -79,15 +79,16 @@ actions:
       - {add: {counter.lo_trust: 1}}
       - line: {cast: narrator, text: "You stay where you are, with one arm over your face, and keep shouting so Lo knows where to hit. It's coming down all over you."}
       - {goto: beside_lo}
-  # Lo hears it up there, so nobody can say later that it was never mentioned.
+  # Lo hears it up there and answers with the same line as in lo_aftermath.
   - id: tell_lo_through_the_glass
     label: Shout to Lo that there are people asleep down there
     examples: ["lo, there are people down here", "there's hundreds of people asleep down here", "they're alive, lo, they're sleeping in glass boxes"]
-    narration: "The player shouts to Lo about the people asleep down there. Lo hears it and goes on breaking the glass."
+    narration: "The player shouts to Lo that there are people down there. Lo hears it and goes on breaking the glass. A line that doesn't mention people, somebody or them is not that."
     available_when: flag.lo_is_above and flag.told_lo == 'not_yet'
     do:
       - {set: {flag.told_lo: told}}
       - {add: {counter.vikt_charisma: 20, counter.stil_anchor: 1}}
+      - line: {cast: narrator, text: "\"What, now?\" Lo says, and looks down at the glass. \"They're down there now?\""}
   - id: climb_out_of_the_way
     label: Climb down out of the way
     examples: ["i climb down a bit", "i get out of the way", "i move away from the glass", "i duck", "i'm ducking"]

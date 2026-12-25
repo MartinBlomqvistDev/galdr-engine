@@ -68,15 +68,16 @@ actions:
       - {add: {counter.vikt_wisdom: 20, counter.stil_anchor: 1}}
       - line: {cast: narrator, text: "Your palm says the glass is fine, but it says that everywhere. So you turn your hand over and use the inside of your wrist, where the skin's thin, and now you can tell. You crawl the whole way like that, feeling ahead of you, with Lo watching how you do it."}
       - {goto: beside_lo}
-  # Lo hears it here, so nobody can say later that it was never mentioned.
+  # Lo hears it here and answers with the same line as in lo_aftermath.
   - id: tell_lo_across_the_glass
     label: Tell Lo that there are people asleep down there
     examples: ["lo, there are people down there", "there's hundreds of people asleep down there", "they're alive, lo, they're sleeping in glass boxes"]
-    narration: "The player tells Lo about the people asleep down there. Lo hears it, and the player is still on the glass."
+    narration: "The player tells Lo that there are people down there. Lo hears it, and the player is still on the glass. A line that doesn't mention people, somebody or them is not that."
     available_when: flag.told_lo == 'not_yet'
     do:
       - {set: {flag.told_lo: told}}
       - {add: {counter.vikt_charisma: 20, counter.stil_anchor: 1}}
+      - line: {cast: narrator, text: "\"What, now?\" Lo says, and looks down at the glass. \"They're down there now?\""}
 triggers:
   # A nudge for a player who hasn't moved on.
   - id: the_white_marks

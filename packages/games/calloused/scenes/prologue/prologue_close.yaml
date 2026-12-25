@@ -58,7 +58,7 @@ actions:
       - line: {cast: narrator, text: "You point out the way, and she says it back to you to make sure she's got it. The two behind her are listening as well."}
   - id: tell_them
     label: Tell them what is down there
-    examples: ["there are people down there", "there's hundreds of people asleep under the glass", "i have to tell you what i saw", "forget the glass, there's hundreds of people asleep under it", "right under your feet, all breathing at the same time", "there's a whole floor under it, with people in"]
+    examples: ["there are people down there", "there's hundreds of people asleep under the glass", "i have to tell you what i saw", "forget the glass, there's hundreds of people asleep under it", "right under your feet, all breathing at the same time", "there's a whole floor under it, with people in", "it's hollow under there, there's people asleep", "stop cutting, there's people sleeping down below"]
     narration: "The player tells them about the people under the glass."
     available_when: not flag.asked_who_they_are and flag.told_the_cleft == 'not_yet' and flag.told_lo != 'told' and not flag.has_disc and not flag.has_card and not flag.has_piece and flag.lo_keeps_it != 'yes'
     check: {use: skill_check, ability: charisma, dc: 12}
@@ -78,7 +78,7 @@ actions:
         - line: {cast: narrator, text: "Lo turns round and stares at you. You never mentioned that part."}
   - id: tell_them_with_proof
     label: Tell them what is down there
-    examples: ["there are people down there", "there's hundreds of people asleep under the glass", "i have to tell you what i saw", "i show them what i brought up", "forget the glass, there's hundreds of people asleep under it", "right under your feet, all breathing at the same time", "there's a whole floor under it, with people in"]
+    examples: ["there are people down there", "there's hundreds of people asleep under the glass", "i have to tell you what i saw", "i show them what i brought up", "forget the glass, there's hundreds of people asleep under it", "right under your feet, all breathing at the same time", "there's a whole floor under it, with people in", "it's hollow under there, there's people asleep", "stop cutting, there's people sleeping down below"]
     narration: "The player tells them about the people under the glass, and they believe it."
     available_when: not flag.asked_who_they_are and flag.told_the_cleft == 'not_yet' and (flag.told_lo == 'told' or flag.has_disc or flag.has_card or flag.has_piece or flag.lo_keeps_it == 'yes')
     do:

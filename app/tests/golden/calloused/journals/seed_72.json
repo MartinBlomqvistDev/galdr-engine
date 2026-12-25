@@ -1363,6 +1363,7 @@
       "dice": null,
       "path": [],
       "speech": [
+        "authored:narration:across_the_glass",
         "generated:narration:across_the_glass"
       ],
       "node": "across_the_glass",

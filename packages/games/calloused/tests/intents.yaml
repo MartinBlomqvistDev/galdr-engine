@@ -93,6 +93,8 @@ cases:
   - {scene: prologue/prologue_close, text: "Forget the glass, there's hundreds of people asleep under it!", expect: tell_them}
   - {scene: prologue/prologue_close, text: "Forget the glass, there's hundreds of people asleep under it!", state: {flag.has_card: true}, expect: tell_them_with_proof}
   - {scene: prologue/prologue_close, text: "Yep, right under your feet, all breathing at the same time! It's super creepy, you'd love it. So who's coming down with me tonight? Bring the chisel, there's a disc I've got a grudge against!", state: {flag.has_card: true}, expect: tell_them_with_proof}
+  - {scene: prologue/prologue_close, text: "Please stop cutting, there's people sleeping down below.", state: {flag.told_lo: told}, expect: tell_them_with_proof}
+  - {scene: prologue/prologue_close, text: "It's hollow under there, so stop cutting, please.", state: {flag.told_lo: told}, expect: none}
   - {scene: prologue/prologue_close, text: "I show them what I brought up.", state: {flag.has_piece: true}, expect: tell_them_with_proof}
   - {scene: prologue/prologue_close, text: "It holds in some places.", expect: show_where_it_holds}
   - {scene: prologue/prologue_close, text: "There's a whole floor under it, with people in!", state: {flag.told_lo: told}, expect: tell_them_with_proof}

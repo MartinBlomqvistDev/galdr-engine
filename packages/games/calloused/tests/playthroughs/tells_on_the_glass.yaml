@@ -1,0 +1,21 @@
+# Tells Lo from across the cracked glass. Lo answers with the written line, and the player still has to get across.
+schema: galdr/playthrough@2
+seed: 7
+steps:
+  - {say: "i stamp on it", expect: {action: stamp_on_the_glass, scene: prologue/the_dark}}
+  - {say: "i clap my hands", expect: {action: make_a_sound, scene: prologue/the_dark}}
+  - {say: "i step over it", expect: {action: walk_past_it, scene: prologue/cryo_room}}
+  - {say: "i go to the door", expect: {scene: prologue/console_chamber}}
+  - {say: "i head for the door", expect: {action: turn_to_go}}
+  - {say: "i get out of here", expect: {scene: prologue/the_ascent}}
+  - {say: "i push it with my shoulder", force: {tier: solid}, expect: {action: push_the_glass, scene: prologue/across_the_glass}}
+  - say: "lo, there are people down there"
+    expect:
+      action: tell_lo_across_the_glass
+      scene: prologue/across_the_glass
+      set: {flag.told_lo: told}
+      lines: [{cast: narrator, text: "\"What, now?\" Lo says, and looks down at the glass. \"They're down there now?\""}]
+  - {say: "i walk on the marks", expect: {action: walk_on_los_marks, scene: prologue/lo_aftermath}}
+  - {say: "let's go home", expect: {action: go_home, scene: prologue/prologue_close}}
+  - {say: "i go to bed", expect: {scene: prologue/the_wall}}
+  - {say: "i'm fine here", expect: {action: give_it_back, ended: true}}

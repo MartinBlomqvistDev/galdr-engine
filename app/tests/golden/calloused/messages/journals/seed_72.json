@@ -4616,7 +4616,7 @@
             },
             {
               "role": "user",
-              "content": "## The situation\nThe player has told Lo that people are asleep down there.\nThe players know this already. Mention it only when the line is about it:\nThe player's face is burnt from the heat at the vent.\nThe crater floor broke, and the player fell through the crack and a long way down, past beams, into a dark corridor. A wall there lit up with writing: UNREGISTERED UNIT DETECTED. MAINTENANCE CASTE INTAKE PROTOCOL. BIOMETRIC LOGGING ACTIVE. The writing has gone out. Fallen glass blocks the corridor one way.\nOn the crater floor, next to Lo, the player felt with the inner wrist that the glass was hollow.\nThe player found the warm column the hum comes from.\nThe player carries a data card. One line is scratched into the front of it by hand, short and easy to read: 479 units, not 480. Do not give them the last key. Nothing else is written on the card.\nThe player caught one word on the screen: RESET.\nThe screen found the player and called them the closest descendant of the Maintenance Caste.\nThe small cleaning machine is still running. It keeps to the corridor and the room with the pods, and it doesn't follow anybody.\nThe player made a sound in the dark and heard how small the whirring thing is.\nThe player is tense and a bit out of breath.\n\nTraveler: tell_lo_across_the_glass\n\n[Outcome]\nActor: Traveler\nAction: Tell Lo that there are people asleep down there\nThe line was said to Lo.\nWhat it means: The player tells Lo about the people asleep down there. Lo hears it, and the player is still on the glass.\nResult: it happens, no roll was needed.\nOnly this action has happened. If the line says more than that, the rest has not been done and is not told as done.\n\nAt most 40 words this time."
+              "content": "## The situation\nThe player has told Lo that people are asleep down there.\nThe players know this already. Mention it only when the line is about it:\nThe player's face is burnt from the heat at the vent.\nThe crater floor broke, and the player fell through the crack and a long way down, past beams, into a dark corridor. A wall there lit up with writing: UNREGISTERED UNIT DETECTED. MAINTENANCE CASTE INTAKE PROTOCOL. BIOMETRIC LOGGING ACTIVE. The writing has gone out. Fallen glass blocks the corridor one way.\nOn the crater floor, next to Lo, the player felt with the inner wrist that the glass was hollow.\nThe player found the warm column the hum comes from.\nThe player carries a data card. One line is scratched into the front of it by hand, short and easy to read: 479 units, not 480. Do not give them the last key. Nothing else is written on the card.\nThe player caught one word on the screen: RESET.\nThe screen found the player and called them the closest descendant of the Maintenance Caste.\nThe small cleaning machine is still running. It keeps to the corridor and the room with the pods, and it doesn't follow anybody.\nThe player made a sound in the dark and heard how small the whirring thing is.\nThe player is tense and a bit out of breath.\n\nTraveler: tell_lo_across_the_glass\n\n[Outcome]\nActor: Traveler\nAction: Tell Lo that there are people asleep down there\nThe line was said to Lo.\nWhat it means: The player tells Lo that there are people down there. Lo hears it, and the player is still on the glass. A line that doesn't mention people, somebody or them is not that.\nOnly this action has happened. If the line says more than that, the rest has not been done and is not told as done.\n\nThis has already been said aloud after that. Do not say it again, not in other words either. Add only what is missing, and ask nothing:\n[narrator] \"What, now?\" Lo says, and looks down at the glass. \"They're down there now?\"\n\nAt most 25 words this time."
             }
           ]
         }
@@ -4726,6 +4726,10 @@
             {
               "role": "user",
               "content": "Traveler: tell_lo_across_the_glass"
+            },
+            {
+              "role": "assistant",
+              "content": "[narrator] \"What, now?\" Lo says, and looks down at the glass. \"They're down there now?\""
             },
             {
               "role": "assistant",
@@ -4852,6 +4856,10 @@
             },
             {
               "role": "assistant",
+              "content": "[narrator] \"What, now?\" Lo says, and looks down at the glass. \"They're down there now?\""
+            },
+            {
+              "role": "assistant",
               "content": "[narrator] Mock AI response"
             },
             {
@@ -4972,6 +4980,10 @@
             {
               "role": "user",
               "content": "Traveler: tell_lo_across_the_glass"
+            },
+            {
+              "role": "assistant",
+              "content": "[narrator] \"What, now?\" Lo says, and looks down at the glass. \"They're down there now?\""
             },
             {
               "role": "assistant",
@@ -5098,6 +5110,10 @@
             },
             {
               "role": "assistant",
+              "content": "[narrator] \"What, now?\" Lo says, and looks down at the glass. \"They're down there now?\""
+            },
+            {
+              "role": "assistant",
               "content": "[narrator] Mock AI response"
             },
             {
@@ -5213,6 +5229,10 @@
             },
             {
               "role": "assistant",
+              "content": "[narrator] \"What, now?\" Lo says, and looks down at the glass. \"They're down there now?\""
+            },
+            {
+              "role": "assistant",
               "content": "[narrator] Mock AI response"
             },
             {
@@ -5325,6 +5345,10 @@
             {
               "role": "user",
               "content": "Traveler: tell_lo_across_the_glass"
+            },
+            {
+              "role": "assistant",
+              "content": "[narrator] \"What, now?\" Lo says, and looks down at the glass. \"They're down there now?\""
             },
             {
               "role": "assistant",
@@ -5448,6 +5472,10 @@
             {
               "role": "user",
               "content": "Traveler: tell_lo_across_the_glass"
+            },
+            {
+              "role": "assistant",
+              "content": "[narrator] \"What, now?\" Lo says, and looks down at the glass. \"They're down there now?\""
             },
             {
               "role": "assistant",

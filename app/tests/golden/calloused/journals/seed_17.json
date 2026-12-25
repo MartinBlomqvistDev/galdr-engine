@@ -1009,6 +1009,7 @@
       "dice": null,
       "path": [],
       "speech": [
+        "authored:narration:the_ascent",
         "generated:narration:the_ascent"
       ],
       "node": "the_ascent",
