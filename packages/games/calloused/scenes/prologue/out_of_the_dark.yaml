@@ -5,6 +5,8 @@ title: The end of the corridor
 present: [narrator]
 voices: {narrator: narrator_6}
 on_enter:
+  # From here on the machine is something the player has met.
+  - {if: flag.unit == 'not_met', then: [{set: {flag.unit: running}}]}
   - if: flag.hurt_shin
     then: [{line: {cast: narrator, text: "Your shin's throbbing."}}]
     else: [{line: {cast: narrator, text: "You're shaking all over."}}]

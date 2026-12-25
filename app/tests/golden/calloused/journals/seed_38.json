@@ -1,14 +1,13 @@
 {
   "scenario": "calloused_prologue",
   "scenario_version": "4.0.0",
-  "seed": 44,
+  "seed": 38,
   "max_turns": 60,
   "end": "end_node",
   "node_sequence": [
     "crater_investigation",
     "crater_investigation",
-    "crater_investigation",
-    "crater_investigation",
+    "the_dark",
     "the_dark",
     "cryo_room",
     "cryo_room",
@@ -22,11 +21,6 @@
     "cryo_room",
     "cryo_room",
     "cryo_room",
-    "cryo_room",
-    "cryo_room",
-    "console_chamber",
-    "console_chamber",
-    "console_chamber",
     "console_chamber",
     "console_chamber",
     "console_chamber",
@@ -41,7 +35,8 @@
     "console_chamber",
     "console_chamber",
     "the_ascent",
-    "the_ascent",
+    "across_the_glass",
+    "lo_aftermath",
     "lo_aftermath",
     "lo_aftermath",
     "lo_aftermath",
@@ -50,8 +45,8 @@
     "lo_aftermath",
     "lo_aftermath",
     "prologue_close",
-    "prologue_close",
-    "prologue_close",
+    "the_wall",
+    "the_wall",
     "the_wall",
     "the_light"
   ],
@@ -70,7 +65,7 @@
       "changes": {
         "locations.crater_investigation": 1
       },
-      "prompt_sha256": "de707e634fb6e3b5258454c34a8f87f55ace49acb7d6a53dc2788ef34aa41ac1"
+      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
     },
     {
       "turn": 1,
@@ -88,77 +83,7 @@
         "walk_out_to_the_vent",
         "sit_down_beside_lo"
       ],
-      "action": "see_what_you_carry",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:crater_investigation",
-        "generated:narration:crater_investigation"
-      ],
-      "node": "crater_investigation",
-      "changes": {
-        "flags.checked_belongings": true
-      },
-      "prompt_sha256": "de707e634fb6e3b5258454c34a8f87f55ace49acb7d6a53dc2788ef34aa41ac1"
-    },
-    {
-      "turn": 2,
-      "kind": "choose",
-      "from": "crater_investigation",
-      "available": [
-        "ask_about_the_breath",
-        "ask_about_the_cleft",
-        "ask_about_the_choke",
-        "ask_why_lo_left",
-        "ask_why_us",
-        "read_the_ground",
-        "stamp_on_the_glass",
-        "walk_out_to_the_vent",
-        "sit_down_beside_lo"
-      ],
-      "action": "read_the_ground",
-      "dice": {
-        "ability": "wisdom",
-        "dc": 8,
-        "faces": [
-          7
-        ],
-        "modifier": 0,
-        "total": 7,
-        "margin": -1,
-        "tier": "failure",
-        "success": false,
-        "natural_20": false,
-        "natural_1": false
-      },
-      "path": [],
-      "speech": [
-        "authored:narration:crater_investigation",
-        "generated:narration:crater_investigation"
-      ],
-      "node": "crater_investigation",
-      "changes": {
-        "stat_accumulator.wisdom": 2.0,
-        "flags.no_warning": true,
-        "counter.stil_anchor": 1
-      },
-      "prompt_sha256": "de707e634fb6e3b5258454c34a8f87f55ace49acb7d6a53dc2788ef34aa41ac1"
-    },
-    {
-      "turn": 3,
-      "kind": "choose",
-      "from": "crater_investigation",
-      "available": [
-        "ask_about_the_breath",
-        "ask_about_the_cleft",
-        "ask_about_the_choke",
-        "ask_why_lo_left",
-        "ask_why_us",
-        "stamp_on_the_glass",
-        "walk_out_to_the_vent",
-        "sit_down_beside_lo"
-      ],
-      "action": "ask_about_the_cleft",
+      "action": "ask_about_the_breath",
       "dice": null,
       "path": [],
       "speech": [
@@ -168,27 +93,42 @@
       "node": "crater_investigation",
       "changes": {
         "stat_accumulator.charisma": 1.5,
-        "flags.asked_cleft": true,
+        "flags.asked_breath": true,
         "counter.questions_to_lo": 1,
         "counter.stil_listener": 1
       },
-      "prompt_sha256": "de707e634fb6e3b5258454c34a8f87f55ace49acb7d6a53dc2788ef34aa41ac1"
+      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
     },
     {
-      "turn": 4,
+      "turn": 2,
       "kind": "choose",
       "from": "crater_investigation",
       "available": [
-        "ask_about_the_breath",
+        "ask_about_the_cleft",
         "ask_about_the_choke",
         "ask_why_lo_left",
         "ask_why_us",
+        "see_what_you_carry",
+        "read_the_ground",
         "stamp_on_the_glass",
         "walk_out_to_the_vent",
         "sit_down_beside_lo"
       ],
-      "action": "sit_down_beside_lo",
-      "dice": null,
+      "action": "walk_out_to_the_vent",
+      "dice": {
+        "ability": "constitution",
+        "dc": 10,
+        "faces": [
+          12
+        ],
+        "modifier": 0,
+        "total": 12,
+        "margin": 2,
+        "tier": "narrow",
+        "success": true,
+        "natural_20": false,
+        "natural_1": false
+      },
       "path": [
         "the_fall",
         "the_dark"
@@ -197,7 +137,7 @@
         "authored:narration:crater_investigation",
         "authored:narration:the_fall",
         "authored:narration:the_fall",
-        "authored:narration:the_fall",
+        "authored:narration:the_dark",
         "authored:narration:the_dark",
         "authored:narration:the_dark",
         "authored:narration:the_dark",
@@ -208,17 +148,18 @@
       "changes": {
         "node": "the_dark",
         "pressure": 1,
-        "stat_accumulator.charisma": 3.5,
+        "stat_accumulator.constitution": 2.0,
         "flags.fell_through": true,
-        "flags.lo_heard_you_go": true,
+        "flags.heard_the_hum": true,
+        "flags.walked_ahead": true,
         "locations.the_fall": 1,
         "locations.the_dark": 1,
-        "counter.stil_listener": 2
+        "counter.stil_flow": 1
       },
-      "prompt_sha256": "82f515fd72eca8965e6343e5edd47694702022aeb2ce47f99042aa59070879c1"
+      "prompt_sha256": "b3e54883364179d58a35956cd869aa7ef8485ffb4d5099faaade1d26ee8f65aa"
     },
     {
-      "turn": 5,
+      "turn": 3,
       "kind": "choose",
       "from": "the_dark",
       "available": [
@@ -232,17 +173,44 @@
         "charge_at_it",
         "find_the_panel"
       ],
-      "action": "go_still",
+      "action": "feel_the_way_back",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:the_dark",
+        "generated:narration:the_dark"
+      ],
+      "node": "the_dark",
+      "changes": {
+        "flags.tried_the_way_back": true
+      },
+      "prompt_sha256": "b3e54883364179d58a35956cd869aa7ef8485ffb4d5099faaade1d26ee8f65aa"
+    },
+    {
+      "turn": 4,
+      "kind": "choose",
+      "from": "the_dark",
+      "available": [
+        "climb_towards_lo",
+        "shout_words_to_lo",
+        "call_up_to_lo",
+        "make_a_sound",
+        "slip_through",
+        "go_still",
+        "charge_at_it",
+        "find_the_panel"
+      ],
+      "action": "find_the_panel",
       "dice": {
-        "ability": "wisdom",
-        "dc": 12,
+        "ability": "intelligence",
+        "dc": 13,
         "faces": [
-          12
+          18
         ],
         "modifier": 0,
-        "total": 12,
-        "margin": 0,
-        "tier": "narrow",
+        "total": 18,
+        "margin": 5,
+        "tier": "solid",
         "success": true,
         "natural_20": false,
         "natural_1": false
@@ -253,6 +221,7 @@
       ],
       "speech": [
         "authored:narration:the_dark",
+        "authored:narration:the_dark",
         "authored:narration:out_of_the_dark",
         "authored:narration:cryo_room",
         "authored:narration:cryo_room"
@@ -260,91 +229,40 @@
       "node": "cryo_room",
       "changes": {
         "node": "cryo_room",
-        "stat_accumulator.wisdom": 4.5,
-        "flags.got_past": "understood",
+        "stat_accumulator.intelligence": 2.5,
+        "flags.got_past": "switched",
+        "flags.unit": "off",
         "locations.out_of_the_dark": 1,
         "locations.cryo_room": 1,
-        "counter.stil_listener": 3
+        "counter.stil_anchor": 1
       },
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
+      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
     },
     {
-      "turn": 6,
+      "turn": 5,
       "kind": "choose",
       "from": "cryo_room",
       "available": [
         "catalog_the_pods",
         "follow_the_hum",
-        "pick_up_the_unit",
+        "switch_the_unit_on",
         "examine_one_pod",
         "feel_the_glass",
         "hit_the_glass",
         "call_or_knock",
         "move_to_the_far_door"
       ],
-      "action": "pick_up_the_unit",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:cryo_room",
-        "generated:narration:cryo_room"
-      ],
-      "node": "cryo_room",
-      "changes": {
-        "stat_accumulator.dexterity": 1.5,
-        "flags.picked_up_the_unit": true,
-        "counter.stil_flow": 1
-      },
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
-    },
-    {
-      "turn": 7,
-      "kind": "choose",
-      "from": "cryo_room",
-      "available": [
-        "catalog_the_pods",
-        "follow_the_hum",
-        "examine_one_pod",
-        "feel_the_glass",
-        "hit_the_glass",
-        "call_or_knock",
-        "move_to_the_far_door"
-      ],
-      "action": "call_or_knock",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:cryo_room",
-        "generated:narration:cryo_room"
-      ],
-      "node": "cryo_room",
-      "changes": {},
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
-    },
-    {
-      "turn": 8,
-      "kind": "choose",
-      "from": "cryo_room",
-      "available": [
-        "catalog_the_pods",
-        "follow_the_hum",
-        "examine_one_pod",
-        "feel_the_glass",
-        "hit_the_glass",
-        "call_or_knock",
-        "move_to_the_far_door"
-      ],
-      "action": "follow_the_hum",
+      "action": "catalog_the_pods",
       "dice": {
-        "ability": "intelligence",
-        "dc": 12,
+        "ability": "wisdom",
+        "dc": 10,
         "faces": [
-          19
+          11
         ],
         "modifier": 0,
-        "total": 19,
-        "margin": 7,
-        "tier": "solid",
+        "total": 11,
+        "margin": 1,
+        "tier": "narrow",
         "success": true,
         "natural_20": false,
         "natural_1": false
@@ -352,25 +270,23 @@
       "path": [],
       "speech": [
         "authored:narration:cryo_room",
-        "authored:narration:cryo_room",
         "generated:narration:cryo_room"
       ],
       "node": "cryo_room",
       "changes": {
-        "stat_accumulator.intelligence": 2.0,
-        "flags.found_the_column": true,
-        "flags.knows_the_pipes": true,
+        "stat_accumulator.wisdom": 2.0,
+        "flags.counted_the_pods": "many",
         "counter.stil_anchor": 2
       },
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
+      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
     },
     {
-      "turn": 9,
+      "turn": 6,
       "kind": "choose",
       "from": "cryo_room",
       "available": [
-        "catalog_the_pods",
-        "rest_against_the_column",
+        "follow_the_hum",
+        "switch_the_unit_on",
         "examine_one_pod",
         "feel_the_glass",
         "hit_the_glass",
@@ -378,27 +294,31 @@
         "try_again",
         "move_to_the_far_door"
       ],
-      "action": "call_or_knock",
+      "action": "hit_the_glass",
       "dice": null,
       "path": [],
       "speech": [
         "authored:narration:cryo_room",
+        "authored:narration:cryo_room",
         "generated:narration:cryo_room"
       ],
       "node": "cryo_room",
-      "changes": {},
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
+      "changes": {
+        "pressure": 2,
+        "flags.pod": "hit",
+        "counter.stil_flow": 2
+      },
+      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
     },
     {
-      "turn": 10,
+      "turn": 7,
       "kind": "choose",
       "from": "cryo_room",
       "available": [
-        "catalog_the_pods",
-        "rest_against_the_column",
+        "follow_the_hum",
+        "switch_the_unit_on",
         "examine_one_pod",
         "feel_the_glass",
-        "hit_the_glass",
         "call_or_knock",
         "try_again",
         "move_to_the_far_door"
@@ -413,43 +333,18 @@
       "node": "cryo_room",
       "changes": {
         "flags.felt_the_breathing": true,
-        "counter.stil_listener": 4
+        "counter.stil_listener": 2
       },
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
+      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
     },
     {
-      "turn": 11,
+      "turn": 8,
       "kind": "choose",
       "from": "cryo_room",
       "available": [
-        "catalog_the_pods",
-        "rest_against_the_column",
+        "follow_the_hum",
+        "switch_the_unit_on",
         "examine_one_pod",
-        "hit_the_glass",
-        "call_or_knock",
-        "try_again",
-        "move_to_the_far_door"
-      ],
-      "action": "try_again",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:cryo_room",
-        "generated:narration:cryo_room"
-      ],
-      "node": "cryo_room",
-      "changes": {},
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
-    },
-    {
-      "turn": 12,
-      "kind": "choose",
-      "from": "cryo_room",
-      "available": [
-        "catalog_the_pods",
-        "rest_against_the_column",
-        "examine_one_pod",
-        "hit_the_glass",
         "call_or_knock",
         "try_again",
         "move_to_the_far_door"
@@ -465,47 +360,17 @@
       "node": "cryo_room",
       "changes": {
         "flags.saw_the_hands": true,
-        "counter.stil_listener": 5
+        "counter.stil_listener": 3
       },
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
+      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
     },
     {
-      "turn": 13,
+      "turn": 9,
       "kind": "choose",
       "from": "cryo_room",
       "available": [
-        "catalog_the_pods",
-        "rest_against_the_column",
-        "press_the_button",
-        "hit_the_glass",
-        "call_or_knock",
-        "take_the_disc",
-        "leave_it",
-        "try_again",
-        "move_to_the_far_door"
-      ],
-      "action": "leave_it",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "generated:narration:cryo_room"
-      ],
-      "node": "cryo_room",
-      "changes": {
-        "flags.left_the_pod_alone": true,
-        "counter.stil_listener": 6
-      },
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
-    },
-    {
-      "turn": 14,
-      "kind": "choose",
-      "from": "cryo_room",
-      "available": [
-        "catalog_the_pods",
-        "rest_against_the_column",
-        "press_the_button",
-        "hit_the_glass",
+        "follow_the_hum",
+        "switch_the_unit_on",
         "call_or_knock",
         "take_the_disc",
         "try_again",
@@ -520,23 +385,134 @@
       ],
       "node": "cryo_room",
       "changes": {},
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
+      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
     },
     {
-      "turn": 15,
+      "turn": 10,
       "kind": "choose",
       "from": "cryo_room",
       "available": [
-        "catalog_the_pods",
-        "rest_against_the_column",
-        "press_the_button",
-        "hit_the_glass",
+        "follow_the_hum",
+        "switch_the_unit_on",
         "call_or_knock",
         "take_the_disc",
         "try_again",
         "move_to_the_far_door"
       ],
-      "action": "press_the_button",
+      "action": "try_again",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:cryo_room",
+        "generated:narration:cryo_room"
+      ],
+      "node": "cryo_room",
+      "changes": {},
+      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+    },
+    {
+      "turn": 11,
+      "kind": "choose",
+      "from": "cryo_room",
+      "available": [
+        "follow_the_hum",
+        "switch_the_unit_on",
+        "call_or_knock",
+        "take_the_disc",
+        "try_again",
+        "move_to_the_far_door"
+      ],
+      "action": "follow_the_hum",
+      "dice": {
+        "ability": "intelligence",
+        "dc": 12,
+        "faces": [
+          17
+        ],
+        "modifier": 0,
+        "total": 17,
+        "margin": 5,
+        "tier": "solid",
+        "success": true,
+        "natural_20": false,
+        "natural_1": false
+      },
+      "path": [],
+      "speech": [
+        "authored:narration:cryo_room",
+        "authored:narration:cryo_room",
+        "generated:narration:cryo_room"
+      ],
+      "node": "cryo_room",
+      "changes": {
+        "stat_accumulator.intelligence": 4.5,
+        "flags.found_the_column": true,
+        "flags.knows_the_pipes": true,
+        "counter.stil_anchor": 3
+      },
+      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+    },
+    {
+      "turn": 12,
+      "kind": "choose",
+      "from": "cryo_room",
+      "available": [
+        "rest_against_the_column",
+        "switch_the_unit_on",
+        "call_or_knock",
+        "take_the_disc",
+        "try_again",
+        "move_to_the_far_door"
+      ],
+      "action": "switch_the_unit_on",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:cryo_room",
+        "generated:narration:cryo_room"
+      ],
+      "node": "cryo_room",
+      "changes": {
+        "flags.unit": "running"
+      },
+      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+    },
+    {
+      "turn": 13,
+      "kind": "choose",
+      "from": "cryo_room",
+      "available": [
+        "rest_against_the_column",
+        "pick_up_the_unit",
+        "call_or_knock",
+        "take_the_disc",
+        "try_again",
+        "move_to_the_far_door"
+      ],
+      "action": "call_or_knock",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:cryo_room",
+        "generated:narration:cryo_room"
+      ],
+      "node": "cryo_room",
+      "changes": {},
+      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+    },
+    {
+      "turn": 14,
+      "kind": "choose",
+      "from": "cryo_room",
+      "available": [
+        "rest_against_the_column",
+        "pick_up_the_unit",
+        "call_or_knock",
+        "take_the_disc",
+        "try_again",
+        "move_to_the_far_door"
+      ],
+      "action": "take_the_disc",
       "dice": null,
       "path": [],
       "speech": [
@@ -546,105 +522,42 @@
       ],
       "node": "cryo_room",
       "changes": {
-        "pressure": 2,
-        "flags.pod": "pressed",
-        "counter.stil_flow": 2
+        "stat_accumulator.dexterity": 1.5,
+        "flags.has_disc": true,
+        "counter.stil_flow": 3
       },
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
+      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+    },
+    {
+      "turn": 15,
+      "kind": "choose",
+      "from": "cryo_room",
+      "available": [
+        "rest_against_the_column",
+        "pick_up_the_unit",
+        "call_or_knock",
+        "try_again",
+        "move_to_the_far_door"
+      ],
+      "action": "call_or_knock",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:cryo_room",
+        "generated:narration:cryo_room"
+      ],
+      "node": "cryo_room",
+      "changes": {},
+      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
     },
     {
       "turn": 16,
       "kind": "choose",
       "from": "cryo_room",
       "available": [
-        "catalog_the_pods",
         "rest_against_the_column",
+        "pick_up_the_unit",
         "call_or_knock",
-        "take_the_disc",
-        "try_again",
-        "move_to_the_far_door"
-      ],
-      "action": "try_again",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:cryo_room",
-        "generated:narration:cryo_room"
-      ],
-      "node": "cryo_room",
-      "changes": {},
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
-    },
-    {
-      "turn": 17,
-      "kind": "choose",
-      "from": "cryo_room",
-      "available": [
-        "catalog_the_pods",
-        "rest_against_the_column",
-        "call_or_knock",
-        "take_the_disc",
-        "try_again",
-        "move_to_the_far_door"
-      ],
-      "action": "catalog_the_pods",
-      "dice": {
-        "ability": "wisdom",
-        "dc": 10,
-        "faces": [
-          12
-        ],
-        "modifier": 0,
-        "total": 12,
-        "margin": 2,
-        "tier": "narrow",
-        "success": true,
-        "natural_20": false,
-        "natural_1": false
-      },
-      "path": [],
-      "speech": [
-        "authored:narration:cryo_room",
-        "generated:narration:cryo_room"
-      ],
-      "node": "cryo_room",
-      "changes": {
-        "stat_accumulator.wisdom": 6.5,
-        "flags.counted_the_pods": "many",
-        "counter.stil_anchor": 3
-      },
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
-    },
-    {
-      "turn": 18,
-      "kind": "choose",
-      "from": "cryo_room",
-      "available": [
-        "rest_against_the_column",
-        "call_or_knock",
-        "take_the_disc",
-        "try_again",
-        "move_to_the_far_door"
-      ],
-      "action": "try_again",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:cryo_room",
-        "generated:narration:cryo_room"
-      ],
-      "node": "cryo_room",
-      "changes": {},
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
-    },
-    {
-      "turn": 19,
-      "kind": "choose",
-      "from": "cryo_room",
-      "available": [
-        "rest_against_the_column",
-        "call_or_knock",
-        "take_the_disc",
         "try_again",
         "move_to_the_far_door"
       ],
@@ -663,7 +576,103 @@
         "node": "console_chamber",
         "locations.console_chamber": 1
       },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+    },
+    {
+      "turn": 17,
+      "kind": "choose",
+      "from": "console_chamber",
+      "available": [
+        "read_the_startup",
+        "compare_the_number",
+        "ask_who_they_are",
+        "ask_who_is_missing",
+        "ask_what_happens_at_480",
+        "ask_to_be_registered",
+        "give_an_order",
+        "say_something_else_to_the_screen",
+        "take_the_data_card",
+        "hit_the_casing",
+        "pry_a_piece_loose",
+        "turn_to_go"
+      ],
+      "action": "hit_the_casing",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:console_chamber",
+        "authored:narration:console_chamber",
+        "generated:narration:console_chamber"
+      ],
+      "node": "console_chamber",
+      "changes": {
+        "stat_accumulator.strength": 2.0,
+        "flags.hit_the_casing": true,
+        "counter.stil_flow": 4
+      },
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+    },
+    {
+      "turn": 18,
+      "kind": "choose",
+      "from": "console_chamber",
+      "available": [
+        "read_the_startup",
+        "compare_the_number",
+        "ask_who_they_are",
+        "ask_who_is_missing",
+        "ask_what_happens_at_480",
+        "ask_to_be_registered",
+        "give_an_order",
+        "say_something_else_to_the_screen",
+        "take_the_data_card",
+        "pry_a_piece_loose",
+        "try_again",
+        "turn_to_go"
+      ],
+      "action": "ask_what_happens_at_480",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:console_chamber",
+        "generated:narration:console_chamber"
+      ],
+      "node": "console_chamber",
+      "changes": {
+        "stat_accumulator.charisma": 3.5,
+        "flags.spoke_to_the_screen": true,
+        "counter.stil_listener": 4
+      },
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+    },
+    {
+      "turn": 19,
+      "kind": "choose",
+      "from": "console_chamber",
+      "available": [
+        "read_the_startup",
+        "compare_the_number",
+        "ask_who_they_are",
+        "ask_who_is_missing",
+        "ask_what_happens_at_480",
+        "ask_to_be_registered",
+        "give_an_order",
+        "say_something_else_to_the_screen",
+        "take_the_data_card",
+        "pry_a_piece_loose",
+        "try_again",
+        "turn_to_go"
+      ],
+      "action": "say_something_else_to_the_screen",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:console_chamber",
+        "generated:narration:console_chamber"
+      ],
+      "node": "console_chamber",
+      "changes": {},
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 20,
@@ -679,11 +688,11 @@
         "give_an_order",
         "say_something_else_to_the_screen",
         "take_the_data_card",
-        "hit_the_casing",
         "pry_a_piece_loose",
+        "try_again",
         "turn_to_go"
       ],
-      "action": "give_an_order",
+      "action": "ask_who_they_are",
       "dice": null,
       "path": [],
       "speech": [
@@ -691,12 +700,8 @@
         "generated:narration:console_chamber"
       ],
       "node": "console_chamber",
-      "changes": {
-        "stat_accumulator.charisma": 5.5,
-        "flags.spoke_to_the_screen": true,
-        "counter.stil_listener": 7
-      },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "changes": {},
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 21,
@@ -712,11 +717,11 @@
         "give_an_order",
         "say_something_else_to_the_screen",
         "take_the_data_card",
-        "hit_the_casing",
         "pry_a_piece_loose",
+        "try_again",
         "turn_to_go"
       ],
-      "action": "ask_to_be_registered",
+      "action": "ask_who_is_missing",
       "dice": null,
       "path": [],
       "speech": [
@@ -725,7 +730,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 22,
@@ -741,8 +746,198 @@
         "give_an_order",
         "say_something_else_to_the_screen",
         "take_the_data_card",
-        "hit_the_casing",
         "pry_a_piece_loose",
+        "try_again",
+        "turn_to_go"
+      ],
+      "action": "try_again",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:console_chamber",
+        "generated:narration:console_chamber"
+      ],
+      "node": "console_chamber",
+      "changes": {},
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+    },
+    {
+      "turn": 23,
+      "kind": "choose",
+      "from": "console_chamber",
+      "available": [
+        "read_the_startup",
+        "compare_the_number",
+        "ask_who_they_are",
+        "ask_who_is_missing",
+        "ask_what_happens_at_480",
+        "ask_to_be_registered",
+        "give_an_order",
+        "say_something_else_to_the_screen",
+        "take_the_data_card",
+        "pry_a_piece_loose",
+        "try_again",
+        "turn_to_go"
+      ],
+      "action": "ask_who_is_missing",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:console_chamber",
+        "generated:narration:console_chamber"
+      ],
+      "node": "console_chamber",
+      "changes": {},
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+    },
+    {
+      "turn": 24,
+      "kind": "choose",
+      "from": "console_chamber",
+      "available": [
+        "read_the_startup",
+        "compare_the_number",
+        "ask_who_they_are",
+        "ask_who_is_missing",
+        "ask_what_happens_at_480",
+        "ask_to_be_registered",
+        "give_an_order",
+        "say_something_else_to_the_screen",
+        "take_the_data_card",
+        "pry_a_piece_loose",
+        "try_again",
+        "turn_to_go"
+      ],
+      "action": "compare_the_number",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:console_chamber",
+        "generated:narration:console_chamber",
+        "authored:narration:console_chamber"
+      ],
+      "node": "console_chamber",
+      "changes": {
+        "stat_accumulator.wisdom": 4.0,
+        "flags.saw_479_terminal": true,
+        "counter.stil_anchor": 4
+      },
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+    },
+    {
+      "turn": 25,
+      "kind": "choose",
+      "from": "console_chamber",
+      "available": [
+        "read_the_startup",
+        "ask_who_they_are",
+        "ask_who_is_missing",
+        "ask_what_happens_at_480",
+        "ask_to_be_registered",
+        "give_an_order",
+        "say_something_else_to_the_screen",
+        "take_the_data_card",
+        "pry_a_piece_loose",
+        "try_again",
+        "turn_to_go"
+      ],
+      "action": "read_the_startup",
+      "dice": {
+        "ability": "intelligence",
+        "dc": 13,
+        "faces": [
+          20
+        ],
+        "modifier": 0,
+        "total": 20,
+        "margin": 7,
+        "tier": "spectacular",
+        "success": true,
+        "natural_20": true,
+        "natural_1": false
+      },
+      "path": [],
+      "speech": [
+        "authored:narration:console_chamber",
+        "authored:narration:console_chamber",
+        "generated:narration:console_chamber"
+      ],
+      "node": "console_chamber",
+      "changes": {
+        "stat_accumulator.intelligence": 6.5,
+        "flags.read_the_startup": "words",
+        "counter.stil_anchor": 5
+      },
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+    },
+    {
+      "turn": 26,
+      "kind": "choose",
+      "from": "console_chamber",
+      "available": [
+        "ask_who_they_are",
+        "ask_who_is_missing",
+        "ask_what_happens_at_480",
+        "ask_to_be_registered",
+        "give_an_order",
+        "say_something_else_to_the_screen",
+        "take_the_data_card",
+        "pry_a_piece_loose",
+        "try_again",
+        "turn_to_go"
+      ],
+      "action": "give_an_order",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:console_chamber",
+        "generated:narration:console_chamber"
+      ],
+      "node": "console_chamber",
+      "changes": {},
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+    },
+    {
+      "turn": 27,
+      "kind": "choose",
+      "from": "console_chamber",
+      "available": [
+        "ask_who_they_are",
+        "ask_who_is_missing",
+        "ask_what_happens_at_480",
+        "ask_to_be_registered",
+        "give_an_order",
+        "say_something_else_to_the_screen",
+        "take_the_data_card",
+        "pry_a_piece_loose",
+        "try_again",
+        "turn_to_go"
+      ],
+      "action": "try_again",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:console_chamber",
+        "generated:narration:console_chamber"
+      ],
+      "node": "console_chamber",
+      "changes": {},
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+    },
+    {
+      "turn": 28,
+      "kind": "choose",
+      "from": "console_chamber",
+      "available": [
+        "ask_who_they_are",
+        "ask_who_is_missing",
+        "ask_what_happens_at_480",
+        "ask_to_be_registered",
+        "give_an_order",
+        "say_something_else_to_the_screen",
+        "take_the_data_card",
+        "pry_a_piece_loose",
+        "try_again",
         "turn_to_go"
       ],
       "action": "turn_to_go",
@@ -759,394 +954,20 @@
         "pressure": 3,
         "flags.system_detected_player": true
       },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
-    },
-    {
-      "turn": 23,
-      "kind": "choose",
-      "from": "console_chamber",
-      "available": [
-        "read_the_startup",
-        "compare_the_number",
-        "ask_who_they_are",
-        "ask_who_is_missing",
-        "ask_what_happens_at_480",
-        "ask_to_be_registered",
-        "give_an_order",
-        "say_something_else_to_the_screen",
-        "take_the_data_card",
-        "hit_the_casing",
-        "pry_a_piece_loose",
-        "leave_the_room"
-      ],
-      "action": "ask_to_be_registered",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:console_chamber",
-        "generated:narration:console_chamber"
-      ],
-      "node": "console_chamber",
-      "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
-    },
-    {
-      "turn": 24,
-      "kind": "choose",
-      "from": "console_chamber",
-      "available": [
-        "read_the_startup",
-        "compare_the_number",
-        "ask_who_they_are",
-        "ask_who_is_missing",
-        "ask_what_happens_at_480",
-        "ask_to_be_registered",
-        "give_an_order",
-        "say_something_else_to_the_screen",
-        "take_the_data_card",
-        "hit_the_casing",
-        "pry_a_piece_loose",
-        "leave_the_room"
-      ],
-      "action": "read_the_startup",
-      "dice": {
-        "ability": "intelligence",
-        "dc": 13,
-        "faces": [
-          17
-        ],
-        "modifier": 0,
-        "total": 17,
-        "margin": 4,
-        "tier": "narrow",
-        "success": true,
-        "natural_20": false,
-        "natural_1": false
-      },
-      "path": [],
-      "speech": [
-        "authored:narration:console_chamber",
-        "authored:narration:console_chamber",
-        "generated:narration:console_chamber"
-      ],
-      "node": "console_chamber",
-      "changes": {
-        "stat_accumulator.intelligence": 4.0,
-        "flags.read_the_startup": "words",
-        "counter.stil_anchor": 4
-      },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
-    },
-    {
-      "turn": 25,
-      "kind": "choose",
-      "from": "console_chamber",
-      "available": [
-        "compare_the_number",
-        "ask_who_they_are",
-        "ask_who_is_missing",
-        "ask_what_happens_at_480",
-        "ask_to_be_registered",
-        "give_an_order",
-        "say_something_else_to_the_screen",
-        "take_the_data_card",
-        "hit_the_casing",
-        "pry_a_piece_loose",
-        "try_again",
-        "leave_the_room"
-      ],
-      "action": "say_something_else_to_the_screen",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:console_chamber",
-        "generated:narration:console_chamber"
-      ],
-      "node": "console_chamber",
-      "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
-    },
-    {
-      "turn": 26,
-      "kind": "choose",
-      "from": "console_chamber",
-      "available": [
-        "compare_the_number",
-        "ask_who_they_are",
-        "ask_who_is_missing",
-        "ask_what_happens_at_480",
-        "ask_to_be_registered",
-        "give_an_order",
-        "say_something_else_to_the_screen",
-        "take_the_data_card",
-        "hit_the_casing",
-        "pry_a_piece_loose",
-        "try_again",
-        "leave_the_room"
-      ],
-      "action": "ask_who_they_are",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:console_chamber",
-        "generated:narration:console_chamber"
-      ],
-      "node": "console_chamber",
-      "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
-    },
-    {
-      "turn": 27,
-      "kind": "choose",
-      "from": "console_chamber",
-      "available": [
-        "compare_the_number",
-        "ask_who_they_are",
-        "ask_who_is_missing",
-        "ask_what_happens_at_480",
-        "ask_to_be_registered",
-        "give_an_order",
-        "say_something_else_to_the_screen",
-        "take_the_data_card",
-        "hit_the_casing",
-        "pry_a_piece_loose",
-        "try_again",
-        "leave_the_room"
-      ],
-      "action": "ask_what_happens_at_480",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:console_chamber",
-        "generated:narration:console_chamber"
-      ],
-      "node": "console_chamber",
-      "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
-    },
-    {
-      "turn": 28,
-      "kind": "choose",
-      "from": "console_chamber",
-      "available": [
-        "compare_the_number",
-        "ask_who_they_are",
-        "ask_who_is_missing",
-        "ask_what_happens_at_480",
-        "ask_to_be_registered",
-        "give_an_order",
-        "say_something_else_to_the_screen",
-        "take_the_data_card",
-        "hit_the_casing",
-        "pry_a_piece_loose",
-        "try_again",
-        "leave_the_room"
-      ],
-      "action": "take_the_data_card",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:console_chamber",
-        "authored:narration:console_chamber",
-        "generated:narration:console_chamber"
-      ],
-      "node": "console_chamber",
-      "changes": {
-        "stat_accumulator.dexterity": 3.0,
-        "flags.has_card": true,
-        "counter.stil_flow": 3
-      },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 29,
       "kind": "choose",
       "from": "console_chamber",
       "available": [
-        "compare_the_number",
         "ask_who_they_are",
         "ask_who_is_missing",
         "ask_what_happens_at_480",
         "ask_to_be_registered",
         "give_an_order",
         "say_something_else_to_the_screen",
-        "put_the_card_in",
-        "hit_the_casing",
-        "pry_a_piece_loose",
-        "try_again",
-        "leave_the_room"
-      ],
-      "action": "try_again",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:console_chamber",
-        "generated:narration:console_chamber"
-      ],
-      "node": "console_chamber",
-      "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
-    },
-    {
-      "turn": 30,
-      "kind": "choose",
-      "from": "console_chamber",
-      "available": [
-        "compare_the_number",
-        "ask_who_they_are",
-        "ask_who_is_missing",
-        "ask_what_happens_at_480",
-        "ask_to_be_registered",
-        "give_an_order",
-        "say_something_else_to_the_screen",
-        "put_the_card_in",
-        "hit_the_casing",
-        "pry_a_piece_loose",
-        "try_again",
-        "leave_the_room"
-      ],
-      "action": "compare_the_number",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:console_chamber",
-        "generated:narration:console_chamber"
-      ],
-      "node": "console_chamber",
-      "changes": {
-        "stat_accumulator.wisdom": 8.5,
-        "flags.saw_479_terminal": true,
-        "counter.stil_anchor": 5
-      },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
-    },
-    {
-      "turn": 31,
-      "kind": "choose",
-      "from": "console_chamber",
-      "available": [
-        "ask_who_they_are",
-        "ask_who_is_missing",
-        "ask_what_happens_at_480",
-        "ask_to_be_registered",
-        "give_an_order",
-        "say_something_else_to_the_screen",
-        "put_the_card_in",
-        "hit_the_casing",
-        "pry_a_piece_loose",
-        "try_again",
-        "leave_the_room"
-      ],
-      "action": "give_an_order",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:console_chamber",
-        "generated:narration:console_chamber"
-      ],
-      "node": "console_chamber",
-      "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
-    },
-    {
-      "turn": 32,
-      "kind": "choose",
-      "from": "console_chamber",
-      "available": [
-        "ask_who_they_are",
-        "ask_who_is_missing",
-        "ask_what_happens_at_480",
-        "ask_to_be_registered",
-        "give_an_order",
-        "say_something_else_to_the_screen",
-        "put_the_card_in",
-        "hit_the_casing",
-        "pry_a_piece_loose",
-        "try_again",
-        "leave_the_room"
-      ],
-      "action": "hit_the_casing",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:console_chamber",
-        "authored:narration:console_chamber",
-        "generated:narration:console_chamber"
-      ],
-      "node": "console_chamber",
-      "changes": {
-        "stat_accumulator.strength": 2.0,
-        "flags.hit_the_casing": true,
-        "counter.stil_flow": 4
-      },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
-    },
-    {
-      "turn": 33,
-      "kind": "choose",
-      "from": "console_chamber",
-      "available": [
-        "ask_who_they_are",
-        "ask_who_is_missing",
-        "ask_what_happens_at_480",
-        "ask_to_be_registered",
-        "give_an_order",
-        "say_something_else_to_the_screen",
-        "put_the_card_in",
-        "pry_a_piece_loose",
-        "try_again",
-        "leave_the_room"
-      ],
-      "action": "try_again",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:console_chamber",
-        "generated:narration:console_chamber"
-      ],
-      "node": "console_chamber",
-      "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
-    },
-    {
-      "turn": 34,
-      "kind": "choose",
-      "from": "console_chamber",
-      "available": [
-        "ask_who_they_are",
-        "ask_who_is_missing",
-        "ask_what_happens_at_480",
-        "ask_to_be_registered",
-        "give_an_order",
-        "say_something_else_to_the_screen",
-        "put_the_card_in",
-        "pry_a_piece_loose",
-        "try_again",
-        "leave_the_room"
-      ],
-      "action": "ask_who_is_missing",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:console_chamber",
-        "generated:narration:console_chamber"
-      ],
-      "node": "console_chamber",
-      "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
-    },
-    {
-      "turn": 35,
-      "kind": "choose",
-      "from": "console_chamber",
-      "available": [
-        "ask_who_they_are",
-        "ask_who_is_missing",
-        "ask_what_happens_at_480",
-        "ask_to_be_registered",
-        "give_an_order",
-        "say_something_else_to_the_screen",
-        "put_the_card_in",
+        "take_the_data_card",
         "pry_a_piece_loose",
         "try_again",
         "leave_the_room"
@@ -1158,6 +979,7 @@
         "the_ascent"
       ],
       "speech": [
+        "generated:narration:console_chamber",
         "authored:narration:the_way_back",
         "authored:narration:the_way_back",
         "authored:narration:the_ascent"
@@ -1169,10 +991,10 @@
         "locations.the_way_back": 1,
         "locations.the_ascent": 1
       },
-      "prompt_sha256": "87cf71a16e09f746808c4169d37423eb4774658694cdfd3ec7999826d788daad"
+      "prompt_sha256": "305c73f27bb6c6c16a6fa6c82a3cdb340d091b12e4821f57883ff2062255d99b"
     },
     {
-      "turn": 36,
+      "turn": 30,
       "kind": "choose",
       "from": "the_ascent",
       "available": [
@@ -1181,38 +1003,68 @@
         "tap_the_glass",
         "call_lo"
       ],
-      "action": "call_lo",
-      "dice": null,
-      "path": [],
+      "action": "push_the_glass",
+      "dice": {
+        "ability": "strength",
+        "dc": 12,
+        "faces": [
+          20
+        ],
+        "modifier": 0,
+        "total": 20,
+        "margin": 8,
+        "tier": "spectacular",
+        "success": true,
+        "natural_20": true,
+        "natural_1": false
+      },
+      "path": [
+        "across_the_glass"
+      ],
       "speech": [
         "authored:narration:the_ascent",
-        "generated:narration:the_ascent"
+        "authored:narration:across_the_glass"
       ],
-      "node": "the_ascent",
+      "node": "across_the_glass",
       "changes": {
-        "stat_accumulator.charisma": 7.5,
-        "flags.lo_is_above": true,
-        "counter.stil_listener": 8
+        "node": "across_the_glass",
+        "stat_accumulator.strength": 4.0,
+        "locations.across_the_glass": 1,
+        "counter.stil_flow": 5
       },
-      "prompt_sha256": "87cf71a16e09f746808c4169d37423eb4774658694cdfd3ec7999826d788daad"
+      "prompt_sha256": "996d2c3bee43b4adeba719d7e919d738ecb615fb3e124efb307f8e399d389a9c"
     },
     {
-      "turn": 37,
+      "turn": 31,
       "kind": "choose",
-      "from": "the_ascent",
+      "from": "across_the_glass",
       "available": [
-        "stay_at_the_top",
-        "climb_out_of_the_way"
+        "walk_on_los_marks",
+        "run_across",
+        "feel_the_way",
+        "tell_lo_across_the_glass"
       ],
-      "action": "stay_at_the_top",
-      "dice": null,
+      "action": "run_across",
+      "dice": {
+        "ability": "dexterity",
+        "dc": 12,
+        "faces": [
+          15
+        ],
+        "modifier": 0,
+        "total": 15,
+        "margin": 3,
+        "tier": "narrow",
+        "success": true,
+        "natural_20": false,
+        "natural_1": false
+      },
       "path": [
         "beside_lo",
         "lo_aftermath"
       ],
       "speech": [
-        "authored:narration:the_ascent",
-        "authored:narration:beside_lo",
+        "authored:narration:across_the_glass",
         "authored:narration:beside_lo",
         "authored:narration:beside_lo",
         "authored:narration:beside_lo",
@@ -1221,17 +1073,16 @@
       "node": "lo_aftermath",
       "changes": {
         "node": "lo_aftermath",
-        "pressure": 5,
-        "lo_trust": 4,
-        "flags.crossed": "pulled_out",
-        "flags.lo_broke_the_glass": true,
+        "stat_accumulator.dexterity": 3.5,
+        "flags.crossed": "ran",
         "locations.beside_lo": 1,
-        "locations.lo_aftermath": 1
+        "locations.lo_aftermath": 1,
+        "counter.stil_flow": 6
       },
-      "prompt_sha256": "69a1f0ae948a3173833e80e7031ed029871b7eb4916721da3780e980223da100"
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
     },
     {
-      "turn": 38,
+      "turn": 32,
       "kind": "choose",
       "from": "lo_aftermath",
       "available": [
@@ -1244,43 +1095,9 @@
         "tell_about_the_column",
         "tell_about_the_number",
         "tell_about_the_screen",
-        "tell_about_the_card",
         "tell_about_the_startup",
         "tell_about_the_button",
-        "show_the_card",
-        "go_back_down",
-        "ask_lo_to_come_down"
-      ],
-      "action": "tell_about_the_column",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:lo_aftermath",
-        "generated:narration:lo_aftermath"
-      ],
-      "node": "lo_aftermath",
-      "changes": {
-        "flags.lo_knows_column": true
-      },
-      "prompt_sha256": "69a1f0ae948a3173833e80e7031ed029871b7eb4916721da3780e980223da100"
-    },
-    {
-      "turn": 39,
-      "kind": "choose",
-      "from": "lo_aftermath",
-      "available": [
-        "ask_what_lo_heard",
-        "tie_los_hands",
-        "tell_about_the_sleepers",
-        "hold_something_back",
-        "say_nothing",
-        "tell_about_the_machine",
-        "tell_about_the_number",
-        "tell_about_the_screen",
-        "tell_about_the_card",
-        "tell_about_the_startup",
-        "tell_about_the_button",
-        "show_the_card",
+        "show_the_disc",
         "go_back_down",
         "ask_lo_to_come_down"
       ],
@@ -1294,14 +1111,14 @@
       ],
       "node": "lo_aftermath",
       "changes": {
-        "stat_accumulator.wisdom": 10.0,
+        "stat_accumulator.wisdom": 5.5,
         "flags.asked_what_lo_heard": true,
-        "counter.stil_listener": 9
+        "counter.stil_listener": 5
       },
-      "prompt_sha256": "69a1f0ae948a3173833e80e7031ed029871b7eb4916721da3780e980223da100"
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
     },
     {
-      "turn": 40,
+      "turn": 33,
       "kind": "choose",
       "from": "lo_aftermath",
       "available": [
@@ -1310,16 +1127,16 @@
         "hold_something_back",
         "say_nothing",
         "tell_about_the_machine",
+        "tell_about_the_column",
         "tell_about_the_number",
         "tell_about_the_screen",
-        "tell_about_the_card",
         "tell_about_the_startup",
         "tell_about_the_button",
-        "show_the_card",
+        "show_the_disc",
         "go_back_down",
         "ask_lo_to_come_down"
       ],
-      "action": "tell_about_the_number",
+      "action": "go_back_down",
       "dice": null,
       "path": [],
       "speech": [
@@ -1327,13 +1144,11 @@
         "generated:narration:lo_aftermath"
       ],
       "node": "lo_aftermath",
-      "changes": {
-        "flags.lo_knows_count": true
-      },
-      "prompt_sha256": "69a1f0ae948a3173833e80e7031ed029871b7eb4916721da3780e980223da100"
+      "changes": {},
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
     },
     {
-      "turn": 41,
+      "turn": 34,
       "kind": "choose",
       "from": "lo_aftermath",
       "available": [
@@ -1342,15 +1157,76 @@
         "hold_something_back",
         "say_nothing",
         "tell_about_the_machine",
+        "tell_about_the_column",
+        "tell_about_the_number",
         "tell_about_the_screen",
-        "tell_about_the_card",
         "tell_about_the_startup",
         "tell_about_the_button",
-        "show_the_card",
+        "show_the_disc",
         "go_back_down",
         "ask_lo_to_come_down"
       ],
-      "action": "tell_about_the_sleepers",
+      "action": "ask_lo_to_come_down",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:lo_aftermath",
+        "generated:narration:lo_aftermath"
+      ],
+      "node": "lo_aftermath",
+      "changes": {},
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
+    },
+    {
+      "turn": 35,
+      "kind": "choose",
+      "from": "lo_aftermath",
+      "available": [
+        "tie_los_hands",
+        "tell_about_the_sleepers",
+        "hold_something_back",
+        "say_nothing",
+        "tell_about_the_machine",
+        "tell_about_the_column",
+        "tell_about_the_number",
+        "tell_about_the_screen",
+        "tell_about_the_startup",
+        "tell_about_the_button",
+        "show_the_disc",
+        "go_back_down",
+        "ask_lo_to_come_down"
+      ],
+      "action": "go_back_down",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:lo_aftermath",
+        "generated:narration:lo_aftermath"
+      ],
+      "node": "lo_aftermath",
+      "changes": {},
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
+    },
+    {
+      "turn": 36,
+      "kind": "choose",
+      "from": "lo_aftermath",
+      "available": [
+        "tie_los_hands",
+        "tell_about_the_sleepers",
+        "hold_something_back",
+        "say_nothing",
+        "tell_about_the_machine",
+        "tell_about_the_column",
+        "tell_about_the_number",
+        "tell_about_the_screen",
+        "tell_about_the_startup",
+        "tell_about_the_button",
+        "show_the_disc",
+        "go_back_down",
+        "ask_lo_to_come_down"
+      ],
+      "action": "tell_about_the_startup",
       "dice": null,
       "path": [],
       "speech": [
@@ -1359,29 +1235,59 @@
       ],
       "node": "lo_aftermath",
       "changes": {
-        "stat_accumulator.charisma": 9.5,
-        "flags.told_lo": "told",
-        "counter.stil_anchor": 6,
-        "counter.turns_after_telling": 1
+        "flags.lo_knows_startup": true
       },
-      "prompt_sha256": "69a1f0ae948a3173833e80e7031ed029871b7eb4916721da3780e980223da100"
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
     },
     {
-      "turn": 42,
+      "turn": 37,
       "kind": "choose",
       "from": "lo_aftermath",
       "available": [
         "tie_los_hands",
-        "tell_about_the_hands",
+        "tell_about_the_sleepers",
+        "hold_something_back",
+        "say_nothing",
         "tell_about_the_machine",
+        "tell_about_the_column",
+        "tell_about_the_number",
         "tell_about_the_screen",
-        "tell_about_the_card",
-        "tell_about_the_startup",
         "tell_about_the_button",
-        "show_the_card",
+        "show_the_disc",
         "go_back_down",
-        "ask_lo_to_come_down",
-        "go_home"
+        "ask_lo_to_come_down"
+      ],
+      "action": "tell_about_the_button",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:lo_aftermath",
+        "generated:narration:lo_aftermath"
+      ],
+      "node": "lo_aftermath",
+      "changes": {
+        "flags.lo_asked_what_happened": true,
+        "flags.lo_knows_pod": true
+      },
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
+    },
+    {
+      "turn": 38,
+      "kind": "choose",
+      "from": "lo_aftermath",
+      "available": [
+        "tie_los_hands",
+        "tell_about_the_sleepers",
+        "hold_something_back",
+        "say_nothing",
+        "tell_about_the_machine",
+        "tell_about_the_column",
+        "tell_about_the_number",
+        "tell_about_the_screen",
+        "say_nothing_happened",
+        "show_the_disc",
+        "go_back_down",
+        "ask_lo_to_come_down"
       ],
       "action": "tie_los_hands",
       "dice": null,
@@ -1392,60 +1298,31 @@
       ],
       "node": "lo_aftermath",
       "changes": {
-        "pressure": 4,
-        "stat_accumulator.constitution": 2.0,
+        "pressure": 3,
+        "stat_accumulator.constitution": 4.0,
         "flags.tied_los_hands": true,
-        "counter.stil_anchor": 7,
-        "counter.turns_after_telling": 2
+        "counter.stil_anchor": 6
       },
-      "prompt_sha256": "69a1f0ae948a3173833e80e7031ed029871b7eb4916721da3780e980223da100"
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
     },
     {
-      "turn": 43,
+      "turn": 39,
       "kind": "choose",
       "from": "lo_aftermath",
       "available": [
-        "tell_about_the_hands",
+        "tell_about_the_sleepers",
+        "hold_something_back",
+        "say_nothing",
         "tell_about_the_machine",
+        "tell_about_the_column",
+        "tell_about_the_number",
         "tell_about_the_screen",
-        "tell_about_the_card",
-        "tell_about_the_startup",
-        "tell_about_the_button",
-        "show_the_card",
+        "say_nothing_happened",
+        "show_the_disc",
         "go_back_down",
-        "ask_lo_to_come_down",
-        "go_home"
+        "ask_lo_to_come_down"
       ],
-      "action": "tell_about_the_hands",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:lo_aftermath",
-        "generated:narration:lo_aftermath"
-      ],
-      "node": "lo_aftermath",
-      "changes": {
-        "flags.lo_knows_hands": true,
-        "counter.turns_after_telling": 3
-      },
-      "prompt_sha256": "69a1f0ae948a3173833e80e7031ed029871b7eb4916721da3780e980223da100"
-    },
-    {
-      "turn": 44,
-      "kind": "choose",
-      "from": "lo_aftermath",
-      "available": [
-        "tell_about_the_machine",
-        "tell_about_the_screen",
-        "tell_about_the_card",
-        "tell_about_the_startup",
-        "tell_about_the_button",
-        "show_the_card",
-        "go_back_down",
-        "ask_lo_to_come_down",
-        "go_home"
-      ],
-      "action": "tell_about_the_machine",
+      "action": "ask_lo_to_come_down",
       "dice": null,
       "path": [
         "that_evening",
@@ -1460,15 +1337,13 @@
       "node": "prologue_close",
       "changes": {
         "node": "prologue_close",
-        "flags.lo_knows_machine": true,
         "locations.that_evening": 1,
-        "locations.prologue_close": 1,
-        "counter.turns_after_telling": 4
+        "locations.prologue_close": 1
       },
-      "prompt_sha256": "e83be69fe0c093c7f1da7d7f07cf0c6985f8a18512feae0dcaebc54651d0f9a7"
+      "prompt_sha256": "14210316d774a5d4ee890ea89c2ea7042b1213a10206e3a7543a1c95647cdd2f"
     },
     {
-      "turn": 45,
+      "turn": 40,
       "kind": "choose",
       "from": "prologue_close",
       "available": [
@@ -1476,72 +1351,6 @@
         "show_where_it_holds",
         "tell_them_with_proof",
         "say_it_is_just_a_hole",
-        "let_lo_answer",
-        "turn_in"
-      ],
-      "action": "show_where_it_holds",
-      "dice": {
-        "ability": "intelligence",
-        "dc": 12,
-        "faces": [
-          9
-        ],
-        "modifier": 0,
-        "total": 9,
-        "margin": -3,
-        "tier": "failure",
-        "success": false,
-        "natural_20": false,
-        "natural_1": false
-      },
-      "path": [],
-      "speech": [
-        "authored:narration:prologue_close",
-        "generated:narration:prologue_close"
-      ],
-      "node": "prologue_close",
-      "changes": {
-        "stat_accumulator.intelligence": 6.0,
-        "flags.last_answer": "showed",
-        "flags.showed_the_way": "wrong",
-        "counter.stil_flow": 5
-      },
-      "prompt_sha256": "e83be69fe0c093c7f1da7d7f07cf0c6985f8a18512feae0dcaebc54651d0f9a7"
-    },
-    {
-      "turn": 46,
-      "kind": "choose",
-      "from": "prologue_close",
-      "available": [
-        "warn_them",
-        "tell_them_with_proof",
-        "say_it_is_just_a_hole",
-        "let_lo_answer",
-        "turn_in"
-      ],
-      "action": "say_it_is_just_a_hole",
-      "dice": null,
-      "path": [],
-      "speech": [
-        "authored:narration:prologue_close",
-        "generated:narration:prologue_close"
-      ],
-      "node": "prologue_close",
-      "changes": {
-        "stat_accumulator.charisma": 11.5,
-        "flags.last_answer": "hole",
-        "flags.said_only_a_hole": true,
-        "counter.stil_flow": 6
-      },
-      "prompt_sha256": "e83be69fe0c093c7f1da7d7f07cf0c6985f8a18512feae0dcaebc54651d0f9a7"
-    },
-    {
-      "turn": 47,
-      "kind": "choose",
-      "from": "prologue_close",
-      "available": [
-        "warn_them",
-        "tell_them_with_proof",
         "let_lo_answer",
         "turn_in"
       ],
@@ -1558,10 +1367,50 @@
         "node": "the_wall",
         "locations.the_wall": 1
       },
-      "prompt_sha256": "715ed57bfb726356e94929071c192626a0d9a34723bcce81753dfeab84faefe2"
+      "prompt_sha256": "89f8999e32257b0272a7556a9fbbd03b9e15498844ec7ab278dfbd8a386bc812"
     },
     {
-      "turn": 48,
+      "turn": 41,
+      "kind": "choose",
+      "from": "the_wall",
+      "available": [
+        "take_the_warm_place",
+        "give_it_back",
+        "offer_to_share"
+      ],
+      "action": "offer_to_share",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:the_wall",
+        "generated:narration:the_wall"
+      ],
+      "node": "the_wall",
+      "changes": {},
+      "prompt_sha256": "89f8999e32257b0272a7556a9fbbd03b9e15498844ec7ab278dfbd8a386bc812"
+    },
+    {
+      "turn": 42,
+      "kind": "choose",
+      "from": "the_wall",
+      "available": [
+        "take_the_warm_place",
+        "give_it_back",
+        "offer_to_share"
+      ],
+      "action": "offer_to_share",
+      "dice": null,
+      "path": [],
+      "speech": [
+        "authored:narration:the_wall",
+        "generated:narration:the_wall"
+      ],
+      "node": "the_wall",
+      "changes": {},
+      "prompt_sha256": "89f8999e32257b0272a7556a9fbbd03b9e15498844ec7ab278dfbd8a386bc812"
+    },
+    {
+      "turn": 43,
       "kind": "choose",
       "from": "the_wall",
       "available": [
@@ -1582,22 +1431,23 @@
       "node": "the_light",
       "changes": {
         "node": "the_light",
-        "stats.strength": 8,
-        "stats.constitution": 12,
-        "stats.intelligence": 13,
-        "stats.wisdom": 14,
-        "stats.charisma": 15,
+        "pressure": 4,
+        "stats.strength": 12,
+        "stats.dexterity": 8,
+        "stats.constitution": 14,
+        "stats.intelligence": 15,
+        "stats.wisdom": 13,
         "flags.warm_place": "taken",
         "locations.the_light": 1,
         "counter.stil_flow": 7,
-        "stat_accumulator.wisdom": null,
         "stat_accumulator.charisma": null,
-        "stat_accumulator.dexterity": null,
+        "stat_accumulator.constitution": null,
         "stat_accumulator.intelligence": null,
-        "stat_accumulator.strength": null,
-        "stat_accumulator.constitution": null
+        "stat_accumulator.wisdom": null,
+        "stat_accumulator.dexterity": null,
+        "stat_accumulator.strength": null
       },
-      "prompt_sha256": "5681f51c85cd66c66d2d064bc126f65dbe44d40e5614977fc95cc8ac120cd62d"
+      "prompt_sha256": "34c777a4b3e827d41b68e63be97af419bc15106648a8d74143960c8f9a70ee73"
     }
   ],
   "final": {
@@ -1605,74 +1455,74 @@
     "hp": 20,
     "max_hp": 20,
     "pressure": 4,
-    "lo_trust": 4,
+    "lo_trust": 3,
     "inventory": [],
     "time_of_day": "morning",
     "weather": "clear",
-    "stats.strength": 8,
-    "stats.dexterity": 10,
-    "stats.constitution": 12,
-    "stats.intelligence": 13,
-    "stats.wisdom": 14,
-    "stats.charisma": 15,
-    "flags.asked_breath": false,
+    "stats.strength": 12,
+    "stats.dexterity": 8,
+    "stats.constitution": 14,
+    "stats.intelligence": 15,
+    "stats.wisdom": 13,
+    "stats.charisma": 10,
+    "flags.asked_breath": true,
     "flags.asked_choke": false,
-    "flags.asked_cleft": true,
+    "flags.asked_cleft": false,
     "flags.asked_what_lo_heard": true,
     "flags.asked_who_they_are": false,
     "flags.asked_why_lo_left": false,
     "flags.asked_why_us": false,
     "flags.burned_face": false,
-    "flags.checked_belongings": true,
+    "flags.checked_belongings": false,
     "flags.climbed_to_lo": false,
     "flags.counted_the_pods": "many",
-    "flags.crossed": "pulled_out",
+    "flags.crossed": "ran",
     "flags.cut_forearm": false,
     "flags.fell_through": true,
     "flags.felt_the_breathing": true,
     "flags.felt_the_void": false,
     "flags.found_the_column": true,
     "flags.glass_in_face": false,
-    "flags.got_past": "understood",
-    "flags.has_card": true,
-    "flags.has_disc": false,
+    "flags.got_past": "switched",
+    "flags.has_card": false,
+    "flags.has_disc": true,
     "flags.has_piece": false,
-    "flags.heard_the_hum": false,
+    "flags.heard_the_hum": true,
     "flags.hit_the_casing": true,
     "flags.hurt_shin": false,
     "flags.kept_the_shout": false,
     "flags.knows_the_pipes": true,
-    "flags.last_answer": "hole",
-    "flags.left_the_pod_alone": true,
+    "flags.last_answer": "none_given",
+    "flags.left_the_pod_alone": false,
     "flags.let_lo_answer": false,
     "flags.lo_asked_how_big": false,
-    "flags.lo_asked_what_happened": false,
-    "flags.lo_broke_the_glass": true,
-    "flags.lo_heard_you_go": true,
-    "flags.lo_is_above": true,
+    "flags.lo_asked_what_happened": true,
+    "flags.lo_broke_the_glass": false,
+    "flags.lo_heard_you_go": false,
+    "flags.lo_is_above": false,
     "flags.lo_is_up": false,
     "flags.lo_keeps_it": "not_asked",
     "flags.lo_knows_card": false,
-    "flags.lo_knows_column": true,
-    "flags.lo_knows_count": true,
-    "flags.lo_knows_hands": true,
-    "flags.lo_knows_machine": true,
-    "flags.lo_knows_pod": false,
+    "flags.lo_knows_column": false,
+    "flags.lo_knows_count": false,
+    "flags.lo_knows_hands": false,
+    "flags.lo_knows_machine": false,
+    "flags.lo_knows_pod": true,
     "flags.lo_knows_screen": false,
-    "flags.lo_knows_startup": false,
+    "flags.lo_knows_startup": true,
     "flags.looked_back_down": false,
     "flags.named_the_sleepers": false,
-    "flags.no_warning": true,
-    "flags.picked_up_the_unit": true,
-    "flags.pod": "pressed",
+    "flags.no_warning": false,
+    "flags.picked_up_the_unit": false,
+    "flags.pod": "hit",
     "flags.pulled_lo_away": false,
     "flags.read_the_startup": "words",
     "flags.rested": false,
-    "flags.said_only_a_hole": true,
+    "flags.said_only_a_hole": false,
     "flags.saw_479_terminal": true,
     "flags.saw_the_hands": true,
     "flags.shouted_to_lo": false,
-    "flags.showed_the_way": "wrong",
+    "flags.showed_the_way": "not_yet",
     "flags.shown_to_lo": "nothing",
     "flags.sleepy": false,
     "flags.spiraled_in_crash": false,
@@ -1680,14 +1530,14 @@
     "flags.stamped_the_glass": false,
     "flags.system_detected_player": true,
     "flags.tied_los_hands": true,
-    "flags.told_lo": "told",
+    "flags.told_lo": "not_yet",
     "flags.told_the_cleft": "not_yet",
     "flags.tried_the_card": false,
-    "flags.tried_the_way_back": false,
+    "flags.tried_the_way_back": true,
     "flags.tried_to_hold_back": false,
     "flags.unit": "running",
     "flags.used_acoustic_nav": false,
-    "flags.walked_ahead": false,
+    "flags.walked_ahead": true,
     "flags.warm_place": "taken",
     "flags.warned": false,
     "flags.was_silent": false,
@@ -1699,6 +1549,7 @@
     "locations.console_chamber": 1,
     "locations.the_way_back": 1,
     "locations.the_ascent": 1,
+    "locations.across_the_glass": 1,
     "locations.beside_lo": 1,
     "locations.lo_aftermath": 1,
     "locations.that_evening": 1,
@@ -1706,10 +1557,10 @@
     "locations.the_wall": 1,
     "locations.the_light": 1,
     "counter.questions_to_lo": 1,
-    "counter.stil_anchor": 7,
+    "counter.stil_anchor": 6,
     "counter.stil_flow": 7,
-    "counter.stil_listener": 9,
-    "counter.turns_after_telling": 4,
+    "counter.stil_listener": 5,
+    "counter.turns_after_telling": 0,
     "flag.sleepers_name": "",
     "flag.the_shout": "",
     "flag.who_named_them": null,

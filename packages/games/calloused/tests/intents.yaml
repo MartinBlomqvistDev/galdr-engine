@@ -1,0 +1,104 @@
+# What a player may say, and the action it means. Every line here is one the
+# word matcher reads by itself.
+schema: galdr/intents@2
+profiles: [offline]
+min_accuracy: 100
+cases:
+  # The crater
+  - {scene: prologue/crater_investigation, text: "I kneel down next to Lo and touch the glass too.", expect: read_the_ground}
+  - {scene: prologue/crater_investigation, text: "Huh. My calloused hand... what about, uh, the other one? Can I try that one?", expect: read_the_ground}
+  - {scene: prologue/crater_investigation, text: "Can I try my other hand?", expect: read_the_ground}
+  - {scene: prologue/crater_investigation, text: "I sit down next to Lo.", expect: sit_down_beside_lo}
+  - {scene: prologue/crater_investigation, text: "I'm heading for that far vent.", expect: walk_out_to_the_vent}
+  - {scene: prologue/crater_investigation, text: "I peek over the edge of the vent.", expect: walk_out_to_the_vent}
+  # The dark
+  - {scene: prologue/the_dark, text: "Oh, I don't love that. I get out of the groove and feel my way to the wall, slowly. Is that whirring getting closer?", expect: find_the_panel}
+  - {scene: prologue/the_dark, text: "Come on, where's the wall... I keep reaching out till I touch something. And I'm counting, like, how long it goes quiet between the whirrs.", expect: find_the_panel}
+  - {scene: prologue/the_dark, text: "I reach out till I touch the wall.", expect: find_the_panel}
+  - {scene: prologue/the_dark, text: "I scoot back, away from it.", expect: feel_the_way_back}
+  - {scene: prologue/the_dark, text: "Hello? Is somebody there?", expect: make_a_sound}
+  - {scene: prologue/the_dark, text: "I slide a bit of glass toward the sound.", expect: make_a_sound}
+  - {scene: prologue/the_dark, text: "Lo! I'm fine! Something's whirring at me!", expect: shout_words_to_lo}
+  - {scene: prologue/the_dark, text: "Lo, can you hear me?", expect: shout_words_to_lo}
+  - {scene: prologue/the_dark, text: "I call up to Lo.", expect: call_up_to_lo}
+  - {scene: prologue/the_dark, text: "I stay really quiet.", expect: go_still}
+  - {scene: prologue/the_dark, text: "Okay, okay, I keep going.", state: {flag.used_acoustic_nav: true}, expect: walk_past_it}
+  - {scene: prologue/the_dark, text: "I walk down the corridor toward the sound.", expect: slip_through}
+  - {scene: prologue/the_dark, text: "I march straight at it!", expect: charge_at_it}
+  # The room with the pods
+  - {scene: prologue/cryo_room, text: "Fifty thousand years, that's some lie-in! I look for a lid to rip open.", state: {flag.unit: running}, expect: hit_the_glass}
+  - {scene: prologue/cryo_room, text: "What's that humming?", state: {flag.unit: running}, expect: follow_the_hum}
+  - {scene: prologue/cryo_room, text: "I put my ear to the floor and listen for the hum.", state: {flag.unit: running}, expect: follow_the_hum}
+  - {scene: prologue/cryo_room, text: "You keep saying that! Are you okay, voice? Whatever, I'm running to the far end of this room, and if there's a door, I'm kicking it.", state: {flag.unit: smashed}, expect: move_to_the_far_door}
+  - {scene: prologue/cryo_room, text: "I kick the door open!", state: {flag.unit: running}, expect: move_to_the_far_door}
+  - {scene: prologue/cryo_room, text: "I lean round the door and look.", state: {flag.unit: running}, expect: move_to_the_far_door}
+  - {scene: prologue/cryo_room, text: "Is there a way to wake it up again?", state: {flag.unit: "off"}, expect: switch_the_unit_on}
+  - {scene: prologue/cryo_room, text: "I count them row by row.", state: {flag.unit: running}, expect: catalog_the_pods}
+  - {scene: prologue/cryo_room, text: "I count them row by row.", state: {flag.unit: running, flag.sleepy: true}, expect: catalog_the_pods_sleepy}
+  # A walk along the rows is not a count, and a shout for Lo is not for the sleepers.
+  - {scene: prologue/cryo_room, text: "I'm gonna walk along the row, slowly, and see if any of these pods are empty.", state: {flag.unit: running}, expect: none}
+  - {scene: prologue/cryo_room, text: "Lo! Hey, Lo! There's people down here! Like, hundreds, and they're asleep!", state: {flag.unit: smashed}, expect: none}
+  # The room with the screen
+  - {scene: prologue/console_chamber, text: "I find that groove in the floor with my foot and follow it back to where I fell in.", expect: turn_to_go}
+  - {scene: prologue/console_chamber, text: "Yeah, that's what I'm saying, I'm leaving the room. Go through the door, back to the pods.", expect: turn_to_go}
+  - {scene: prologue/console_chamber, text: "I head back toward the crack.", expect: turn_to_go}
+  - {scene: prologue/console_chamber, text: "I go back to the pods.", expect: turn_to_go}
+  - {scene: prologue/console_chamber, text: "I go back to the pods.", state: {flag.system_detected_player: true}, expect: leave_the_room}
+  - {scene: prologue/console_chamber, text: "I go back and yell for Lo.", state: {flag.system_detected_player: true}, expect: leave_the_room}
+  - {scene: prologue/console_chamber, text: "Who's number four eighty?", expect: ask_who_is_missing}
+  - {scene: prologue/console_chamber, text: "Hm. Nothing. Uh, hello? Computer? It said unregistered something when I fell in... is that me? Am I the missing one?", expect: ask_who_is_missing}
+  - {scene: prologue/console_chamber, text: "What happens if you start up?", expect: ask_what_happens_at_480}
+  - {scene: prologue/console_chamber, text: "What starts up if I say yes?", expect: read_the_startup}
+  - {scene: prologue/console_chamber, text: "What starts up if I say yes?", state: {flag.sleepy: true}, expect: read_the_startup_sleepy}
+  - {scene: prologue/console_chamber, text: "Is there an empty pod?", expect: compare_the_number}
+  - {scene: prologue/console_chamber, text: "I'm unit four-eighty, reporting for duty!", expect: ask_to_be_registered}
+  - {scene: prologue/console_chamber, text: "I'll pick up the card, I guess.", expect: take_the_data_card}
+  - {scene: prologue/console_chamber, text: "I pick up the card and turn it over.", expect: take_the_data_card}
+  - {scene: prologue/console_chamber, text: "No record, huh. Okay, um, yeah, grab the card. Is there anything written on it?", expect: take_the_data_card}
+  - {scene: prologue/console_chamber, text: "Oh, somebody scratched that in? Um, what's it say? Read it to me.", expect: take_the_data_card}
+  - {scene: prologue/console_chamber, text: "What does the scratched line say?", expect: take_the_data_card}
+  - {scene: prologue/console_chamber, text: "Okay, I hold the scratched card up against the lit screen. Here, read that!", state: {flag.has_card: true}, expect: put_the_card_in}
+  - {scene: prologue/console_chamber, text: "Could I be the missing one?", expect: ask_who_is_missing}
+  - {scene: prologue/console_chamber, text: "Sorry, was that a no? Is there an empty pod?", expect: compare_the_number}
+  - {scene: prologue/console_chamber, text: "Okay, um... is there a slot or something? I'll try sticking the card in the one that's lit up.", state: {flag.has_card: true}, expect: put_the_card_in}
+  - {scene: prologue/console_chamber, text: "Hey, screen, talk to me!", expect: say_something_else_to_the_screen}
+  - {scene: prologue/console_chamber, text: "Hello? Computer?", expect: say_something_else_to_the_screen}
+  - {scene: prologue/console_chamber, text: "What if I say no?", expect: say_something_else_to_the_screen}
+  - {scene: prologue/console_chamber, text: "I don't consent.", expect: say_something_else_to_the_screen}
+  - {scene: prologue/console_chamber, text: "Who's in the pods?", expect: ask_who_they_are}
+  - {scene: prologue/console_chamber, text: "I'm the last one.", expect: ask_to_be_registered}
+  - {scene: prologue/console_chamber, text: "Start the Breath again!", expect: give_an_order}
+  - {scene: prologue/console_chamber, text: "My face still stings.", expect: none}
+  # The shaft
+  - {scene: prologue/the_ascent, text: "Lo, there's hundreds of people asleep down here!", state: {flag.lo_is_above: true}, expect: tell_lo_through_the_glass}
+  - {scene: prologue/the_ascent, text: "I'm ducking!", state: {flag.lo_is_above: true}, expect: climb_out_of_the_way}
+  # The cracked glass
+  - {scene: prologue/across_the_glass, text: "There's hundreds of people asleep down there, Lo!", expect: tell_lo_across_the_glass}
+  - {scene: prologue/across_the_glass, text: "I jump it, catch me!", state: {flag.told_lo: told}, expect: run_across}
+  # Lo
+  - {scene: prologue/lo_aftermath, text: "Yeah, hang on to it, that's fine.", state: {flag.has_card: true, flag.shown_to_lo: card, flag.lo_keeps_it: asked}, expect: let_lo_keep_it}
+  - {scene: prologue/lo_aftermath, text: "There was a screen too.", expect: tell_about_the_screen}
+  - {scene: prologue/lo_aftermath, text: "The wall called me a descendant.", expect: tell_about_the_screen}
+  - {scene: prologue/lo_aftermath, text: "It said closest maintenance caste descendant.", expect: tell_about_the_screen}
+  - {scene: prologue/lo_aftermath, text: "The glass! The machine never laid a finger on me, I squashed it flat. Ow, not so tight! Hey, is everybody up there still staring? I'm waving with the bloody arm.", state: {flag.unit: smashed}, expect: tell_about_the_machine}
+  - {scene: prologue/lo_aftermath, text: "I killed a tiny cleaning machine.", state: {flag.unit: smashed}, expect: tell_about_the_machine}
+  - {scene: prologue/lo_aftermath, text: "I pushed a button down there.", state: {flag.pod: pressed}, expect: tell_about_the_button}
+  - {scene: prologue/lo_aftermath, text: "You can hold it.", state: {flag.has_card: true, flag.shown_to_lo: card, flag.lo_keeps_it: asked}, expect: let_lo_keep_it}
+  - {scene: prologue/lo_aftermath, text: "There's a ladder now, I'll go first.", expect: go_back_down}
+  - {scene: prologue/lo_aftermath, text: "You have to see this, Lo.", expect: ask_lo_to_come_down}
+  - {scene: prologue/lo_aftermath, text: "I got you a present!", state: {flag.has_card: true, flag.shown_to_lo: card, flag.lo_keeps_it: asked}, expect: let_lo_keep_it}
+  - {scene: prologue/lo_aftermath, text: "My feet hurt.", expect: none}
+  # The Cleft
+  - {scene: prologue/prologue_close, text: "Stay off the cracked bit!", expect: warn_them}
+  - {scene: prologue/prologue_close, text: "Forget the glass, there's hundreds of people asleep under it!", expect: tell_them}
+  - {scene: prologue/prologue_close, text: "Forget the glass, there's hundreds of people asleep under it!", state: {flag.has_card: true}, expect: tell_them_with_proof}
+  - {scene: prologue/prologue_close, text: "Yep, right under your feet, all breathing at the same time! It's super creepy, you'd love it. So who's coming down with me tonight? Bring the chisel, there's a disc I've got a grudge against!", state: {flag.has_card: true}, expect: tell_them_with_proof}
+  - {scene: prologue/prologue_close, text: "I show them what I brought up.", state: {flag.has_piece: true}, expect: tell_them_with_proof}
+  - {scene: prologue/prologue_close, text: "It holds in some places.", expect: show_where_it_holds}
+  - {scene: prologue/prologue_close, text: "There's a whole floor under it, with people in!", state: {flag.told_lo: told}, expect: tell_them_with_proof}
+  - {scene: prologue/the_wall, text: "You're a terrible liar, you know that? Okay, okay, thank you. But take my coat, at least.", expect: take_the_warm_place}
+  - {scene: prologue/the_dark, text: "Oh, so it holds me? Great, then I'm climbing it. Up I go, how high does this thing get?", expect: climb_towards_lo}
+  - {scene: prologue/console_chamber, text: "Fine, back to the sleepyheads, then! I'm hitting every button on every pod I pass.", expect: turn_to_go}
+  - {scene: prologue/lo_aftermath, text: "Here, feel the scratches on this card.", state: {flag.has_card: true}, expect: show_the_card}
+  - {scene: prologue/cryo_room, text: "I'll check the next pod over, see if that one's got a number too.", state: {flag.unit: running}, expect: none}
+  - {scene: prologue/the_wall, text: "Okay, okay, I'll take it.", expect: take_the_warm_place}

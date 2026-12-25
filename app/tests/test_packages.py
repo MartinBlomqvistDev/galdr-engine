@@ -22,12 +22,18 @@ PACKAGES = [
     ROOT / "app" / "tests" / "fixtures" / "packages" / "lighthouse_en",
     ROOT / "app" / "tests" / "fixtures" / "packages" / "engine_room",
 ]
+# The packages that need more random evenings than the others before everything has been taken.
+RUNS = {
+    # Random choices win its fight in one or two evenings of a hundred, and a run is four evenings.
+    "engine_room": "40",
+    # Telling the village comes last, and only the one who has told Lo nothing and carries nothing rolls for it.
+    "calloused": "60",
+}
 
 
 def _prove(path, capsys):
     """Prove a package with a few random evenings and fights; every scene and end must be reached."""
-    # Random choices win its fight in one or two evenings of a hundred, and a run is four evenings.
-    runs = "40" if path.name == "engine_room" else "20"
+    runs = RUNS.get(path.name, "20")
     code = main(["prove", str(path), "--runs", runs, "--fights", "40"])
     out = capsys.readouterr().out
     assert code == 0, out

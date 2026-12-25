@@ -3,14 +3,15 @@
 schema: galdr/scene@2
 id: the_dark
 title: The dark corridor
-present: [narrator, lo]
-voices: {narrator: narrator_5, lo: narrator_5}
-max_words: 60
+present: [narrator]
+voices: {narrator: narrator_5}
+max_words: 40
 direction: |-
   The player has fallen a long way and is on the floor of a tall corridor, in the dark. The floor is smooth and clean, with a groove worn into it. The air has no smell. The player's own breathing comes back off the walls. There is a thin line of daylight far up, too weak to see by. The way back is blocked by fallen glass.
-  Something is whirring up and down the corridor, close to the floor. It stops, and then it starts again. It has not reached the player yet.
+  Something is whirring up and down the corridor, close to the floor. It stops, and then it starts again. Every stop is short, whatever the player does, and it always starts again. It has not reached the player yet. Never say whether it is nearer or further away than before, and don't mention it in every answer.
   Never say what it is or how big it is unless a written line has said so. It isn't hunting, it isn't curious and it doesn't know the player is there. Never make it sound as if it does.
-  Lo is up at the crack and can be heard but not made out, unless the player climbs.
+  Lo is up at the crack and stays there. Lo can be heard but not made out: the only words that get through are in the written lines. Lo has nothing to let down to the player, no rope and nothing else.
+  Only a written line takes the player up the beams. Whoever tries without one gets their feet off the floor for a moment and is standing on it again before the answer ends.
   The player carries a coat and a water skin that is about half full.
 opening:
   - narrator: "You're on your hands and knees, and the floor's smooth. It's clean, too. The only grit on it is what fell in with you. You feel around and find a groove, about as wide as your hand, worn down into the floor. It runs off ahead of you into the dark."
@@ -24,7 +25,7 @@ on_enter:
 actions:
   - id: climb_towards_lo
     label: Climb the beams up towards Lo
-    examples: ["i climb back up", "i try to climb up to lo", "is there anything to climb on", "i go up the beams"]
+    examples: ["i climb back up", "i try to climb up to lo", "is there anything to climb on", "i go up the beams", "i climb the beam", "i'm climbing it", "up i go", "i keep climbing"]
     narration: "The player climbs the beams towards Lo and comes down again."
     available_when: not flag.climbed_to_lo
     do:
@@ -35,8 +36,8 @@ actions:
       - line: {cast: narrator, text: "Your arms are shaking by the time you're down again."}
   - id: shout_words_to_lo
     label: Shout something to Lo, in the player's own words
-    examples: ["lo! i'm down here!", "i'm okay!", "help!", "lo, can you hear me?", "there's something down here!"]
-    narration: "The player shouts to Lo."
+    examples: ["lo! i'm down here!", "i'm okay!", "help!", "lo, can you hear me?", "there's something down here!", "lo! i'm fine! something's whirring at me"]
+    narration: "The player shouts up to Lo, and the line is what they shout."
     available_when: not flag.shouted_to_lo
     do:
       - keep_line: {text: flag.the_shout, speaker: flag.who_shouted}
@@ -47,23 +48,23 @@ actions:
   - id: call_up_to_lo
     label: Call up to Lo, without saying what is called
     examples: ["i call up to lo", "i shout for lo", "i yell for help", "i try to get lo's attention"]
-    narration: "The player shouts to Lo."
+    narration: "The player shouts up to Lo. The line says that they shout, not what."
     available_when: not flag.shouted_to_lo
     do:
       - {set: {flag.shouted_to_lo: true}}
       - {add: {counter.stil_listener: 1}}
       - line: {cast: narrator, text: "\"I can hear you!\" Lo shouts. \"I can't see you!\" There's more after that, but it gets lost on the way down."}
   - id: feel_the_way_back
-    label: Go the other way
-    examples: ["i go the other way", "i back away from the sound", "i turn around", "i run away from it"]
-    narration: "The player tries the other direction and finds it blocked."
+    label: Go the other way, away from the sound
+    examples: ["i go the other way", "i back away from the sound", "i turn around", "i run away from it", "i scoot back, away from it"]
+    narration: "The player tries the other direction, away from the sound, and finds it blocked. Going toward the sound or following it is not that."
     available_when: not flag.tried_the_way_back
     do:
       - {set: {flag.tried_the_way_back: true}}
       - line: {cast: narrator, text: "You feel your way back, but a big piece of the glass has come down and blocked the corridor."}
   - id: make_a_sound
     label: Make a sound down the corridor and listen to it
-    examples: ["i clap my hands", "i make a noise and listen", "i knock on the wall", "i whistle down the corridor", "i throw something at it"]
+    examples: ["i clap my hands", "i make a noise and listen", "i knock on the wall", "i whistle down the corridor", "i throw something at it", "hello? is somebody there?", "i slide a bit of glass toward the sound", "i toss a bit of glass at it"]
     narration: "The player makes a sound and listens to how it comes back."
     available_when: not flag.used_acoustic_nav
     do:
@@ -72,7 +73,7 @@ actions:
       - line: {cast: narrator, text: "The sound goes all the way down the corridor and comes back. Whatever that thing is, it's right down by the floor, and it can't be much bigger than your boot."}
   - id: walk_past_it
     label: Walk past it, now that you know how small it is
-    examples: ["i walk past it", "i step over it", "i just go", "i keep walking down the corridor"]
+    examples: ["i walk past it", "i step over it", "i just go", "i keep walking down the corridor", "i go toward it, hand on the wall", "i follow it, not too close", "i keep going"]
     narration: "The player walks past the little machine."
     available_when: flag.used_acoustic_nav
     do:
@@ -81,7 +82,7 @@ actions:
       - {goto: out_of_the_dark}
   - id: slip_through
     label: Slip past in the next pause
-    examples: ["i sneak past when it stops", "i run past it in the pause", "i slip by", "i time it and go"]
+    examples: ["i sneak past when it stops", "i run past it in the pause", "i slip by", "i time it and go", "i walk down the corridor toward the sound", "i keep one hand on the wall and keep walking"]
     narration: "The player tries to slip past in the pause."
     check: {use: skill_check, ability: dexterity, dc: 14}
     outcomes:
@@ -98,7 +99,7 @@ actions:
         - {goto: out_of_the_dark}
   - id: go_still
     label: Stand still and listen until it makes sense
-    examples: ["i stand still and listen", "i don't move", "i hold my breath", "i wait and listen to the pattern"]
+    examples: ["i stand still and listen", "i don't move", "i hold my breath", "i wait and listen to the pattern", "i stay really quiet"]
     narration: "The player stands still and listens."
     check: {use: skill_check, ability: wisdom, dc: 12}
     outcomes:
@@ -115,7 +116,7 @@ actions:
         - {goto: out_of_the_dark}
   - id: charge_at_it
     label: Attack it
-    examples: ["i attack it", "i charge at it", "i kick it", "i stomp on it", "i run at the sound"]
+    examples: ["i attack it", "i charge at it", "i kick it", "i stomp on it", "i run at the sound", "i run after it", "i march straight at it"]
     narration: "The player attacks whatever is making the sound."
     check: {use: skill_check, ability: strength, dc: 12}
     outcomes:
@@ -134,7 +135,7 @@ actions:
         - {goto: out_of_the_dark}
   - id: find_the_panel
     label: Feel along the wall for a switch
-    examples: ["i look for a switch", "i search the wall", "there must be a way to turn it off", "i feel along the wall for a button"]
+    examples: ["i look for a switch", "i search the wall", "there must be a way to turn it off", "i feel along the wall for a button", "i feel my way to the wall", "i reach out till i touch the wall"]
     narration: "The player feels along the wall for a switch."
     check: {use: skill_check, ability: intelligence, dc: 13}
     outcomes:

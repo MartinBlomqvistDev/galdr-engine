@@ -2229,6 +2229,18 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-25: CALLOUSED's prologue after nine evenings with Claude
+
+**The faults:** three model players with a manner each, one curious, one reckless and one vague, played the prologue against Claude in three rounds, and every answer was read. The narrator let Lo talk as if Lo had stayed at home, gave Lo a rope, took back that fifty thousand years had passed, made up text for the screen, and brought up the hum in nearly every answer. One player told Lo about the sleepers while still up on the glass, and then heard from Lo that nothing had been said. In the last scene the whole village turned out to have heard a hum for years.
+
+**Change:** the scenes' directions and the state's narrator texts say where things are and what is true: who is where, that the card lies on the console until it is taken, that the corridor is clean, what has happened and in which room. The game asks for `direction.version: 2` and one voice, and the word cap is 40. There are 136 new examples, most of them things the players said, and `tests/intents.yaml` holds 89 lines. Telling Lo up on the glass counts, during the climb and on the way across. Lo waits for six turns before going home where it was four. When the kid has asked who the sleepers are, the last scene stays for up to three more turns, since it used to end in the middle of the answer. No written line has changed, and four labels are clearer.
+
+**The figures:** in the first round 116 of 176 lines took no action, and one player had not come to the end in 75 lines. In the second it was 53 of 124 and in the third 68 of 147, and all six evenings reached the end, in 33 to 53 lines. It is one evening of each kind in each round, so the figures show a direction and no more. The faults found in the third round are fixed too, and have not been tried with a model.
+
+**The recorded walks** in `app/tests/golden/calloused` are written again. Twelve walks take every action, the two new ones among them, and see both outcomes of every check.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

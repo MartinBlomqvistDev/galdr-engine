@@ -7,6 +7,7 @@ present: [narrator]
 voices: {narrator: narrator_13}
 forbidden_topics: [sex, religion, ancestor, operator]
 on_enter:
+  - {set: {flag.lo_is_above: false}}
   - if: flag.lo_broke_the_glass
     then:
       - line: {cast: narrator, text: "The glass caves in, and a hand comes down through the hole. You grab it, and it's wet. Then you're out, flat on your back in the heat, and Lo's sitting next to you trying to get their breath back. Everybody's still standing up there along the edge. Thirty steps away there's the crack you fell through, with chips of glass lying all round it."}

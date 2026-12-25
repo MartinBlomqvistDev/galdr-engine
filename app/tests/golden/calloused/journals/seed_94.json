@@ -67,7 +67,7 @@
       "changes": {
         "locations.crater_investigation": 1
       },
-      "prompt_sha256": "de707e634fb6e3b5258454c34a8f87f55ace49acb7d6a53dc2788ef34aa41ac1"
+      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
     },
     {
       "turn": 1,
@@ -99,7 +99,7 @@
         "counter.questions_to_lo": 1,
         "counter.stil_listener": 1
       },
-      "prompt_sha256": "de707e634fb6e3b5258454c34a8f87f55ace49acb7d6a53dc2788ef34aa41ac1"
+      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
     },
     {
       "turn": 2,
@@ -128,7 +128,7 @@
         "flags.asked_breath": true,
         "counter.questions_to_lo": 2
       },
-      "prompt_sha256": "de707e634fb6e3b5258454c34a8f87f55ace49acb7d6a53dc2788ef34aa41ac1"
+      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
     },
     {
       "turn": 3,
@@ -155,7 +155,7 @@
       "changes": {
         "flags.checked_belongings": true
       },
-      "prompt_sha256": "de707e634fb6e3b5258454c34a8f87f55ace49acb7d6a53dc2788ef34aa41ac1"
+      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
     },
     {
       "turn": 4,
@@ -184,7 +184,7 @@
         "flags.lo_is_up": true,
         "counter.questions_to_lo": 3
       },
-      "prompt_sha256": "de707e634fb6e3b5258454c34a8f87f55ace49acb7d6a53dc2788ef34aa41ac1"
+      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
     },
     {
       "turn": 5,
@@ -221,7 +221,7 @@
         "flags.felt_the_void": true,
         "counter.stil_anchor": 1
       },
-      "prompt_sha256": "de707e634fb6e3b5258454c34a8f87f55ace49acb7d6a53dc2788ef34aa41ac1"
+      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
     },
     {
       "turn": 6,
@@ -272,7 +272,7 @@
         "locations.the_dark": 1,
         "counter.stil_flow": 1
       },
-      "prompt_sha256": "82f515fd72eca8965e6343e5edd47694702022aeb2ce47f99042aa59070879c1"
+      "prompt_sha256": "b3e54883364179d58a35956cd869aa7ef8485ffb4d5099faaade1d26ee8f65aa"
     },
     {
       "turn": 7,
@@ -320,11 +320,12 @@
         "pressure": 2,
         "stat_accumulator.wisdom": 4.5,
         "flags.got_past": "brushed",
+        "flags.unit": "running",
         "locations.out_of_the_dark": 1,
         "locations.cryo_room": 1,
         "counter.stil_listener": 2
       },
-      "prompt_sha256": "a46cea62c6cb4050dd745d33687ef7d63ef6aaaae056c873ae67a7a8170b50ac"
+      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
     },
     {
       "turn": 8,
@@ -356,7 +357,7 @@
         "locations.console_chamber": 1,
         "counter.stil_flow": 2
       },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 9,
@@ -390,7 +391,7 @@
         "flags.hit_the_casing": true,
         "counter.stil_flow": 3
       },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 10,
@@ -424,7 +425,7 @@
         "flags.has_piece": true,
         "counter.stil_flow": 4
       },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 11,
@@ -456,7 +457,7 @@
         "flags.spoke_to_the_screen": true,
         "counter.stil_listener": 3
       },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 12,
@@ -489,7 +490,7 @@
         "flags.has_card": true,
         "counter.stil_flow": 5
       },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 13,
@@ -517,7 +518,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 14,
@@ -562,7 +563,7 @@
         "flags.read_the_startup": "only_reset",
         "counter.stil_anchor": 2
       },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 15,
@@ -589,7 +590,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 16,
@@ -617,7 +618,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 17,
@@ -644,7 +645,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 18,
@@ -671,7 +672,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 19,
@@ -702,7 +703,7 @@
         "flags.tried_the_card": true,
         "counter.stil_anchor": 3
       },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 20,
@@ -729,7 +730,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 21,
@@ -756,7 +757,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 22,
@@ -783,7 +784,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 23,
@@ -810,7 +811,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 24,
@@ -837,7 +838,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 25,
@@ -864,7 +865,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 26,
@@ -891,7 +892,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 27,
@@ -918,7 +919,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 28,
@@ -945,7 +946,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 29,
@@ -972,7 +973,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 30,
@@ -1004,7 +1005,7 @@
         "pressure": 3,
         "flags.system_detected_player": true
       },
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 31,
@@ -1031,7 +1032,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 32,
@@ -1058,7 +1059,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "4367d5618b8f8f2ccc50a50d8ef71ded65a4715cc347f2ec0491806a4799e4cf"
+      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
     },
     {
       "turn": 33,
@@ -1083,6 +1084,7 @@
         "the_ascent"
       ],
       "speech": [
+        "generated:narration:console_chamber",
         "authored:narration:the_way_back",
         "authored:narration:the_way_back",
         "authored:narration:the_ascent"
@@ -1094,7 +1096,7 @@
         "locations.the_way_back": 1,
         "locations.the_ascent": 1
       },
-      "prompt_sha256": "87cf71a16e09f746808c4169d37423eb4774658694cdfd3ec7999826d788daad"
+      "prompt_sha256": "305c73f27bb6c6c16a6fa6c82a3cdb340d091b12e4821f57883ff2062255d99b"
     },
     {
       "turn": 34,
@@ -1137,7 +1139,7 @@
         "locations.across_the_glass": 1,
         "counter.stil_flow": 6
       },
-      "prompt_sha256": "36301cbbece0d5bc0d2122381bfa62886fbdfb674d525f51df35441ad2b4fd74"
+      "prompt_sha256": "996d2c3bee43b4adeba719d7e919d738ecb615fb3e124efb307f8e399d389a9c"
     },
     {
       "turn": 35,
@@ -1146,23 +1148,11 @@
       "available": [
         "walk_on_los_marks",
         "run_across",
-        "feel_the_way_again"
+        "feel_the_way_again",
+        "tell_lo_across_the_glass"
       ],
-      "action": "run_across",
-      "dice": {
-        "ability": "dexterity",
-        "dc": 12,
-        "faces": [
-          3
-        ],
-        "modifier": 0,
-        "total": 3,
-        "margin": -9,
-        "tier": "failure",
-        "success": false,
-        "natural_20": false,
-        "natural_1": false
-      },
+      "action": "feel_the_way_again",
+      "dice": null,
       "path": [
         "beside_lo",
         "lo_aftermath"
@@ -1177,14 +1167,13 @@
       "node": "lo_aftermath",
       "changes": {
         "node": "lo_aftermath",
-        "pressure": 6,
-        "stat_accumulator.dexterity": 5.5,
-        "flags.crossed": "leg_through",
+        "stat_accumulator.wisdom": 6.5,
+        "flags.crossed": "wrist",
         "locations.beside_lo": 1,
         "locations.lo_aftermath": 1,
-        "counter.stil_flow": 7
+        "counter.stil_anchor": 4
       },
-      "prompt_sha256": "69a1f0ae948a3173833e80e7031ed029871b7eb4916721da3780e980223da100"
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
     },
     {
       "turn": 36,
@@ -1214,12 +1203,12 @@
       ],
       "node": "lo_aftermath",
       "changes": {
-        "pressure": 5,
+        "pressure": 4,
         "stat_accumulator.constitution": 4.0,
         "flags.tied_los_hands": true,
-        "counter.stil_anchor": 4
+        "counter.stil_anchor": 5
       },
-      "prompt_sha256": "69a1f0ae948a3173833e80e7031ed029871b7eb4916721da3780e980223da100"
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
     },
     {
       "turn": 37,
@@ -1244,11 +1233,11 @@
         "ability": "charisma",
         "dc": 12,
         "faces": [
-          7
+          3
         ],
         "modifier": 0,
-        "total": 7,
-        "margin": -5,
+        "total": 3,
+        "margin": -9,
         "tier": "failure",
         "success": false,
         "natural_20": false,
@@ -1264,9 +1253,9 @@
         "stat_accumulator.charisma": 5.5,
         "flags.told_lo": "caught",
         "flags.tried_to_hold_back": true,
-        "counter.stil_flow": 8
+        "counter.stil_flow": 7
       },
-      "prompt_sha256": "69a1f0ae948a3173833e80e7031ed029871b7eb4916721da3780e980223da100"
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
     },
     {
       "turn": 38,
@@ -1297,7 +1286,7 @@
       "changes": {
         "flags.lo_knows_count": true
       },
-      "prompt_sha256": "69a1f0ae948a3173833e80e7031ed029871b7eb4916721da3780e980223da100"
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
     },
     {
       "turn": 39,
@@ -1325,7 +1314,7 @@
       ],
       "node": "lo_aftermath",
       "changes": {},
-      "prompt_sha256": "69a1f0ae948a3173833e80e7031ed029871b7eb4916721da3780e980223da100"
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
     },
     {
       "turn": 40,
@@ -1355,7 +1344,7 @@
       "changes": {
         "flags.lo_knows_card": true
       },
-      "prompt_sha256": "69a1f0ae948a3173833e80e7031ed029871b7eb4916721da3780e980223da100"
+      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
     },
     {
       "turn": 41,
@@ -1391,7 +1380,7 @@
         "locations.that_evening": 1,
         "locations.prologue_close": 1
       },
-      "prompt_sha256": "e83be69fe0c093c7f1da7d7f07cf0c6985f8a18512feae0dcaebc54651d0f9a7"
+      "prompt_sha256": "14210316d774a5d4ee890ea89c2ea7042b1213a10206e3a7543a1c95647cdd2f"
     },
     {
       "turn": 42,
@@ -1417,9 +1406,9 @@
         "stat_accumulator.charisma": 7.5,
         "flags.last_answer": "hole",
         "flags.said_only_a_hole": true,
-        "counter.stil_flow": 9
+        "counter.stil_flow": 8
       },
-      "prompt_sha256": "e83be69fe0c093c7f1da7d7f07cf0c6985f8a18512feae0dcaebc54651d0f9a7"
+      "prompt_sha256": "14210316d774a5d4ee890ea89c2ea7042b1213a10206e3a7543a1c95647cdd2f"
     },
     {
       "turn": 43,
@@ -1441,12 +1430,12 @@
       ],
       "node": "prologue_close",
       "changes": {
-        "stat_accumulator.wisdom": 6.5,
+        "stat_accumulator.wisdom": 8.5,
         "flags.last_answer": "lo",
         "flags.let_lo_answer": true,
         "counter.stil_listener": 4
       },
-      "prompt_sha256": "e83be69fe0c093c7f1da7d7f07cf0c6985f8a18512feae0dcaebc54651d0f9a7"
+      "prompt_sha256": "14210316d774a5d4ee890ea89c2ea7042b1213a10206e3a7543a1c95647cdd2f"
     },
     {
       "turn": 44,
@@ -1471,7 +1460,7 @@
         "node": "the_wall",
         "locations.the_wall": 1
       },
-      "prompt_sha256": "715ed57bfb726356e94929071c192626a0d9a34723bcce81753dfeab84faefe2"
+      "prompt_sha256": "89f8999e32257b0272a7556a9fbbd03b9e15498844ec7ab278dfbd8a386bc812"
     },
     {
       "turn": 45,
@@ -1495,14 +1484,14 @@
       "node": "the_light",
       "changes": {
         "node": "the_light",
-        "stats.strength": 8,
-        "stats.dexterity": 13,
-        "stats.constitution": 12,
+        "stats.dexterity": 8,
+        "stats.constitution": 13,
+        "stats.intelligence": 12,
         "stats.wisdom": 14,
         "stats.charisma": 15,
         "flags.warm_place": "given_back",
         "locations.the_light": 1,
-        "counter.stil_anchor": 5,
+        "counter.stil_anchor": 6,
         "stat_accumulator.charisma": null,
         "stat_accumulator.wisdom": null,
         "stat_accumulator.constitution": null,
@@ -1510,22 +1499,22 @@
         "stat_accumulator.dexterity": null,
         "stat_accumulator.intelligence": null
       },
-      "prompt_sha256": "5681f51c85cd66c66d2d064bc126f65dbe44d40e5614977fc95cc8ac120cd62d"
+      "prompt_sha256": "34c777a4b3e827d41b68e63be97af419bc15106648a8d74143960c8f9a70ee73"
     }
   ],
   "final": {
     "node": "the_light",
     "hp": 20,
     "max_hp": 20,
-    "pressure": 5,
+    "pressure": 4,
     "lo_trust": 3,
     "inventory": [],
     "time_of_day": "morning",
     "weather": "clear",
-    "stats.strength": 8,
-    "stats.dexterity": 13,
-    "stats.constitution": 12,
-    "stats.intelligence": 10,
+    "stats.strength": 10,
+    "stats.dexterity": 8,
+    "stats.constitution": 13,
+    "stats.intelligence": 12,
     "stats.wisdom": 14,
     "stats.charisma": 15,
     "flags.asked_breath": true,
@@ -1539,7 +1528,7 @@
     "flags.checked_belongings": true,
     "flags.climbed_to_lo": false,
     "flags.counted_the_pods": "not_tried",
-    "flags.crossed": "leg_through",
+    "flags.crossed": "wrist",
     "flags.cut_forearm": true,
     "flags.fell_through": true,
     "flags.felt_the_breathing": false,
@@ -1620,8 +1609,8 @@
     "locations.the_wall": 1,
     "locations.the_light": 1,
     "counter.questions_to_lo": 3,
-    "counter.stil_anchor": 5,
-    "counter.stil_flow": 9,
+    "counter.stil_anchor": 6,
+    "counter.stil_flow": 8,
     "counter.stil_listener": 4,
     "counter.turns_after_telling": 0,
     "flag.sleepers_name": "",

@@ -336,7 +336,7 @@ ACCESS_TOKEN=...
 python -m pytest app/tests
 ```
 
-3360 tests in 108 modules: 3353 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 3360 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 13 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr`.
+3360 tests in 108 modules: 3353 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 3360 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 12 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr`.
 
 ---
 

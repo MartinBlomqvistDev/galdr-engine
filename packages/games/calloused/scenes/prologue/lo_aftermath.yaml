@@ -4,12 +4,14 @@ id: lo_aftermath
 title: Lo
 present: [narrator, lo]
 voices: {narrator: narrator_13, lo: narrator_13}
-max_words: 60
+max_words: 40
 direction: |-
-  The player and Lo sit on the glass, close together. Lo's hands are cut from hacking at the glass, and shaking. Lo is relieved, tired and a bit angry, and wants to know what is down there, but won't nag.
+  The player and Lo sit on the glass, close together, and stay sitting till a written line has them get up. Lo's hands are cut from hacking at the glass, and shaking. Lo is relieved, tired and a bit angry, and wants to know what is down there, but won't nag.
   Lo knows only what could be seen and heard from up here, and what the player has said out loud. Lo has no idea what any of it means and doesn't guess. One question at a time.
+  Lo will not go down there today, and will not let the player go down again either.
   Everybody from the Cleft is up along the edge, too far away to hear.
   What the player says is what Lo hears. Never let Lo find out anything the player hasn't said.
+  What the player brought up stays in the player's hands until a written line has Lo ask for it. Until then Lo doesn't take it, read it out or put it away.
 opening:
   - narrator: "Then they look at your knees, and your boots. \"You're clean,\" Lo says. \"How are you clean?\""
 forbidden_topics: [sex, religion, ancestor, operator]
@@ -93,7 +95,7 @@ actions:
       - line: {cast: narrator, text: "\"Not even the grown-ups?\" Lo says."}
   - id: tell_about_the_machine
     label: Tell Lo about the little machine
-    examples: ["there was a machine down there", "something was cleaning the floor", "a little thing hit me in the shin", "i broke some kind of machine"]
+    examples: ["there was a machine down there", "something was cleaning the floor", "a little thing hit me in the shin", "i broke some kind of machine", "i killed a tiny cleaning machine", "i squashed it flat", "there was this little floor-cleaning thing"]
     narration: "The player tells Lo about the little machine."
     available_when: not flag.lo_knows_machine
     do:
@@ -124,7 +126,7 @@ actions:
       - line: {cast: narrator, text: "\"It's still warm?\" Lo says, and looks up at the Cleft."}
   - id: tell_about_the_number
     label: Tell Lo about the number on the screen
-    examples: ["it said four hundred and seventy-nine", "it was counting something", "479 out of 480"]
+    examples: ["it said four hundred and seventy-nine", "it was counting something", "479 out of 480", "there were way more than four hundred and eighty", "there's supposed to be four hundred and eighty of them", "it's one short, and i think it's me"]
     narration: "The player tells Lo about the number on the screen."
     available_when: not flag.lo_knows_count
     do:
@@ -132,7 +134,7 @@ actions:
       - line: {cast: narrator, text: "\"Four hundred and seventy-nine what?\" Lo says."}
   - id: tell_about_the_screen
     label: Tell Lo that the screen found you
-    examples: ["it knew i was there", "it called me the closest descendant", "the screen said something about me"]
+    examples: ["it knew i was there", "it called me the closest descendant", "the screen said something about me", "it said closest maintenance caste descendant", "the wall called me a descendant", "it said i'm related to them", "there was a screen too"]
     narration: "The player tells Lo that the screen found them."
     available_when: not flag.lo_knows_screen
     do:
@@ -140,7 +142,7 @@ actions:
       - line: {cast: narrator, text: "\"The closest one?\" Lo says, and looks up at the rim. \"So who are the others?\""}
   - id: tell_about_the_card
     label: Tell Lo what it says on the card
-    examples: ["it says do not give them the last key", "somebody wrote a warning", "there was a line scratched into a card"]
+    examples: ["it says do not give them the last key", "somebody wrote a warning", "there was a line scratched into a card", "it says don't give them the last key"]
     narration: "The player tells Lo what it says on the card."
     available_when: flag.has_card and not flag.lo_knows_card
     do:
@@ -156,7 +158,7 @@ actions:
       - line: {cast: narrator, text: "Lo says the words back to you, slowly. \"No idea what that is,\" they say."}
   - id: tell_about_the_button
     label: Tell Lo what you did to the pod
-    examples: ["i pressed a button", "i hit one of the pods", "i think i did something stupid down there"]
+    examples: ["i pressed a button", "i hit one of the pods", "i think i did something stupid down there", "i pushed a button down there"]
     narration: "The player tells Lo what they did to one of the pods."
     available_when: flag.pod != 'untouched' and not flag.lo_knows_pod
     do:
@@ -184,7 +186,7 @@ actions:
       - line: {cast: narrator, text: "\"Can I hang on to this?\" Lo says. \"Somebody might want it back.\""}
   - id: show_the_card
     label: Show Lo the data card
-    examples: ["i show lo the card", "i found this down there", "i give lo the card to look at"]
+    examples: ["i show lo the card", "i found this down there", "i give lo the card to look at", "i got this card, can you read it", "here, look at this card", "here, feel the scratches on this card"]
     narration: "The player shows Lo the data card."
     available_when: flag.has_card and flag.shown_to_lo == 'nothing'
     do:
@@ -202,7 +204,7 @@ actions:
       - line: {cast: narrator, text: "\"Can I hang on to this?\" Lo says. \"Somebody might want it back.\""}
   - id: let_lo_keep_it
     label: Let Lo keep it
-    examples: ["sure", "yes, you keep it", "take it", "go ahead"]
+    examples: ["sure", "yes, you keep it", "take it", "go ahead", "i got you a present", "you can hold it", "hang on to it", "yeah, hang on to it, that's fine"]
     narration: "The player lets Lo keep it."
     available_when: flag.lo_keeps_it == 'asked'
     do:
@@ -219,7 +221,7 @@ actions:
       - {set: {flag.lo_keeps_it: "no"}}
   - id: go_back_down
     label: Go back down the hole
-    examples: ["i want to go back down", "i'm going down again", "i climb back in"]
+    examples: ["i want to go back down", "i'm going down again", "i climb back in", "there's a ladder now, i'll go first"]
     narration: "The player wants to go down again. Lo stops them."
     do:
       - line: {cast: narrator, text: "\"You only just got out,\" Lo says."}
@@ -231,7 +233,7 @@ actions:
       - line: {cast: narrator, text: "\"Not with my hands like this,\" Lo says."}
   - id: go_home
     label: Go home
-    examples: ["let's go home", "come on, let's go", "we should head back up", "i start walking"]
+    examples: ["let's go home", "come on, let's go", "we should head back up", "i start walking", "come on, walk"]
     narration: "The player and Lo go home."
     available_when: flag.told_lo == 'told' or flag.told_lo == 'silent'
     do:
@@ -243,13 +245,12 @@ triggers:
       - {add: {counter.turns_after_telling: 1}}
   # The turn that told counts as one.
   - id: lo_wants_to_go
-    when: (flag.told_lo == 'told' and counter.turns_after_telling >= 4) or (flag.told_lo == 'silent' and counter.turns_after_telling >= 2)
+    when: (flag.told_lo == 'told' and counter.turns_after_telling >= 6) or (flag.told_lo == 'silent' and counter.turns_after_telling >= 2)
     do:
       - line: {cast: narrator, text: "\"Come on,\" Lo says, and helps you up. \"They've waited long enough.\""}
       - {goto: that_evening}
   - id: lo_has_waited_long_enough
     when: scene.player_turns >= 8 and (flag.told_lo == 'not_yet' or flag.told_lo == 'caught')
     do:
-      - {set: {flag.told_lo: silent}}
       - line: {cast: narrator, text: "\"Come on,\" Lo says, and helps you up. \"They've waited long enough.\""}
       - {goto: that_evening}

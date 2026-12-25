@@ -4,11 +4,11 @@ id: crater_investigation
 title: The crater floor
 present: [narrator, lo]
 voices: {narrator: narrator_2, lo: narrator_2}
-max_words: 60
+max_words: 40
 direction: |-
-  The player and Lo are on the crater floor, close to the cliff, by the nearest of several vents. They are the first people ever to stand here. The Cleft is high up behind them, and people are out on the edge, watching.
-  It is quiet. The glass is warm through the boots. Lo is on one knee with a hand flat on the glass, and has a spear.
-  Lo is nervous and tries not to show it. Lo knows no more than the player about why the Breath stopped.
+  The player and Lo are on the crater floor, close to the cliff. They are the first people ever to stand here. The nearest of several vents is some way further out on the glass. Nobody has got to it yet, so nobody has looked into it, listened at it or felt the heat from it. The player only gets there by the action Walk out to the vent. The Cleft is high up behind them, and people are out on the edge, watching.
+  It is quiet. The glass is warm through the boots. Lo is on one knee with a hand flat on the glass, and Lo's spear lies on the glass beside them.
+  Lo is nervous and tries not to show it. Lo knows no more than the player about why the Breath stopped. The two of them were sent down to walk out to that vent and look into it.
   The player carries a coat and a water skin that is about half full. Nothing else.
   The glass is about to break, and nobody knows it. Never hint at it. Small talk with Lo is fine.
 opening:
@@ -76,7 +76,7 @@ actions:
       - line: {cast: narrator, text: "You've got your coat, and a water skin that's about half full. That's it."}
   - id: read_the_ground
     label: Put a hand on the glass and feel it
-    examples: ["i put my hand on the glass", "i kneel down and touch the ground", "i feel the glass like lo does", "i press my palm against it"]
+    examples: ["i put my hand on the glass", "i kneel down and touch the ground", "i feel the glass like lo does", "i press my palm against it", "i kneel down next to lo and touch the glass too", "can i try my other hand"]
     narration: "The player puts a hand on the glass to feel what is under it."
     available_when: not flag.felt_the_void and not flag.no_warning
     check: {use: skill_check, ability: wisdom, dc: 8}
@@ -110,7 +110,7 @@ actions:
       - {goto: the_fall}
   - id: walk_out_to_the_vent
     label: Walk out to the vent
-    examples: ["i walk over to the vent", "let's go", "i go and look down the vent", "come on, let's look at the hole it came out of", "i keep walking"]
+    examples: ["i walk over to the vent", "let's go", "i go and look down the vent", "come on, let's look at the hole it came out of", "i keep walking", "i'm heading for that vent", "i keep going till i'm nearly at the vent", "i peek over the edge of the vent"]
     narration: "The player walks out to the vent the Breath came out of."
     check: {use: skill_check, ability: constitution, dc: 10}
     outcomes:

@@ -5,12 +5,14 @@ id: console_chamber
 title: The room with the screen
 present: [narrator]
 voices: {narrator: narrator_10}
-max_words: 60
+max_words: 40
 direction: |-
-  A smaller room. The hum is so low that it is felt in the heels. Three terminals stand in a half circle, and one of them is lit. A data card lies on the console, unless the player has taken it.
-  The screen answers with written lines only, and they are read out as they stand. Never make up a line for the screen. The place has no voice.
+  A smaller room. The hum is so low that it is felt in the heels, and it stays the same. Mention it only when the player does. Three terminals stand in a half circle, and one of them is lit. A data card lies on the console until a written line has told that the player took it. The door leads back to the room with the pods, and the corridor is beyond that. Everything down here is clean, with no dust anywhere.
+  The screen answers with written lines only, and they are read out as they stand. Never make up a line for the screen, and never say whether it answers or not. The place has no voice.
+  There are no pods in this room, and the little cleaning machine never comes in here. Whoever heads for the pods or the corridor without a written line gets as far as the door and is still in here.
+  One line is scratched into the data card by hand. Apart from that the card is flat and plain, with nothing on it to press, turn or fit a finger in. The player hears what it says when they take the card. Until then it takes a closer look: say that they'd have to pick it up. Never say that the card is blank or that it can't be read, and never quote the line or guess at it before then.
   The player can read the words but doesn't know what they mean, and neither do you. Never explain the count, the key or the startup.
-  Lo isn't here and can't hear anything.
+  Lo is still up on the glass by the crack the player fell through, and hasn't left. Lo can't hear anything from in here.
 opening:
   - narrator: "In the next room the hum's so low you can feel it in your heels. There are three terminals in a half circle, and only one of them is still lit."
   - narrator: "MAINTENANCE INTERFACE ACTIVE. AUTHENTICATION REQUIRED. CENSUS DISCREPANCY: 479 / 480 MAINTENANCE CASTE. STARTUP AUTHORIZATION SUSPENDED."
@@ -19,7 +21,7 @@ forbidden_topics: [sex, religion, ancestor, operator]
 actions:
   - id: read_the_startup
     label: Read what it says about the startup
-    examples: ["i read about the startup", "what does the startup do", "i look through the screen", "i try to find out what it starts"]
+    examples: ["i read about the startup", "what does the startup do", "i look through the screen", "i try to find out what it starts", "what starts up if i say yes", "is it the breath that starts"]
     narration: "The player looks for what the startup does."
     available_when: flag.read_the_startup == 'not_tried' and not flag.sleepy
     check: {use: skill_check, ability: intelligence, dc: 13}
@@ -35,7 +37,7 @@ actions:
         - line: {cast: narrator, text: "It goes past too fast. The only word you catch is RESET."}
   - id: read_the_startup_sleepy
     label: Read what it says about the startup, half asleep
-    examples: ["i read about the startup", "what does the startup do", "i look through the screen", "i try to find out what it starts"]
+    examples: ["i read about the startup", "what does the startup do", "i look through the screen", "i try to find out what it starts", "what starts up if i say yes", "is it the breath that starts"]
     narration: "The player looks for what the startup does, half asleep."
     available_when: flag.read_the_startup == 'not_tried' and flag.sleepy
     check: {use: skill_check, ability: intelligence, dc: 17}
@@ -53,7 +55,7 @@ actions:
         - line: {cast: narrator, text: "It goes past too fast. The only word you catch is RESET."}
   - id: compare_the_number
     label: Compare the number with the people in the room behind
-    examples: ["is that the people in the pods", "how many were there in the other room", "that can't be them", "four hundred and eighty what"]
+    examples: ["is that the people in the pods", "how many were there in the other room", "that can't be them", "four hundred and eighty what", "is there an empty pod", "if one's missing maybe there's a gap in the pods", "i look for an empty one", "is there one with nobody in it"]
     narration: "The player compares the number on the screen with the room behind."
     available_when: not flag.saw_479_terminal
     do:
@@ -70,7 +72,7 @@ actions:
       - line: {cast: narrator, text: "NO MATCH IN MAINTENANCE CENSUS."}
   - id: ask_who_is_missing
     label: Ask the screen who is missing
-    examples: ["who's missing", "who is number 480", "where's the last one"]
+    examples: ["who's missing", "who is number 480", "where's the last one", "who's number four eighty", "hey screen, who's number four eighty", "am i the missing one", "is that me", "could i be the missing one"]
     narration: "The player asks the screen who is missing. It answers in text."
     do:
       - {if: not flag.spoke_to_the_screen, then: [{add: {counter.vikt_charisma: 20, counter.stil_listener: 1}}]}
@@ -78,7 +80,7 @@ actions:
       - line: {cast: narrator, text: "UNIT 480: NO RECORD."}
   - id: ask_what_happens_at_480
     label: Ask the screen what happens when the count is full
-    examples: ["what happens at 480", "what happens when you find the last one", "what are you waiting for"]
+    examples: ["what happens at 480", "what happens when you find the last one", "what are you waiting for", "what happens if you start up"]
     narration: "The player asks the screen what happens when the count is full. It answers in text."
     do:
       - {if: not flag.spoke_to_the_screen, then: [{add: {counter.vikt_charisma: 20, counter.stil_listener: 1}}]}
@@ -86,7 +88,7 @@ actions:
       - line: {cast: narrator, text: "STARTUP AUTHORIZATION RELEASED AT 480 / 480."}
   - id: ask_to_be_registered
     label: Ask the screen to register you
-    examples: ["register me", "i'm the last one", "count me", "i'm 480"]
+    examples: ["register me", "i'm the last one", "count me", "i'm 480", "i'm unit four-eighty, reporting for duty"]
     narration: "The player asks the screen to register them. It answers in text."
     do:
       - {if: not flag.spoke_to_the_screen, then: [{add: {counter.vikt_charisma: 20, counter.stil_listener: 1}}]}
@@ -94,7 +96,7 @@ actions:
       - line: {cast: narrator, text: "REGISTRATION REQUEST RECEIVED. AUTHENTICATION PENDING."}
   - id: give_an_order
     label: Give the screen an order
-    examples: ["wake them up", "shut it down", "start the breath again", "turn yourself off", "open the pods"]
+    examples: ["wake them up", "shut it down", "start the breath again", "turn yourself off", "open the pods", "how do i turn this thing off"]
     narration: "The player gives the screen an order. It answers in text."
     do:
       - {if: not flag.spoke_to_the_screen, then: [{add: {counter.vikt_charisma: 20, counter.stil_listener: 1}}]}
@@ -102,15 +104,15 @@ actions:
       - line: {cast: narrator, text: "COMMAND NOT ACCEPTED. AUTHENTICATION REQUIRED."}
   - id: say_something_else_to_the_screen
     label: Say something else to the screen
-    examples: ["hello?", "who are you", "what is this place", "can you hear me"]
+    examples: ["hello?", "who are you", "what is this place", "can you hear me", "hey, screen, talk to me", "hello? computer?", "what do you want", "what if i say no", "i don't consent", "there, that's me"]
     narration: "The player talks to the screen. It answers in text."
     do:
       - {if: not flag.spoke_to_the_screen, then: [{add: {counter.vikt_charisma: 20, counter.stil_listener: 1}}]}
       - {set: {flag.spoke_to_the_screen: true}}
       - line: {cast: narrator, text: "AUTHENTICATION REQUIRED."}
   - id: take_the_data_card
-    label: Take the data card
-    examples: ["i take the card", "i pick up the card", "what's on the card", "i look at the card"]
+    label: Take the data card and read it
+    examples: ["i take the card", "i pick up the card", "what's on the card", "i look at the card", "i'll pick up the card, i guess", "i pick up the card and turn it over", "yeah, grab the card", "is there anything written on it", "what does the card say", "can you read the card to me", "what does the scratched line say", "somebody scratched that in, what's it say", "read me what's scratched on it", "what's it say on the card", "read it to me", "i put the card in the screen"]
     narration: "The player takes the data card."
     available_when: not flag.has_card
     do:
@@ -120,7 +122,7 @@ actions:
       - line: {cast: narrator, text: "479 units, not 480. Do not give them the last key."}
   - id: put_the_card_in
     label: Put the data card in the terminal
-    examples: ["i put the card in", "i try the card", "i stick the card in the slot"]
+    examples: ["i put the card in", "i try the card", "i stick the card in the slot", "i put the card in the screen", "i hold the card up to the screen", "i hold the scratched card up against the lit screen"]
     narration: "The player puts the card in the terminal. It isn't accepted."
     available_when: flag.has_card
     do:
@@ -139,7 +141,7 @@ actions:
       - line: {cast: narrator, text: "MAINTENANCE REQUIRED."}
   - id: pry_a_piece_loose
     label: Pry a piece off the terminal
-    examples: ["i pry a piece loose", "i break a bit off", "i take a part of it with me"]
+    examples: ["i pry a piece loose", "i break a bit off", "i take a part of it with me", "i yank the cables out from under the console"]
     narration: "The player pries a piece off the terminal."
     available_when: not flag.has_piece
     do:
@@ -156,8 +158,8 @@ actions:
       - line: {cast: narrator, text: "You try it again, but you don't get any further."}
   - id: turn_to_go
     label: Leave the room
-    examples: ["i leave", "i go back", "i've seen enough", "i head for the door", "i want to get out of here"]
-    narration: "The player turns to leave, and the screen finds them."
+    examples: ["i leave", "i go back", "i've seen enough", "i head for the door", "i want to get out of here", "i go back to the pods", "i head back toward the crack", "i follow the groove back to where i fell in", "i follow the little machine", "i go back out into the corridor", "i go back and yell for lo", "back to the sleeping people then", "back to the sleepyheads", "i'm hitting every button on every pod"]
+    narration: "The player turns to leave this room for something outside it, such as the pods or the corridor, whatever they mean to do there. Asking whether there is another way out is not that. The screen finds them before they are out."
     available_when: not flag.system_detected_player
     do:
       - {set: {flag.system_detected_player: true}}
@@ -168,8 +170,8 @@ actions:
       - line: {cast: narrator, text: "Your mouth's gone dry."}
   - id: leave_the_room
     label: Leave the room
-    examples: ["i leave", "i go", "i run", "i go back the way i came", "i get out of here"]
-    narration: "The player leaves the room."
+    examples: ["i leave", "i go", "i run", "i go back the way i came", "i get out of here", "i go back to the pods", "i head back toward the crack", "i follow the groove back to where i fell in", "i follow the little machine", "i go back out into the corridor", "i go back and yell for lo", "back to the sleeping people then", "back to the sleepyheads", "i'm hitting every button on every pod"]
+    narration: "The player leaves this room for something outside it, such as the pods or the corridor, whatever they mean to do there."
     available_when: flag.system_detected_player
     do:
       - {goto: the_way_back}

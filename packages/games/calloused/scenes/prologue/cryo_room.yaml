@@ -5,13 +5,16 @@ id: cryo_room
 title: The room with the pods
 present: [narrator]
 voices: {narrator: narrator_6}
-max_words: 60
+max_words: 40
 direction: |-
-  A big room with lights in strips up to the ceiling. Long rows of glass pods, hundreds of them, with somebody asleep in every one. They all breathe out at the same time, slowly. The hum comes from somewhere in between the rows. There is a door at the far end.
+  A big room with lights in strips up to the ceiling. Long rows of glass pods, hundreds of them, with somebody asleep in every one. They all breathe out at the same time, slowly. The hum comes from somewhere in between the rows. There is a door at the far end. What is beyond it can't be seen from in here, so never tell what is there. The corridor the player fell into leads here. Everything down here is clean, with no dust anywhere.
   The people in the pods are alive and don't wake up, whatever the player does. They look like ordinary people. The player doesn't know who they are, and neither do you. Never explain them.
-  Every pod has one lit button on the outside, and a disc with a number cut into it.
+  It is true that they have been lying here for fifty thousand years. Never take it back and never explain it. The player has no way of knowing why it is so.
+  The hum comes from a smooth, warm column. It has no seam, no opening and nothing to press or loosen.
+  Only what a written line has told changes in here: no other pod goes dark, opens or empties.
+  Every pod has one lit button on the outside, and a disc with a number cut into it. The player can read, and the number tells them nothing. Never say what the number is. Never bring up the button or the disc yourself before a written line has.
   The player is oddly calm, the way people get after a bad fright.
-  Lo isn't here and can't hear anything.
+  Lo is still up on the glass by the crack the player fell through, and hasn't left. Lo can't hear anything from in here.
 opening:
   - narrator: "Then your hands stop shaking, and you feel fine. You feel really good, actually, and you've just fallen down a hole. The corridor ends, and lights start coming on, one strip after another, all the way up to the ceiling. The room's full of glass pods, hundreds of them in long rows, and there's somebody lying in every one. Something in there is humming. They look dead, until they all breathe out at once. They've been lying here for fifty thousand years."
 forbidden_topics: [sex, religion, ancestor, operator]
@@ -22,8 +25,8 @@ on_enter:
 actions:
   - id: catalog_the_pods
     label: Count the pods
-    examples: ["i count them", "how many are there", "i try to count the pods", "i go through the rows one by one"]
-    narration: "The player counts the pods."
+    examples: ["i count them", "how many are there", "i try to count the pods", "i count them row by row"]
+    narration: "The player counts the pods or asks how many there are. Going over to look at another pod is not that."
     available_when: flag.counted_the_pods == 'not_tried' and not flag.sleepy
     check: {use: skill_check, ability: wisdom, dc: 10}
     outcomes:
@@ -39,8 +42,8 @@ actions:
         - line: {cast: narrator, text: "You start counting and lose it in the second row. You start again, and lose it again. There's just too many of them, and now the room's spinning."}
   - id: catalog_the_pods_sleepy
     label: Count the pods, half asleep
-    examples: ["i count them", "how many are there", "i try to count the pods", "i go through the rows one by one"]
-    narration: "The player counts the pods, half asleep."
+    examples: ["i count them", "how many are there", "i try to count the pods", "i count them row by row"]
+    narration: "The player counts the pods or asks how many there are, half asleep. Going over to look at another pod is not that."
     available_when: flag.counted_the_pods == 'not_tried' and flag.sleepy
     check: {use: skill_check, ability: wisdom, dc: 14}
     outcomes:
@@ -58,7 +61,7 @@ actions:
         - line: {cast: narrator, text: "You start counting and lose it in the second row. You start again, and lose it again. There's just too many of them, and now the room's spinning."}
   - id: follow_the_hum
     label: Follow the hum to where it comes from
-    examples: ["i follow the hum", "where's that humming coming from", "i look for the sound", "i walk towards the humming"]
+    examples: ["i follow the hum", "where's that humming coming from", "i look for the sound", "i walk towards the humming", "what's that humming", "i head toward the humming", "i put my ear to the floor and listen for the hum"]
     narration: "The player follows the hum."
     available_when: not flag.found_the_column
     check: {use: skill_check, ability: intelligence, dc: 12}
@@ -94,7 +97,7 @@ actions:
       - line: {cast: narrator, text: "You pick it up, and it's heavier than it looks. The brushes keep going, and then they get hold of your thumb. You put it down, and it turns round and carries on where it left off."}
   - id: switch_the_unit_on
     label: Switch the little machine back on
-    examples: ["i turn it back on", "i go back and press the switch again", "i start the machine again"]
+    examples: ["i turn it back on", "i go back and press the switch again", "i start the machine again", "is there a way to wake it up again", "i feel along the wall for that switch"]
     narration: "The player switches the little machine back on."
     available_when: flag.unit == 'off'
     do:
@@ -131,7 +134,7 @@ actions:
       - line: {cast: narrator, text: "You press it, and nothing opens. There's a soft tone from somewhere, and the light in the pod changes colour. The hair on your arms stands up."}
   - id: hit_the_glass
     label: Hit the glass of a pod or try to open it
-    examples: ["i hit the glass", "i try to open the pod", "i smash it", "i try to get them out"]
+    examples: ["i hit the glass", "i try to open the pod", "i smash it", "i try to get them out", "i look for a lid to rip open"]
     narration: "The player hits the glass of a pod. It cracks and holds."
     available_when: flag.pod == 'untouched'
     do:
@@ -141,9 +144,9 @@ actions:
       - line: {cast: narrator, text: "A crack runs out from under your fist and stops. The glass holds. There's a soft tone from somewhere, and the light in the pod changes colour. The person inside goes on breathing."}
       - line: {cast: narrator, text: "The hair on your arms stands up."}
   - id: call_or_knock
-    label: Shout at the sleepers or knock on the glass
+    label: Shout to wake the sleepers or knock on the glass
     examples: ["hello?", "i knock on the glass", "wake up!", "i shout at them"]
-    narration: "The player shouts or knocks. Nobody wakes up."
+    narration: "The player shouts at the sleepers or knocks on the glass. The shout is for them, not for Lo. Nobody wakes up."
     do:
       - line: {cast: narrator, text: "Nobody moves. They go on breathing, just as slowly as before."}
   - id: take_the_disc
@@ -172,8 +175,8 @@ actions:
       - line: {cast: narrator, text: "You try it again, but you don't get any further."}
   - id: move_to_the_far_door
     label: Go to the far door
-    examples: ["i go to the door", "i keep going", "i walk through to the other end", "i leave the room"]
-    narration: "The player leaves by the far door."
+    examples: ["i go to the door", "i keep going", "i walk through to the other end", "i leave the room", "i run to the far end of the room", "i kick the door open", "i walk over to the door", "i lean round the door and look", "i stick my head through the door"]
+    narration: "The player goes to the far door and through it. A question about whether there is another door is not that, and neither is going over to another pod."
     do:
       - if: flag.counted_the_pods == 'not_tried' and not flag.found_the_column and not flag.saw_the_hands and not flag.felt_the_breathing and flag.pod == 'untouched'
         then: [{add: {counter.stil_flow: 1}}]

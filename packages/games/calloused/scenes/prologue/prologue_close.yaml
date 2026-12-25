@@ -5,21 +5,24 @@ id: prologue_close
 title: The ledge
 present: [narrator, lo, father, woman_with_chisel]
 voices: {narrator: narrator_14, lo: narrator_14, father: narrator_14, woman_with_chisel: narrator_14}
-max_words: 60
+max_words: 40
 direction: |-
   Evening on the ledge in the Cleft. People sit close together with bowls in their laps, because it is getting cold. There are goats. The player's father sits next to them, and Lo sits a bit further off, eating.
   The woman with the chisel wants to know if the glass holds.
   People here disagree about what to do: move down to the glass, pack and leave, or wait for the Breath. All of them have a point. Never take sides, and never say that the player's answer changed anything.
   People tease each other. Some of them have never quite taken to Lo, who comes from the Choke.
-  Nobody but the player has seen what is down there. Lo knows only what the player has told them.
+  The glass is far below, and nobody can reach it from here. Nobody goes down tonight, and there is no rope.
+  Nobody but the player has seen what is down there. Lo knows only what the player has told them, has no idea what any of it means and doesn't guess.
+  Nobody in the Cleft has ever heard a hum from down there, because the Breath was too loud. Asked about that or about old stories, they say straight out that they don't know any. Nobody here has a secret, and nobody exchanges glances.
+  Never bring in a fire or anything else they could get warm by.
 opening:
   - narrator: "\"So does it hold or not?\""
 forbidden_topics: [sex, religion, ancestor, operator]
 actions:
   - id: warn_them
     label: Warn them about the glass
-    examples: ["it won't hold", "stay off the glass", "don't go down there", "it's not safe"]
-    narration: "The player warns them about the glass."
+    examples: ["it won't hold", "stay off the glass", "don't go down there", "it's not safe", "stay off the cracked bit"]
+    narration: "The player warns them about the glass and says nothing about anybody being down there. A line that also tells of people under the glass is not that."
     available_when: not flag.asked_who_they_are and not flag.warned
     do:
       - {set: {flag.warned: true}}
@@ -55,7 +58,7 @@ actions:
       - line: {cast: narrator, text: "You point out the way, and she says it back to you to make sure she's got it. The two behind her are listening as well."}
   - id: tell_them
     label: Tell them what is down there
-    examples: ["there are people down there", "there's hundreds of people asleep under the glass", "i have to tell you what i saw"]
+    examples: ["there are people down there", "there's hundreds of people asleep under the glass", "i have to tell you what i saw", "forget the glass, there's hundreds of people asleep under it", "right under your feet, all breathing at the same time", "there's a whole floor under it, with people in"]
     narration: "The player tells them about the people under the glass."
     available_when: not flag.asked_who_they_are and flag.told_the_cleft == 'not_yet' and flag.told_lo != 'told' and not flag.has_disc and not flag.has_card and not flag.has_piece and flag.lo_keeps_it != 'yes'
     check: {use: skill_check, ability: charisma, dc: 12}
@@ -74,8 +77,8 @@ actions:
         - line: {cast: narrator, text: "\"That was a long way to fall,\" somebody says, and fills your bowl up again."}
         - line: {cast: narrator, text: "Lo turns round and stares at you. You never mentioned that part."}
   - id: tell_them_with_proof
-    label: Tell them what is down there, with something to show for it or with Lo to back you up
-    examples: ["there are people down there", "there's hundreds of people asleep under the glass", "i have to tell you what i saw", "i show them what i brought up"]
+    label: Tell them what is down there
+    examples: ["there are people down there", "there's hundreds of people asleep under the glass", "i have to tell you what i saw", "i show them what i brought up", "forget the glass, there's hundreds of people asleep under it", "right under your feet, all breathing at the same time", "there's a whole floor under it, with people in"]
     narration: "The player tells them about the people under the glass, and they believe it."
     available_when: not flag.asked_who_they_are and flag.told_the_cleft == 'not_yet' and (flag.told_lo == 'told' or flag.has_disc or flag.has_card or flag.has_piece or flag.lo_keeps_it == 'yes')
     do:
@@ -123,8 +126,8 @@ actions:
         else: [{line: {cast: narrator, text: "\"Just a hole,\" she says. \"Well, we've got plenty of those.\""}}]
   - id: let_lo_answer
     label: Let Lo answer
-    examples: ["i look at lo", "ask lo", "lo, you tell them", "i let lo talk"]
-    narration: "The player lets Lo answer."
+    examples: ["i look at lo and wait for them to answer", "ask lo", "lo, you tell them", "i let lo talk"]
+    narration: "The player leaves the answer to Lo. Asking Lo whether it is all right to tell is not that."
     available_when: not flag.asked_who_they_are and not flag.let_lo_answer
     do:
       - {set: {flag.let_lo_answer: true}}
@@ -142,7 +145,7 @@ actions:
       - {goto: the_wall}
 triggers:
   - id: it_gets_late
-    when: scene.player_turns >= 6
+    when: (scene.player_turns >= 6 and not flag.asked_who_they_are) or scene.player_turns >= 9
     do:
       - line: {cast: narrator, text: "It gets late, and people start going in."}
       - {goto: the_wall}

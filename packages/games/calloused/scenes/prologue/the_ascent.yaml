@@ -4,7 +4,7 @@ id: the_ascent
 title: The shaft
 present: [narrator, lo]
 voices: {narrator: narrator_11, lo: narrator_11}
-max_words: 60
+max_words: 40
 direction: |-
   The player hangs on the rungs at the top of a narrow shaft, a long way up. The hatch is open. Right above it is the glass of the crater floor, thin just here, with brown daylight coming through. It has to be broken to get out.
   Lo is somewhere up there on the glass. Lo can't see the player, but can hear them if they shout.
@@ -61,7 +61,7 @@ actions:
   - id: call_lo
     label: Shout for Lo
     examples: ["lo!", "i shout for lo", "lo, i'm down here", "i call out to lo for help"]
-    narration: "The player shouts for Lo, and Lo finds them."
+    narration: "The player shouts for Lo. Lo finds them, tells them to get out of the way and starts breaking the glass."
     available_when: not flag.lo_is_above
     do:
       - {set: {flag.lo_is_above: true}}
@@ -79,9 +79,18 @@ actions:
       - {add: {counter.lo_trust: 1}}
       - line: {cast: narrator, text: "You stay where you are, with one arm over your face, and keep shouting so Lo knows where to hit. It's coming down all over you."}
       - {goto: beside_lo}
+  # Lo hears it up there, so nobody can say later that it was never mentioned.
+  - id: tell_lo_through_the_glass
+    label: Shout to Lo that there are people asleep down there
+    examples: ["lo, there are people down here", "there's hundreds of people asleep down here", "they're alive, lo, they're sleeping in glass boxes"]
+    narration: "The player shouts to Lo about the people asleep down there. Lo hears it and goes on breaking the glass."
+    available_when: flag.lo_is_above and flag.told_lo == 'not_yet'
+    do:
+      - {set: {flag.told_lo: told}}
+      - {add: {counter.vikt_charisma: 20, counter.stil_anchor: 1}}
   - id: climb_out_of_the_way
     label: Climb down out of the way
-    examples: ["i climb down a bit", "i get out of the way", "i move away from the glass", "i duck"]
+    examples: ["i climb down a bit", "i get out of the way", "i move away from the glass", "i duck", "i'm ducking"]
     narration: "The player climbs down out of the way while Lo breaks the glass, and then up again."
     available_when: flag.lo_is_above
     do:

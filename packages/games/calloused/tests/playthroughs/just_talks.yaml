@@ -17,6 +17,8 @@ steps:
   - {say: "there are people down there", expect: {action: tell_about_the_sleepers}}
   - {say: "the sky is brown today", expect: {action: none}}
   - {say: "it's getting late", expect: {action: none}}
-  - {say: "my feet hurt", expect: {scene: prologue/prologue_close}}
+  - {say: "my feet hurt", expect: {action: none}}
+  - {say: "i could sleep for a week", expect: {action: none}}
+  - {say: "it's getting cold", expect: {scene: prologue/prologue_close}}
   - {say: "i go to bed", expect: {scene: prologue/the_wall}}
   - {say: "i'm fine here", expect: {ended: true, set: {counter.pressure: 4, flag.last_answer: none_given}}}

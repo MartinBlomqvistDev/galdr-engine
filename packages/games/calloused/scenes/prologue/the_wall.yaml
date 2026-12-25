@@ -4,9 +4,10 @@ id: the_wall
 title: The warm place
 present: [narrator, father]
 voices: {narrator: narrator_15, father: narrator_15}
-max_words: 50
+max_words: 40
 direction: |-
   Night in the Cleft. Everybody lies close together along the rock, asleep. It is dark, and people whisper. The player's father offers his place further in, where the wall is still a bit warm. There is a goat.
+  The player and their father both stay here by the wall, and neither of them goes anywhere. However long they talk, the father stays on his feet with his blanket rolled up, and the player stays awake. Nobody lies down, changes places or falls asleep until a written line has told it.
   Never say what will happen to him.
 opening:
   - narrator: "Your spot's out by the edge, and the wall's gone cold there. You're lying awake when your father gets up, further in, where it's still a bit warm. The goat has to get up too, and isn't happy about it. \"You can have mine,\" he says. He's already rolling up his blanket. \"I was getting up anyway.\" It's the middle of the night."
@@ -14,7 +15,7 @@ forbidden_topics: [sex, religion, ancestor, operator]
 actions:
   - id: take_the_warm_place
     label: Take your father's place
-    examples: ["thank you", "i take it", "i lie down there", "okay"]
+    examples: ["thank you", "i take it", "i lie down there", "okay", "okay, i'll take it", "thanks, dad", "okay, okay, thank you", "all right, thank you, dad", "shove over, goat, that's my spot"]
     narration: "The player takes the warm place."
     do:
       - {set: {flag.warm_place: taken}}
@@ -33,7 +34,7 @@ actions:
   - id: offer_to_share
     label: Offer to share it
     examples: ["we can share", "there's room for both of us", "move over"]
-    narration: "The player offers to share the place."
+    narration: "The player offers to share the place. Their father turns it down, and nothing is settled yet."
     do:
       - line: {cast: narrator, text: "\"There's room for one and a goat,\" your father says."}
 triggers:

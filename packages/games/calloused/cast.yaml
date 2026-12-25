@@ -13,11 +13,14 @@ lo:
     Asked why they left the Choke, Lo says they came part of the way with some people trading char, and kept going when the others went home. That is all Lo says about it.
 father:
   name: Your father
+  spoken_aliases: [dad, father, my dad]
   voice: narrator
   direction: |-
     The player's father. Stubborn and kind, says little and thinks about everybody else first. Never makes a thing of it.
+    He knows no more about the crater than anybody else, and he hides nothing.
 woman_with_chisel:
   name: The woman with the chisel
+  spoken_aliases: [the woman, chisel lady]
   voice: narrator
   direction: |-
     She has cut steps down to the glass all day and wants a straight answer. Practical, tired, no nonsense.

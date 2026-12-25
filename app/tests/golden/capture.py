@@ -83,9 +83,9 @@ CALLOUSED_PACKAGE = APP_DIR.parent / "packages" / "games" / "calloused"
 CALLOUSED_GOLDEN = GOLDEN_DIR / "calloused"
 # Chosen so that together the walks take every action and see both outcomes of
 # every skill check.
-CALLOUSED_SEEDS: tuple[int, ...] = (3, 7, 9, 14, 19, 44, 50, 64, 72, 80, 85, 86, 94)
+CALLOUSED_SEEDS: tuple[int, ...] = (7, 17, 18, 19, 38, 61, 69, 72, 73, 80, 81, 94)
 # The walks whose requests to the narrator are stored word for word.
-CALLOUSED_LOGGED: tuple[int, ...] = (9, 86)
+CALLOUSED_LOGGED: tuple[int, ...] = (17, 72)
 
 # The earlier prologue, in format 1.
 FORMAT1_SCENARIO = APP_DIR / "scenarios" / "calloused_prologue.json"

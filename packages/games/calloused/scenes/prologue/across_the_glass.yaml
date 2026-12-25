@@ -4,7 +4,7 @@ id: across_the_glass
 title: The cracked glass
 present: [narrator, lo]
 voices: {narrator: narrator_12, lo: narrator_12}
-max_words: 60
+max_words: 40
 direction: |-
   The player lies on the glass by the hole they came up through. It is hot and very bright. Lo stands about halfway between the player and the crack, and won't let the player move without thinking. The glass between them is cracked all over and ticks as it cools down. It holds in some places and not in others.
   Lo has scratched white marks in the glass where it holds, and tells the player to walk on them.
@@ -25,7 +25,7 @@ actions:
       - {goto: beside_lo}
   - id: run_across
     label: Run straight across to Lo
-    examples: ["i run", "i just run for it", "i sprint over to lo", "i go as fast as i can"]
+    examples: ["i run", "i just run for it", "i sprint over to lo", "i go as fast as i can", "i jump it", "catch me, i'm coming"]
     narration: "The player runs straight across."
     check: {use: skill_check, ability: dexterity, dc: 12}
     outcomes:
@@ -68,6 +68,15 @@ actions:
       - {add: {counter.vikt_wisdom: 20, counter.stil_anchor: 1}}
       - line: {cast: narrator, text: "Your palm says the glass is fine, but it says that everywhere. So you turn your hand over and use the inside of your wrist, where the skin's thin, and now you can tell. You crawl the whole way like that, feeling ahead of you, with Lo watching how you do it."}
       - {goto: beside_lo}
+  # Lo hears it here, so nobody can say later that it was never mentioned.
+  - id: tell_lo_across_the_glass
+    label: Tell Lo that there are people asleep down there
+    examples: ["lo, there are people down there", "there's hundreds of people asleep down there", "they're alive, lo, they're sleeping in glass boxes"]
+    narration: "The player tells Lo about the people asleep down there. Lo hears it, and the player is still on the glass."
+    available_when: flag.told_lo == 'not_yet'
+    do:
+      - {set: {flag.told_lo: told}}
+      - {add: {counter.vikt_charisma: 20, counter.stil_anchor: 1}}
 triggers:
   # A nudge for a player who hasn't moved on.
   - id: the_white_marks
