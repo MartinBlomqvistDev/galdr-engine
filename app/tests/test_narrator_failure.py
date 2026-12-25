@@ -153,9 +153,9 @@ def test_a_swedish_scenario_falls_back_on_the_swedish_line():
     data.update(language="sv-SE", fallback_line=None)
     scenario = Scenario.model_validate(data)
     scenario.nodes["cryo_room"].forbidden_topics = ["religion"]
-    ai = MockAIService(["Kylan biter. Din religion betyder inget här."])
+    ai = MockAIService(["Din religion betyder inget här."])
     engine = GaldrEngine(scenario, ai, ai)
     state = engine.create_session(rng_seed=4)
     state.current_node_id = "cryo_room"
     response = asyncio.run(engine.process_turn(state.session_id, InputEvent.say("Hmm.")))
-    assert response.text == "Kylan biter. Förlåt, jag tappade tråden."
+    assert response.text == "Förlåt, jag tappade tråden."

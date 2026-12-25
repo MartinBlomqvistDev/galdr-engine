@@ -195,6 +195,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.free_line": _NONE,
     "prompt.free_line_player": _NONE,
     "prompt.free_line_actions": _NONE,
+    "prompt.state_known": _NONE,
     "prompt.outcome.heading": _NONE,
     "prompt.outcome.action": _slots("label"),
     "prompt.outcome.addressee": _slots("name"),
@@ -207,6 +208,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     # For a game with direction.version 2: before the lines said in the turn, and in place of
     # entry_note for an outcome told in the scene the players leave.
     "prompt.outcome.said": _NONE,
+    "prompt.outcome.only_this": _NONE,
     "prompt.outcome.leaving_note": _NONE,
     "prompt.outcome.arrival": _slots("actor"),
     # What the rules decided in an encounter, for the narrator.

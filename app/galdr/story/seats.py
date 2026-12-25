@@ -7,17 +7,20 @@ a loaded session starts with them empty.
 The addressee of a line is found in a fixed order. First a name or a spoken
 alias of a present cast member in the line; else the cast member the seat
 last talked to, if still present; else the cast member who last talked to
-the table, if still present; else none.
+the table, if still present; else none. In a game whose narrator is briefed
+by version 2, a line that calls on another player character, and on nobody
+present, is for that one's player, and a new scene forgets who was talked to.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from galdr.pkg.lang import normalize_phrase
 
-__all__ = ["Seats", "named_members"]
+__all__ = ["Seats", "called_on", "named_members"]
 
 
 def named_members(line: str, present: Mapping[str, Sequence[str]]) -> list[str]:
@@ -35,12 +38,28 @@ def named_members(line: str, present: Mapping[str, Sequence[str]]) -> list[str]:
     ]
 
 
+def called_on(line: str, names: Sequence[str]) -> bool:
+    """Whether a line calls on one of those named: "Viggo, can you see it?".
+
+    The name is the first or the last word between two punctuation marks.
+    One in the middle is somebody the line is about.
+    """
+    parts = [f" {normalize_phrase(part)} " for part in re.split(r"[.,;:!?\u2026]", line)]
+    called = [f" {normalize_phrase(name)} " for name in names if name.strip()]
+    return any(part.startswith(name) or part.endswith(name) for part in parts for name in called)
+
+
 @dataclass
 class Seats:
     """The seats' memory for one session."""
 
     last_addressee: dict[str, str] = field(default_factory=dict)
     table_speaker: str | None = None
+
+    def forget(self) -> None:
+        """Forget who was talked to: the group has come to another place."""
+        self.last_addressee.clear()
+        self.table_speaker = None
 
     def addressee(self, seat: str, line: str, present: Mapping[str, Sequence[str]]) -> str | None:
         """Who a line from a seat talks to.

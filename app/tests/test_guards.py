@@ -85,16 +85,16 @@ def _kinds(result: TurnResult) -> list[str]:
     return [event.kind for event in result.guard_events]
 
 
-def test_numbers_are_replaced_by_the_fallback_line():
+def test_a_sentence_with_numbers_is_left_out():
     result, heard = _turn(["Luckan är tung. Du slår 17 mot svårighet 12. Vinden tar i."])
-    assert heard == ["Luckan är tung.", SV_FALLBACK, "Vinden tar i."]
+    assert heard == ["Luckan är tung.", "Vinden tar i."]
     assert _kinds(result) == ["numbers"]
 
 
-def test_english_output_is_replaced_by_the_fallback_line():
+def test_an_english_sentence_is_left_out():
     english = "The heavy hatch swings open and the wind howls across the empty quay."
     result, heard = _turn([f"Det är kallt på kajen. {english}"])
-    assert heard == ["Det är kallt på kajen.", SV_FALLBACK]
+    assert heard == ["Det är kallt på kajen."]
     assert _kinds(result) == ["language"]
 
 
@@ -131,7 +131,7 @@ def test_a_short_sentence_is_not_judged_by_language():
 def test_a_short_answer_in_english_is_told_by_the_english_words_in_it(sentence, stopped):
     result, heard = _turn([f"Luckan sitter fast. {sentence}"])
     assert _kinds(result) == (["language"] if stopped else [])
-    assert (heard[1] == SV_FALLBACK) == stopped
+    assert heard == ["Luckan sitter fast.", *([] if stopped else [sentence])]
 
 
 def test_no_foreign_word_is_a_word_of_the_language_it_is_foreign_to():
@@ -142,10 +142,10 @@ def test_no_foreign_word_is_a_word_of_the_language_it_is_foreign_to():
         assert not own & set(pack.guards.language_check.foreign_words), locale
 
 
-def test_words_in_a_row_from_the_direction_are_replaced():
+def test_words_in_a_row_from_the_direction_are_left_out():
     leak = "Spelarna står vid lastluckan på kajen i Visby medan stormen drar in."
     result, heard = _turn([f"{leak} Märta väntar."])
-    assert heard == [SV_FALLBACK, "Märta väntar."]
+    assert heard == ["Märta väntar."]
     assert _kinds(result) == ["direction_overlap"]
 
 
@@ -181,9 +181,12 @@ def test_a_screen_line_the_direction_scripts_may_be_read_out():
     assert result.guard_events == []
 
 
-def test_the_fallback_line_is_said_once_in_an_answer():
+def test_the_fallback_line_is_said_only_when_the_guards_stop_the_whole_answer():
     result, heard = _turn(["Du slår 17. Märta ser upp. Du slår 3."])
-    assert heard == [SV_FALLBACK, "Märta ser upp."]
+    assert heard == ["Märta ser upp."]
+    assert _kinds(result) == ["numbers", "numbers"]
+    result, heard = _turn(["Du slår 17. Du slår 3."])
+    assert heard == [SV_FALLBACK]
     assert _kinds(result) == ["numbers", "numbers"]
 
 
@@ -207,7 +210,7 @@ def test_an_unmatched_line_whose_reply_claims_an_outcome_is_journalled(tmp_path)
         line="Jag hackar låset via radion", journal=journal,
     )
     assert result.resolution is not None and result.resolution.action is None
-    assert heard == [SV_FALLBACK, "Märta ser förvånad ut."]
+    assert heard == ["Märta ser förvånad ut."]
     records = read_journal(journal)
     assert [e.kind for e in records[-1].guard_events] == ["unresolved_outcome"]
     assert records[-1].guard_events[0].sentence == "Luckan glider upp."
@@ -259,13 +262,13 @@ async def _guarded(package, scene_ref: str, reply: str, unresolved: bool = False
     return [s async for s in stream], events
 
 
-def test_an_overlap_with_never_reveal_is_replaced_by_the_fallback_line():
+def test_an_overlap_with_never_reveal_is_left_out():
     package = compile_package(FIXTURE_SHIP)
     secret = package.cast.members["styrman"].never_reveal[0]
     assert secret.startswith("Märta sålde själv tre lårar")
     reply = "Märta tittar bort. Hon sa att Märta sålde själv tre lårar av lasten. Vinden friskar i."
     heard, events = asyncio.run(_guarded(package, "kvall1/kajen", reply))
-    assert heard == ["Märta tittar bort.", SV_FALLBACK, "Vinden friskar i."]
+    assert heard == ["Märta tittar bort.", "Vinden friskar i."]
     assert [kind for kind, _ in events] == [GuardKind.NEVER_REVEAL]
     assert not any("lårar" in sentence for sentence in heard)
 
@@ -319,7 +322,7 @@ def test_no_generated_sentence_reaches_text_mode_without_the_guards(tmp_path):
     replies = ["Måsarna skriker. Du slår 17 mot 12. The hatch swings open and the wind howls hard."]
     asyncio.run(text_runner.play(path, read, out, seed=3, mock_replies=replies))
     text = out.getvalue()
-    assert "Måsarna skriker." in text and SV_FALLBACK in text
+    assert "Måsarna skriker." in text and SV_FALLBACK not in text
     assert "17" not in text and "hatch" not in text
 
 
@@ -332,7 +335,7 @@ def test_a_number_the_author_wrote_may_be_said_as_written():
             "actions": [{"id": "bryt_upp", "label": "Bryt upp luckan"}],
         }},
     )
-    assert heard == ["Bogseraren 418/1 ligger stilla.", "Skrov 11 glimmar.", SV_FALLBACK]
+    assert heard == ["Bogseraren 418/1 ligger stilla.", "Skrov 11 glimmar."]
     assert _kinds(result) == ["numbers"]
 
 

@@ -166,8 +166,10 @@ def test_the_intent_prompt_comes_from_the_language_package():
         "Available actions:\n"
         + _menu(available, {"charge_at_it": '"I headbutt it", "I yell \\"now\\""'})
         + "\n\n"
-        "Choose the action the player means; synonyms and creative phrasings count. If none "
-        "fits, choose none. Do not guess.\n"
+        "Choose the action the player means; synonyms and creative phrasings count. A line often "
+        "holds a remark, a question and something the player does: choose what the player does, "
+        "and the first of them if there are several. The rest of the line does not make the "
+        "choice less certain. If none fits, choose none. Do not guess.\n"
         'Answer with JSON only: {"action_id": "<an action ID or none>", '
         '"confidence": <a number from 0 to 1>}'
     )}]

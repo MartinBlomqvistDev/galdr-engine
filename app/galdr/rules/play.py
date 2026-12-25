@@ -256,6 +256,18 @@ class PackageRules:
                     return actor
         return None
 
+    def others(self, node_id: str, actor: str) -> list[str]:
+        """The names a player can call on somebody by who does not answer on a node.
+
+        The other player characters, and the cast members who cannot be talked to here.
+        """
+        compiled, present = self.book.compiled, self.addressees(node_id)
+        party = compiled.party.pcs if compiled.party is not None else {}
+        return [name for one in (
+            *(pc for ident, pc in party.items() if ident != actor),
+            *(member for ident, member in compiled.cast.members.items() if ident not in present),
+        ) for name in (one.name, *one.spoken_aliases)]
+
     def addressees(self, node_id: str) -> dict[str, list[str]]:
         """The cast members a player can talk to on a node, each with its spoken names.
 

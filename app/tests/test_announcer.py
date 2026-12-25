@@ -143,7 +143,8 @@ def test_the_narrator_cannot_contradict_the_announcer(tmp_path, faces, reply, st
         kinds = [event.kind for event in told.guard_events]
         assert kinds == (["contradiction"] if stopped and name == "med" else [])
         said = " ".join(one.text for one in told.segments if one.source == SegmentSource.GENERATED)
-        assert ("Förlåt, jag tappade tråden." in said) == (stopped and name == "med")
+        assert (reply in said) == (name == "utan" or not stopped)
+        assert said.strip()
 
 
 def test_a_failed_check_in_a_scene_hits_nothing_either(tmp_path):

@@ -101,7 +101,7 @@ The narrator's identity and the game's rules for it.
 | --- | --- | --- | --- |
 | `identity` | text | required | Who the narrator is and what the game is. |
 | `rules` | list of text | empty | Rules the narrator follows. |
-| `version` | `1` or `2` | none | How the narrator is briefed for a turn. With 2 every line in the history and in the answer begins with its speaker's tag, what was said after the player's line in the same turn is given after it, an outcome before a scene's written opening is told in the scene it happened in, and the word cap stands last in every turn. A line that is none of the game's actions is answered from what the scene has and what can be done there, and the narrator is told to make up nothing the players could use. None is 1: names in the history, and no rule for how an answer is tagged. |
+| `version` | `1` or `2` | none | How the narrator is briefed for a turn. With 2 every line in the history and in the answer begins with its speaker's tag, what was said after the player's line in the same turn is given after it, an outcome before a scene's written opening is told in the scene it happened in, and the word cap stands last in every turn. A line that is none of the game's actions is answered from what the scene has and what can be done there, and the narrator is told to make up nothing the players could use. The history counts whole turns, a player's line stands in it under a name, and what the engine answered it with is there too. The state is split into what is new and what the players already know. None is 1: names in the history, and no rule for how an answer is tagged. |
 | `one_voice` | true or false | none | With `version: 2`: the narrator is the only one who speaks and tells what the others say. The scene lists the narrator's tag alone, and an answer under any other tag is the narrator's. |
 
 ### Evening
@@ -1573,6 +1573,7 @@ The narrator prompt's fixed text in this language.
 | `free_line` | text | required | How a line that is none of the game's actions is answered. It stands where `no_action` does in other games. |
 | `free_line_player` | text | required | What to do when that line was said to another player; for games of several. |
 | `free_line_actions` | text | required | Stands before the labels of what can be done in the scene. |
+| `state_known` | text | required | Stands before the lines of the state that the last turn already had, in a game with `direction.version: 2`. |
 | `outcome` | map from id to text | required | The lines of the outcome the narrator is told, by key. |
 | `encounter` | map from id to text | required | What the rules decided in an encounter, told to the narrator, without numbers. |
 | `tiers` | map from id to text | required | What each result tier asks the narrator for. |

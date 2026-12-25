@@ -43,6 +43,43 @@ actions:
 """
 
 
+BRON = """\
+title: Bron
+present: [narrator, torga]
+direction: Bron är gammal.
+opening:
+  - narrator: "Ni står vid en bro."
+actions:
+  - id: ga_over
+    label: Gå över bron
+    examples: [vi går över]
+    confirm: true
+    do: [{set: {flag.bron: over}}]
+  - id: kasta
+    label: Kasta en sten
+    examples: [jag kastar en sten]
+    do:
+      - set: {flag.sten: kastad}
+      - line: {cast: narrator, text: "Stenen försvinner i vattnet."}
+triggers:
+  - {id: natten, when: "scene.player_turns >= 6", do: [{goto: skogen}]}
+"""
+LAGET = """\
+flags:
+  bron: {type: enum, values: [hel, over], default: hel, narrator: {hel: Bron är hel., over: Gruppen är över bron.}}
+  sten: {type: enum, values: [kvar, kastad], default: kvar, narrator: {kastad: Stenen ligger i vattnet.}}
+"""
+
+
+def _bridge(tmp_path: Path, extra: str = "") -> Table:
+    path = package(tmp_path, {"start": BRON, "skogen": SKOGEN}, state=LAGET,
+                   players=("Ada", "Bo"))
+    game = path / "game.yaml"
+    game.write_text(game.read_text(encoding="utf-8").replace(
+        "direction:\n", "direction:\n  version: 2\n") + extra, encoding="utf-8")
+    return Table(path)
+
+
 def _table(tmp_path: Path, version: int | None, one_voice: bool = False) -> Table:
     path = package(tmp_path, {"start": STUGAN, "skogen": SKOGEN})
     game = path / "game.yaml"
@@ -100,6 +137,79 @@ def test_version_2_answers_a_free_line_from_what_the_scene_has(tmp_path):
     assert user[offered:].splitlines()[1:3] == ["- Be Torga om bröd", "- Smyg ut"]
     table.say("ge oss bröd")
     assert "Det här går att göra här" not in _asked(table)[2]
+
+
+def test_version_2_puts_the_players_names_and_the_engines_answers_in_the_history(tmp_path):
+    table = _bridge(tmp_path)
+    table.say("vi går över", seat="Ada")
+    table.say("håller den", seat="Bo")
+    _, history, user = _asked(table)
+    assert history[1:] == ["Ada: vi går över", "[narrator] Gå över bron, stämmer det?"]
+    assert "Bo: håller den" in user
+
+
+def test_version_2_says_what_the_table_knows_already(tmp_path):
+    table = _bridge(tmp_path)
+    table.say("det är kallt", seat="Ada")
+    assert "sten" not in _asked(table)[2].split("Rollpersonerna")[0]
+    table.say("jag kastar en sten", seat="Ada")
+    _, _, user = _asked(table)
+    known = "Det här vet spelarna redan. Nämn det bara när repliken handlar om det:"
+    assert f"## Läget\nStenen ligger i vattnet.\n{known}\nBron är hel." in user
+    table.say("det är kallt", seat="Bo")
+    assert f"## Läget\n{known}\nBron är hel.\nStenen ligger i vattnet." in _asked(table)[2]
+
+
+def test_version_2_keeps_the_answer_short_when_a_written_line_has_told_it(tmp_path):
+    table = _bridge(tmp_path)
+    table.say("jag kastar en sten och ropar", seat="Ada")
+    _, _, user = _asked(table)
+    assert "Bara den här handlingen har skett." in user
+    assert user.endswith("Högst 25 ord den här gången.")
+
+
+def test_version_2_counts_the_history_in_turns(tmp_path):
+    table = _bridge(tmp_path, "turn_policy: {history_turns: 1}\n")
+    table.say("jag kastar en sten", seat="Ada")
+    table.say("det plaskar", seat="Bo")
+    _, history, _ = _asked(table)
+    assert history[:2] == ["Ada: jag kastar en sten", "[narrator] Stenen försvinner i vattnet."]
+    assert len(history) == 3
+
+
+def test_version_2_answers_a_line_before_a_trigger_moves_the_group(tmp_path):
+    table = _bridge(tmp_path)
+    for line in ("ett", "två", "tre", "fyra", "fem"):
+        table.say(line, seat="Ada")
+    result = table.say("jag sjunger", seat="Ada")
+    system, _, user = _asked(table)
+    assert "## Scenen: Bron" in system and "Ada: jag sjunger" in user
+    assert "De lämnar platsen nu" in user and "Det här går att göra här" not in user
+    assert [s.source for s in result.segments] == ["generated", "authored", "authored"]
+
+
+@pytest.mark.parametrize(("line", "to"), [
+    ("Torga, är det långt?", "Torga"),
+    ("är det långt?", "Torga"),
+    ("Bo, ser du något?", None),
+    ("kom nu, Bo!", None),
+    ("är Bo skadad?", "Torga"),
+    ("Bo, fråga Torga om bron", "Torga"),
+    ("Olle, var är du?", None),
+])
+def test_version_2_hears_when_a_line_is_for_another_player(tmp_path, line, to):
+    table = _bridge(tmp_path)
+    table.say("Torga, hej", seat="Ada")
+    table.say(line, seat="Ada")
+    assert ("Repliken riktades till Torga." in _asked(table)[2]) == (to is not None)
+
+
+def test_version_2_forgets_who_was_talked_to_in_a_new_scene(tmp_path):
+    table = _table(tmp_path, 2)
+    table.say("Torga, hej")
+    table.say("vi smyger ut")
+    seats = table.engine._seats[table.state.session_id]
+    assert not seats.last_addressee and seats.table_speaker == "olle"
 
 
 def test_one_voice_has_the_narrators_tag_alone(tmp_path):

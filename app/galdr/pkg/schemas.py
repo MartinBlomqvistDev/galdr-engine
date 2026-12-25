@@ -613,8 +613,10 @@ class Direction(StrictModel):
         "turn is given after it, an outcome before a scene's written opening is told in the scene "
         "it happened in, and the word cap stands last in every turn. A line that is none of the "
         "game's actions is answered from what the scene has and what can be done there, and the "
-        "narrator is told to make up nothing the players could use. None is 1: names in the "
-        "history, and no rule for how an answer is tagged."
+        "narrator is told to make up nothing the players could use. The history counts whole "
+        "turns, a player's line stands in it under a name, and what the engine answered it with "
+        "is there too. The state is split into what is new and what the players already know. "
+        "None is 1: names in the history, and no rule for how an answer is tagged."
     ))
     one_voice: bool | None = Field(default=None, description=(
         "With `version: 2`: the narrator is the only one who speaks and tells what the others "
@@ -2230,6 +2232,9 @@ class PromptText(StrictModel):
         description="What to do when that line was said to another player; for games of several.")
     free_line_actions: Text = Field(
         description="Stands before the labels of what can be done in the scene.")
+    state_known: Text = Field(
+        description="Stands before the lines of the state that the last turn already had, in a "
+        "game with `direction.version: 2`.")
     outcome: dict[Id, Text] = Field(
         description="The lines of the outcome the narrator is told, by key.",
     )

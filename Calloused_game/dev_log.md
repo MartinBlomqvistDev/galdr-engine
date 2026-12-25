@@ -2157,6 +2157,16 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-25: What the narrator remembers of a turn
+
+**The fault:** ten free evenings were read line by line against the requests that produced them. A line that the engine had refused stood in the history without the refusal, so the next answer told it as done. Earlier lines had no names, and a table of four became one voice. "The latest eight turns" were eight single lines, often two turns. Everything in the state was given as news in every request, and the hum in the floor came back in nearly every answer. When a trigger moved the group to the next scene the player's line got no answer at all. In the Swedish game every line was marked as said to Ruth on the radio, also when one player asked another. And a sentence that a guard stopped became "Förlåt, jag tappade tråden." in the middle of a good answer; one of the stopped sentences was ordinary Swedish and three were ordinary English.
+
+**Change:** a stopped sentence is left out, and the fallback line is said only when nothing of the answer is left. This holds for every game. The language check knows more small words in both languages. With `direction.version: 2` the history counts whole turns, has the players' names and holds what the engine answered; the state says what is new and what is already known; a line is answered before a trigger moves the group on; the answer after a written line has 25 words at most; and a line that calls on another player is said to nobody else. The narrator is told never to speak of itself or of what it has been told, and never to take back what has been read out.
+
+**The intent model** is told that a line often holds a remark, a question and something the player does, and to choose the first thing the player does.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

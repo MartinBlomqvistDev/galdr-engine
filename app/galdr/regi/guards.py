@@ -42,10 +42,9 @@ An answer whose speakers are tagged (``[torga] Ni kommer sent.``) is read as
 it is heard: the tags are taken out first, so a tag neither breaks a run of
 words nor counts towards the word cap.
 
-A sentence stopped by guards 1 to 8 is replaced by the fallback line, at most
-once in an answer; a second stopped sentence is dropped. The word cap ends
-the answer, and it is replaced by the fallback line only when nothing was
-said yet. Every stop is journalled as a guard event with its kind.
+A sentence stopped by guards 1 to 8 is left out, and the word cap ends the
+answer. The fallback line is said only when nothing of the answer was. Every
+stop is journalled as a guard event with its kind.
 
 The engine journals three more kinds when the model did not end its answer
 itself, as the adapter reports it: ``token_cap`` (the token limit cut it),
@@ -343,11 +342,10 @@ async def guard_sentences(
 ) -> AsyncIterator[str]:
     """Pass an answer's sentences through its guards.
 
-    A stopped sentence is reported to ``on_stop`` and replaced by the
-    fallback line at most once in the answer; later stopped sentences are
-    dropped. The word cap ends the answer: the stream is not read further,
-    and the fallback line is said in its place only when nothing was said
-    yet. An empty fallback line says nothing.
+    A stopped sentence is reported to ``on_stop`` and dropped. The word cap
+    ends the answer: the stream is not read further. The fallback line is
+    said at the end, and only when the guards stopped all there was. An empty
+    fallback line says nothing.
 
     Args:
         sentences: The answer's sentences; closed when this stream is closed.
@@ -356,11 +354,9 @@ async def guard_sentences(
         on_stop: Called with the guard's kind and the sentence it stopped.
 
     Yields:
-        The sentences that may be said, and the fallback line in place of a
-        stopped one.
+        The sentences that may be said, or the fallback line when none may.
     """
-    said = False
-    fallback_said = False
+    said = stopped = False
     try:
         async for sentence in sentences:
             kind = guard.check(sentence)
@@ -368,14 +364,12 @@ async def guard_sentences(
                 said = True
                 yield sentence
                 continue
+            stopped = True
             on_stop(kind, sentence)
             if kind == GuardKind.WORD_CAP:
-                if not said and fallback:
-                    yield fallback
-                return
-            if fallback and not fallback_said:
-                fallback_said = said = True
-                yield fallback
+                break
+        if stopped and not said and fallback:
+            yield fallback
     finally:
         await sentences.aclose()
 

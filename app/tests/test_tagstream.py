@@ -192,7 +192,7 @@ def test_the_fallback_line_is_not_said_under_the_tag_in_force(tmp_path):
 
 def test_the_tag_of_a_stopped_sentence_holds_for_the_next(tmp_path):
     said, _ = _answer(tmp_path, "[torga] Det är 417 steg dit. Ni kom sent.")
-    assert said == [("Berättaren", LOST), ("Torga", "Ni kom sent.")]
+    assert said == [("Torga", "Ni kom sent.")]
 
 
 def test_a_tag_inside_a_secret_does_not_hide_it(tmp_path):

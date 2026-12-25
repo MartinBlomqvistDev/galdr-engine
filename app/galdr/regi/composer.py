@@ -326,6 +326,7 @@ def free_line(
 
 def build_outcome_direction(
     resolution: TurnResolution | None, actor: str, lang: Lang, free: Sequence[str] = (),
+    only_this: bool = False,
 ) -> str:
     """State what the engine decided this turn, in words and without numbers.
 
@@ -341,6 +342,8 @@ def build_outcome_direction(
         lang: The scenario's language package.
         free: What stands in place of ``prompt.no_action`` when no action
             was resolved, as ``free_line`` gives it.
+        only_this: Say that nothing else in the player's line has happened
+            (``direction.version: 2``).
 
     Returns:
         An outcome block: actor, the matched action's label, whom the line
@@ -375,6 +378,8 @@ def build_outcome_direction(
         lines += [lang.text("prompt.encounter.heading"), *resolution.facts]
     if resolution.blocked:
         lines.append(lang.text("prompt.outcome.blocked"))
+    if only_this:
+        lines.append(lang.text("prompt.outcome.only_this"))
     return "\n".join([*lines, *directions])
 
 
@@ -394,6 +399,8 @@ def outcome_turn_slots(
     said: Sequence[str] = (),
     leaving: bool = False,
     free: Sequence[str] = (),
+    known: Sequence[str] = (),
+    only_this: bool = False,
 ) -> list[PromptSlot]:
     """The turn slots: what happened this turn, without numbers.
 
@@ -421,6 +428,10 @@ def outcome_turn_slots(
             leave.
         free: How a line that is no action is answered, as ``free_line``
             gives it.
+        known: The visible state that the table knew before this turn. It
+            stands last in the state, as told already.
+        only_this: Whether the outcome says that nothing else in the line
+            has happened.
 
     Returns:
         The visible state and the party first, when given. Then on arrival
@@ -433,9 +444,10 @@ def outcome_turn_slots(
     """
     turn = PromptClass.TURN
     slots: list[PromptSlot] = []
-    if state_lines:
+    told = [lang.text("prompt.state_known"), *known] if known else []
+    if state_lines or told:
         slots.append(PromptSlot(name="state", prompt_class=turn,
-                                text=_join(_heading(lang, "state"), *state_lines)))
+                                text=_join(_heading(lang, "state"), *state_lines, *told)))
     if party_lines:
         slots.append(PromptSlot(name="party", prompt_class=turn,
                                 text=_join(_heading(lang, "party"), *party_lines)))
@@ -457,7 +469,7 @@ def outcome_turn_slots(
             ),
             PromptSlot(
                 name="outcome", prompt_class=turn,
-                text=build_outcome_direction(resolution, actor, lang, free),
+                text=build_outcome_direction(resolution, actor, lang, free, only_this),
             ),
         ]
         if said:

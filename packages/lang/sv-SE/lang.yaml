@@ -191,7 +191,7 @@ matcher:
     Möjliga handlingar:
     {{ slot.menu }}
 
-    Välj den handling spelaren menar. Om ingen passar, välj none. Gissa inte.
+    Välj den handling spelaren menar. En replik rymmer ofta en kommentar, en fråga och något som spelaren gör: välj det spelaren gör, och det första om det är flera saker. Resten av repliken gör inte valet osäkrare. Om ingen passar, välj none. Gissa inte.
     Svara bara med JSON: {"action_id": "<handlingens id eller none>", "confidence": <ett tal från 0 till 1>}
   # Frågan när raden i en strid inte går att tolka med orden ovan.
   fight_prompt: |-
@@ -239,15 +239,16 @@ prompt:
   word_cap_encounter: "Högst {{ slot.words }} ord den här gången."
   history_line: "{{ slot.name }}: {{ slot.text }}"
   party_line: "{{ slot.pc }}: {{ slot.hp_band }}"
-  party_line_away: "{{ slot.pc }}: {{ slot.hp_band }}. Spelaren är borta i kväll. {{ slot.pc }} är med i scenen men säger och bestämmer ingenting."
+  party_line_away: "{{ slot.pc }}: {{ slot.hp_band }}. Spelaren är borta i kväll. {{ slot.pc }} följer med och kan göra något litet när någon ber om det, men väljer inget åt gruppen. Nämn aldrig att spelaren är borta."
   speaker_tags: "Taggarna i scenen: {{ slot.tags }}."
   outcome_actor: "{{ slot.actor }} handlade."
   no_action: "Ingen handling har avgjorts. Beskriv inte att något lyckas eller misslyckas."
   # Raderna här under går bara ut till spel med direction.version: 2.
-  made_up: "Hitta aldrig på saker, knappar, vägar eller personer som spelarna kan ha nytta av. Letar någon efter något som inte är nämnt säger du att det inte syns till."
-  free_line: "Repliken är ingen av handlingarna i spelet. Ingenting i läget ändras av den, och alla är kvar där de är. Svara på den med det som redan finns i scenen. Försöker spelaren göra något som skulle ändra läget berättar du kort att det inte ger något, så att försöket är över. Tala bara om det som syns, hörs och sägs på platsen."
+  made_up: "Hitta aldrig på saker, knappar, vägar eller personer som spelarna kan ha nytta av. Letar någon efter något som inte är nämnt säger du att det inte syns till. Tala aldrig om dig själv, om vad du har fått veta eller om vad som är bestämt. Det som har lästs upp är sant: rätta det aldrig och ta aldrig tillbaka det."
+  free_line: "Repliken är ingen av handlingarna i spelet. Ingenting i läget ändras av den, och alla är kvar på platsen som står under Scenen, även om tidigare repliker säger något annat. Svara på den med det som redan finns i scenen. Försöker spelaren göra något får spelaren göra det, och du berättar kort att det inte leder till något, så att försöket är över. Vill någon härifrån kommer de fram till vägen ut men inte längre. Säger spelaren att något redan har hänt, eller vad en tärning visade, så har det inte hänt: säg kort hur det är. Tala bara om det som syns, hörs och sägs på platsen."
   free_line_player: "Är den sagd till en annan spelare svarar du inte åt den spelaren. Säg bara något som syns eller hörs just nu."
   free_line_actions: "Det här går att göra här just nu. Luta svaret åt det när det hjälper spelaren vidare, men räkna aldrig upp det:"
+  state_known: "Det här vet spelarna redan. Nämn det bara när repliken handlar om det:"
   outcome:
     heading: "[Utfall]"
     action: "Handling: {{ slot.label }}"
@@ -257,7 +258,8 @@ prompt:
     rolled: "Resultat ({{ slot.ability }}): {{ slot.tier }}"
     blocked: "Vägen vidare är stängd för stunden; den som handlade stannar där den är."
     entry_note: "Berätta bara detta utfall, i en eller två korta meningar. Scenens skrivna öppning följer."
-    said: "Det här har redan sagts högt efter det. Säg det inte igen, inte heller med andra ord:"
+    said: "Det här har redan sagts högt efter det. Säg det inte igen, inte heller med andra ord. Lägg bara till det som saknas, och ställ ingen fråga:"
+    only_this: "Bara den här handlingen har skett. Säger repliken mer än så är resten inte gjort, och det berättas inte som gjort."
     leaving_note: "Berätta bara detta utfall, i en eller två korta meningar. De lämnar platsen nu, och det som väntar där de kommer fram berättas efter dig. Säg ingenting om det."
     arrival: |-
       [Ankomst]
@@ -500,7 +502,7 @@ guards:
   # min_share_permille thousandths of its words are marker words. The words have to be common
   # enough that an ordinary sentence of that length holds one, but not common in English.
   language_check:
-    marker_words: [och, att, det, är, inte, som, på, en, ett, jag, med, ni, er, i, av, för, till, den, de, han, hon, du, vi, om, har, hade, var, sig, sin, sina, sitt, så, när, från, där, här, mot, kan, ska, vid, eller, alla, allt, allting, hela, hans, hennes, deras, dem, oss, mig, dig, ert, era, vår, våra, mitt, mina, ditt, dina, denna, detta, dessa, ingen, inget, inga, någon, något, några, annan, annat, andra, varje, två, tre, hur, vad, vem, varför, därför, eftersom, då, nu, sedan, redan, aldrig, alltid, också, bara, utan, efter, innan, medan, mellan, genom, hos, ur, ut, upp, ner, fram, tillbaka, dit, därifrån, finns, får, fick, går, gick, står, stod, ligger, låg, sitter, satt, säger, sa, ser, såg, ger, gav, tar, tog, kommer, kom, gör, gjorde, blir, blev, vara, varit, måste, vill, ville, kunde, skulle]
+    marker_words: [och, att, det, är, inte, som, på, en, ett, jag, med, ni, er, i, av, för, till, den, de, han, hon, du, vi, om, har, hade, var, sig, sin, sina, sitt, så, när, från, där, här, mot, kan, ska, vid, eller, alla, allt, allting, hela, hans, hennes, deras, dem, oss, mig, dig, ert, era, vår, våra, mitt, mina, ditt, dina, denna, detta, dessa, ingen, inget, inga, någon, något, några, annan, annat, andra, varje, två, tre, hur, vad, vem, varför, därför, eftersom, då, nu, sedan, redan, aldrig, alltid, också, bara, utan, efter, innan, medan, mellan, genom, hos, ur, ut, upp, ner, fram, tillbaka, dit, därifrån, finns, får, fick, går, gick, står, stod, ligger, låg, sitter, satt, säger, sa, ser, såg, ger, gav, tar, tog, kommer, kom, gör, gjorde, blir, blev, vara, varit, måste, vill, ville, kunde, skulle, över, fortfarande, nästa, bakom, framför, längs, runt, ännu, förbi, emot, bort, igen, mer, mycket, lite]
     # Two different ones, and more of them than marker words, are enough in a sentence of any length.
     # None of them is a Swedish word, so "is", "in", "not", "from" and "just" are left out.
     foreign_words: [the, and, you, your, that, this, with, what, they, their, are, was, were, have, of, she, his, there, here, into, know, will, would]

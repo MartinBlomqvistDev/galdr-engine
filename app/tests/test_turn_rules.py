@@ -419,7 +419,7 @@ def test_a_forbidden_word_in_the_stream_never_reaches_the_consumer():
             heard.append(sentence)
 
     result = _turn(engine, state.session_id, InputEvent.say("Hmm."), sink=sink)
-    assert heard == ["The hall is quiet.", "The signal fades.", "Dust falls."]
+    assert heard == ["The hall is quiet.", "Dust falls."]  # the stopped one is left out
     assert not any("religion" in s for s in heard)
     assert [e.kind for e in result.guard_events] == ["forbidden_topic"]
     assert "religion" not in state.dialog_history[-1].text

@@ -41,7 +41,7 @@ from galdr.core.intent import (
 )
 from galdr.core.nodes import Consequence, EffectEvent, NarrativeNode, NodeAction, Scenario
 from galdr.core.saves import CheckpointError
-from galdr.core.state import PARTY_OF_ONE, Character, GameState
+from galdr.core.state import PARTY_OF_ONE, Character, DialogEntry, GameState
 from galdr.core.turn import (
     Cue,
     Expected,
@@ -109,7 +109,7 @@ from galdr.services.interfaces import (
 from galdr.story import combat_grammar
 from galdr.story.combat_grammar import Fight, Memory, Outcome, Reading, Words
 from galdr.story.runner import lost
-from galdr.story.seats import Seats, named_members
+from galdr.story.seats import Seats, called_on, named_members
 from galdr.utils.sentence_splitter import split_sentences
 
 if TYPE_CHECKING:
@@ -147,6 +147,10 @@ _STOP_GUARD_KINDS = {
 # Turns of dialog history the narrator gets in a format 1 scenario; a game
 # package sets its own in turn_policy.history_turns.
 HISTORY_TURNS = 8
+
+# The words a reply gets when written lines have already told what happened, in a game with
+# ``direction.version: 2``.
+WORDS_AFTER_LINES = 25
 
 # The actions ``meta.menu`` names at a time; ``meta.menu_more`` names the next.
 MENU_SIZE = 3
@@ -489,6 +493,8 @@ class GaldrEngine:
         self._pending: dict[str, _Pending] = {}
         # The one that this turn's line did not answer, which it may still say again.
         self._unanswered: dict[str, _Pending] = {}
+        # What the visible state said after each session's last turn: the table knows it.
+        self._told: dict[str, frozenset[str]] = {}
         # The turn each session is in the middle of, while a roll in it waits for its player,
         # and whether rolls wait at all: nobody can answer in a measurement or a walk.
         self._windows: dict[str, Waiting] = {}
@@ -604,7 +610,7 @@ class GaldrEngine:
         if self.rules is not None:
             self.rules.book.store.fill(state)
         for memory in (self._pending, self._unanswered, self._windows, self._seats, self._aimed,
-                       self._last_spoken,
+                       self._last_spoken, self._told,
                        self._shown, self._spendable, self._menu_shown):
             memory.pop(state.session_id, None)
         self.sessions[state.session_id] = state
@@ -906,6 +912,10 @@ class GaldrEngine:
             return None
         seats = self._seats.setdefault(state.session_id, Seats())
         seat, present = self._seat_key(state, event.seat), self.rules.addressees(node.id)
+        if self._briefed and event.addressee not in present \
+                and not named_members(event.text, present) \
+                and called_on(event.text, self.rules.others(node.id, seat)):
+            return None  # it is for another player, or for somebody who is not here
         addressee = event.addressee if event.addressee in present \
             else seats.addressee(seat, event.text, present)
         if addressee is not None:
@@ -1381,6 +1391,8 @@ class GaldrEngine:
         beats = _last_said(self._turn_beats(state, legs, resolution))
         if waiting.read.rest:
             beats += self._go_on(state, waiting, legs[-1].node, result, acting)
+        if self._briefed and legs[-1].node.id != node.id and state.session_id in self._seats:
+            self._seats[state.session_id].forget()
         self._hear_openings(state, beats)
         return Telling(beats, player_line=waiting.player_line, player_index=waiting.player_index)
 
@@ -1550,6 +1562,8 @@ class GaldrEngine:
         for segment in telling.said:
             await self._emit(segment, None, sink, result)
             result.segments.append(segment)
+            if telling.remember and self._briefed:  # so that nobody takes the line for a deed
+                state.record_dialog(segment.speaker, segment.text, node_id=segment.node_id)
         if telling.beats is None:
             return
         step_times = result.step_latencies
@@ -1566,6 +1580,9 @@ class GaldrEngine:
                 context = await self._beat_context(state, beat.node, ambient, step_times)
             await self._narrate_beat(state, beat, telling.player_line, telling.player_index,
                                      context, result, sink)
+        if self._briefed and self.rules is not None:
+            self._told[state.session_id] = frozenset(
+                self.rules.renderings(state, state.current_node_id, result.event.seat))
         step_times["llm_gen"] = (time.perf_counter() - t0) * 1000
 
     def _may_answer(self, state: GameState, node: NarrativeNode, pending: _Pending,
@@ -2014,6 +2031,10 @@ class GaldrEngine:
         if here.written and opens and resolution.directions:
             beats.append(_Beat(node=first.node, kind="fight", after=True,
                                directions=resolution.directions))
+        if (self._briefed and opens and first.cause == _LegCause.TRIGGER and not beats
+                and (resolution.action is not None
+                     or self._unmatched_input(here.node) not in ("silence", "listen"))):
+            beats.append(_Beat(node=here.node, kind="outcome"))  # else nobody answers the line
         if opens:
             beats += closing
         beats += said_here
@@ -2560,9 +2581,9 @@ class GaldrEngine:
         ``forbidden_topics``, overlap with the system message, numbers,
         the language check, an outcome told after input that resolved
         nothing, and the node's word cap at a sentence boundary. A stopped
-        sentence is replaced by the fallback line (``fallback_line``) once
-        in the answer, or dropped when that is empty, and the event is logged
-        and added to the result. When the model fails before anything was
+        sentence is left out, and the event is logged and added to the
+        result. The fallback line (``fallback_line``) is said when the guards
+        stopped the whole answer. When the model fails before anything was
         yielded, the fallback line is yielded instead; when it fails later,
         nothing is added.
 
@@ -3270,14 +3291,12 @@ class GaldrEngine:
         ]
         said: list[str] = []
         if self._briefed and player_index is not None:
-            said = [self._history_text(beat.node, e.speaker, e.text)
-                    for e in entries[player_index:]]
+            said = [self._history_text(state, beat.node, e) for e in entries[player_index:]]
             entries = entries[:player_index]
-        turns = self._history_turns()
         history = [
             {"role": "user" if e.speaker == "player" else "assistant",
-             "content": self._history_text(beat.node, e.speaker, e.text)}
-            for e in (entries[-turns:] if turns else [])
+             "content": self._history_text(state, beat.node, e)}
+            for e in self._latest(entries)
         ]
         state_lines: list[str] = []
         party_lines: list[str] = []
@@ -3294,8 +3313,13 @@ class GaldrEngine:
                     for actor, pc in now.party.items()
                 ]
         words = self._combat_words(state, beat)
+        if said and beat.kind == "reply":  # the written lines have told it
+            words = min(words or beat.node.max_response_length, WORDS_AFTER_LINES)
+        known = self._told.get(state.session_id, frozenset())
         turn = outcome_turn_slots(
-            self.lang, beat.kind, actor, player_line, resolution, context, state_lines, party_lines,
+            self.lang, beat.kind, actor, player_line, resolution, context,
+            [line for line in state_lines if line not in known], party_lines,
+            known=[line for line in state_lines if line in known], only_this=self._briefed,
             arriving=self._arriving(state, seat) if beat.arrived else "", facts=beat.facts,
             directions=directions, said=said,
             leaving=self._briefed and beat.node.id != state.current_node_id,
@@ -3308,14 +3332,15 @@ class GaldrEngine:
 
     def _free_line(self, state: GameState, beat: _Beat, seat: str) -> list[str]:
         """How a line that is no action is answered, in a game with ``direction.version: 2``."""
-        if not self._briefed or beat.kind != "reply":
+        if not self._briefed or beat.kind not in ("reply", "outcome"):
             return []
         assert self.package is not None
         turn_of = state.party[state.mode.seat].name \
             if state.mode is not None and state.mode.seat in state.party else ""
         return free_line(
             self.lang, table=self.package.compiled.game.players.max > 1, turn_of=turn_of,
-            actions=[one.label for one in self.available_actions(state, beat.node, seat)])
+            actions=[one.label for one in self.available_actions(state, beat.node, seat)]
+            if beat.kind == "reply" else [])
 
     def _combat_words(self, state: GameState, beat: _Beat) -> int | None:
         """The word cap of a reply given while an encounter is played, or of what was decided in one.
@@ -3328,15 +3353,34 @@ class GaldrEngine:
             return None
         return words if state.mode is not None or beat.facts else None
 
-    def _history_text(self, node: NarrativeNode, speaker: str, text: str) -> str:
+    def _latest(self, entries: list[DialogEntry]) -> list[DialogEntry]:
+        """The part of the dialog history that a model is given.
+
+        It is the last ``history_turns`` entries. With ``direction.version: 2``
+        it is as many turns: a player's line with all that was said after it.
+        """
+        turns = self._history_turns()
+        if not turns:
+            return []
+        if self._briefed:
+            lines = [at for at, entry in enumerate(entries) if entry.speaker == "player"]
+            return entries[lines[-turns]:] if len(lines) >= turns else entries
+        return entries[-turns:]
+
+    def _history_text(self, state: GameState, node: NarrativeNode, entry: DialogEntry) -> str:
         """A history line as the narrator reads it (REGI-12).
 
         In a package's scene where more than one cast member is present, a
         line the cast said carries its speaker's name, so the model can tell
         the voices apart; with one voice, the line stands as it was said.
         With ``direction.version: 2`` it carries the speaker's tag in every
-        scene, as the narrator is to write its own answer.
+        scene, as the narrator is to write its own answer, and a player's line
+        the name it goes under in the prompt.
         """
+        speaker, text = entry.speaker, entry.text
+        if speaker == "player" and self._briefed:
+            return self.lang.text("prompt.history_line", text=text,
+                                  name=self._speaker_name(state, entry.seat))
         if self.package is None or speaker == "player":
             return text
         if self._briefed:
@@ -3662,7 +3706,6 @@ class GaldrEngine:
         earlier = state.dialog_history
         if earlier and earlier[-1].speaker == "player":
             earlier = earlier[:-1]  # this turn's line, recorded before matching
-        turns = self._history_turns()
         # An earlier player line goes under the seat that said it, never this speaker's.
         lines = [
             lang.text(
@@ -3671,7 +3714,7 @@ class GaldrEngine:
                 else entry.speaker,
                 text=_as_data(entry.text),
             )
-            for entry in (earlier[-turns:] if turns else [])
+            for entry in self._latest(earlier)
         ]
         prompt = lang.text(
             key,
