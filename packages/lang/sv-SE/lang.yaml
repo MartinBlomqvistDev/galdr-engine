@@ -275,7 +275,7 @@ prompt:
       [Ankomst]
       {{ slot.actor }} kommer hit. Beskriv platsen och bjud in till handling.
   encounter:
-    heading: "Detta hände i striden, i ordning. Berätta det och lägg inte till någon träff, skada eller följd:"
+    heading: "Detta hände i striden, i ordning. Berätta det och lägg inte till någon träff, skada eller följd. Ingen tappar det de har i händerna om det inte står här:"
     attack_hit: "{{ slot.name }} träffar {{ slot.target }} med {{ slot.weapon }}."
     attack_missed: "{{ slot.name }} anfaller {{ slot.target }} med {{ slot.weapon }} och missar."
     attack_crit: "{{ slot.name }} får in en fullträff på {{ slot.target }} med {{ slot.weapon }}."

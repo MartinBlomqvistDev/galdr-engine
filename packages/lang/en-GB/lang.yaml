@@ -262,7 +262,7 @@ prompt:
       [Arrival]
       {{ slot.actor }} arrived here just now. Describe the scene and invite interaction.
   encounter:
-    heading: "This happened in the fight, in order. Narrate it and add no other hit, wound or consequence:"
+    heading: "This happened in the fight, in order. Narrate it and add no other hit, wound or consequence. Nobody drops what they are holding unless it says so here:"
     attack_hit: "{{ slot.name }} hits {{ slot.target }} with {{ slot.weapon }}."
     attack_missed: "{{ slot.name }} attacks {{ slot.target }} with {{ slot.weapon }} and misses."
     attack_crit: "{{ slot.name }} lands a critical hit on {{ slot.target }} with {{ slot.weapon }}."

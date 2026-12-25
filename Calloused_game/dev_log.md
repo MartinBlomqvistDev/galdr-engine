@@ -2203,6 +2203,18 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-25: A no that was taken for a yes
+
+**The fault:** seven new evenings with a real model were read line by line, four in Swedish and three in English. The engine asked "Gå hem till bogseraren för i dag, stämmer det?" and another player answered "Nej nej, inte för i dag! Vi ska bara hämta kraftcellen och sen direkt tillbaka hit". The question stayed with the one who had been asked, the rest of the line named the same action again, and the group went home. A player who said no themselves and then something close to what had been asked could get the same yes.
+
+**Change:** what the whole party does can be refused by anyone at the table. What comes after a no is played as a line of its own and is never a yes to the question before it. The same action said again counts as a yes only in a line without a negation: "Nej, vi går inte ut på skrovet" names it and refuses it. For what one player does, another player's no still leaves the question with the one who acts.
+
+**In a fight** a sentence before the blow could make it impossible by naming a friend. "Skönt, Tora är vaken! … Jag drämmer till honom med rörtången igen" got "Det går inte just nu", since Tora cannot be hit. A sentence that only tells of somebody the action cannot be aimed at is now left out of it. One where the speaker does something, such as "Jag siktar på Tora. Jag slår", still belongs to the blow.
+
+**The narrator** had a bolt cutter slide out of a man's hand to the floor, and he attacked with it later in the same turn. In a fight it is now told that nobody drops what they hold unless the game says so. A quotation the model leaves open at the end of an answer is closed before it goes into the history.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

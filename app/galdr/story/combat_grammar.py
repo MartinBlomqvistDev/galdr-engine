@@ -1118,9 +1118,10 @@ class _Reader:
             if ahead and not found and self.untold(_Clause(ahead), clause, meant):
                 self.after = clause.begins
                 return []
-            if ahead:
+            if ahead and not self.beside_the_point(_Clause(ahead), clause, meant):
                 clause = _Clause([*ahead, *clause.said])
-                meant, ahead = self.meant(clause) or meant, []
+                meant = self.meant(clause) or meant
+            ahead = []
             found.append((clause, meant))
         if hangs > begun:
             del found[hangs - 1:hangs]
@@ -1190,11 +1191,24 @@ class _Reader:
                 word not in self.words.small and place not in mentions[0].places
                 for place, word in enumerate(clause.words)):
             return False
-        ids = {one.action.id for one in meant}
-        held = {self.fight.speaker, *(ident for option in self.fight.options
-                                      if option.action in ids for ident in option.slots.values())}
         whom = mentions[0].of(ACTOR)
-        return bool(whom) and not whom & held
+        return bool(whom) and not whom & {self.fight.speaker, *self.aimable(meant)}
+
+    def beside_the_point(self, first: _Clause, then: _Clause, meant: list[_Meant]) -> bool:
+        """Whether the sentence before one that declares something only tells of others.
+
+        It names somebody the action cannot be done to and not who speaks:
+        "Good, Bo is awake! I hit him again".
+        """
+        whom = {ident for one in self.mentions(first) for ident in one.of(ACTOR)}
+        return then.opens and bool(whom) and not whom & self.aimable(meant) \
+            and not any(word in self.words.doer for word in first.words)
+
+    def aimable(self, meant: list[_Meant]) -> set[str]:
+        """Everything that a slot of some actions can hold, possible now or not."""
+        ids = {one.action.id for one in meant}
+        return {ident for option in self.fight.options if option.action in ids
+                for ident in option.slots.values()}
 
     def apart(self, clause: _Clause) -> bool:
         """Whether a clause that names no action says nothing of the one beside it either."""

@@ -302,14 +302,43 @@ def test_anyone_says_yes_to_what_the_whole_party_does(tmp_path):
         assert table.state.variables["counter.guld"] == 4
 
 
-def test_a_no_from_another_seat_leaves_the_question_with_the_one_who_was_asked(tmp_path):
+@pytest.mark.parametrize("answer", [
+    "nej, inte än", "Öh, nej, inte i dag", "Nej nej, inte i dag!", "vi betalar inte vakten"])
+def test_anyone_says_no_to_what_the_whole_party_does(tmp_path, answer):
     together = PAY.replace("confirm: true", "by: party, confirm: true")
     table = Table(package(tmp_path, {"start": together}, state=GULD, players=("Ada", "Bo")))
     table.choose("betala", "vi betalar", seat="Ada")
+    assert spoken(table.say(answer, seat="Bo")) == [("Berättaren", "Då låter vi bli.")]
+    table.say("ja", seat="Ada")  # nothing waits any longer
+    assert table.state.variables["counter.guld"] == 5
+
+
+def test_a_no_from_another_seat_leaves_the_question_with_the_one_who_acts(tmp_path):
+    table = _gate(tmp_path, "Ada", "Bo")
+    table.choose("betala", "jag betalar", seat="Ada")
     table.say("nej, inte än", seat="Bo")
     assert table.state.variables["counter.guld"] == 5
     table.say("ja", seat="Ada")
     assert table.state.variables["counter.guld"] == 4
+
+
+@pytest.mark.parametrize("seat", ["Ada", "Bo"])
+def test_what_follows_a_no_is_no_yes_to_the_question(tmp_path, seat):
+    together = PAY.replace("confirm: true", "by: party, confirm: true")
+    table = Table(package(tmp_path, {"start": together}, state=GULD, players=("Ada", "Bo")))
+    table.choose("betala", "vi betalar", seat="Ada")
+    # The rest of the line is read by itself, and is asked about in its turn.
+    asked = table.say("Nej nej, inte i dag! Vi ska väl betala vakten i morgon.", seat=seat)
+    assert spoken(asked) == [("Berättaren", "Betala vakten, stämmer det?")]
+    assert table.state.variables["counter.guld"] == 5
+
+
+def test_the_action_again_with_a_negation_in_it_is_no_yes(tmp_path):
+    table = _gate(tmp_path)
+    table.say("Betala vakten")
+    asked = table.say("Jag kan betala vakten, men inte mer än så")
+    assert spoken(asked) == [("Berättaren", "Betala vakten, stämmer det?")]
+    assert table.state.variables["counter.guld"] == 5
 
 
 @pytest.mark.parametrize(("again", "guld"), [("Betala vakten", 4), ("Betala vakten?", 5)])

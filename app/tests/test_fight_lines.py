@@ -534,7 +534,7 @@ def test_the_model_has_room_for_the_whole_answer(tmp_path, own, more):
 
 
 def test_the_model_is_asked_when_the_words_only_seem_impossible(tmp_path):
-    line = "Håll i dig, Bo! Jag slår till den där borta"
+    line = "Jag siktar förbi Bo. Jag slår till den där borta"
     table = _fight(tmp_path, [2] * 6, CLOSE)
     assert _asked(table.say(line, seat="Ada")) == NOT_NOW  # it names Bo, who cannot be hit
     _model(table, "attack", target="ek", weapon="varja")

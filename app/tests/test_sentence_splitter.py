@@ -6,8 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
-
-from galdr.utils.sentence_splitter import split_sentences, _clean
+from galdr.utils.sentence_splitter import _clean, quotes_closed, split_sentences
 
 
 async def _collect(text: str) -> list[str]:
@@ -218,3 +217,15 @@ def test_an_ellipsis_ends_a_sentence_before_a_capital():
 def test_an_ellipsis_waits_for_the_next_word():
     chunks = ["It waits... ", "then it moves. ", "Done."]
     assert run(_collect_chunks(chunks)) == ["It waits... then it moves.", "Done."]
+
+
+@pytest.mark.parametrize(("text", "closed"), [
+    ('Lo looks up. "Come here, then. Closer.', 'Lo looks up. "Come here, then. Closer."'),
+    ('Lo looks up. "Come here, then."', 'Lo looks up. "Come here, then."'),
+    ("Lo looks up. “Come here, then.", "Lo looks up. “Come here, then.”"),
+    ("Lo tittar upp. ”Kom hit då.", "Lo tittar upp. ”Kom hit då.”"),
+    ("Lo tittar upp. ”Kom hit då.”", "Lo tittar upp. ”Kom hit då.”"),
+    ("Lo doesn't look up.", "Lo doesn't look up."), ("", ""),
+])
+def test_a_quotation_left_open_is_closed(text, closed):
+    assert quotes_closed(text) == closed

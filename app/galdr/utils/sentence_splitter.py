@@ -30,6 +30,21 @@ _CLOSERS = "\"'”’)]"
 _OPENERS = "\"'“‘(["
 
 
+def quotes_closed(text: str) -> str:
+    """A text with the quotation mark it leaves open, as an answer cut inside a quotation does.
+
+    Args:
+        text: Whole sentences, the last of which may stand inside a quotation.
+
+    Returns:
+        The text, with the closing mark added when one is missing.
+    """
+    if text.count('"') % 2:
+        return f'{text}"'
+    opened, closed = text.count("“"), text.count("”")
+    return f"{text}”" if opened > closed or not opened and closed % 2 else text
+
+
 def _clean(text: str) -> str:
     return _MD_NOISE.sub('', text).strip()
 

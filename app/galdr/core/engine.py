@@ -113,7 +113,7 @@ from galdr.story import combat_grammar
 from galdr.story.combat_grammar import Fight, Known, Memory, Outcome, Reading, Words
 from galdr.story.runner import lost
 from galdr.story.seats import Seats, called_on, named_members
-from galdr.utils.sentence_splitter import split_sentences
+from galdr.utils.sentence_splitter import quotes_closed, split_sentences
 
 if TYPE_CHECKING:
     from galdr.pkg.game import PackageGame
@@ -1339,22 +1339,24 @@ class GaldrEngine:
         pending = self._pending.get(state.session_id)
         self._unanswered.pop(state.session_id, None)
         taken = no = None
-        if pending is not None and self._may_answer(state, node, pending, event.seat):
+        may_answer = pending is not None and self._may_answer(state, node, pending, event.seat)
+        if may_answer:
             taken = self._answered(pending, event) if pending.which is None \
                 else self._told_which(state, node, pending.which, pending.text, event)
+        refuses = event.kind == InputKind.SAY and self._says_no(event.text)
         if taken is None and pending is not None:
             self._unanswered[state.session_id] = pending
-            if self._seat_key(state, event.seat) != pending.seat:
+            if self._seat_key(state, event.seat) != pending.seat and not (may_answer and refuses):
                 pending = None
         if taken is not None:
             if self._pending[state.session_id] is pending:  # and not a question more
                 del self._pending[state.session_id]
             event = result.event = taken
-        elif event.refused or (pending is not None and event.kind == InputKind.SAY
-                               and self._says_no(event.text)
+        elif event.refused or (pending is not None and refuses
                                and not (pending.which is not None
                                         and self._says_more(state, node, event))):
             self._pending.pop(state.session_id, None)
+            self._unanswered.pop(state.session_id, None)  # what follows a no is no yes to it
             no = TurnResolution(
                 method="no", from_node=node.id, node_id=node.id,
                 stopped=pending.action_id if pending is not None else "")
@@ -1896,9 +1898,14 @@ class GaldrEngine:
         return None
 
     def _after_no(self, answer: str) -> str:
-        """What an answer goes on to say after its no; empty when that is no line of its own."""
+        """What an answer goes on to say after its no; empty when that is no line of its own.
+
+        A no may be said in more than one part, as in "no, no, not today. We go to the mast".
+        """
         end = self._no_in(answer)
         more = answer[end:].strip() if end is not None else ""
+        while (parts := self._parts(more)) and self._no_in(more) == parts[0][1]:
+            more = more[parts[0][1]:].strip()
         return more if len(normalize_phrase(more).split()) > _FILLER \
             and self._no_in(more) is None else ""
 
@@ -2037,8 +2044,8 @@ class GaldrEngine:
         and more than one is present, the engine asks whom, and the name
         runs it; one present is taken. An action with ``confirm`` is read
         back once, and the seat's yes runs it, or anyone's when the party
-        acts (``_may_answer``). Taking the same action again, other than as
-        a question, is a yes too.
+        acts (``_may_answer``). Taking the same action again is a yes too,
+        when the line is no question and has no negation in it.
 
         Returns:
             The question, or empty when the action runs now, and the addressee.
@@ -2066,6 +2073,7 @@ class GaldrEngine:
         asked = self._unanswered.pop(state.session_id, None)
         if (asked is not None and asked.action_id == action.id and not asked.candidates
                 and not event.text.rstrip().endswith("?")
+                and not (event.kind == InputKind.SAY and self.lang.is_no(event.text))
                 and self._may_answer(state, node, asked, event.seat)):
             self._pending.pop(state.session_id, None)
         elif confirm and not event.confirmed:
@@ -2619,7 +2627,7 @@ class GaldrEngine:
             if sink is not None and self._wait_line_due(result):
                 stream = self._wait_line_first(stream, node, result, str)
             await self._emit(segment, stream, sink, result)
-            segment.text = " ".join(spoken)
+            segment.text = quotes_closed(" ".join(spoken))
             if segment.text:
                 state.record_dialog(voice.character_name, segment.text, node_id=node.id, emotion=voice.emotion)
         if segment.text:
@@ -2688,7 +2696,7 @@ class GaldrEngine:
                                   speaker=voice.character_name, voice=voice, delay_seconds=delay)
                 delay = 0.0
                 await self._emit(segment, run(), sink, result)
-                segment.text = " ".join(words)
+                segment.text = quotes_closed(" ".join(words))
                 if segment.text:
                     state.record_dialog(voice.character_name, segment.text, node_id=node.id,
                                         emotion=voice.emotion)

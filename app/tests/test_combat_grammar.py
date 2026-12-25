@@ -458,6 +458,21 @@ def test_the_other_one_is_not_whom_one_last_aimed_at():
     assert _read("Jag slår den andra") == "which target"
 
 
+@pytest.mark.parametrize(("line", "locale", "option"), [
+    ("Skönt, Lina är vaken! Jag slår den med hammaren igen.", "sv-SE", "attack/hammer/suit"),
+    ("Lina reser sig. Jag slår till den igen.", "sv-SE", "attack/hammer/suit"),
+    ("Good, Lina is awake! I hit it again.", "en-GB", "attack/hammer/suit"),
+    # Who can be hit, and what the speaker does themselves, still belongs to what follows.
+    ("Klingan! Jag slår den med hammaren.", "sv-SE", "attack/hammer/blade"),
+    ("Jag siktar på Lina. Jag slår.", "sv-SE", ""),
+])
+def test_a_sentence_that_only_tells_of_a_friend_does_not_stop_the_next(line, locale, option):
+    fight, memory = _fight(locale), Memory()
+    memory.keep(fight, fight.option("attack/hammer/suit"))
+    found = read(line, fight, _words(locale), memory)
+    assert found.option == option if option else found.outcome == Outcome.IMPOSSIBLE
+
+
 def test_a_way_from_somebody_is_not_a_way_to_them():
     assert _read("Jag springer ifrån dräkten", **IN_THE_PIT) == "move/gangway"
     assert _read("Jag backar från dräkten", **IN_THE_PIT) == "withdraw/gangway"

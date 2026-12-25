@@ -784,7 +784,8 @@ def test_what_opponents_do_as_a_trigger_begins_a_fight_is_told_after_the_opening
     assert result.resolution.facts == [] and result.resolution.trigger_facts == facts
     assert table.prompt.endswith("\n".join([
         "[Utfall]", ("Detta hände i striden, i ordning. Berätta det och lägg inte till någon "
-                     "träff, skada eller följd:"), *facts, "Berätta bara detta, i en eller två korta meningar."]))
+                     "träff, skada eller följd. Ingen tappar det de har i händerna om det inte "
+                     "står här:"), *facts, "Berätta bara detta, i en eller två korta meningar."]))
 
 
 def test_a_line_that_matched_nothing_does_not_hide_what_the_fight_began_with(tmp_path):
