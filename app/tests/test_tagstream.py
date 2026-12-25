@@ -11,7 +11,7 @@ from galdr.pkg.game import load_game
 from galdr.pkg.lang import load_lang
 from galdr.pkg.loader import PackageError
 from galdr.regi.guards import GuardKind, GuardSpec, ReplyGuard
-from galdr.regi.tagstream import Piece, TagStream
+from galdr.regi.tagstream import Piece, TagStream, from_first_tag
 from galdr.runtime import text_runner
 
 from tests.small_game import CAST as MEMBERS
@@ -167,6 +167,26 @@ def test_a_sink_that_stops_reading_ends_the_answer(tmp_path, read):
     assert spoken(result) == [("Torga", "Ett två tre.")] * read
 
 
+@pytest.mark.parametrize(("chunks", "heard", "dropped"), [
+    (["Jag kan inte ", "följa det här.\n\n[narr", "ator] Dimman tätnar.", " Allt är tyst."],
+     "[narrator] Dimman tätnar. Allt är tyst.", ["Jag kan inte följa det här."]),
+    (["[narrator] Dimman ", "tätnar. [torga] Hej."], "[narrator] Dimman tätnar. [torga] Hej.", []),
+    (["Dimman tätnar. ", "[torga] Hej."], "Dimman tätnar. [torga] Hej.", []),
+    (["Dimman ", "tätnar."], "Dimman tätnar.", []),
+])
+def test_words_about_the_task_before_the_narrators_tag_are_left_out(chunks, heard, dropped):
+    async def answer():
+        for chunk in chunks:
+            yield chunk
+
+    async def read() -> str:
+        return "".join([text async for text in from_first_tag(answer(), "narrator", left.append)])
+
+    left: list[str] = []
+    assert asyncio.run(read()) == heard
+    assert left == dropped
+
+
 LOST = "Förlåt, jag tappade tråden."
 
 
@@ -182,6 +202,14 @@ def test_an_answer_said_only_by_someone_absent_gets_the_fallback_line(tmp_path):
     said, stops = _answer(tmp_path, "[olle] Jag är inte här.")
     assert said == [("Berättaren", LOST)]
     assert stops == [GuardKind.OFF_STAGE]
+
+
+def test_an_answer_that_only_says_the_written_line_again_says_nothing(tmp_path):
+    scene = KAJEN + ("actions: [{id: be, label: Be Torga om bröd, examples: [hej], do: "
+                     "[{line: {cast: torga, text: Det finns inget bröd här.}}]}]\n")
+    said, stops = _answer(tmp_path, "[torga] Det finns inget bröd här.", scene=scene)
+    assert said == [("Torga", "Det finns inget bröd här.")]
+    assert stops == [GuardKind.REPEATED]
 
 
 def test_the_fallback_line_is_not_said_under_the_tag_in_force(tmp_path):

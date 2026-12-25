@@ -125,7 +125,7 @@ meta:
   # Frågor om striden. De besvaras bara i en strid; annars är de rader som andra.
   status_self: [hur mår jag, hur är det med mig, hur skadad är jag, är jag skadad]
   status_all: [hur mår vi, hur är det med oss, hur mår alla, hur mår de andra, hur mår dom andra]
-  whose_turn: [vems tur är det, vems tur, vems tur är det nu, vem står på tur, är det min tur]
+  whose_turn: [vems tur är det, vems tur, vems tur är det nu, vem står på tur, är det min tur, är det min tur nu, är det min tur än, är det jag nu, nu är det väl jag, nu är det väl min tur]
   back: [gå tillbaka, tillbaka, vi går tillbaka, backa]
   go: [gå till, går till, gå in i, går in i, gå in till, går in till, gå ut på, går ut på, gå ut till, går ut till, gå ut i, går ut i, gå upp på, går upp på, gå upp till, går upp till, gå upp i, går upp i, gå ner i, går ner i, gå ner till, går ner till, gå bort till, går bort till, gå fram till, går fram till, gå över till, går över till, gå vidare till, går vidare till, dra till, drar till, åka till, åker till, sticka till, sticker till, ta oss till, tar oss till, tar mig till, tillbaka till]
   # Hela raden från den som slår, sagd innan tärningen slås. En rad som bara nämner
@@ -256,7 +256,7 @@ prompt:
   free_line: "Repliken är ingen av handlingarna i spelet. Ingenting i läget ändras av den, och alla är kvar på platsen som står under Scenen, även om tidigare repliker säger något annat. Svara på den med det som redan finns i scenen. Försöker spelaren göra något får spelaren göra det, och du berättar kort vad spelaren märker, med allt kvar som det var. De får röra sig på platsen men kommer aldrig ut från den: säg aldrig att de inte har rört sig, och ta aldrig tillbaka något som har berättats. Vill spelaren höra något igen säger du det igen med samma ord. Påstår spelaren att något lyckades, till exempel att något gav efter eller vad en tärning visade, så har det inte hänt: säg kort hur det är. Det som de minns att de har hört eller sett tidigare har hänt. Tala bara om det som syns, hörs och sägs på platsen."
   free_line_leave: "Vill någon härifrån kommer de fram till vägen ut men inte längre."
   free_line_rooms: "Härifrån kan de gå till {{ slot.rooms }}, men de har inte gått än. Säg aldrig att det saknas en väg dit. Vill de någon annanstans säger du vart de kan gå."
-  free_line_player: "Är den sagd till en annan spelare svarar du inte åt den spelaren. Säg bara något som syns eller hörs just nu."
+  free_line_player: "Är den sagd till en annan spelare svarar du inte åt den spelaren. Säg bara något som syns eller hörs just nu, och aldrig vem repliken var sagd till eller vem som ska svara."
   free_line_actions: "Det här går att göra här just nu. Luta svaret åt det när det hjälper spelaren vidare, genom något på platsen som pekar ditåt. Nämn aldrig handlingarna, säg aldrig vad spelaren kan göra och berätta aldrig att något av det är gjort eller påbörjat:"
   state_known: "Det här vet spelarna redan. Nämn det bara när repliken handlar om det:"
   outcome:
@@ -274,6 +274,8 @@ prompt:
     arrival: |-
       [Ankomst]
       {{ slot.actor }} kommer hit. Beskriv platsen och bjud in till handling.
+    # Går bara ut till spel med direction.version: 2.
+    arrival_seen: "Säg i en eller två meningar vad som syns och hörs här just nu. Räkna aldrig upp det som står under Läget. Det spelaren säger att de ska göra här har inte skett än, och det berättas inte som gjort."
   encounter:
     heading: "Detta hände i striden, i ordning. Berätta det och lägg inte till någon träff, skada eller följd. Ingen tappar det de har i händerna om det inte står här:"
     attack_hit: "{{ slot.name }} träffar {{ slot.target }} med {{ slot.weapon }}."
@@ -297,6 +299,8 @@ prompt:
     with_conditions: "{{ slot.name }} ({{ slot.conditions }})"
     only: "Berätta bara detta, i en eller två korta meningar."
     same_turn: "Turen ligger kvar hos {{ slot.name }}. Säg inte att det är någon annans tur."
+    # Till en replik i en strid som inte är någon av handlingarna.
+    free_line: "Ingen i striden träffas, skadas, faller, tappar något eller flyttar sig av repliken. Den som står på en annan plats går inte att nå med händerna härifrån. Försöker spelaren ändå säger du kort att det inte går."
   tiers:
     spectacular: "Lysande framgång. Beskriv ett enastående resultat, bättre än någon vågat hoppas."
     solid: "Framgång. Beskriv ett kunnigt och säkert resultat."

@@ -2215,6 +2215,20 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-25: A yes from anyone, and answers that end where they should
+
+**The fault:** seven more evenings with a real model were read line by line, four in Swedish and three in English. The engine asked "Larma registret, stämmer det?" and got five yeses in a row from three players. Each of them came from another player than the one just asked, so each was read as a new wish to raise the alarm and got the question back. The table gave up. A player who had said yes and then asked something got the question again too, and one who answered "Nej, inte allihop, Malte och Nadja går ut" heard "Gå ut på skrovet allihop, stämmer det?" once more.
+
+**Change:** another player who takes the action with a yes in the line has answered the question, and does it themself. A bare "ja" from somebody else still leaves it with the one who was asked. What is asked after the sentence with the yes takes nothing back. When the rest of a line that said no is read as the very action it stopped, the action is let go.
+
+**Cut answers:** 43 of 386 answers lost their last sentence to the word cap, 33 of them for less than a tenth too many words. It was often the sentence that answered the player, such as the one that said where the door was. The last sentence may now take the answer up to a quarter over the cap. The narrator is still asked for the same number of words.
+
+**Said twice:** a cast member's written line and then the same line from the model. A sentence that repeats what has been said in the turn is left out, and nothing is said in its place. A model that began its answer with a remark about its instructions had it read out in the narrator's voice. Such words before the narrator's first tag are left out.
+
+**The narrator**, in a game with `direction.version: 2`, is told that a line in a fight which is no action hits and moves nobody. It had let a boat hook catch a woman's knee from another part of the room. When the group comes back to a room, the narrator gets what the player said and is asked for what can be seen and heard there. It had read out the list of what the players knew. It is told not to say who a line was meant for. "Är det min tur än?" is now answered.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

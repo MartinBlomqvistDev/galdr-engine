@@ -147,6 +147,24 @@ def test_version_2_answers_a_free_line_from_what_the_scene_has(tmp_path):
 
 
 @pytest.mark.parametrize("version", [1, 2])
+def test_version_2_says_what_the_players_asked_as_they_come_to_a_room_again(tmp_path, version):
+    path = package(tmp_path, {
+        "start": "title: Hallen\nlocation: hall\nexits: {gard: gard}\nopening: [{narrator: En hall.}]\n",
+        "gard": "title: Gården\nlocation: gard\nexits: {hall: start}\nopening: [{narrator: En gård.}]\n",
+    }, game="rooms:\n  hall: {name: hallen}\n  gard: {name: gården}\n")
+    game = path / "game.yaml"
+    game.write_text(game.read_text(encoding="utf-8").replace(
+        "direction:\n", f"direction:\n  version: {version}\n"), encoding="utf-8")
+    table = Table(path)
+    table.say("vi går ut på gården")
+    table.say("gå till hallen")
+    user = _asked(table)[2]
+    assert "[Ankomst]" in user
+    assert ("gå till hallen\n\n[Ankomst]" in user) is (version == 2)
+    assert ("Säg i en eller två meningar vad som syns" in user) is (version == 2)
+
+
+@pytest.mark.parametrize("version", [1, 2])
 def test_version_2_leaves_the_result_out_when_a_written_line_has_told_it(tmp_path, version):
     table = _table(tmp_path, version)
     result = table.say("jag lyssnar vid dörren")

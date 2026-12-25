@@ -197,6 +197,25 @@ def test_the_word_cap_ends_the_answer_at_a_sentence_boundary():
     assert _kinds(result) == ["word_cap"]
 
 
+def test_the_last_sentence_may_go_a_quarter_over_the_word_cap():
+    reply = "Vinden viner hårt. Märta ser upp mot masten och svär lågt. Tyst."
+    result, heard = _turn([reply], max_words=9)
+    assert heard == ["Vinden viner hårt.", "Märta ser upp mot masten och svär lågt."]
+    assert _kinds(result) == ["word_cap"]
+
+
+@pytest.mark.parametrize(("sentence", "stopped"), [
+    ("Jag skriver inte under fler.", True),
+    ("Pia säger att de jag har skrivit är falska allihop.", True),
+    ("Hon skriver inte under något mer.", False),
+    ("Falska allihop.", False),
+])
+def test_a_sentence_that_has_been_said_in_the_turn_is_not_said_again(sentence, stopped):
+    said = ["Då säger vi så. Jag skriver inte under fler.", "De jag har skrivit är falska allihop."]
+    guard = ReplyGuard(load_lang("sv-SE"), GuardSpec(max_words=60, said=said))
+    assert guard.check(sentence) == (GuardKind.REPEATED if stopped else None)
+
+
 def test_a_first_sentence_over_the_cap_is_replaced_by_the_fallback_line():
     result, heard = _turn(["Märta ser upp mot masten och svär lågt över stormen."], max_words=4)
     assert heard == [SV_FALLBACK]

@@ -290,7 +290,7 @@ def test_the_announcer_has_a_voice_of_its_own_or_the_one_the_scene_is_told_in(tm
 def test_every_fact_the_narrator_gets_has_a_line_of_the_announcers():
     facts = {key.removeprefix("prompt.encounter.") for key in REGISTRY
              if key.startswith("prompt.encounter.")} - {"heading", "standing", "with_conditions",
-                                                        "only", "same_turn"}
+                                                        "only", "same_turn", "free_line"}
     for fact in facts:
         assert REGISTRY[f"announcer.{fact}"] == REGISTRY[f"prompt.encounter.{fact}"], fact
 

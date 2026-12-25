@@ -222,6 +222,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.outcome.only_this": _NONE,
     "prompt.outcome.leaving_note": _NONE,
     "prompt.outcome.arrival": _slots("actor"),
+    "prompt.outcome.arrival_seen": _NONE,  # follows it, for direction.version 2
     # What the rules decided in an encounter, for the narrator.
     "prompt.encounter.heading": _NONE,
     "prompt.encounter.attack_hit": _slots("name", "target", "weapon"),
@@ -249,6 +250,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "prompt.encounter.with_conditions": _slots("name", "conditions"),
     "prompt.encounter.only": _NONE,
     "prompt.encounter.same_turn": _slots("name"),
+    "prompt.encounter.free_line": _NONE,
     # What the announcer says, in a game with one. The first ones say what an
     # encounter gives the narrator under the same key.
     "announcer.attack_hit": _slots("name", "target", "weapon"),

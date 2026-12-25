@@ -110,7 +110,7 @@ meta:
   # Questions about the fight. They are answered in a fight only; elsewhere they are lines like any other.
   status_self: [how am i, how am i doing, how hurt am i, am i hurt]
   status_all: [how are we, how are we doing, how is everyone, how are the others]
-  whose_turn: [whose turn is it, whose turn, who's turn is it, who is up, is it my turn]
+  whose_turn: [whose turn is it, whose turn, who's turn is it, who is up, is it my turn, is it my turn yet, is it my turn now, is it me now, am I up]
   back: [go back, back, we go back, let's go back]
   go: [go to, go into, go out on, go out to, go up on, go up to, go down into, go down to, go over to, walk to, walk into, walk over to, head to, head into, head for, get to, going to the, back to]
   # The whole line from the one who rolls, said before the die is drawn. A line that
@@ -243,7 +243,7 @@ prompt:
   free_line: "The line is none of the game's actions. Nothing in the situation changes because of it, and everybody is still in the place under The scene, also when earlier lines say something else. Answer it with what is already in the scene. When the player tries something, let them do it and tell in a few words what they notice, with everything still as it was. They may move about the place but never come out of it: never say that they haven't moved, and never take back anything that has been told. When the player wants to hear something again, say it again in the same words. When the player claims a result, such as that something gave way or what a die showed, it has not happened: say in a few words how things are. What they remember having heard or seen earlier did happen. Speak only of what can be seen and heard in the place and what is said there."
   free_line_leave: "When somebody wants to leave, they get as far as the way out and no further."
   free_line_rooms: "From here they can walk to {{ slot.rooms }}, but they haven't gone yet. Never say that there is no way there. When they want to go somewhere else, say where they can go."
-  free_line_player: "If it was said to another player, don't answer for that player. Only say something that can be seen or heard right now."
+  free_line_player: "If it was said to another player, don't answer for that player. Only say something that can be seen or heard right now, and never who the line was said to or who is to answer."
   free_line_actions: "This is what can be done here right now. Lean the answer towards it when that helps the player on, by something in the place that points there. Never name these actions, never say what the player can do, and never tell any of it as done or begun:"
   state_known: "The players know this already. Mention it only when the line is about it:"
   outcome:
@@ -261,6 +261,8 @@ prompt:
     arrival: |-
       [Arrival]
       {{ slot.actor }} arrived here just now. Describe the scene and invite interaction.
+    # Goes only to games with direction.version: 2.
+    arrival_seen: "Say in a sentence or two what can be seen and heard here right now. Never list what stands under The situation. What the player says they will do here has not happened yet, and is not told as done."
   encounter:
     heading: "This happened in the fight, in order. Narrate it and add no other hit, wound or consequence. Nobody drops what they are holding unless it says so here:"
     attack_hit: "{{ slot.name }} hits {{ slot.target }} with {{ slot.weapon }}."
@@ -284,6 +286,8 @@ prompt:
     with_conditions: "{{ slot.name }} ({{ slot.conditions }})"
     only: "Narrate only this, in one or two short sentences."
     same_turn: "It is still {{ slot.name }}'s turn. Don't say that it is anybody else's."
+    # For a line in a fight that is none of the actions.
+    free_line: "Nobody in the fight is hit, hurt, knocked over, disarmed or moved by the line. Whoever stands in another place is out of arm's reach from here. If the player tries it anyway, say shortly that it can't be done."
   tiers:
     spectacular: "Spectacular success. Describe an outstanding result, beyond what was hoped for."
     solid: "Success. Describe a competent, confident result."

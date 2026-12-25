@@ -268,6 +268,8 @@ def test_what_follows_a_no_is_a_line_of_its_own(tmp_path):
 
 @pytest.mark.parametrize(("answer", "guld"), [
     ("kör vi till hallen nu?", 5), ("ok, vad kostar det?", 5), ("ja?", 4), ("ja, gör det", 4),
+    # What is asked after the sentence with the yes takes it back no more than a statement does.
+    ("ja, det gör vi. Men vad kostar det?", 4), ("ja, men vad kostar det? Säg det.", 5),
     # A yes a word in, and a yes that goes on to say something that is not to happen.
     ("öh, ja... ja, vi gör det.", 4), ("ja, vi betalar nu, så vi inte blir stående", 4),
 ])
@@ -327,10 +329,25 @@ def test_what_follows_a_no_is_no_yes_to_the_question(tmp_path, seat):
     together = PAY.replace("confirm: true", "by: party, confirm: true")
     table = Table(package(tmp_path, {"start": together}, state=GULD, players=("Ada", "Bo")))
     table.choose("betala", "vi betalar", seat="Ada")
-    # The rest of the line is read by itself, and is asked about in its turn.
-    asked = table.say("Nej nej, inte i dag! Vi ska väl betala vakten i morgon.", seat=seat)
-    assert spoken(asked) == [("Berättaren", "Betala vakten, stämmer det?")]
+    # The rest of the line is read by itself. The question that has just had its no is not put again.
+    result = table.say("Nej nej, inte i dag! Vi ska väl betala vakten i morgon.", seat=seat)
+    assert spoken(result) == [("Berättaren", "Då låter vi bli.")]
+    table.say("ja", seat=seat)  # nothing waits any longer
     assert table.state.variables["counter.guld"] == 5
+
+
+@pytest.mark.parametrize(("answer", "guld"), [
+    ("Ja, betala vakten!", 4), ("Betala vakten, ja?", 5), ("ja", 5)])
+def test_another_player_who_takes_the_action_with_a_yes_has_answered_the_question(
+        tmp_path, answer, guld):
+    table = _gate(tmp_path, "Ada", "Bo")
+    table.say("Betala vakten", seat="Ada")
+    result = table.say(answer, seat="Bo")
+    assert table.state.variables["counter.guld"] == guld
+    if guld == 4:
+        assert result.event.seat == "Bo"
+        table.say("ja", seat="Ada")  # nothing waits any longer
+        assert table.state.variables["counter.guld"] == 4
 
 
 def test_the_action_again_with_a_negation_in_it_is_no_yes(tmp_path):

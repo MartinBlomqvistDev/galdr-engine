@@ -322,7 +322,8 @@ def free_line(
     if table:
         lines.append(lang.text("prompt.free_line_player"))
     if turn_of:
-        lines.append(lang.text("prompt.encounter.same_turn", name=turn_of))
+        lines += [lang.text("prompt.encounter.same_turn", name=turn_of),
+                  lang.text("prompt.encounter.free_line")]
     if actions:
         lines += [lang.text("prompt.free_line_actions"), *(f"- {label}" for label in actions)]
     return lines
@@ -410,6 +411,7 @@ def outcome_turn_slots(
     free: Sequence[str] = (),
     known: Sequence[str] = (),
     only_this: bool = False,
+    asked: str = "",
 ) -> list[PromptSlot]:
     """The turn slots: what happened this turn, without numbers.
 
@@ -420,7 +422,8 @@ def outcome_turn_slots(
             (entering a scene without written text) or ``fight`` (what was
             decided as a trigger began an encounter).
         actor: Who acted.
-        player_line: The player's line; unused on arrival and for a fight.
+        player_line: The player's line; unused on arrival, which has ``asked``,
+            and for a fight.
         resolution: The turn's resolution, None on a signal.
         context: The geofence and ambient lines, or an empty string.
         state_lines: The visible state in words, as ``state.yaml`` renders it.
@@ -440,12 +443,15 @@ def outcome_turn_slots(
         known: The visible state that the table knew before this turn. It
             stands last in the state, as told already.
         only_this: Whether the outcome says that nothing else in the line
-            has happened.
+            has happened (``direction.version: 2``). On arrival it says what
+            to tell of the place.
+        asked: The player's line with the name of who said it, for an arrival
+            that is the answer to it; empty when something has been told since.
 
     Returns:
         The visible state and the party first, when given. Then on arrival
-        the arrival line, and for a fight what was decided; otherwise the
-        player's line once with the actor's
+        the arrival line after what the player ``asked``, and for a fight what
+        was decided; otherwise the player's line once with the actor's
         name and the outcome block, what has been said since, before an
         opening the note to keep it short, and the arrival line when a
         trigger moved the group here after it. The directions follow what they belong to, then this
@@ -461,10 +467,13 @@ def outcome_turn_slots(
         slots.append(PromptSlot(name="party", prompt_class=turn,
                                 text=_join(_heading(lang, "party"), *party_lines)))
     if beat == "arrival":
-        slots += [PromptSlot(
+        if asked:
+            slots.append(PromptSlot(name="player", prompt_class=turn, text=asked))
+        slots.append(PromptSlot(
             name="arrival", prompt_class=turn,
-            text=lang.text("prompt.outcome.arrival", actor=actor),
-        )]
+            text=_join(lang.text("prompt.outcome.arrival", actor=actor), *(
+                [lang.text("prompt.outcome.arrival_seen")] if only_this else [])),
+        ))
     elif beat == "fight" and facts:
         slots.append(PromptSlot(name="outcome", prompt_class=turn, text="\n".join([
             lang.text("prompt.outcome.heading"), lang.text("prompt.encounter.heading"), *facts,

@@ -90,7 +90,7 @@ from galdr.regi.guards import (
     number_tokens,
     package_guard_spec,
 )
-from galdr.regi.tagstream import Piece, TagStream
+from galdr.regi.tagstream import Piece, TagStream, from_first_tag
 from galdr.rules.actors import hp_band
 from galdr.rules.announcer import Desk, Waits
 from galdr.rules.checks import CheckResult, Roller, resolve_check
@@ -1381,6 +1381,8 @@ class GaldrEngine:
         player_index = len(state.dialog_history)
         state.record_dialog("player", player_line, node_id=node.id, seat=event.seat)
         read = await self._read(state, node, event, result)
+        if no is not None and no.stopped and self._same_again(state, read, no.stopped):
+            read = Read(method="none")
         if read.action is None and not (read.asked or read.walk_to or read.stopped):
             if self._asks_menu(node, event):
                 state.dialog_history.pop()
@@ -1418,6 +1420,14 @@ class GaldrEngine:
                 else:
                     telling.beats.append(self._aside(node, segment.text))
         return telling
+
+    def _same_again(self, state: GameState, read: Read, stopped: str) -> bool:
+        """Whether what follows a no was read as the very action it stopped, which is let go."""
+        asked = self._pending.get(state.session_id)
+        if read.asked and asked is not None and asked.action_id == stopped:
+            del self._pending[state.session_id]
+            return True
+        return read.action is not None and read.action.id == stopped
 
     def _dropped(self, node: NarrativeNode, no: TurnResolution, result: TurnResult) -> Telling:
         """Answer a no to the engine's question, which is no turn."""
@@ -1717,8 +1727,10 @@ class GaldrEngine:
         """The waiting action as an input, when a line is the answer that runs it.
 
         A read-back takes a yes: a line that begins with one (``_says_yes``)
-        and does not refuse (``_says_no``), and a line that ends as a question
-        only when it is nothing but the yes word. The question whom a line is for
+        and does not refuse (``_says_no``). When the sentence with the yes ends
+        as a question the line is a yes only when it is nothing but the yes
+        word; what is asked after that sentence takes no yes back. The question
+        whom a line is for
         takes the name of one of those asked about, alone or after one short
         word ("till Torga").
         """
@@ -1739,7 +1751,7 @@ class GaldrEngine:
                 return None
             addressee = named[0]
         elif not self._says_yes(event.text) or (
-                event.text.rstrip().endswith("?")
+                self._asks_its_yes(event.text)
                 and said not in map(normalize_phrase, self.lang.pack.yes_words)):
             return None
         return InputEvent(
@@ -1862,6 +1874,12 @@ class GaldrEngine:
             if len(said.split()) > _FILLER:
                 break
         return False
+
+    def _asks_its_yes(self, answer: str) -> bool:
+        """Whether the sentence an answer says its yes in ends as a question: "OK, what's that?"."""
+        end = next((end for said, end in self._parts(answer) if self.lang.is_yes(said)), None)
+        mark = re.search(r"[.!?…]", answer[end - 1:]) if end is not None else None
+        return mark is not None and mark.group() == "?"
 
     @staticmethod
     def _parts(answer: str) -> list[tuple[str, int]]:
@@ -2045,7 +2063,9 @@ class GaldrEngine:
         runs it; one present is taken. An action with ``confirm`` is read
         back once, and the seat's yes runs it, or anyone's when the party
         acts (``_may_answer``). Taking the same action again is a yes too,
-        when the line is no question and has no negation in it.
+        when the line is no question and has no negation in it. Another
+        player who takes it with a yes, "yes, let's raise the alarm", has
+        heard the question and answered it, and does it themself.
 
         Returns:
             The question, or empty when the action runs now, and the addressee.
@@ -2074,7 +2094,8 @@ class GaldrEngine:
         if (asked is not None and asked.action_id == action.id and not asked.candidates
                 and not event.text.rstrip().endswith("?")
                 and not (event.kind == InputKind.SAY and self.lang.is_no(event.text))
-                and self._may_answer(state, node, asked, event.seat)):
+                and (self._may_answer(state, node, asked, event.seat)
+                     or (event.kind == InputKind.SAY and self._says_yes(event.text)))):
             self._pending.pop(state.session_id, None)
         elif confirm and not event.confirmed:
             self._pending[state.session_id] = _Pending(
@@ -2805,6 +2826,7 @@ class GaldrEngine:
         spec = self._guard_spec(node, messages, unresolved)
         spec.action_labels += labels or []
         spec.max_words = words or spec.max_words
+        spec.said = [segment.text for segment in result.segments]
         if result.resolution is not None:
             spec.ruled_out = result.resolution.ruled_out if ruled_out is None else ruled_out
         guard = ReplyGuard(self.lang, spec)
@@ -2826,8 +2848,12 @@ class GaldrEngine:
                 return False
             return True
 
+        chunks = self._text_chunks(messages, self._max_tokens(node, words), result, stops)
+        if tags is not None:
+            chunks = from_first_tag(chunks, tags.present[0], lambda remark: result.guard_events.append(
+                GuardEvent(kind=GuardKind.BEFORE_TAG, node_id=node.id, sentence=remark)))
         sentences = split_sentences(
-            self._text_chunks(messages, self._max_tokens(node, words), result, stops),
+            chunks,
             self.lang.pack.sentence_split.abbreviations,
             unfinished,
         )
@@ -3600,6 +3626,9 @@ class GaldrEngine:
             arriving=self._arriving(state, seat) if beat.arrived else "", facts=beat.facts,
             directions=directions, said=said,
             leaving=self._briefed and beat.node.id != state.current_node_id,
+            asked=self.lang.text("prompt.history_line", name=self._speaker_name(state, seat),
+                                 text=player_line)
+            if self._briefed and player_line and not said else "",
             words=words or beat.node.max_response_length if self._briefed else words,
             free=self._free_line(state, beat, seat),
         )

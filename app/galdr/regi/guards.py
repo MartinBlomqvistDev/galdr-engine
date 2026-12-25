@@ -35,8 +35,13 @@ The narrator's answer is checked sentence by sentence, in this order:
    ``death`` in an encounter where nobody is dead. A word is let through when
    a negation of the matcher's, or one of ``guards.contradiction.otherwise``,
    stands right before or after it with no punctuation in between;
-9. ``word_cap``: the sentence that would take the answer over the scene's
-   word cap. The answer ends at the sentence boundary before it.
+9. ``repeated``: words in a row, ``guards.overlap_words`` of them, from a line
+   that has been said aloud in the same turn, or a whole sentence of one when
+   it is shorter;
+10. ``word_cap``: a sentence that begins once the scene's word cap is reached,
+   or that would take the answer more than a quarter over it. The answer ends
+   at the sentence boundary before it. The last sentence may go a little over,
+   since it is often the one that says what the players asked.
 
 An answer whose speakers are tagged (``[torga] Ni kommer sent.``) is read as
 it is heard: the tags are taken out first, so a tag neither breaks a run of
@@ -100,6 +105,10 @@ _PAUSE = re.compile(r"[,;:.!?()\u2013\u2014]")
 
 # Signs before a number that make it a mechanic value, such as "lo_trust = 0".
 _MECHANIC_SIGNS = frozenset("=<>")
+# The last sentence of an answer may take it this part of the word cap over it: a quarter.
+_OVER_CAP = 4
+# Fewer words than this are said again without being heard as the same line.
+_SHORTEST_REPEAT = 4
 
 
 def number_tokens(texts: Iterable[str]) -> list[str]:
@@ -135,6 +144,9 @@ class GuardKind(StrEnum):
     LANGUAGE = "language"
     UNRESOLVED_OUTCOME = "unresolved_outcome"
     CONTRADICTION = "contradiction"
+    REPEATED = "repeated"
+    # Words about the task before the answer's first tag, which gives the word to the narrator.
+    BEFORE_TAG = "before_tag"
     WORD_CAP = "word_cap"
     TOKEN_CAP = "token_cap"
     REFUSAL = "refusal"
@@ -167,6 +179,7 @@ class GuardSpec(BaseModel):
             no action.
         ruled_out: What the turn's outcome rules out, ``hit`` or ``death``,
             each the name of a list under ``guards.contradiction``.
+        said: What has been said aloud in this turn before the answer.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -182,6 +195,7 @@ class GuardSpec(BaseModel):
     action_labels: list[str] = Field(default_factory=list)
     unresolved: bool = False
     ruled_out: list[str] = Field(default_factory=list)
+    said: list[str] = Field(default_factory=list)
 
 
 def _grams(words: Sequence[str], size: int) -> set[tuple[str, ...]]:
@@ -224,6 +238,8 @@ class ReplyGuard:
         self._direction_grams: set[tuple[str, ...]] = set()
         for text in spec.direction:
             self._direction_grams |= _grams(words_of(text), self._overlap_size)
+        self._said = [words_of(text) for text in spec.said]
+        self._repeat_size = size
         check = guards.language_check
         self._markers = {word.lower() for word in check.marker_words}
         self._foreign = {word.lower() for word in check.foreign_words}
@@ -289,12 +305,22 @@ class ReplyGuard:
             return GuardKind.UNRESOLVED_OUTCOME
         if self._contradicts(sentence):
             return GuardKind.CONTRADICTION
-        count = len(sentence.split())
-        if self.words_said + count > self.spec.max_words:
+        if self._repeats(words):
+            return GuardKind.REPEATED
+        count, cap = len(sentence.split()), self.spec.max_words
+        if self.words_said >= cap or self.words_said + count > cap + cap // _OVER_CAP:
             self.capped = True
             return GuardKind.WORD_CAP
         self.words_said += count
         return None
+
+    def _repeats(self, words: Sequence[str]) -> bool:
+        """True when a sentence says again what has been said aloud in this turn."""
+        run = min(self._repeat_size, len(words))
+        if run < _SHORTEST_REPEAT:
+            return False
+        grams = _grams(words, run)
+        return any(grams & _grams(said, run) for said in self._said)
 
     def _unwritten_number(self, sentence: str) -> bool:
         """True when a sentence holds a number the author did not write."""
@@ -345,7 +371,8 @@ async def guard_sentences(
     A stopped sentence is reported to ``on_stop`` and dropped. The word cap
     ends the answer: the stream is not read further. The fallback line is
     said at the end, and only when the guards stopped all there was. An empty
-    fallback line says nothing.
+    fallback line says nothing, and nothing is said when all there was has
+    been said in the turn already.
 
     Args:
         sentences: The answer's sentences; closed when this stream is closed.
@@ -364,7 +391,7 @@ async def guard_sentences(
                 said = True
                 yield sentence
                 continue
-            stopped = True
+            stopped = stopped or kind != GuardKind.REPEATED
             on_stop(kind, sentence)
             if kind == GuardKind.WORD_CAP:
                 break

@@ -10,20 +10,65 @@ present, ``[narrator]`` included where the narrator is not, ends in a
 direction breach: its text is not said.
 
 ``without_tags`` gives a text as it is heard, which is what the guards read.
+``from_first_tag`` leaves out what a model writes about its task before it
+begins to tell.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections.abc import AsyncIterator, Callable, Collection
 from dataclasses import dataclass, field
 
-__all__ = ["Piece", "TagStream", "without_tags"]
+__all__ = ["Piece", "TagStream", "from_first_tag", "without_tags"]
 
 # The longest a tag may be before an open bracket is read as plain text.
 MAX_TAG = 40
 # A whole tag, as ``TagStream.feed`` reads one.
 _TAG = re.compile(r"\[[^\]]*\]")
+
+
+async def from_first_tag(
+    chunks: AsyncIterator[str], narrator: str, dropped: Callable[[str], None]
+) -> AsyncIterator[str]:
+    """Pass an answer on from its first tag, when words before it are about the task.
+
+    An answer begins with a tag, as the prompt asks. When it begins with words
+    of its own and then gives the word to the narrator, who would have said
+    them without a tag, they are a remark to whoever wrote the prompt. Before
+    another member's tag they are the narrator's, and are kept. An answer
+    without any tag is passed on when it has ended.
+
+    Args:
+        chunks: The answer as the model streams it; closed when this stream is closed.
+        narrator: The tag of the member who says untagged text.
+        dropped: Called with the words that are left out.
+
+    Yields:
+        The answer's text.
+    """
+    held: str | None = ""
+    try:
+        async for chunk in chunks:
+            if held is None:
+                yield chunk
+                continue
+            held += chunk
+            start = held.find("[")
+            if start < 0:
+                continue
+            before, end = held[:start].strip(), held.find("]", start)
+            if before and end < 0 and len(held) - start <= MAX_TAG:
+                continue
+            if before and held[start + 1:end].strip().lower() == narrator:
+                dropped(before)
+                held = held[start:]
+            yield held
+            held = None
+        if held:
+            yield held
+    finally:
+        await chunks.aclose()
 
 
 def without_tags(text: str) -> str:
