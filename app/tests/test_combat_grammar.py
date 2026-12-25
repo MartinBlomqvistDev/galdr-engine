@@ -591,9 +591,48 @@ def test_two_who_are_named_are_two_blows(line):
     ("Dräkten, du är inte klok! Jag slår klingan.", "sv-SE"),
     ("Dräkten är farlig! Jag slår klingan.", "sv-SE"),
     ("The suit is mad! I hit the drone.", "en-GB"),
+    ("Jag ser dräkten där borta! Jag slår klingan.", "sv-SE"),
 ])
 def test_a_sentence_about_another_is_not_about_whom_the_next_one_aims_at(line, locale):
     assert _read(line, locale) == "attack/hammer/blade"
+
+
+@pytest.mark.parametrize(("line", "locale"), [
+    ("Lugn, Lina, slå dräkten!", "sv-SE"),
+    ("Snyggt! Lina, slå dräkten nu!", "sv-SE"),
+    ("Easy, Lina, hit the suit!", "en-GB"),
+])
+def test_what_a_comrade_is_told_to_do_is_not_done(line, locale):
+    assert _read(line, locale) == Outcome.NOTHING.value
+
+
+def test_what_an_opponent_is_told_to_do_is_not_done():
+    line = "Klingan, jag lovar att det ordnar sig. Gå bort från dräkten bara."
+    assert _read(line) == Outcome.IMPOSSIBLE.value
+
+
+def test_a_verb_goes_before_what_the_next_sentence_hints_at():
+    lever = Known("lever", without_slots(("Dra i spaken", "jag drar i den röda spaken")), ("drar i",))
+    fight, words = _fight(), _words()
+    fight = replace(fight, actions=(*fight.actions, lever),
+                    options=(*fight.options, Option("lever", "lever", {})))
+    line = "Jag slår till dräkten. Din röda spaken kan du ha!"
+    assert read(line, fight, words, Memory()).option == "attack/hammer/suit"
+
+
+@pytest.mark.parametrize(("line", "locale"), [
+    ("Jag slår till! Klingan, du behöver inte göra det här!", "sv-SE"),
+    ("Jag slår till. Klingan! Du behöver inte göra det här.", "sv-SE"),
+    ("I strike! Drone, you don't have to do this!", "en-GB"),
+])
+def test_somebody_who_is_spoken_to_afterwards_is_no_target(line, locale):
+    assert read(line, _fight(locale), _words(locale), Memory()).outcome == Outcome.ASK
+
+
+@pytest.mark.parametrize("line", ["Över min döda kropp! Klingan, lyssna på mig!",
+                                  "Vi är alla döda om du fortsätter, klingan!"])
+def test_the_dead_are_no_blow(line):
+    assert _read(line) == Outcome.NOTHING.value
 
 
 @pytest.mark.parametrize(("line", "expected"), [
@@ -618,8 +657,11 @@ def _gendered(**pronouns: str) -> Fight:
     ("Jag slår henne", "blade", "attack/hammer/suit"),
     ("Jag slår honom igen", "suit", "attack/hammer/blade"),
     ("Jag slår henne innan hon hinner undan", "blade", "attack/hammer/suit"),
-    # "Her" is somebody else than the one who is hit, and the last one aimed at is meant.
-    ("Jag slår till så han släpper henne", "blade", "attack/hammer/blade"),
+    # The first of such words after the verb is the one who is hit.
+    ("Jag slår till så han släpper henne", "suit", "attack/hammer/blade"),
+    ("Jag slår till så att hon tappar den", "blade", "attack/hammer/suit"),
+    # Nobody is "it" here.
+    ("Jag slår på det hon har i bältet", "blade", "attack/hammer/suit"),
     # Nobody has this one, so it means whom it did before.
     ("Jag slår den", "blade", "attack/hammer/blade"),
 ])

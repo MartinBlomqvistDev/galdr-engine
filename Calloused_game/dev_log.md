@@ -2261,6 +2261,25 @@ A sixth turned up on the way: "Bo, you're mad! I hit the guard" was asked about,
 
 ---
 
+## 2026-12-25: Lines in a fight that did something the player had not said
+
+**The faults:** the grammar takes 245 of the lines from the played fights by itself, without asking a model. All of them were read one by one. Most do what the player said. These did not:
+
+- "Over my dead body!" was a blow, since the Swedish word for "dead" is also a verb for killing.
+- "Easy, Bo, hold your arm still. I bandage the shoulder" was read as the speaker tearing loose. An order to a comrade was left out before too, as long as the name came first. Now a word such as "easy" can come before the name.
+- "I shoot the line across the corridor. Bo, you don't have to do this!" was a shot at Bo. A name with "you" after it is somebody the speaker talks to, and is no longer taken for the target.
+- "I hit the gun so that she drops it" hit the man who was aimed at last. The first of "he", "she", "him" and "her" after the verb now says who is hit.
+- "I kick the robot in the screen! Take your order and stuff it" signed the order on the screen, since the second sentence has more of that action's words. A verb now goes before what the next sentence hints at.
+- "Bo, you look after Ann later! I tighten the line round the robot" was done to Bo. The names in the sentence that says what is done now go before those in an earlier one.
+
+**Changed since the entry before this one:** "I hit so that he lets go of her" now hits him. It used to mean whoever was aimed at last.
+
+**Checked:** the same 475 lines and 4284 readings as before. 63 readings changed, for seven lines, and each was looked at. The blow at the gun hits the woman who holds it. One line is asked about, or goes to the last one aimed at when there is one. The other five are now left to the model. One of them is the bandage, since nobody was hurt in the test. With a wounded comrade the grammar takes that line by itself, and the bandage goes to the wounded one.
+
+**Left:** "I burn off the thickest cable" is taken for a blow at the robot, because the Swedish package has "burn off" among the verbs for firing a weapon. "Then I go up and take his weapon, if he has one" is taken for an order in advance. "I shoot the line across the corridor, right in front of them" is still taken for a shot at one of them.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

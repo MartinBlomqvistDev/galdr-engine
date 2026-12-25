@@ -759,6 +759,17 @@ class _Reader:
         best = max((one.rank for one in found), default=None)
         return [one for one in found if one.rank == best]
 
+    def still(self, clause: _Clause, before: list[_Meant]) -> list[_Meant]:
+        """The actions a clause can mean once it holds the words of another one too.
+
+        A verb goes before what the added words only hint at: "I kick it! Take
+        your order and go" is no way to sign the order.
+        """
+        meant = self.meant(clause)
+        by_verb = [any(self.by_verb(one.action, clause.words) for one in some)
+                   for some in (before, meant)]
+        return before if not meant or by_verb == [True, False] else meant
+
     def picks(self, clause: _Clause, actions: Iterable[str]) -> list[str]:
         """Which of some actions the words of a clause fit best, when any of them do."""
         said = [(place, word) for place, word in enumerate(clause.words)
@@ -927,13 +938,16 @@ class _Reader:
     def pointed(self, ids: frozenset[str], clause: _Clause) -> frozenset[str]:
         """Those of some whom a clause can point back to with "him" or "her".
 
-        It tells nothing when the clause is about somebody else too: "I hit
-        so that he lets go of her".
+        The first such word after the verb counts: "I hit so that he lets go
+        of her", "before he shoots I hit her". It tells nothing when it means
+        somebody who is not among them, and one that nobody has, such as "it"
+        among people, is passed over.
         """
-        said = [word for word in clause.words if (word,) in self.words.back]
-        fits = self.fitting(ids, said)
-        theirs = _NONE.union(*(self.pronouns.get(one, _NONE) for one in fits))
-        return ids if any(word in self.words.persons - theirs for word in clause.words) else fits
+        verb = next((at.stop for at, _ in self.verbs_in(clause.words)), 0)
+        for word in (*clause.words[verb:], *clause.words[:verb]):
+            if word in self.words.persons or any(word in own for own in self.pronouns.values()):
+                return self.fitting(ids, [word])
+        return ids
 
     def narrowed(self, ids: frozenset[str], clause: _Clause, kind: str) -> frozenset[str]:
         """Those of some that a clause's descriptors fit; all of them when they fit none."""
@@ -1112,7 +1126,9 @@ class _Reader:
         taken: list[tuple[_Clause, list[_Meant]]] = []  # back, by "no, the other one"
         begun, shut, unsure = 0, False, False  # the sentence: its first, and what shuts out the rest
         hangs = 0  # how many were found when a condition was said that nothing has followed yet
-        for clause in self.clauses(line):
+        clauses = self.clauses(line)
+        for before, clause, after in zip([None, *clauses], clauses, [*clauses[1:], None],
+                                         strict=False):
             meant, supposed = self.meant(clause), self.supposes(clause)
             if clause.opens:
                 if hangs > begun:
@@ -1131,10 +1147,12 @@ class _Reader:
                     if found and self.calls(clause, found[-1]):
                         del found[-1]  # "hit him, Bo"
                         shut = True
+                    elif found and self.spoken_to(clause, after):
+                        pass  # "I throw the net. Bo, you don't have to do this"
                     elif found:
                         told = found[-1][0]
                         longer = _Clause([*told.said, *clause.said], before=told.before or told)
-                        found[-1] = longer, self.meant(longer) or found[-1][1]
+                        found[-1] = longer, self.still(longer, found[-1][1])
                     else:
                         ahead += clause.said
                 continue
@@ -1143,7 +1161,9 @@ class _Reader:
                 shut = unsure = True  # "if he moves, I hit him"
                 continue
             anew = any(word in self.words.doer for word in clause.words)
-            called = bool(ahead) and self.calls(_Clause(ahead), (clause, meant))  # "Bo, hit him"
+            called = bool(ahead) and self.calls(_Clause(ahead), (clause, meant)) \
+                or before is not None and not clause.opens and not clause.joined \
+                and self.calls(before, (clause, meant))  # "Bo, hit him", "easy, Bo, hit him"
             goes_on = not shut and (len(found) > begun or self.memory.rest == line)
             if called or not self.declares(clause, meant, goes_on) or (shut and not anew):
                 shut, ahead = True, [] if called else ahead
@@ -1162,7 +1182,7 @@ class _Reader:
                 return []
             if ahead and not self.beside_the_point(_Clause(ahead), clause, meant):
                 clause = _Clause([*ahead, *clause.said])
-                meant = self.meant(clause) or meant
+                meant = self.still(clause, meant)
             ahead = []
             found.append((clause, meant))
         if hangs > begun:
@@ -1236,18 +1256,30 @@ class _Reader:
         whom = mentions[0].of(ACTOR)
         return bool(whom) and not whom & {self.fight.speaker, *self.aimable(meant)}
 
+    def spoken_to(self, clause: _Clause, after: _Clause | None) -> bool:
+        """Whether a clause only says whom what follows is said to: "Bo, you look tired"."""
+        mentions = self.mentions(clause)
+        return clause.opens and after is not None and after.words[0] in self.words.persons \
+            and len(mentions) == 1 and bool(mentions[0].of(ACTOR)) and all(
+                word in self.words.small or place in mentions[0].places
+                for place, word in enumerate(clause.words))
+
     def beside_the_point(self, first: _Clause, then: _Clause, meant: list[_Meant]) -> bool:
         """Whether the sentence before one that declares something only tells of others.
 
-        It does not name who speaks, and it names somebody the action cannot
-        be done to or somebody else than the action is aimed at: "Good, Bo is
-        awake! I hit him again", "The guard is mad! I hit the dog".
+        It names somebody the action cannot be done to or somebody else than
+        the action is aimed at: "Good, Bo is awake! I hit him again", "The
+        guard is mad! I hit the dog". Where it says what the speaker does too,
+        the next one has to say so as well: "Bo, I swear. Go away from the
+        guard" is said to Bo.
         """
         whom, aimed = ({ident for one in self.mentions(clause) for ident in one.of(ACTOR)}
                        for clause in (first, then))
-        return then.opens and bool(whom) \
-            and (not whom & self.aimable(meant) or bool(aimed) and not whom & aimed) \
-            and not any(word in self.words.doer for word in first.words)
+        other = bool(aimed) and not whom & aimed
+        first_does, then_does = (any(word in self.words.doer for word in clause.words)
+                                 for clause in (first, then))
+        return then.opens and bool(whom) and (
+            other or not whom & self.aimable(meant)) and (not first_does or other and then_does)
 
     def aimable(self, meant: list[_Meant]) -> set[str]:
         """Everything that a slot of some actions can hold, possible now or not."""
