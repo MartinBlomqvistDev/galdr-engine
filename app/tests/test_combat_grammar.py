@@ -215,6 +215,8 @@ def test_a_line_names_an_action_and_what_it_holds(line, expected, place):
     ("I'm jumping down into the pit", "move/pit", {}),
     ("Imma dodge", "dodge", {}),
     ("I'll sit this one out", "pass_turn", {}),
+    ("I hit the suit, if we can reach it", "attack/hammer/suit", {}),
+    ("I hit the suit if it moves", "nothing", {}),
 ])
 def test_the_same_holds_in_english(line, expected, place):
     assert _read(line, "en-GB", **place) == expected
@@ -829,6 +831,8 @@ def test_words_that_could_mean_the_gentler_blow_are_pointed_out(line, other):
     ("Jag ger Kestrel medgel så det slutar göra ont!", "gel/inject/kestrel"),
     ("Jag vill tillbaka till gångbanan, det är läskigt här", "move/gangway"),
     ("Jag skulle vilja slå dräkten, om det går", "attack/hammer/suit"),
+    ("Jag går upp på gångbanan och kollar läget, om man kan trycka på nödstoppet", "move/gangway"),
+    ("Vi går upp på gångbanan om dräkten rör sig", ""),
     ("Någon gång ska jag gå upp på gångbanan, men inte idag", ""),
     ("Jag botar mig själv och sen springer jag upp på gångbanan", ""),
 ])

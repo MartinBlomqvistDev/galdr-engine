@@ -2294,6 +2294,17 @@ A sixth turned up on the way: "Bo, you're mad! I hit the guard" was asked about,
 
 ---
 
+## 2026-12-25: Out of reach, and "if we can"
+
+**The faults:** three fights in the Swedish game were played with Claude after the fixes above. Nobody was hit by mistake, and the tool was the one the player had named. Two of the faults led to changes in the repository.
+
+- A player wanted to treat a comrade who stood in another zone and heard only "Det går inte just nu". The `where` of the target slot asked for the same zone, and what `where` rules out is never explained. With the distance in `legal_when` the player hears that the comrade is out of reach and where to go first. `fyrstationen` had the same fault in its medgel and is changed the same way.
+- "Jag går fram till dig och kollar vad det står på skärmen nu, om man kan trycka bort den där arbetsordern" was taken for an order in advance. "Om jag kan" was already among the `sayings`, words that sound like a condition and are not. Now "om man kan" and "om vi kan" are there too, with "får", "når" and "hinner", and in English "if we can", "if we can reach" and "if we may".
+
+**Tests:** two lines in each language in `test_combat_grammar.py`, one that is carried out and one with a real condition, and a line in `fyrstationen` for the comrade out of reach.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)
