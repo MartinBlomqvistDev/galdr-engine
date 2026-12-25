@@ -81,7 +81,7 @@ There is no villain. The math is right. The conclusion is monstrous.
 | File | Purpose |
 |------|---------|
 | `calloused_master.md` | Master design document (world, narrative arc, factions) |
-| `dev_log.md` | Development log from April to May 2026: design decisions and benchmark results |
+| `dev_log.md` | Development log since April 2026: design decisions, engine changes and benchmark results |
 | `SCENARIO_AUTHORING_GUIDE.md` | How to author nodes, actions, conditions, consequences, and game packages |
 | `PACKAGE_REFERENCE.md` | Every field of every game package file, generated from the schemas |
 | `packages/games/calloused` | The prologue, a game package |

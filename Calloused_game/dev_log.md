@@ -3,7 +3,7 @@
 Examensarbete technical diary. Every entry documents what changed, why, and what was learned or measured.
 Format: `## YYYY-MM-DD — Title` → What / Why / Impact.
 
-The log runs from 24 April to 22 May 2026 and is kept as written. The engine has been rebuilt since then; its current state is described in the root `README.md` and in the commit history.
+The entries from April and May 2026 are kept as written. The engine has been rebuilt since then, and the entries from December 2026 follow that work. Its current state is described in the root `README.md` and in the commit history.
 
 ---
 
@@ -2235,7 +2235,7 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 **Change:** the scenes' directions and the state's narrator texts say where things are and what is true: who is where, that the card lies on the console until it is taken, that the corridor is clean, what has happened and in which room. The game asks for `direction.version: 2` and one voice, and the word cap is 40. There are 136 new examples, most of them things the players said, and `tests/intents.yaml` holds 89 lines. Telling Lo up on the glass counts, during the climb and on the way across. Lo waits for six turns before going home where it was four. When the kid has asked who the sleepers are, the last scene stays for up to three more turns, since it used to end in the middle of the answer. No written line has changed, and four labels are clearer.
 
-**The figures:** in the first round 116 of 176 lines took no action, and one player had not come to the end in 75 lines. In the second it was 53 of 124 and in the third 68 of 147, and all six evenings reached the end, in 33 to 53 lines. It is one evening of each kind in each round, so the figures show a direction and no more. The faults found in the third round are fixed too, and have not been tried with a model.
+**The figures:** in the first round 116 of 176 lines took no action, and one player had not come to the end in 75 lines. In the second it was 53 of 124 and in the third 68 of 147, and all six evenings reached the end, in 33 to 53 lines. It is one evening of each kind in each round, so the figures show a direction and no more. The faults found in the third round are fixed too. The vague player then played one more evening, with Sonnet reading the lines as well as narrating, and 9 of 36 lines took no action. Asked about the same 36 lines, Haiku, which reads them in the `claude` profile, was sure enough of an action for 21, which leaves 15 without one. That is the share of the third round, so the better figure is the reader's and not the game's.
 
 **The recorded walks** in `app/tests/golden/calloused` are written again. Twelve walks take every action, the two new ones among them, and see both outcomes of every check.
 
