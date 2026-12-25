@@ -267,7 +267,7 @@ Every way gets there.
 | What Lo gets to know | Check | Leans towards | What it leads to |
 | --- | --- | --- | --- |
 | Ask what Lo heard | none | WIS, Listener | Lo tells about the sounds and the people on the edge. The scene goes on. |
-| Tie up Lo's hands | none | CON, Anchor | Pressure -1. It costs the lining of the coat, so the player is cold at night. It gives no trust. Lo's hands heal before act one. The scene goes on. |
+| Tie up Lo's hands | none | CON, Anchor | Pressure -1. It costs the lining of the coat, so the player is cold at night. It gives no trust. Lo's hands heal during the weeks in The Cleft that follow, more slowly if they were never tied up. The scene goes on. |
 | Tell Lo about the sleepers | none | CHA, Anchor | The player gets three more turns to tell or show Lo the rest, and then Lo wants to go home. Lo can say the player's words back when The Cleft is gone. |
 | Hold something back, or lie | CHA 12 | CHA, Flow | Success: Lo leaves it at that and the scene ends. Lo hears the truth from somebody else later. Failure: Lo asks again, and the player chooses once more without a new check. |
 | Say nothing | none | CON, Listener | Lo decides that somebody keeps it clean, so there are people down there, and passes that on. The player gets one more turn, and then the scene ends. |
@@ -303,16 +303,16 @@ Later the same night the player's father offers his place by the rock, where it 
 
 Act one runs from the end of the prologue to the midpoint.
 
-1. **A longer stretch in The Cleft.** The player gets to know the people there. The camps want different things, and that is why the player leaves.
+1. **About three weeks in The Cleft.** The player gets to know the people there. The camps want different things, and that is why the player leaves. See "The Weeks Before the First Journey" under The Cleft.
 2. **The journeys.** The ways home close behind the player, so there is no going home in between. What the player meets of home is people who have moved away, things they have made, habits and sayings, debts and promises.
 3. **Vestal falls, the Hub opens and the player finds the last key.** Vestal falls because of what the player has done on the journeys. It is understood only afterwards that this was the price of the key. Nobody says that it was the player's fault.
-4. **One homecoming, shortly before the midpoint.** A lot has changed, partly because of what the player said and did. The player has the key and believes that it can save The Cleft.
+4. **One homecoming, shortly before the midpoint.** A lot has changed, partly because of what the player said and did. The player has the key and believes that it can save The Cleft. The homecoming lasts at least one night, so that people who get news of somebody who has moved away have time to leave.
 
 **The midpoint:** The player carries the key down into the facility under the crater. The count becomes 480 / 480, the light comes on and the heat comes back. It sounds like a real ending. The narrator closes the story, and it goes quiet. Then the game goes on. The Cleft has burned above while the player stood down there, and the sleepers are waking. Lo is down there too, and has seen what the player did.
 
 The midpoint always happens. The count reacts to whoever carries the key, so going down into the facility is enough, whatever the reason.
 
-**Why the player goes down even without trusting the key:** The ones cutting steps down towards the heat have reached the hatch. Some of them went in to get warm and have not come back up. The player goes down to fetch them, with the key on them. Those who are down there are not at the rim when The Cleft burns, so they survive. How many they are depends on what the player told The Cleft in the prologue. If people believed the player about what is down there, more of them have gone. If the player said nothing, they are few.
+**Why the player goes down even without trusting the key:** The ones cutting steps down towards the heat have reached the hatch. Some of them went in to get warm and have not come back up. The player goes down to fetch them, with the key on them. Those who are down there are not at the rim when The Cleft burns, so they survive. How many they are depends on what the player told The Cleft in the prologue and on how far the steps got while the player lived there. If people believed the player about what is down there, more of them have gone. If the player said nothing, they are few.
 
 **If the player gets rid of the key:** The count doesn't need the player. One of those who are waiting for the heat finds the key and takes it down to save everybody. The player and Lo hurry after and get there too late.
 
@@ -341,7 +341,7 @@ There are no safe zones. Biomes cover the whole world as interlocking failure sy
 ### world_stability (0–100)
 
 Starting value: 65
-Passive decay: ~2–3 per rest cycle equivalent
+Passive decay: ~2–3 per rest cycle equivalent. The nights in The Cleft before the first journey don't count.
 Player can accelerate or decelerate
 
 **Thresholds:**
@@ -356,7 +356,7 @@ Player can accelerate or decelerate
 
 ### accumulation_load (0–100)
 
-Kern-specific. It rises with what the player does in The Kern, with every journey, and every time the player rests, wherever that is. Every journey adds enough for Vestal to fall sooner or later, also for a player who never goes to The Kern. A player who pushes hard sees it fall after the third journey, a careful one after the fifth.
+Kern-specific. It rises with what the player does in The Kern, with every journey, and every time the player rests, wherever that is. The nights in The Cleft before the first journey don't count. Every journey adds enough for Vestal to fall sooner or later, also for a player who never goes to The Kern. A player who pushes hard sees it fall after the third journey, a careful one after the fifth.
 
 **Thresholds:**
 
@@ -1028,9 +1028,57 @@ If saved: they are in Vestal when player returns. Small behavioral acknowledgmen
 
 **Design rule:** The Cleft's destruction must land as tragedy, not twist. Phase 1 establishes attachment (Lo, recognition). Phase 2 introduces doubt (system feels cold). Phase 3 delivers the event. Players who have been paying attention will have felt it coming. Players who were not will feel it as ambush — both responses are correct.
 
-**Living there first:** Before the first journey the player spends several days in The Cleft, about an hour of play, and learns the way around, who sings badly and who can't stand Lo. It gets colder every day, and every day has something of its own happening. The player decides when it is time to go.
+**Living there first:** Before the first journey the player spends about three weeks in The Cleft, about an hour of play, and learns the way around, who sings badly and who can't stand Lo. It gets colder all the time, and the narrator skips the days when nothing happens. The player decides when it is time to go.
 
 **What survives:** Everyone who was not at the rim when the sequence ran. Those who had left The Cleft survive, and what the player said and did decides how many they are. The player's father can be one of them. Nobody gets to know this before the fire. The player and Lo survive because they are down in the facility. The census of survivors is the opening condition of Phase 4.
+
+#### The Weeks Before the First Journey
+
+**They are not used to being heard:** The Breath has roared for as long as anybody can remember, and people in The Cleft have talked over it all their lives. Now it is quiet, and they forget that everybody can hear them. The player gets to know them by the sounds they make. At the homecoming there are fewer sounds, and nobody has to list who has left. Out in the world the player recognises people from home because they talk too loudly.
+
+**A day:** In the morning somebody pulls at the player's foot, because it is somebody else's turn by the wall. On most days two things happen at the same time. The player goes to one of them and hears about the other at the evening meal. At night the player feels the wall with the wrist, and the warm part has shrunk. Five days are played. The third and the fourth follow each other, and the rest are spread over the three weeks.
+
+| When | What happens | What the player can do | If the player isn't there |
+| --- | --- | --- | --- |
+| Day 1, everybody | **The morning after the light.** The glass round the hatch broke up during the night, and it goes on cracking while it cools. The way Lo marked is gone, and nobody dares to walk there. Everybody stands at the rim and wants to know what the player saw. | Show the disc, the card or the piece. Tell them about the count. Say what the light is. Go down with Lo and try the glass. | |
+| Day 2, one of two | **The steps.** The woman with the chisel hangs on a rope and cuts steps, and the player holds the rope. The rope is her own, not the one by the goat pen. She strikes three times, stops and listens to the rock. | Cut for a while. Look for a crack that saves work. Ask what she wants down there. | Somebody else holds the rope, and she gets half as far. |
+| Day 2, one of two | **Whose goats they are.** Those who want to leave want their goats with them. There are forty-one, and nobody agrees on whose is whose. They ask the player to decide. | Share them out. Say that the goats stay. Open the pen and see where they go: they go to the man who sings. | Those who are leaving get eleven. |
+| The night after, everybody | **The round along the wall.** The woman who wakes people has lost her voice, so the player does it and counts them. One blanket is empty. After the fire the player counts those who are left in the same way. The narrator does not point it out. | Look for the woman who packs. Say that somebody is missing, or that they are all there. She leaves openly on the third day either way. | Somebody else goes round. |
+| Day 3, everybody | **The first ones leave.** Whoever moves away gives back what they have borrowed. The woman who packs takes the big pan, and the man who sings thinks that it is his. | Give something back. Decide who gets the pan. Ask them to stay: they leave anyway. Carry something for them part of the way. Shout something after them. It is saved, and somebody says it to the player much later. | She takes the pan. |
+| Day 4, one of two | **The rope is gone.** People say that Lo was up before everybody else. The younger brother has hidden it, because the older one wants to go down to the warmth and he doesn't want to be left behind. He never thought that Lo would get the blame. | Tell people what happened. Hang the rope back without a word. Take the blame. Get the brothers to talk to each other. | The rope is back in the evening, and people think it was Lo. |
+| Day 4, one of two | **The one who went on.** Those who left have either gone on or turned back, depending on the goats. The woman who packs is alone out there. The player and Lo go and look for her. | Bring her home. Give her water and help her on her way. | Two others bring her home. |
+| Day 5, one of two | **The ice.** The water has frozen, and hardly anybody has seen ice before. They all want to slide on it. | Bet on who gets furthest. Keep count. Break up the water for the others. | Somebody has a sore tailbone at the evening meal. |
+| Day 5, one of two | **The animal below the goats.** A big animal has lain down against the rock where it is still warm, and it is asleep. The Breath used to keep them away. | Scare it off. Help to drive it away, which is a short fight that can't kill the player. Let it be, which is what Lo wants. | It stays there, and a few days later it is gone. |
+| The morning they leave | **The way out.** The path goes past everybody, and they ask for things as the player goes by. Those who are waiting want what is missing from the count, or just the heat. Those who want to leave ask for a place for two hundred people. The player's father comes last. | Answer them, or not. | |
+
+The farewell on the path comes before the lines in the White Sea journey that are already written.
+
+**The first morning depends on the prologue:** After a warning more people are packing. If the player showed where the glass holds, two people come home who went down in the night and had almost got there when it started to crack. One of them has hurt a foot if the player remembered the way wrong. If the player was believed, more people want to wait, and they use the player's word for the sleepers. If not, they ask once more. If the player said it was only a hole, they wonder why. If Lo answered, they go to Lo, and those who can't stand Lo keep away. If the player never answered, the woman with the chisel asks again.
+
+**Leaving early, and staying:** A player who wants to leave early comes straight to the morning when Lo's hands have healed. What was skipped happens without the player. After the fifth day nothing new happens. The turns by the wall get shorter, and one morning the player's father has put the player's boots out. The player still decides when to go.
+
+**The people:** None of them has a name yet.
+
+| Who | Heard as | Gets out in time if |
+| --- | --- | --- |
+| The player's father | talks to the goat when he thinks nobody can hear | he is well and something gets him to leave. He looks after a goat for a man who has moved away and owes him two |
+| The woman with the chisel | three strokes and a pause | she goes down to the warmth whatever the player does |
+| The woman who wakes people | "Budge up", in the middle of the night | she hears that her son is alive |
+| The man who sings | the same song, wrong in the same place, while he milks | he gets word from his sister, who has moved away |
+| The woman who packs | unties everything and starts again, every evening | the player helps her on her way on the fourth day |
+| Two brothers | quarrel and think that they are whispering | the older one goes down to the warmth, and the younger one goes too if they have talked |
+
+**Why somebody can't stand Lo:** The woman who wakes people had a son at home. He heard Lo talk about The Choke and went there, and she has heard nothing from him since. She doesn't talk to Lo, but Lo gets exactly as long by the wall as everybody else. The player can find the son on a journey.
+
+**What gets people to leave in time:** What the player answered in the prologue, news of somebody who has moved away, and what the player did at home. If the goats were shared out, more people can leave. If the player held the rope, the steps get further, and more people reach the warmth. When the player brings news home from a journey, those it concerns leave the same night.
+
+**Also decided:**
+
+- They can't just light fires. Almost nothing grows on the rim, and the dried goat dung is only enough for the food.
+- The light from the hatch shines every night. After a few nights nobody bothers to get up and look.
+- The player recovers from the fall during the first days, and pressure goes down. Somebody else lies out by the edge in the player's place.
+- Nobody dies at home before the fire. People get ill and tired.
+- Nobody in The Cleft knows anything about the fire, and nobody says anything that sounds like a warning.
 
 ---
 
