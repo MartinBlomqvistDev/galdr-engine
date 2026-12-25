@@ -560,6 +560,114 @@ def test_a_way_nobody_names_is_kept_when_the_rest_can_be_done_anywhere():
     assert (found.option, found.rest) == ("move/pit", "duckar jag")
 
 
+@pytest.mark.parametrize(("line", "locale", "expected"), [
+    ("Hammaren nu! Jag slår klingan.", "sv-SE", "attack/hammer/blade"),
+    ("Då slår jag med hammaren igen, det gick ju bra på dräkten. Jag slår klingan, så den ramlar.",
+     "sv-SE", "attack/hammer/blade"),
+    ("Jag slår igen! Jag slår klingan med hammaren.", "sv-SE", "attack/hammer/blade"),
+    ("The hammer now! I hit the drone.", "en-GB", "attack/hammer/blade"),
+    ("I hit with the hammer again, it went well on the suit. I hit the drone.", "en-GB",
+     "attack/hammer/blade"),
+    # What it is done with stands in the last of them, and so does that it is not to kill.
+    ("Jag slår med hammaren. Jag skjuter klingan med armborstet.", "sv-SE", "attack/bow/blade"),
+    ("Jag slår med hammaren, men döda inte! Jag slår klingan.", "sv-SE", "subdue/hammer/blade"),
+])
+def test_a_blow_told_twice_is_dealt_to_the_one_who_is_named(line, locale, expected):
+    fight = _fight(locale, items=("hammer", "bow"))
+    found = read(line, fight, _words(locale), Memory("suit"))
+    assert (found.option, found.rest) == (expected, "")
+
+
+@pytest.mark.parametrize("line", [
+    "Jag slår dräkten. Jag slår klingan.",
+    "Jag slår dräkten och sen slår jag klingan.",
+])
+def test_two_who_are_named_are_two_blows(line):
+    found = read(line, _fight(), _words(), Memory())
+    assert found.option == "attack/hammer/suit" and "klingan" in found.rest
+
+
+@pytest.mark.parametrize(("line", "locale"), [
+    ("Dräkten, du är inte klok! Jag slår klingan.", "sv-SE"),
+    ("Dräkten är farlig! Jag slår klingan.", "sv-SE"),
+    ("The suit is mad! I hit the drone.", "en-GB"),
+])
+def test_a_sentence_about_another_is_not_about_whom_the_next_one_aims_at(line, locale):
+    assert _read(line, locale) == "attack/hammer/blade"
+
+
+@pytest.mark.parametrize(("line", "expected"), [
+    ("Nu slår jag till dräkten", "attack/hammer/suit"),
+    ("Då går jag loss på klingan", "attack/hammer/blade"),
+    ("Då går jag närmare konsolen", "move/pit"),
+    ("Nu går jag loss på klingan, och sen duckar jag", "attack/hammer/blade"),
+])
+def test_who_does_it_can_stand_inside_the_verb(line, expected):
+    assert _read(line) == expected
+
+
+def _gendered(**pronouns: str) -> Fight:
+    """The encounter where some have words such as "her" of their own."""
+    fight = _fight()
+    return replace(fight, things=tuple(
+        replace(one, pronouns=frozenset(pronouns.get(one.id, "").split())) for one in fight.things))
+
+
+@pytest.mark.parametrize(("line", "target", "expected"), [
+    ("Jag slår henne", "", "attack/hammer/suit"),
+    ("Jag slår henne", "blade", "attack/hammer/suit"),
+    ("Jag slår honom igen", "suit", "attack/hammer/blade"),
+    ("Jag slår henne innan hon hinner undan", "blade", "attack/hammer/suit"),
+    # "Her" is somebody else than the one who is hit, and the last one aimed at is meant.
+    ("Jag slår till så han släpper henne", "blade", "attack/hammer/blade"),
+    # Nobody has this one, so it means whom it did before.
+    ("Jag slår den", "blade", "attack/hammer/blade"),
+])
+def test_her_is_never_somebody_with_other_words(line, target, expected):
+    fight = _gendered(suit="hon henne", blade="han honom")
+    assert read(line, fight, _words(), Memory(target)).option == expected
+
+
+def test_her_goes_before_one_without_words_and_two_of_them_are_asked_about():
+    words = _words()
+    assert read("Jag slår henne", _gendered(suit="hon henne"), words, Memory("blade")).option \
+        == "attack/hammer/suit"
+    both = _gendered(suit="hon henne", blade="hon henne")
+    assert read("Jag slår henne", both, words, Memory()).outcome == Outcome.ASK
+    assert read("Jag slår henne", both, words, Memory("blade")).option == "attack/hammer/blade"
+
+
+def test_her_answers_a_question_and_says_who_sets_off_an_order():
+    words, fight = _words(), _gendered(suit="hon henne", blade="han honom")
+    asked = read("Jag anfaller", fight, words, Memory())
+    assert answer("henne", fight, words, Memory("blade"), asked).option == "attack/hammer/suit"
+    assert answer("honom", fight, words, Memory(), asked).option == "attack/hammer/blade"
+    waits = _with_orders(fight)
+    for line, met in (("Om hon ger sig av slår jag henne", "suit"),
+                      ("Om han ger sig av slår jag honom", "blade")):
+        found = read(line, waits, words, Memory("blade" if met == "suit" else "suit"))
+        assert found.option.endswith(f"/{met}")
+
+
+def test_an_answer_that_goes_on_to_say_what_is_done_is_a_line_of_its_own():
+    net = Known("net", without_slots(("Fånga {{ slot.target }} med nätet",
+                                      "jag kastar nätet på {{ slot.target }}")),
+                ("kastar nätet",), {"target": ACTOR})
+    fight, words = _fight(), _words()
+    fight = replace(fight, actions=(*fight.actions, net), options=(*fight.options, *(
+        Option(f"net/{foe}", "net", {"target": foe}) for foe in FOES)))
+    asked = read("Jag anfaller", fight, words, Memory())
+    line = "Klingan! Jag kastar nätet på den nu."
+    assert answer(line, fight, words, Memory(), asked) is None
+    assert read(line, fight, words, Memory()).option == "net/blade"
+    # What comes after it, or is aimed at the other one, waits its turn.
+    for line, rest in (("Klingan, och sen kastar jag nätet på den", "kastar jag nätet på den"),
+                       ("Klingan. Jag kastar nätet på dräkten", "Jag kastar nätet på dräkten"),
+                       ("Klingan. Jag duckar", "Jag duckar")):
+        found = answer(line, fight, words, Memory(), asked)
+        assert (found.option, found.rest) == ("attack/hammer/blade", rest)
+
+
 def test_a_question_is_answered_with_what_tells_them_apart():
     fight, words, memory = _fight(), _words(), Memory()
     asked = read("Jag anfaller, sen springer jag ner", fight, words, memory)

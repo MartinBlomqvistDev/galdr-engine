@@ -23,7 +23,7 @@ from galdr.runtime.profiles import FightConfidence
 from galdr.services.mock_service import MockAIService
 
 from tests.small_game import Table, spoken
-from tests.test_combat import BLOCKS, VERA, _path
+from tests.test_combat import BLOCKS, PARTY, VERA, _path
 from tests.test_encounters import _force
 from tests.test_inspiration import KEY
 from tests.test_intent_routing import ScriptedLLM
@@ -602,6 +602,43 @@ def test_without_a_model_it_is_the_blow_that_was_said(tmp_path):
 def test_the_first_half_can_leave_out_who_does_it(tmp_path):
     table = _alone(tmp_path, [2, 2, 2])
     assert table.say("En spark på Ek och sen duckar jag", seat="Ada").resolution.action is None
+
+
+def test_the_blow_the_model_read_goes_on_in_the_words_that_follow(tmp_path):
+    path = _path(tmp_path, encounter=CLOSE, party=ALONE, start=YARD, options=GOES_ON)
+    table = Table(path)
+    _force(table.engine, [18, 2, 2, 2])
+    table.choose("anfall", seat="Ada")
+    _model(table, "attack", weapon="varja", target="ek")
+    # The words after "och" do not say with what, and she has two weapons.
+    result = table.say("Akta dig! Jag gör mig redo med värjan, och hugger Ek", seat="Ada")
+    assert _done(result) == "attack/varja/ek" and result.next == []
+    assert UNDONE not in str(spoken(result))
+
+
+def test_her_is_the_one_who_is_called_that(tmp_path):
+    named = BLOCKS.replace("{name: vakten,", "{name: vakten, pronouns: [han, honom],")
+    encounter = CLOSE.replace("name: Ek,", "name: Ek, pronouns: [hon, henne],")
+    path = _path(tmp_path, encounter=encounter, party=RAPIER, start=YARD, blocks=named)
+    table = Table(path)
+    _force(table.engine, [18, *[2] * 9])
+    table.choose("anfall", seat="Ada")
+    # Nobody has been aimed at, and then it is somebody else than the one who was.
+    for line, met in (("jag slår henne", "ek"), ("jag slår honom", "vakt"),
+                      ("jag slår henne", "ek")):
+        assert _done(table.say(line, seat="Ada")) == f"attack/varja/{met}"
+
+
+def test_a_player_character_and_a_cast_member_have_their_own_words(tmp_path):
+    party = PARTY.replace("name: Bo,", "name: Bo, pronouns: [han, honom],")
+    cast = VERA.replace("name: Vera,", "name: Vera, pronouns: [Hon, henne],")
+    encounter = CLOSE.replace("{ref: vakt, zone: kaj}", "{ref: vera, zone: kaj}")
+    path = _path(tmp_path, encounter=encounter, party=party, cast=cast)
+    table = Table(path)
+    table.choose("anfall", seat="Ada")
+    fight = table.engine.rules.spoken(table.state, table.state.current_node_id, "Ada")
+    assert {one.id: one.pronouns for one in fight.things if one.pronouns} == {
+        "bo": {"han", "honom"}, "vera": {"hon", "henne"}}
 
 
 def test_what_the_model_takes_for_the_first_half_is_not_done_twice(tmp_path):

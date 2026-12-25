@@ -2241,6 +2241,26 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-25: Whom a blow is for, and who does it inside the verb
+
+**The faults:** five, found in one evening of a Swedish game where a model played the players. Four were in the grammar that reads a line in a fight before any model is asked.
+
+- "Then I take the hammer again, it worked on Bo. I hit the guard" was taken for a blow at Bo. "The hammer now! I hit the guard" was asked about. A second sentence that says whom the blow is for now settles it.
+- Asked which of two was meant, a player answered "Ruth! I shoot the line at her". The bolt gun was fired. An answer that goes on to say what is done is now read as a line of its own.
+- "Her" was taken for a man, because he was the last one aimed at. The new field below is for that.
+- "Då skjuter jag linan" was not understood. After "nu", "då" and "sen" a Swedish verb comes before "jag", and a verb of several words then has "jag" inside it.
+- A player heard that there was no time for the rest when the rest only said the same thing again. When the model has read the first half of a line, the second half is now read with that choice in mind.
+
+A sixth turned up on the way: "Bo, you're mad! I hit the guard" was asked about, as if both had been named.
+
+**A new field:** `pronouns` for a player character, a cast member, a stat block and a combatant, such as `[she, her]`. "I hit her" is then never aimed at somebody who has other words. "I hit so that he lets go of her" is about two people. There the last one aimed at is still meant. Without the field "her" means what it did before.
+
+**Why:** a wrong action is worse than a question. The player names one person, hears that another was hit and cannot take it back.
+
+**Checked:** 475 different lines from the played fights were read before and after the change. Each was read with everybody placed in one zone after another and with different people aimed at last. That made 4284 readings. 111 readings changed, for 13 lines, and each line was looked at. Ten are now read as the player meant, or closer to it. Two are neither better nor worse. One is worse: "Nu skjuter jag linan tvärs över gången, precis framför Ruth och Elias" was meant to hit nobody and used to be left to the narrator. Now it is taken for a shot at one of them, as the same line with "Jag skjuter" already was.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

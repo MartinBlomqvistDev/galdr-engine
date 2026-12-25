@@ -59,6 +59,8 @@ type _Phrase = tuple[str, ...]
 # A kind and an id: a zone and a weapon may have the same id.
 type _Key = tuple[str, str]
 
+_NONE: frozenset[str] = frozenset()
+
 
 @dataclass(frozen=True)
 class Thing:
@@ -71,6 +73,8 @@ class Thing:
         zone: Where someone stands; empty in an encounter without zones.
         marks: The descriptors that fit it, such as ``hurt``.
         ranks: The descriptors of which the highest fits, such as ``worst_hurt``.
+        pronouns: The words that point back to someone, such as ``her``, of which only those
+            fit this one; empty when any does.
     """
 
     id: str
@@ -79,6 +83,7 @@ class Thing:
     zone: str = ""
     marks: frozenset[str] = frozenset()
     ranks: Mapping[str, int] = field(default_factory=dict)
+    pronouns: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -425,6 +430,7 @@ class _Clause:
         unsays: It takes back what was said before it: "no, I dodge".
         either: It is another way than the one before it: "or I dodge".
         joined: It goes on from the one before it: "and I dodge".
+        before: Its words before those of a later clause were added to it.
     """
 
     said: list[_Word]
@@ -433,6 +439,7 @@ class _Clause:
     unsays: bool = False
     either: bool = False
     joined: bool = False
+    before: _Clause | None = None
 
     @property
     def words(self) -> list[str]:
@@ -545,6 +552,7 @@ class _Reader:
         self.fight, self.words, self.memory = fight, words, memory
         self.things = {(thing.kind, thing.id): thing for thing in fight.things}
         self.actions = {action.id: action for action in fight.actions}
+        self.pronouns = {thing.id: thing.pronouns for thing in fight.things if thing.pronouns}
         self.offered = {option.action for option in fight.options if not option.reason}
         self.barred = {option.action for option in fight.options} - self.offered
         # An action that takes another's place is told by its own verbs, not by its lines.
@@ -558,6 +566,7 @@ class _Reader:
         for action in fight.actions:
             for verb in _phrases(action.verbs):
                 self.verbs[verb] = self.verbs.get(verb, frozenset()) | {action.id}
+        self.longest = max(map(len, self.verbs), default=1)
         self.called = [((thing.kind, thing.id), tuple(normalize_phrase(name).split()))
                        for thing in fight.things for name in thing.names]
         self.named: dict[_Phrase, list[_Mention]] = {}
@@ -577,16 +586,26 @@ class _Reader:
     # An action's own words
 
     def verbs_in(self, said: Sequence[str]) -> list[tuple[range, frozenset[str]]]:
-        """The verbs among some words, with whose they are; the longest wins its words."""
+        """The verbs among some words, with whose they are; the longest wins its words.
+
+        Who does it can stand inside one of several words, as in the Swedish
+        "nu slår jag till".
+        """
         found, start = [], 0
         while start < len(said):
-            many = next((many for many in range(len(said) - start, 0, -1)
-                         if tuple(said[start:start + many]) in self.verbs), 0)
+            places = [start]
+            for place in range(start + 1, len(said)):
+                if len(places) == self.longest:
+                    break
+                if said[place] not in self.words.doer:
+                    places.append(place)
+            many = next((many for many in range(len(places), 0, -1)
+                         if tuple(said[place] for place in places[:many]) in self.verbs), 0)
             if many and not any(len(phrase) > many and tuple(said[start:start + len(phrase)])
                                 == phrase for phrase in self.words.maybe):
-                places = range(start, start + many)
-                found.append((places, self.verbs[tuple(said[start:start + many])]))
-            start += max(many, 1)
+                found.append((range(start, places[many - 1] + 1),
+                              self.verbs[tuple(said[place] for place in places[:many])]))
+            start = places[many - 1] + 1 if many else start + 1
         return found
 
     def clauses(self, line: str) -> list[_Clause]:
@@ -642,7 +661,7 @@ class _Reader:
     def anew(self, said: Sequence[str], first: int, verb: range) -> int | None:
         """Where something begins that a verb after another one is part of; None for the verb."""
         words = self.words
-        if verb.stop < len(said) and said[verb.stop] in words.doer:
+        if any(word in words.doer for word in said[verb.start:verb.stop + 1]):
             return verb.start  # "instead of a blow dodge I"
         who = next((place for place in range(verb.start - 1, first - 1, -1)
                     if said[place] in words.doer | words.persons), None)
@@ -776,7 +795,7 @@ class _Reader:
                 or _find(before, words.questions) is not None \
                 or _find(before, words.maybe) is not None:
             return False
-        if after and after[0] in words.doer:
+        if any(word in words.doer for word in said[start:stop + 1]):
             return True  # "him I hit" in the languages that put the verb first
         if verb is None and after and any(phrase == (after[0],) for phrase in words.asking):
             return False  # "the lever is there"
@@ -896,6 +915,26 @@ class _Reader:
         """The zones some of the combatants stand in."""
         return frozenset(zone for ident in ids if (zone := self.things[ACTOR, ident].zone))
 
+    def fitting(self, ids: Collection[str], said: Collection[str]) -> frozenset[str]:
+        """Those of some that a word such as "her" can mean; all of them when it tells nothing.
+
+        Whoever has the word for theirs goes before one who has none.
+        """
+        ids = frozenset(ids)
+        theirs = frozenset(one for one in ids if self.pronouns.get(one, _NONE) & {*said})
+        return theirs or ids
+
+    def pointed(self, ids: frozenset[str], clause: _Clause) -> frozenset[str]:
+        """Those of some whom a clause can point back to with "him" or "her".
+
+        It tells nothing when the clause is about somebody else too: "I hit
+        so that he lets go of her".
+        """
+        said = [word for word in clause.words if (word,) in self.words.back]
+        fits = self.fitting(ids, said)
+        theirs = _NONE.union(*(self.pronouns.get(one, _NONE) for one in fits))
+        return ids if any(word in self.words.persons - theirs for word in clause.words) else fits
+
     def narrowed(self, ids: frozenset[str], clause: _Clause, kind: str) -> frozenset[str]:
         """Those of some that a clause's descriptors fit; all of them when they fit none."""
         for name, phrases in self.words.descriptors.items():
@@ -945,6 +984,8 @@ class _Reader:
                 there = held
                 if kind == ACTOR and ZONE not in action.slots.values() and sets[ZONE]:
                     there = self.standing(held, sets[ZONE]) or held
+                if kind == ACTOR and not named:
+                    there = self.pointed(there, clause)
                 if not named and kind == ACTOR and again and self.memory.target in there \
                         and not self.described(clause):
                     named = [frozenset({self.memory.target})]
@@ -1091,7 +1132,8 @@ class _Reader:
                         del found[-1]  # "hit him, Bo"
                         shut = True
                     elif found:
-                        longer = _Clause([*found[-1][0].said, *clause.said])
+                        told = found[-1][0]
+                        longer = _Clause([*told.said, *clause.said], before=told.before or told)
                         found[-1] = longer, self.meant(longer) or found[-1][1]
                     else:
                         ahead += clause.said
@@ -1197,11 +1239,14 @@ class _Reader:
     def beside_the_point(self, first: _Clause, then: _Clause, meant: list[_Meant]) -> bool:
         """Whether the sentence before one that declares something only tells of others.
 
-        It names somebody the action cannot be done to and not who speaks:
-        "Good, Bo is awake! I hit him again".
+        It does not name who speaks, and it names somebody the action cannot
+        be done to or somebody else than the action is aimed at: "Good, Bo is
+        awake! I hit him again", "The guard is mad! I hit the dog".
         """
-        whom = {ident for one in self.mentions(first) for ident in one.of(ACTOR)}
-        return then.opens and bool(whom) and not whom & self.aimable(meant) \
+        whom, aimed = ({ident for one in self.mentions(clause) for ident in one.of(ACTOR)}
+                       for clause in (first, then))
+        return then.opens and bool(whom) \
+            and (not whom & self.aimable(meant) or bool(aimed) and not whom & aimed) \
             and not any(word in self.words.doer for word in first.words)
 
     def aimable(self, meant: list[_Meant]) -> set[str]:
@@ -1229,6 +1274,15 @@ class _Reader:
         same = not aimed or aimed >= {
             one.things for one in self.mentions(clause) if one.of(ACTOR)}
         if [one.action.id for one in before] == ids:
+            if self.says_whom(last, clause, meant):
+                own, tools = last.before or last, {
+                    place for one in self.mentions(clause) if one.of(ITEM)
+                    for one in self.mentions(last.before or last) if one.of(ITEM)
+                    for place in one.places}
+                last.said[:] = [*(one for place, one in enumerate(own.said) if place not in tools),
+                                *clause.said]
+                last.before = None
+                return True
             if not self.mentions(last) and not clause.either:
                 found.pop()  # begun again: "I hit, I hit the guard"
                 return False
@@ -1244,6 +1298,17 @@ class _Reader:
                 ids[0], range(clause.begins, max(one.at for one in clause.said) + 1))
             last.said.extend(clause.said)
         return turns
+
+    def says_whom(self, last: _Clause, clause: _Clause, meant: list[_Meant]) -> bool:
+        """Whether a clause says whom something is done to that was said without it.
+
+        "The hammer now! I hit the guard" is one blow, and so is "I take the
+        hammer again, it worked on Bo. I hit the guard".
+        """
+        return not clause.joined and not clause.either \
+            and any(ACTOR in one.action.slots.values() for one in meant) \
+            and any(one.of(ACTOR) for one in self.mentions(clause)) \
+            and not any(one.of(ACTOR) for one in self.mentions(last.before or last))
 
     def same_way(self, last: _Clause, before: list[_Meant], clause: _Clause,
                  meant: list[_Meant]) -> bool:
@@ -1395,6 +1460,19 @@ class _Reader:
 
     # An answer
 
+    def instead_of(self, found: Reading, then: _Clause) -> bool:
+        """Whether what follows an answer says what is done to the one it names.
+
+        "The guard! I throw the net at him" is no blow with the hammer that
+        the question was about, while "the guard, and then I throw the net" is.
+        """
+        meant, option = self.meant(then), self.fight.option(found.option)
+        if then.joined or option is None or not any(
+                ACTOR in one.action.slots.values() for one in meant):
+            return False
+        return all(ids & {*option.slots.values()} for one in self.mentions(then)
+                   if (ids := one.of(ACTOR)))
+
     def answered(self, clauses: Sequence[_Clause], asked: Reading,
                  among: Sequence[Option]) -> Reading | None:
         """Which of those asked about some clauses mean; None when they tell nothing of it."""
@@ -1425,6 +1503,8 @@ class _Reader:
             return None
         if kind == ACTOR and sets[ZONE]:
             named = self.standing(named, sets[ZONE]) or named
+        if kind == ACTOR and not sets[kind]:
+            named = self.pointed(named, clause)
         named = self.narrowed(named, clause, kind)
         if not named or (named == held and not out):
             return None
@@ -1640,7 +1720,8 @@ class _InAdvance:
         if condition.back:
             # "He" is the one it is done to, the last one named or aimed at, or the only one there.
             before = self.aimed(front)[-1:] or [frozenset({self.memory.target})]
-            return frozenset(aimed & there or before[0] & there or there)
+            fits = self.reader.fitting(there, self.plain[condition.begins:condition.ends])
+            return frozenset(aimed & there or before[0] & fits or fits)
         if aimed and not aimed & who or who and not who & there:
             return None  # "if Ek leaves I hit Holm"
         return who & there
@@ -1683,7 +1764,7 @@ def answer(line: str, fight: Fight, words: Words, memory: Memory, asked: Reading
     others = clauses[len(head):]
     rest = _written(line, others[0].begins, None, words) if others else ""
     found = reader.answered(head, asked, among)
-    if found is None:
+    if found is None or others and turning.instead_of(found, others[0]):
         return None
     becomes = turning.becomes(among[0].action, [word for one in head for word in one.said])
     if becomes != among[0].action and asked.slot:  # "Ek, but not to kill him"

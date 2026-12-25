@@ -1120,6 +1120,11 @@ class PlayerCharacter(StrictModel):
     spoken_aliases: list[Text] = Field(
         default_factory=list, description="Other words a player may say.",
     )
+    pronouns: list[Text] = Field(default_factory=list, description=(
+        "The words that mean this one, such as `[she, her]`. In an encounter \"I hit her\" is then "
+        "never aimed at somebody else who has other such words. Left out, any of them can mean "
+        "this one."
+    ))
     role: Id | None = Field(default=None, description="A role from `roles`.")
     abilities: dict[Id, int] = Field(default_factory=dict, description="Ability scores by ability.")
     hp_max: int | None = Field(default=None, ge=1, description="Most hit points.")
@@ -1160,6 +1165,11 @@ class CastMember(StrictModel):
     spoken_aliases: list[Text] = Field(
         default_factory=list, description="Other words a player may say.",
     )
+    pronouns: list[Text] = Field(default_factory=list, description=(
+        "The words that mean this one, such as `[she, her]`. In an encounter \"I hit her\" is then "
+        "never aimed at somebody else who has other such words. Left out, any of them can mean "
+        "this one."
+    ))
     voice: Id = Field(description="A voice from `voices.yaml`.")
     direction: str = Field(default="", description="How the model plays this member.")
     never_reveal: list[Text] = Field(
@@ -1266,6 +1276,10 @@ class StatBlock(StrictModel):
     spoken_aliases: list[Text] | None = Field(
         default=None, description="Other words a player may say.",
     )
+    pronouns: list[Text] | None = Field(default=None, description=(
+        "The words that mean it, such as `[he, him]`, for one that is no member of the cast. In an "
+        "encounter \"I hit him\" is then never aimed at somebody else who has other such words."
+    ))
     source: Text | None = Field(default=None, description="Where the numbers come from.")
     side: Side = Field(default="hostile", description="The side it takes in an encounter.")
     hp: StatBlockHp = Field(description="Its hit points.")
@@ -1611,6 +1625,10 @@ class Combatant(StrictModel):
     spoken_aliases: list[Text] | None = Field(default=None, description=(
         "Other words a player may say for it in this encounter, beside those of its stat block or "
         "its cast member: what tells two of the same kind apart."
+    ))
+    pronouns: list[Text] | None = Field(default=None, description=(
+        "The words that mean it in this encounter, such as `[he, him]`; those of its cast member "
+        "or its stat block when left out."
     ))
     side: Side | None = Field(
         default=None, description="Its side in this encounter; its stat block's when left out.",

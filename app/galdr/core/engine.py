@@ -3221,9 +3221,13 @@ class GaldrEngine:
                 first = combat_grammar.settle(found.said or event.text, verdict.action.action,
                                               verdict.action.held, fight, self._words, memory)
                 # What follows is played too, unless the model took that for the first thing said.
-                if found.rest and first.outcome == Outcome.TAKEN and first.option != \
-                        combat_grammar.read(found.rest, fight, self._words, memory).option:
-                    first = replace(first, said=found.said, rest=found.rest)
+                if found.rest and first.outcome == Outcome.TAKEN:
+                    then = replace(memory)
+                    if (option := fight.about((first.option,)).option(first.option)) is not None:
+                        then.keep(fight, option)
+                    if first.option != combat_grammar.read(
+                            found.rest, fight, self._words, then).option:
+                        first = replace(first, said=found.said, rest=found.rest)
                 found = first
             if found.outcome == Outcome.NOTHING or (
                     half_sure and found.outcome not in (Outcome.TAKEN, Outcome.ASK)):

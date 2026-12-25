@@ -82,6 +82,7 @@ from galdr.pkg.expressions import (
     TURN,
     Param,
 )
+from galdr.pkg.lang import normalize_phrase
 from galdr.pkg.schemas import (
     EncounterAction,
     GameRuleAction,
@@ -405,6 +406,7 @@ def _things(ctx: LiveContext, fight: EncounterState) -> Iterator[Thing]:
         if 0 < hp < most:
             ranks["worst_hurt"] = (most - hp) * 1000 // most
         yield Thing(id=ident, kind=ACTOR, zone=one.zone or "", ranks=ranks,
+                    pronouns=_pronouns(ctx, ident),
                     names=(str(ctx.field("actor", ident, "name")), *_called(ctx, ident)),
                     marks=frozenset({"unhurt"} if hp >= most else {"hurt"} if hp > 0 else ()))
     for ident, zone in zones.items():
@@ -427,6 +429,23 @@ def _called(ctx: LiveContext, ident: str) -> list[str]:
     block = book.creatures.blocks[member.statblock if member is not None else listed.ref]
     return [*(member.spoken_aliases if member is not None else ()),
             *(block.spoken_aliases or ()), *(listed.spoken_aliases or ())]
+
+
+def _pronouns(ctx: LiveContext, ident: str) -> frozenset[str]:
+    """The words such as "her" that mean someone, when their game gives them."""
+    book, fight = ctx.book, ctx.state.mode
+    assert fight is not None
+    party, cast = book.compiled.party, book.compiled.cast.members
+    if party is not None and ident in party.pcs:
+        said = party.pcs[ident].pronouns
+    else:
+        listed = next(one for one in book.encounter(fight.id).combatants
+                      if (one.id or one.ref) == ident)
+        member = cast.get(listed.ref)
+        block = book.creatures.blocks[member.statblock if member is not None else listed.ref]
+        said = listed.pronouns or (member.pronouns if member is not None else None) \
+            or block.pronouns or []
+    return frozenset(map(normalize_phrase, said))
 
 
 def _slot_words(ctx: LiveContext, choice: Choice) -> tuple[dict[str, Value], dict[str, list[str]]]:

@@ -529,6 +529,7 @@ A player character.
 | --- | --- | --- | --- |
 | `name` | text | required | The character's name, as spoken. |
 | `spoken_aliases` | list of text | empty | Other words a player may say. |
+| `pronouns` | list of text | empty | The words that mean this one, such as `[she, her]`. In an encounter "I hit her" is then never aimed at somebody else who has other such words. Left out, any of them can mean this one. |
 | `role` | id | none | A role from `roles`. |
 | `abilities` | map from id to whole number | empty | Ability scores by ability. |
 | `hp_max` | whole number | none | Most hit points. |
@@ -575,6 +576,7 @@ A voice the game has: the narrator or a character the model may play.
 | --- | --- | --- | --- |
 | `name` | text | required | The name, as spoken. |
 | `spoken_aliases` | list of text | empty | Other words a player may say. |
+| `pronouns` | list of text | empty | The words that mean this one, such as `[she, her]`. In an encounter "I hit her" is then never aimed at somebody else who has other such words. Left out, any of them can mean this one. |
 | `voice` | id | required | A voice from `voices.yaml`. |
 | `direction` | text | `` | How the model plays this member. |
 | `never_reveal` | list of text | empty | Never sent to a model; only the output guard reads it. Needs `cover`. |
@@ -735,6 +737,7 @@ Someone in an encounter beside the player characters, who are always in it.
 | `id` | id | none | The combatant's own id when the same stat block is in the encounter more than once. |
 | `name` | text | none | What it is called in this encounter, as spoken; its stat block's name when left out. A cast member keeps its own name. In Swedish, a word that goes with `död` and `skadad`, as `vakten` does and `spöket` does not. |
 | `spoken_aliases` | list of text | none | Other words a player may say for it in this encounter, beside those of its stat block or its cast member: what tells two of the same kind apart. |
+| `pronouns` | list of text | none | The words that mean it in this encounter, such as `[he, him]`; those of its cast member or its stat block when left out. |
 | `side` | `party` or `hostile` | none | Its side in this encounter; its stat block's when left out. |
 | `zone` | text | none | Where it stands as the encounter begins: one of the encounter's zones, or an expression on the state of the game that gives one. Needed when there are zones. |
 
@@ -839,6 +842,7 @@ What the rules know of a creature that no player plays.
 | --- | --- | --- | --- |
 | `name` | text | required | The name, as spoken. |
 | `spoken_aliases` | list of text | none | Other words a player may say. |
+| `pronouns` | list of text | none | The words that mean it, such as `[he, him]`, for one that is no member of the cast. In an encounter "I hit him" is then never aimed at somebody else who has other such words. |
 | `source` | text | none | Where the numbers come from. |
 | `side` | `party` or `hostile` | `hostile` | The side it takes in an encounter. |
 | `hp` | [StatBlockHp] | required | Its hit points. |
