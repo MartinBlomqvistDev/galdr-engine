@@ -22,6 +22,8 @@ combat:
      expect: attack/armborst/servicedrakten}
   - {encounter: strid_maskinrummet, actor: ana, text: "Jag ger Lina medgel",
      hp: {lina: 0}, conditions: {lina: [unconscious]}, expect: medgel_injektor/injicera/lina}
+  - {encounter: strid_maskinrummet, actor: ana, text: "Jag ger Lina medgel",
+     zones: {lina: reaktorgropen}, hp: {lina: 4}, expect: not_now}
   - {encounter: strid_maskinrummet, actor: lina, text: "Jag springer ner i gropen och slår på nödstoppet",
      expect: [move/reaktorgropen, nodstopp]}
   - {encounter: strid_maskinrummet, actor: kestrel, text: "Jag slår den igen",

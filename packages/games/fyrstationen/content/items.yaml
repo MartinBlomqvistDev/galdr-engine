@@ -39,7 +39,8 @@ medgel_injektor:
       verbs: [läker, läka, helar, plåstrar om, plåstra om, lappar ihop, lappa ihop, botar, bota]
       narration: "Rollpersonen ger {{ slot.target }} medgel."
       slots:
-        target: {from: party, where: "distance(target, current) == 0 and not has(target, 'dead')"}
+        target: {from: party, where: "not has(target, 'dead')"}
+      legal_when: {out_of_range: "distance(current, target) == 0"}
       cost: {action: 1, charges: 1}
       do:
         - roll: {name: lakning, dice: 2d8, plus: "mod(current, 'wisdom')"}
