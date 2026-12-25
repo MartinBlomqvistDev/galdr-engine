@@ -57,7 +57,7 @@ def test_the_mock_profile_builds_the_mock_and_nothing_else():
     assert services.stt is None
     assert services.engine_options() == {
         "wait_after_seconds": 4.0, "token_floor": 80, "tokenizer_percent": 100,
-        "intent_min_confidence": None, "written_fights": False,
+        "intent_min_confidence": None, "intent_fight_confidence": None, "written_fights": False,
         "ambient_timeout_seconds": 3.0, "ambient_cache_seconds": 600,
     }
 
@@ -376,7 +376,7 @@ def test_the_turn_options_are_every_value_the_engine_takes_on_a_budget_switch():
     options = turn_options(load_profile("haiku"))
     taken = set(inspect.signature(GaldrEngine.set_turn_options).parameters) - {"self"}
     assert set(options) == taken
-    assert options["tokenizer_percent"] == 180 and options["intent_min_confidence"] == 0.85
+    assert options["tokenizer_percent"] == 180 and options["intent_min_confidence"] == 0.8
     assert not options["written_fights"] and turn_options(load_profile("local"))["written_fights"]
     engine_options = build_services(load_profile("mock")).engine_options()
     assert engine_options.keys() - options.keys() == {

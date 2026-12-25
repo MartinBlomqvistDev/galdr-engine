@@ -65,5 +65,5 @@ budget:
   max_sek_per_evening: 62.5
   switch_at: 0.8
   evening_hours: 3.0
-  warmup_minutes: 15
+  warmup_minutes: 30        # at 15, three simulated evenings were switched at 4.3 kr
   fallback: azure_lean

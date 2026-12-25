@@ -252,7 +252,7 @@ def test_the_claude_profile_builds_sonnet_haiku_and_azure_speech(fake_sdk):
     assert (services.narrate.model, services.intent.model) == ("claude-sonnet-5-5", "claude-haiku-5-5")
     assert not isinstance(services.tts, SilentTTS)
     assert (services.stt._region, services.stt._language) == ("swedencentral", "sv-SE")
-    assert services.engine_options()["intent_min_confidence"] == 0.85
+    assert services.engine_options()["intent_min_confidence"] == 0.8
     lean = build_services(load_profile("claude_lean"), keys, stt_language="sv-SE")
     assert (lean.narrate.model, lean.intent.model) == ("claude-haiku-5-5", "claude-haiku-5-5")
     assert not isinstance(lean.tts, SilentTTS) and lean.stt is not None

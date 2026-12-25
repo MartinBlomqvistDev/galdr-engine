@@ -326,7 +326,7 @@ def free_line(
 
 def build_outcome_direction(
     resolution: TurnResolution | None, actor: str, lang: Lang, free: Sequence[str] = (),
-    only_this: bool = False,
+    only_this: bool = False, told: bool = False,
 ) -> str:
     """State what the engine decided this turn, in words and without numbers.
 
@@ -344,6 +344,8 @@ def build_outcome_direction(
             was resolved, as ``free_line`` gives it.
         only_this: Say that nothing else in the player's line has happened
             (``direction.version: 2``).
+        told: Written lines have told the result, so its tier is left out:
+            next to them it only invites telling it again, or otherwise.
 
     Returns:
         An outcome block: actor, the matched action's label, whom the line
@@ -370,7 +372,7 @@ def build_outcome_direction(
         lines.append(lang.text("prompt.outcome.meaning", description=action.description))
     if resolution.dice is None and not resolution.facts:
         lines.append(lang.text("prompt.outcome.no_roll"))
-    elif resolution.dice is not None:
+    elif resolution.dice is not None and not told:
         tier = lang.ruleset_word(f"prompt.tiers.{resolution.dice.tier}")
         ability = lang.ruleset_word(f"prompt.abilities.{resolution.dice.ability}")
         lines.append(lang.text("prompt.outcome.rolled", ability=ability, tier=tier))
@@ -469,7 +471,8 @@ def outcome_turn_slots(
             ),
             PromptSlot(
                 name="outcome", prompt_class=turn,
-                text=build_outcome_direction(resolution, actor, lang, free, only_this),
+                text=build_outcome_direction(
+                    resolution, actor, lang, free, only_this, told=only_this and bool(said)),
             ),
         ]
         if said:

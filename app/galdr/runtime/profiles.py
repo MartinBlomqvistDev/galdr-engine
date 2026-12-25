@@ -80,6 +80,29 @@ class Sampling(StrictModel):
     reasoning_effort: str | None = Field(default=None, min_length=1)
 
 
+class FightConfidence(StrictModel):
+    """How sure the intent model must be of a line in an encounter.
+
+    A turn in an encounter is spent once it is played, so a match that is not
+    sure enough can be asked about there: "Hit the guard, is that right?"
+
+    Attributes:
+        take: A match from this confidence up is taken.
+        ask: A match from this confidence up to ``take`` is asked about, and
+            the player's yes runs it. A lower one is no action. Left out
+            asks about nothing.
+    """
+
+    take: float = Field(ge=0, le=1)
+    ask: float | None = Field(default=None, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def _asks_below_what_it_takes(self) -> FightConfidence:
+        if self.ask is not None and self.ask >= self.take:
+            raise ValueError("fight_confidence.ask must be below fight_confidence.take")
+        return self
+
+
 class ModelRole(StrictModel):
     """The provider, model and limits for one model role.
 
@@ -108,6 +131,9 @@ class ModelRole(StrictModel):
             takes every match. A forced match starts an action the player did
             not mean, which cannot be taken back; a missed one only asks the
             player to say it again.
+        fight_confidence: For the intent role only: the limits in an
+            encounter, in place of ``min_confidence``. Left out,
+            ``min_confidence`` holds there too.
     """
 
     provider: ModelProvider
@@ -119,6 +145,7 @@ class ModelRole(StrictModel):
     timeout_seconds: Seconds | None = None
     max_retries: int | None = Field(default=None, ge=0)
     min_confidence: float | None = Field(default=None, ge=0, le=1)
+    fight_confidence: FightConfidence | None = None
 
     @model_validator(mode="after")
     def _fields_fit_the_provider(self) -> ModelRole:
@@ -126,7 +153,7 @@ class ModelRole(StrictModel):
             given = [
                 name for name in ("model", "base_url", "api_version", "region",
                                   "sampling", "timeout_seconds", "max_retries",
-                                  "min_confidence")
+                                  "min_confidence", "fight_confidence")
                 if getattr(self, name) is not None
             ]
             if given:
@@ -197,8 +224,9 @@ class ModelRoles(StrictModel):
 
     @model_validator(mode="after")
     def _only_the_intent_role_has_a_confidence_floor(self) -> ModelRoles:
-        if self.narrate.min_confidence is not None:
-            raise ValueError("min_confidence is for roles.intent; the narrator gives no confidence")
+        for name in ("min_confidence", "fight_confidence"):
+            if getattr(self.narrate, name) is not None:
+                raise ValueError(f"{name} is for roles.intent; the narrator gives no confidence")
         return self
 
 

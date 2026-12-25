@@ -371,6 +371,13 @@ def test_only_a_called_intent_role_takes_a_confidence_floor(tmp_path, role, mess
         _priced(tmp_path, text)
 
 
+@pytest.mark.parametrize("limits", ["{take: 0.8, ask: 0.8}", "{take: 0.8, ask: 0.9}", "{ask: 0.5}"])
+def test_what_is_asked_about_in_a_fight_lies_below_what_is_taken(tmp_path, limits):
+    with pytest.raises(Exception, match="fight_confidence"):
+        _priced(tmp_path, PRICED.replace(
+            "    max_retries: 0\n", f"    max_retries: 0\n    fight_confidence: {limits}\n"))
+
+
 # ----- the blind test and the command -----
 
 def test_the_blind_test_hides_the_profiles_and_the_key_names_them(tmp_path):

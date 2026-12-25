@@ -31,6 +31,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from galdr.ambient.context import DEFAULT_CACHE_SECONDS, DEFAULT_TIMEOUT_SECONDS, AmbientSources
 from galdr.core.intent import (
+    FightAnswer,
     IntentOutcome,
     IntentResult,
     fight_schema,
@@ -115,6 +116,7 @@ from galdr.utils.sentence_splitter import split_sentences
 
 if TYPE_CHECKING:
     from galdr.pkg.game import PackageGame
+    from galdr.runtime.profiles import FightConfidence
 
 logger = logging.getLogger(__name__)
 
@@ -294,6 +296,7 @@ class _Pending:
             spoken names; empty for a read-back.
         which: What a line in an encounter was read as when it could mean
             several of the choices there; ``action_id`` is then empty.
+        rest: What else the line says, to be read once this has been played.
     """
     seat: str
     action_id: str
@@ -301,6 +304,7 @@ class _Pending:
     addressee: str = ""
     candidates: dict[str, list[str]] = field(default_factory=dict)
     which: Reading | None = None
+    rest: str = ""
 
 
 @dataclass
@@ -410,6 +414,7 @@ class GaldrEngine:
         token_floor: int = MIN_NARRATOR_TOKENS,
         tokenizer_percent: int = 100,
         intent_min_confidence: float | None = None,
+        intent_fight_confidence: FightConfidence | None = None,
         written_fights: bool = False,
         ambient_timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         ambient_cache_seconds: float = DEFAULT_CACHE_SECONDS,
@@ -447,6 +452,11 @@ class GaldrEngine:
                 below this is no action, and the word matcher does not run
                 (the runtime profile's ``roles.intent.min_confidence``). None
                 takes every match.
+            intent_fight_confidence: The limits for a line in an encounter:
+                from which confidence a match is taken, and from which it is
+                asked about (the runtime profile's
+                ``roles.intent.fight_confidence``). None uses
+                ``intent_min_confidence`` there too, and asks about nothing.
             written_fights: What the rules decide in an encounter is said in
                 written lines and the narrator is not asked, in a game whose
                 ``game.yaml`` has ``narration`` and an announcer (the runtime
@@ -485,6 +495,7 @@ class GaldrEngine:
         self.set_turn_options(
             wait_after_seconds=wait_after_seconds, token_floor=token_floor,
             tokenizer_percent=tokenizer_percent, intent_min_confidence=intent_min_confidence,
+            intent_fight_confidence=intent_fight_confidence,
             written_fights=written_fights,
         )
         self.sessions: dict[str, GameState] = {}
@@ -529,6 +540,7 @@ class GaldrEngine:
         token_floor: int,
         tokenizer_percent: int,
         intent_min_confidence: float | None,
+        intent_fight_confidence: FightConfidence | None,
         written_fights: bool,
     ) -> None:
         """Take the runtime profile's values that every turn reads.
@@ -542,6 +554,7 @@ class GaldrEngine:
         self.token_floor = token_floor
         self.tokenizer_percent = tokenizer_percent
         self.intent_min_confidence = intent_min_confidence
+        self.intent_fight_confidence = intent_fight_confidence
         if self.rules is not None:
             self.rules.book.written_fights = written_fights
 
@@ -1711,7 +1724,7 @@ class GaldrEngine:
         return InputEvent(
             kind=InputKind.CHOOSE, action_id=pending.action_id, text=pending.text,
             seat=event.seat, addressee=addressee, answer=event.text,
-            confirmed=not pending.candidates,
+            confirmed=not pending.candidates, rest=pending.rest,
         )
 
     @staticmethod
@@ -3097,6 +3110,10 @@ class GaldrEngine:
         to the intent model, when there is one; the word matcher has no say in
         a fight. The model also says which of two forms an action has, when the
         line holds words the grammar cannot tell: "I hit him, but gently".
+
+        A match the model is only half sure of (``intent_fight_confidence``)
+        is asked about, and the player's yes runs it. The same match from the
+        player's next line is a yes too.
         """
         assert self.rules is not None
         barred = {action.id: action for action, _ in self.rules.barred(
@@ -3106,7 +3123,7 @@ class GaldrEngine:
         orders = self.rules.orders(state, node.id, event.seat)
         fight = self.rules.spoken(state, node.id, event.seat)
         assert fight is not None
-        method, confidence = "grammar", None
+        method, confidence, half_sure = "grammar", None, False
         memory = self._aim(state, event.seat)
         exact = match_exact(event.text, list(available.values()), list(barred.values()))
         if exact is not None:
@@ -3119,7 +3136,8 @@ class GaldrEngine:
             verdict, declined = await self._weighed(
                 self._read_fight_llm(event.text, fight, state, event.seat), node, result)
             method, confidence = "intent", verdict.confidence
-            if verdict.outcome == IntentOutcome.MATCH:
+            half_sure = bool(declined) and self._worth_asking(verdict)
+            if verdict.outcome == IntentOutcome.MATCH or half_sure:
                 first = combat_grammar.settle(found.said or event.text, verdict.action.action,
                                               verdict.action.held, fight, self._words, memory)
                 # What follows is played too, unless the model took that for the first thing said.
@@ -3127,7 +3145,8 @@ class GaldrEngine:
                         combat_grammar.read(found.rest, fight, self._words, memory).option:
                     first = replace(first, said=found.said, rest=found.rest)
                 found = first
-            if found.outcome == Outcome.NOTHING:
+            if found.outcome == Outcome.NOTHING or (
+                    half_sure and found.outcome not in (Outcome.TAKEN, Outcome.ASK)):
                 return Read(method="none", confidence=confidence, declined=declined)
         elif found.other and self.intent_llm is not None:
             verdict, _ = await self._weighed(
@@ -3140,6 +3159,15 @@ class GaldrEngine:
         if found.outcome != Outcome.TAKEN:
             return Read(method=method, confidence=confidence, asked=self._which(
                 state, node, fight, found, event.text, event.seat))
+        if half_sure and found.option not in barred:
+            asked = self._unanswered.get(state.session_id)
+            if asked is None or asked.action_id != found.option or event.text.rstrip().endswith("?"):
+                self._pending[state.session_id] = _Pending(
+                    seat=self._seat_key(state, event.seat), action_id=found.option,
+                    text=found.said or event.text, rest=found.rest)
+                action = (orders if found.option in orders else available)[found.option]
+                return Read(method=method, confidence=confidence, declined=declined,
+                            asked=self.lang.text("engine_lines.confirm", action=action.label))
         told = bool(found.rest) and self._left_to_do(state, node, fight, found, memory)
         self._keep_aim(state, fight.about((found.option,)), found, event.seat)
         if found.option in barred:  # the line is answered whole: nothing of it is played
@@ -3147,6 +3175,12 @@ class GaldrEngine:
         return Read(action=(orders if found.option in orders else available)[found.option],
                     method=method, confidence=confidence, said=found.said, rest=found.rest,
                     rest_told=told)
+
+    def _worth_asking(self, verdict: IntentResult) -> bool:
+        """Whether a match in an encounter that was not taken is sure enough to ask about."""
+        limits = self.intent_fight_confidence
+        return limits is not None and limits.ask is not None \
+            and verdict.confidence is not None and verdict.confidence >= limits.ask
 
     def _left_to_do(self, state: GameState, node: NarrativeNode, fight: Fight, found: Reading,
                     memory: Memory) -> bool:
@@ -3229,7 +3263,8 @@ class GaldrEngine:
         told: list[str] = []  # by the announcer, before a roll that waited
 
         if read.asked:
-            return TurnResolution(method=read.method, from_node=node.id, node_id=node.id,
+            return TurnResolution(method=read.method, confidence=read.confidence,
+                                  declined=read.declined, from_node=node.id, node_id=node.id,
                                   asked=read.asked), []
         if matched_action and self.rules is not None:
             barred = self.rules.barred(state, node.id, event.seat)
@@ -3678,8 +3713,9 @@ class GaldrEngine:
             result: The turn's result, for the usage and what the guards saw.
 
         Returns:
-            The verdict, and the action it named below ``intent_min_confidence``:
-            the verdict is then a none.
+            The verdict, and the action it named below the limit
+            (``intent_min_confidence``, or ``intent_fight_confidence`` in an
+            encounter): the verdict is then a none that still holds it.
         """
         with collect_usage() as reported:
             verdict = await asking
@@ -3692,7 +3728,10 @@ class GaldrEngine:
             usage.intent_cache_write_tokens += item.cache_write_tokens
         match verdict.outcome:
             case IntentOutcome.MATCH:
-                floor = self.intent_min_confidence
+                in_fight = isinstance(verdict.action, FightAnswer)
+                floor = self.intent_fight_confidence.take \
+                    if in_fight and self.intent_fight_confidence is not None \
+                    else self.intent_min_confidence
                 # A match without a confidence is not a low one; the floor
                 # acts on the confidence the model gave.
                 if floor is not None and verdict.confidence is not None \
@@ -3702,8 +3741,8 @@ class GaldrEngine:
                         "Intent model matched %s in %s at %.2f, below %.2f: no action",
                         declined or "?", node.id, verdict.confidence, floor,
                     )
-                    return IntentResult(
-                        outcome=IntentOutcome.NONE, confidence=verdict.confidence), declined
+                    return verdict.model_copy(
+                        update={"outcome": IntentOutcome.NONE}), declined
             case IntentOutcome.ERROR:
                 usage.intent_errors += 1
             case IntentOutcome.MISS:

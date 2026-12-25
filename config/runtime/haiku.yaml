@@ -23,7 +23,8 @@ roles:
       max_tokens: 40
     timeout_seconds: 30
     max_retries: 1
-    min_confidence: 0.85   # set 2026-12-17 on 109 labelled playtest lines, measured on the same lines
+    min_confidence: 0.80   # set 2026-12-25 on 178 labelled lines of two games, measured on the same lines
+    fight_confidence: {take: 0.85, ask: 0.60}  # set the same day on 42 labelled fight lines
 speech:
   synthesis: null
   recognition: null

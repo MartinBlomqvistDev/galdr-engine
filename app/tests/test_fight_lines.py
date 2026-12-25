@@ -19,6 +19,7 @@ from galdr.pkg.game import load_game
 from galdr.pkg.loader import PackageError
 from galdr.runtime import text_runner
 from galdr.runtime.journal import TurnJournal, read_journal, replay_journal
+from galdr.runtime.profiles import FightConfidence
 from galdr.services.mock_service import MockAIService
 
 from tests.small_game import Table, spoken
@@ -601,6 +602,73 @@ def test_an_answer_that_says_nothing_sure_does_nothing(tmp_path, action, confide
     assert result.effects == [] and result.resolution.action is None
     assert len(result.guard_events) == misses and _mode(table).seat == "ada"
     assert result.resolution.declined == ("attack/ek" if confidence < 0.5 else "")
+
+
+HALF = FightConfidence(take=0.85, ask=0.6)
+RIGHT = "Slå Ek med värjan, stämmer det?"
+
+
+def _half_sure(tmp_path: Path, confidence: float = 0.7, **options) -> Table:
+    """Ada on her turn, with a model that is half sure she hits Ek."""
+    table = _alone(tmp_path, [2, 2, 2], **options)
+    _model(table, "attack", confidence, target="ek")
+    table.engine.intent_fight_confidence = HALF
+    return table
+
+
+@pytest.mark.parametrize(("confidence", "said", "done"), [
+    (0.85, None, "attack/varja/ek"), (0.84, RIGHT, None), (0.6, RIGHT, None), (0.59, None, None)])
+def test_a_line_the_model_is_half_sure_of_is_asked_about(tmp_path, confidence, said, done):
+    table = _half_sure(tmp_path, confidence)
+    table.engine.intent_min_confidence = 0.1  # only the fight's own limits count here
+    result = table.say(ODD, seat="Ada")
+    assert result.resolution.asked == (said or "")
+    assert result.resolution.action is None if done is None else _done(result) == done
+    assert result.resolution.declined == ("" if done else "attack/ek")
+    assert _mode(table).round == (1 if done is None else 2)
+
+
+def test_a_yes_runs_what_was_asked_about(tmp_path):
+    table = _half_sure(tmp_path)
+    table.say(ODD, seat="Ada")
+    table.engine.intent_llm = None
+    result = table.say("ja, gör det", seat="Ada")
+    assert _done(result) == "attack/varja/ek" and _mode(table).round == 2
+
+
+def test_a_no_leaves_it(tmp_path):
+    table = _half_sure(tmp_path)
+    table.say(ODD, seat="Ada")
+    result = table.say("nej", seat="Ada")
+    assert result.resolution.method == "no" and _mode(table).round == 1
+
+
+@pytest.mark.parametrize(("line", "runs"), [(ODD, True), (ODD + "?", False)])
+def test_the_same_again_is_a_yes_and_a_question_is_not(tmp_path, line, runs):
+    table = _half_sure(tmp_path)
+    table.say(ODD, seat="Ada")
+    _model(table, "attack", 0.7, target="ek")
+    result = table.say(line, seat="Ada")
+    assert (result.resolution.action is not None) is runs
+    assert result.resolution.asked == ("" if runs else RIGHT)
+
+
+def test_another_line_is_read_as_its_own(tmp_path):
+    table = _half_sure(tmp_path)
+    table.say(ODD, seat="Ada")
+    assert _done(table.say("jag springer ut på landgången", seat="Ada")) == "move/bro"
+    table.engine.intent_llm = None
+    assert table.say("ja", seat="Ada").resolution.action is None  # nothing waits for a yes
+
+
+def test_the_rest_of_a_line_that_was_asked_about_is_played_after_the_yes(tmp_path):
+    table = _alone(tmp_path, [2, 2, 2], options=GOES_ON)
+    _model(table, "move", 0.7, to="bro")
+    table.engine.intent_fight_confidence = HALF
+    asked = table.say("Jag snubblar bort från Ek och hugger vakten", seat="Ada")
+    assert asked.resolution.asked and asked.next == []
+    result = table.say("ja", seat="Ada")
+    assert _done(result) == "move/bro" and [one.text for one in result.next] == ["hugger vakten"]
 
 
 # -- a player who gets nowhere ---------------------------------------------------

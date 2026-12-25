@@ -48,7 +48,8 @@ def test_the_claude_profile_pairs_the_preliminary_models_with_azure_speech():
     narrate, intent = profile.roles.narrate, profile.roles.intent
     assert (narrate.provider, narrate.model) == ("anthropic", "claude-sonnet-5-5")
     assert (intent.provider, intent.model) == ("anthropic", "claude-haiku-5-5")
-    assert intent.min_confidence == 0.85 and narrate.min_confidence is None
+    assert intent.min_confidence == 0.8 and narrate.min_confidence is None
+    assert (intent.fight_confidence.take, intent.fight_confidence.ask) == (0.85, 0.6)
     assert profile.speech.synthesis.provider == "azure_speech"
     assert profile.speech.recognition.provider == "azure_speech"
     assert profile.narration.tokenizer_percent == load_profile("sonnet").narration.tokenizer_percent

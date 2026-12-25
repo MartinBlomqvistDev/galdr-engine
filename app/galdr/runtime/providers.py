@@ -111,6 +111,7 @@ def turn_options(profile: RuntimeProfile) -> dict[str, Any]:
         "token_floor": profile.narration.token_floor,
         "tokenizer_percent": profile.narration.tokenizer_percent,
         "intent_min_confidence": intent.min_confidence if intent else None,
+        "intent_fight_confidence": intent.fight_confidence if intent else None,
         "written_fights": profile.narration.combat == "written",
     }
 

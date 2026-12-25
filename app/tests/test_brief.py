@@ -30,6 +30,13 @@ actions:
     outcomes:
       success: [{goto: skogen}]
       failure: [{goto: skogen}]
+  - id: lyssna
+    label: Lyssna vid dörren
+    examples: [jag lyssnar vid dörren]
+    check: {use: skill_check, ability: wisdom, dc: 1}
+    outcomes:
+      success: [{line: {cast: narrator, text: "Någon går därute."}}]
+      failure: [{line: {cast: narrator, text: "Du hör bara elden."}}]
 """
 SKOGEN = """\
 title: Skogen
@@ -137,6 +144,20 @@ def test_version_2_answers_a_free_line_from_what_the_scene_has(tmp_path):
     assert user[offered:].splitlines()[1:3] == ["- Be Torga om bröd", "- Smyg ut"]
     table.say("ge oss bröd")
     assert "Det här går att göra här" not in _asked(table)[2]
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_version_2_leaves_the_result_out_when_a_written_line_has_told_it(tmp_path, version):
+    table = _table(tmp_path, version)
+    result = table.say("jag lyssnar vid dörren")
+    assert result.resolution.dice is not None
+    assert ("Resultat (" in _asked(table)[2]) is (version == 1)
+
+
+def test_version_2_tells_the_result_of_a_roll_nothing_written_has_told(tmp_path):
+    table = _table(tmp_path, 2)
+    table.say("vi smyger ut")
+    assert "Resultat (" in _asked(table)[2]
 
 
 def test_version_2_puts_the_players_names_and_the_engines_answers_in_the_history(tmp_path):

@@ -2177,6 +2177,18 @@ More is read of what players say in a fight. "I run up to the suit and hit it" h
 
 ---
 
+## 2026-12-25: A line the model is half sure of
+
+**The measurement:** the intent model names an action and says how sure it is, and everything under 0.85 was thrown away. The two games' own test lines, 178 of them, were read again with other limits. At 0.80 the English game went from 50 to 55 right of 56, with one line taken for the wrong action, and the Swedish one from 116 to 117 of 122. Below 0.80 nothing was won. In a fight it is different. Of 42 fight lines that reached the model, it was sure of nine and right about eight. Twelve more lay between 0.60 and 0.85, seven of them right and five wrong: too many to throw away, and too uncertain to spend a turn on. Asking the model in other words, or letting it think first, changed little.
+
+**Change:** `min_confidence` is 0.80 in the Claude profiles. A new field, `roles.intent.fight_confidence`, holds the limits in an encounter: from `take` a match is played, from `ask` up to that the game asks "Slå Ek med värjan, stämmer det?", and the player's yes runs it. The same thing said again is a yes too, and anything else is read as a line of its own. What the line said after that is played once the first half has been.
+
+**The narrator** gets three changes in a game with `direction.version: 2`. A line that is none of the game's actions could make it take back what it had told. A player who remembered Lo saying that the walls were getting cold heard that Lo never had, and one who had crawled most of the way to the next vent heard that they hadn't moved. It now says no only to a result the player claims. The list of what can be done is no longer read out as a menu. And when a written line has told how a roll went, the result is left out of the request.
+
+**The budget guard** counts an evening's first minutes as at least 30, instead of 15. Three simulated evenings, which go faster than people speak, had been switched to the cheaper narrator within the first quarter of an hour, when each had cost 4.3 kronor.
+
+---
+
 ## Pending / Next
 
 ### Engine (post-thesis)

@@ -896,6 +896,9 @@ A game says what happens; a runtime profile says what it runs on. A profile is a
 | `roles.<role>.timeout_seconds` | number above 0 | Seconds before a call is given up. Required except for `mock`. |
 | `roles.<role>.max_retries` | whole number, 0 or more | Retries after a failed call. Required except for `mock`. |
 | `roles.<role>.min_confidence` | number, 0 to 1 | For `roles.intent` only: a match the model gives a lower confidence than this is no action, and the word matcher is not asked instead. The turn journal and `galdr eval` keep the declined action in `declined`, so the threshold can be checked against played lines. A match without a confidence is taken. Left out takes every match. A wrong match starts an action the player did not mean and cannot be taken back; a missed one only asks for the line again. Refused for the narrator and for `mock`. |
+| `roles.<role>.fight_confidence` | mapping | For `roles.intent` only: the limits for a line in an encounter, in place of `min_confidence`. A turn there is spent once it is played, so a match the model is half sure of can be asked about first, with the language package's `engine_lines.confirm`. The player's yes runs it, and so does the same thing said again. Left out, `min_confidence` holds there too. |
+| `roles.<role>.fight_confidence.take` | number, 0 to 1 | A match from this confidence up is taken. |
+| `roles.<role>.fight_confidence.ask` | number, 0 to 1 | A match from this confidence up to `take` is asked about; a lower one is no action. Below `take`. Left out asks about nothing. |
 | `speech` | mapping | The speech services. |
 | `speech.synthesis` | mapping or `null` | The speech synthesizer; `null` is silence, and the voice loop then refuses the profile. |
 | `speech.synthesis.provider` | `azure_speech`, `elevenlabs` or `console` | `console` prints each text with the voice's name instead of speaking it; it takes no other field, makes no call and has no price. |
