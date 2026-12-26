@@ -82,6 +82,7 @@ from galdr.pkg.expressions import (
     PARAM_TYPES,
     RULE,
     SELF,
+    STATE,
     Param,
     is_literal_value,
     needs_encounter,
@@ -283,6 +284,7 @@ def _set(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
             _set_field(ctx, ident, field, value)
         return frame
     values = {path: _value(ctx, path, source, frame) for path, source in given.items()}
+    unfilled: list[str] = []
     for path, value in values.items():
         if path.startswith("counter."):
             old = store.read(ctx.state, path, ctx.speaker)
@@ -296,8 +298,13 @@ def _set(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
             continue
         if name == TIME_FLAG and flag.type == "enum":
             report(ctx, "time_changed", value=value)
-        elif text := store.rendering(path, value):
+        elif "{{" in (text := store.rendering(path, value)):
+            unfilled.append(text)
+        elif text:
             report(ctx, "flag_set", text=text)
+    for text in unfilled:  # it may read another variable that got its value here
+        if filled := ctx.filled(text, Frame(STATE)):
+            report(ctx, "flag_set", text=filled)
     return frame
 
 

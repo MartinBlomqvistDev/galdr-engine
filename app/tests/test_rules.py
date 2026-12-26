@@ -515,3 +515,32 @@ def test_a_new_package_tells_the_narrator_a_flag_only_through_its_narrator_text(
     assert engine.rules.renderings(state, "start") == ["Det är kvavt."]
     prompt = engine.system_prompt(engine.scenario.nodes["start"])
     assert not re.search(r"\b(sett|dorr|hetta|repliken|talare)\b", prompt)
+
+
+def test_the_holes_in_what_the_narrator_is_told_of_the_state_are_filled(tmp_path):
+    state = STATE.replace("Det är kvavt.}", "'Det är {{ counter.hetta }} grader varmt.'}").replace(
+        "{oppen: Dörren står öppen.}",
+        "{oppen: \"{{ if flag.sett then 'Någon såg dörren gå upp.' else '' }}\"}")
+    start = START.replace("actions:\n", """actions:
+  - id: oppna
+    label: Öppna
+    do:
+      - {set: {flag.dorr: oppen}}
+  - id: bli_sedd
+    label: Bli sedd
+    do:
+      - {set: {flag.dorr: oppen, flag.sett: true}}
+""", 1)
+    engine = _engine(load_game(_package(tmp_path, state, start)))
+    session = engine.create_session(rng_seed=1)
+    asyncio.run(engine.process_turn(session.session_id, InputEvent.start()))
+    result = _take(engine, session, "oppna")
+    # A text that comes out empty is not told, neither as the flag is set nor later.
+    assert result.effects == []
+    assert engine.rules.renderings(session, "start") == ["Ingen har sett något.", "Luften är sval."]
+    result = _take(engine, session, "bli_sedd")
+    # The text of the first flag reads the second, which got its value in the same effect.
+    assert result.effects == ["Någon såg dörren gå upp."]
+    _take(engine, session, "hetta")
+    assert engine.rules.renderings(session, "start") == [
+        "Någon såg dörren gå upp.", "Det är 5 grader varmt."]

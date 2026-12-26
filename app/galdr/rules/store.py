@@ -361,8 +361,8 @@ class StateStore:
 
         Returns:
             The text of each flag's value that has one, and the first band
-            of each counter whose ``when`` holds. Secret and hidden
-            variables, and unset flags, give nothing.
+            of each counter whose ``when`` holds, with their holes unfilled.
+            Secret and hidden variables, and unset flags, give nothing.
         """
         texts: list[str] = []
         for path in self._flags:

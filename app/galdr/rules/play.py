@@ -587,6 +587,8 @@ class PackageRules:
 
         A flag is said only through its narrator text, never by its key, and
         a counter through the first band whose ``when`` holds (MODELL-17).
+        Their holes are filled from the session, and a text that comes out
+        empty is left out.
         The composer reads these from step 7.4. In an encounter with zones
         they also say who stands where, so that the narrator lets nobody
         reach across.
@@ -600,8 +602,9 @@ class PackageRules:
             The texts, in declaration order.
         """
         ctx = self.context(state, node_id, speaker=self.speaker(seat))
-        return [*self.book.store.renderings(state, lambda when: ctx.holds(when, Frame(STATE))),
-                *self._standing(ctx)]
+        told = self.book.store.renderings(state, lambda when: ctx.holds(when, Frame(STATE)))
+        filled = (ctx.filled(text, Frame(STATE)) for text in told)
+        return [*(text for text in filled if text), *self._standing(ctx)]
 
     def shapes(self, state: GameState, node_id: str) -> dict[str, str]:
         """How each player character in the encounter is, in words and never in numbers.
