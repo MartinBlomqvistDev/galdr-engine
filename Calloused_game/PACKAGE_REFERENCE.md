@@ -647,6 +647,7 @@ A scene: one file under `scenes/`, named after the scene's id.
 | `enter_when` | text | none | The scene can be entered only while this holds. |
 | `unmatched_input` | `respond_in_direction` or `listen` or `silence` | none | This scene's `turn_policy.unmatched_input`; none takes the game's. |
 | `outcome_on_scripted_entry` | `narrate_then_opening` or `opening_only` | none | This scene's `turn_policy.outcome_on_scripted_entry`; none takes the game's. |
+| `arrival` | `written` | none | `written`: when the players come here and written lines have told how, the narrator adds nothing about the arrival. Without it a scene that reads no opening gets a generated arrival. |
 | `actions` | list of [Action] | empty | What the players can do. |
 | `location` | id | none | The room the scene is in, from `game.yaml: rooms`. |
 | `exits` | map from id to text | empty | The rooms the group can walk to from here, each with the scene it arrives in; walking runs no action's effects and no check (decision 38). |

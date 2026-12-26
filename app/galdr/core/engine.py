@@ -1367,7 +1367,8 @@ class GaldrEngine:
             t0 = time.perf_counter()
             legs = [self._apply_entry(state, _Leg(node, _LegCause.START), result)]
             legs += self._follow_auto(state, node, result)
-            beats = _last_said([self._leg_beat(state, leg) for leg in legs])
+            written = self._says_written(state, legs)
+            beats = _last_said([self._leg_beat(state, leg, written) for leg in legs])
             self._hear_openings(state, beats)
             step_times["mechanics"] = (time.perf_counter() - t0) * 1000
             mark("steps")
@@ -2235,6 +2236,9 @@ class GaldrEngine:
           after it an arrival. A turn that ends an encounter told in written
           lines gets an arrival there too, since those lines have said what
           the action did.
+        - A node with ``written_arrival`` gets no arrival in a turn that says
+          a written line or an opening. It counts as a node with an opening
+          for what is generated before it.
         - What a hook or a trigger said in the node the turn started in comes
           before the nodes it entered after that.
         - When a trigger began an encounter, what the rules decided before a
@@ -2272,7 +2276,8 @@ class GaldrEngine:
                 beats.append(_Beat(node=here.node, kind=kind))
             return beats + closing + said_here
         first = next(leg for leg in entered if not leg.passed)
-        opens = self._opens(state, first.node)
+        written = bool(resolution.lines) or self._says_written(state, legs)
+        opens = self._opens(state, first.node) or (written and first.node.written_arrival)
         if ((resolution.dice is not None or resolution.facts) and opens
                 and self._narrate_outcome_on_entry(first.node) and not here.written):
             beats.append(_Beat(node=here.node if self._briefed else first.node, kind="outcome"))
@@ -2287,7 +2292,7 @@ class GaldrEngine:
             beats += closing
         beats += said_here
         for leg in entered:
-            beat = self._leg_beat(state, leg)
+            beat = self._leg_beat(state, leg, written)
             if leg is first and resolution.action is not None and beat.kind == "arrival":
                 answer: dict[str, Any] = {
                     "directions": [*resolution.directions, *beat.directions]} if here.written \
@@ -2327,9 +2332,24 @@ class GaldrEngine:
         """Whether a node just entered reads its written opening."""
         return bool(node.opening_text) and not self._revisit(state, node)
 
-    def _leg_beat(self, state: GameState, leg: _Leg) -> _Beat:
-        """The beat of a node the turn entered: its opening, an arrival, or only its lines."""
-        kind = "lines" if leg.passed else "opening" if self._opens(state, leg.node) else "arrival"
+    def _says_written(self, state: GameState, legs: list[_Leg]) -> bool:
+        """Whether a written line or an opening is said on the way."""
+        return any(leg.lines or (not leg.passed and self._opens(state, leg.node)) for leg in legs)
+
+    def _leg_beat(self, state: GameState, leg: _Leg, written: bool) -> _Beat:
+        """The beat of a node the turn entered: its opening, an arrival, or only its lines.
+
+        Args:
+            state: The session state after the turn.
+            leg: The node, and what was said as it was entered.
+            written: The turn says a written line or an opening somewhere.
+        """
+        if leg.passed:
+            kind = "lines"
+        elif self._opens(state, leg.node):
+            kind = "opening"
+        else:
+            kind = "lines" if written and leg.node.written_arrival else "arrival"
         return _Beat(node=leg.node, kind=kind, delay_seconds=leg.delay, lines=leg.lines,
                      opening=leg.opening if kind == "opening" else [], directions=leg.directions)
 

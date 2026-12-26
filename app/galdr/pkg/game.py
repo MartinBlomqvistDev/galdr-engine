@@ -369,6 +369,7 @@ class _View:
                 _NARRATE_FIRST[scene.outcome_on_scripted_entry]
                 if scene.outcome_on_scripted_entry else None
             ),
+            written_arrival=scene.arrival == "written",
             forbidden_topics=list(scene.forbidden_topics),
             max_response_length=scene.max_words or self.game.limits.max_words,
         )

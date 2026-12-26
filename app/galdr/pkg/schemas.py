@@ -2065,6 +2065,11 @@ class SceneFile(StrictModel):
         default=None,
         description="This scene's `turn_policy.outcome_on_scripted_entry`; none takes the game's.",
     )
+    arrival: Literal["written"] | None = Field(default=None, description=(
+        "`written`: when the players come here and written lines have told how, the narrator adds "
+        "nothing about the arrival. Without it a scene that reads no opening gets a generated "
+        "arrival."
+    ))
     actions: list[Action] = Field(default_factory=list, description="What the players can do.")
     location: Id | None = Field(
         default=None, description="The room the scene is in, from `game.yaml: rooms`.",

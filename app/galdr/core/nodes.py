@@ -413,6 +413,9 @@ class NarrativeNode(BaseModel):
     unmatched_input: UnmatchedInput | None = None
     narrate_outcome_on_entry: bool | None = None
 
+    # Nothing is generated on arrival when written lines have told it.
+    written_arrival: bool = False
+
     # Guardrails
     forbidden_topics: list[str] = Field(default_factory=list)
     max_response_length: int = 300  # max words in AI response

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from galdr.core import saves
 from galdr.core.engine import GaldrEngine
-from galdr.core.turn import InputEvent, InputKind
+from galdr.core.turn import InputEvent, InputKind, SegmentSource
 from galdr.pkg.game import load_game
 from galdr.services.mock_service import MockAIService
 from galdr.story.triggers import trigger_key
@@ -220,6 +220,26 @@ def test_a_trigger_that_moves_the_group_after_an_unmatched_line_gives_an_arrival
     }))
     table.say("hej på er")
     assert "[Ankomst]" in table.prompt and "Ingen handling har avgjorts" not in table.prompt
+
+
+@pytest.mark.parametrize("hall, action, said", [
+    ("arrival: written\non_enter: [{line: {cast: narrator, text: Det drar.}}]\n", "", ["Det drar."]),
+    ("arrival: written\n", "{line: {cast: narrator, text: Dörren går igen.}}, ", ["Dörren går igen."]),
+    ("arrival: written\n", "", None),
+    ("on_enter: [{line: {cast: narrator, text: Det drar.}}]\n", "", None),
+])
+def test_a_written_arrival_adds_nothing_to_the_written_lines(tmp_path, hall, action, said):
+    table = Table(package(tmp_path, {
+        "start": "title: Kajen\nactions: [{id: ga, label: Gå in, do: ["
+                 f"{action}{{goto: hall}}]}}]\n",
+        "hall": "title: Hallen\n" + hall,
+    }))
+    result = table.choose("ga")
+    generated = [s for s in result.segments if s.source is SegmentSource.GENERATED]
+    if said is None:
+        assert generated, "with nothing written about the way in, the narrator tells it"
+    else:
+        assert not generated and _lines(result) == said
 
 
 def test_a_scene_a_trigger_sends_back_from_tells_the_return(tmp_path):
