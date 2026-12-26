@@ -91,7 +91,7 @@ from galdr.rules.actors import SPEAKER, hp_band
 from galdr.rules.announcer import announce, say, sound, tell
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import beyond_healing, effective, give, take
-from galdr.rules.context import Frame, LiveContext, SpokenLine
+from galdr.rules.context import Frame, LiveContext, NotThereError, SpokenLine
 from galdr.rules.rulesets import Ruleset
 from galdr.rules.spatial import engage, place
 from galdr.rules.standing_orders import occurs
@@ -120,6 +120,9 @@ Handler = Callable[[Effect, LiveContext, Frame], Frame]
 def run(effects: Sequence[Effect], ctx: LiveContext, frame: Frame) -> None:
     """Run effects in order; a ``roll`` binds its name for the effects after it.
 
+    One that aims at or reads a combatant who is not in the encounter being
+    played, since their ``when`` did not hold as it began, does nothing.
+
     Args:
         effects: The effects.
         ctx: The session's rules context.
@@ -135,7 +138,10 @@ def run(effects: Sequence[Effect], ctx: LiveContext, frame: Frame) -> None:
         handler = REGISTRY.get(name)
         if handler is None:
             raise EffectError(f"the effect {name} cannot be played yet")
-        frame = handler(effect, ctx, frame)
+        try:
+            frame = handler(effect, ctx, frame)
+        except NotThereError:
+            continue
 
 
 def outcome_effects(outcomes: dict[str, list[Effect]], quality: str,
@@ -186,6 +192,7 @@ def _actor(ctx: LiveContext, source: str, frame: Frame) -> str:
     ident = ctx.evaluate(source, frame, PARAM_TYPES["actor"])
     if not isinstance(ident, str):
         raise EffectError(f"'{source}' is nobody, and an effect needs someone")
+    ctx.there(ident)
     return ident
 
 
@@ -452,6 +459,8 @@ def _call(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
                 if exc.code != "expr.unset" or frame.place in IN_ENCOUNTER:
                     raise
                 value = None  # nobody has spoken in the scene yet, or the flag is not set
+        if kind == "actor" and isinstance(value, str):
+            ctx.there(value)
         inner = inner.bind(Param(name, Decl(type=PARAM_TYPES[kind])), value)
     ctx.apply(rule.do, inner)
     return frame

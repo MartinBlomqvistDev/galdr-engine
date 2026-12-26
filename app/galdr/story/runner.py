@@ -30,6 +30,9 @@ An encounter with zones (``galdr.rules.spatial``) places everyone as it
 begins, by its ``start_positions`` and each combatant's ``zone``, read once
 from the state of the game. After that a rule's ``place`` moves them.
 
+A combatant with a ``when`` is in the encounter only if it held as the
+encounter began. The session keeps who is, so nothing reads it again.
+
 A player character whose player is away for the evening (``GameState.away``) is
 never waited for. Where its turn would wait, its own tactics table chooses from
 the menu a player would have had, a choice at a time (``ByTable``), and gives
@@ -60,7 +63,7 @@ leads to as a ``goto`` does.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import groupby
@@ -84,6 +87,7 @@ from galdr.pkg.expressions import (
 )
 from galdr.pkg.lang import normalize_phrase
 from galdr.pkg.schemas import (
+    Combatant,
     EncounterAction,
     GameRuleAction,
     ItemAction,
@@ -220,10 +224,12 @@ def stand(ctx: LiveContext, encounter_id: str) -> None:
     state = ctx.state
     if state.mode is not None:
         raise EffectError(f"the encounter {encounter_id} cannot begin during {state.mode.id}")
+    there = [one for one in ctx.book.encounter(encounter_id).combatants
+             if ctx.holds(one.when, Frame(STATE))]
     state.mode = EncounterState(
-        id=encounter_id, combatants=_combatants(ctx.book, state, encounter_id),
+        id=encounter_id, combatants=_combatants(ctx.book, state, there),
         surprised=_surprised(ctx, encounter_id))
-    for ident, where in _positions(ctx.book, state, encounter_id).items():
+    for ident, where in _positions(ctx.book, state, encounter_id, there).items():
         zone = ctx.evaluate(where, Frame(STATE), PARAM_TYPES["zone"])
         assert isinstance(zone, str)
         state.mode.combatants[ident].zone = zone
@@ -518,7 +524,10 @@ def lost(book: RuleBook, state: GameState) -> str:
     states = book.ruleset.modes[book.encounter(fight.id).mode].states
     if fight.at not in states or states[fight.at].await_ is None:
         return f"the encounter {fight.id} in a state its mode no longer has"
-    now = _combatants(book, state, fight.id)
+    # Who is in it was decided as it began, and is not read again.
+    now = _combatants(book, state, [
+        one for one in book.encounter(fight.id).combatants
+        if one.when is None or (one.id or one.ref) in fight.combatants])
     if {ident: (c.side, c.block) for ident, c in now.items()} \
             != {ident: (c.side, c.block) for ident, c in fight.combatants.items()} \
             or sorted(fight.order) != sorted(now) or fight.turn >= len(fight.order):
@@ -543,12 +552,13 @@ def lost(book: RuleBook, state: GameState) -> str:
     return ""
 
 
-def _combatants(book: RuleBook, state: GameState, encounter_id: str) -> dict[str, CombatantState]:
-    """Everyone in an encounter as it begins, the player characters first."""
+def _combatants(book: RuleBook, state: GameState,
+                there: Iterable[Combatant]) -> dict[str, CombatantState]:
+    """Everyone in an encounter as it begins, the player characters first, then who is there."""
     creatures = book.creatures
     spent = dict.fromkeys(book.ruleset.info.actor.budget, 0)  # until the turn begins
     combatants = {actor: CombatantState(side="party", budget={**spent}) for actor in state.party}
-    for listed in book.encounter(encounter_id).combatants:
+    for listed in there:
         lasting = listed.ref in creatures.lasting
         ref = creatures.lasting[listed.ref] if lasting else listed.ref
         block = creatures.blocks[ref]
@@ -561,7 +571,8 @@ def _combatants(book: RuleBook, state: GameState, encounter_id: str) -> dict[str
     return combatants
 
 
-def _positions(book: RuleBook, state: GameState, encounter_id: str) -> dict[str, str]:
+def _positions(book: RuleBook, state: GameState, encounter_id: str,
+               there: Iterable[Combatant]) -> dict[str, str]:
     """The expression that says where each combatant begins; none without zones."""
     encounter = book.encounter(encounter_id)
     if encounter.zones is None:
@@ -569,7 +580,7 @@ def _positions(book: RuleBook, state: GameState, encounter_id: str) -> dict[str,
     party = encounter.start_positions
     assert party is not None and all(one.zone for one in encounter.combatants)
     return {**dict.fromkeys(state.party, party.party),
-            **{one.id or one.ref: one.zone for one in encounter.combatants if one.zone}}
+            **{one.id or one.ref: one.zone for one in there if one.zone}}
 
 
 def _surprised(ctx: LiveContext, encounter_id: str) -> list[str]:

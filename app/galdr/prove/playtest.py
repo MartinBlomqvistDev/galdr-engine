@@ -47,6 +47,7 @@ from galdr.prove.table import ProofEngine, quiet
 from galdr.regi.guards import GuardKind
 from galdr.rules.checks import Roller, resolve_check
 from galdr.rules.conditions import give
+from galdr.rules.effects import EffectError
 from galdr.rules.rng import ForcedRng, session_rng
 from galdr.rules.rulesets import Ruleset, load_ruleset, rule_cases, ruleset_cases
 from galdr.runtime.metering import turn_cost
@@ -530,6 +531,10 @@ def _took(engine: ProofEngine, state: GameState, turn: TurnResult) -> str:
 def _at_their_turn(engine: ProofEngine, state: GameState, case: CombatCase) -> None:
     """Put the encounter of a line up as the case gives it, at the turn of the one who says it."""
     def placed(fight: EncounterState) -> None:
+        for ident in (*case.hp, *case.zones, *case.conditions, case.last_target):
+            if ident is not None and ident not in fight.combatants:
+                raise EffectError(f"{ident} is not in the encounter {case.encounter} with the "
+                                  "state the line gives")
         for ident, hp in case.hp.items():
             if ident in state.party:
                 state.party[ident].hp = hp

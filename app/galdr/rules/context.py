@@ -336,6 +336,17 @@ def _key(locals_: tuple[Local, ...]) -> tuple[object, ...]:
     return tuple(n if isinstance(n, str) else (n[0], n[1].model_dump_json()) for n in locals_)
 
 
+class NotThereError(ExprError):
+    """Something reads or names a combatant who is not in the encounter being played.
+
+    A condition that does so does not hold, as with a value that is not set,
+    and an effect that does so does nothing.
+    """
+
+    def __init__(self, ident: str) -> None:
+        super().__init__("expr.unset", f"{ident} is not in this encounter.")
+
+
 class RuleBook:
     """What every context of one package shares.
 
@@ -621,6 +632,9 @@ class LiveContext:
     def _actor_field(self, ident: str, name: str) -> Value:
         """A field of a player character or a creature, as a rule or a mode reads it."""
         state, creatures = self.state, self.book.creatures
+        if name == "name" and creatures.absent(state, ident):
+            return creatures.name(state, ident)
+        self.there(ident)
         pc = state.party.get(ident)
         if name == "is_pc":
             return pc is not None
@@ -671,6 +685,15 @@ class LiveContext:
         if name in known:
             return known[name]
         raise ExprError("expr.unset", f"{ident} has no {name}.")
+
+    def there(self, ident: str) -> None:
+        """Stop at a combatant whose ``when`` did not hold as the encounter began.
+
+        Raises:
+            NotThereError: The encounter lists them, and they are not in it.
+        """
+        if self.book.creatures.absent(self.state, ident):
+            raise NotThereError(ident)
 
     def _armour_class(self, ident: str) -> int:
         """An actor's armour class: its file's or the ruleset's, with what its conditions add."""
@@ -783,6 +806,9 @@ class LiveContext:
         if func == "visited" and len(args) == 1 and isinstance(args[0], str):
             place = self.state.world.locations.get(args[0].rpartition("/")[2])
             return place is not None and place.visited
+        for arg in args:
+            if isinstance(arg, str):
+                self.there(arg)
         if func == "mod" and len(args) == 2 and isinstance(args[0], str) \
                 and isinstance(args[1], str):
             return self.book.ruleset.modifier(self._scores(args[0]), args[1])

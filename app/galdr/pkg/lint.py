@@ -118,14 +118,19 @@ def lint(package: CompiledPackage) -> list[str]:
                         f"encounter {ident}: the zones {other} and {zone_id} are both called "
                         f"'{spoken}', so a player cannot tell them apart"
                     )
-        sides = {
-            one.side or blocks[cast[one.ref].statblock if one.ref in cast else one.ref].side
-            for one in encounter.combatants
-        }
-        if "hostile" not in sides:
+        against = [
+            one for one in encounter.combatants if "hostile" == (
+                one.side or blocks[cast[one.ref].statblock if one.ref in cast else one.ref].side)
+        ]
+        if not against:
             warnings.append(
                 f"encounter {ident}: nobody is on the hostile side, so in a fight the party "
                 "has won at once"
+            )
+        elif all(one.when is not None for one in against):
+            warnings.append(
+                f"encounter {ident}: everyone on the hostile side has a when, and when none of "
+                "them hold the party has won a fight at once"
             )
     system = package.voices.system
     unheard = set((system.cues if system is not None else None) or ()) - ruleset.cues() - {

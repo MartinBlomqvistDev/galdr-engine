@@ -239,6 +239,17 @@ exits:                                # one for each way the mode can end
 
 An action or a trigger begins it with `{start: {encounter: dodlage}}`, but not a trigger in an end scene. The player characters are always in it, on the side `party`. The others are on the side their stat block says, `hostile` unless it says `party`; `side` on a combatant decides for that encounter. `name` tells two creatures of one kind apart; when two would have the same name `galdr validate` warns, since a player who says it could mean either. In Swedish a name should be a word that goes with "död" and "skadad", as "vakten" does and "spöket" does not, since the engine's sentences do not follow the noun. After `max_rounds` rounds the encounter always ends by `timeout`. An exit's `do` runs before its `goto`, so it can set what the scene's `enter_when` asks for. It reads the state of the game and not the combatants, a check in it is made as in a scene, and neither `goto` nor `start` can stand in it. A line in it is said after the narrator has told what ended the encounter. A defeat leaves the player characters at 0 hit points, and a scene plays on with them so, which is why the `do` above gives some back.
 
+`when` on a combatant says when it is in the fight, as a condition on the flags and counters of the game:
+
+```yaml
+combatants:
+  - {ref: styrman}
+  - {ref: tullare, id: tullare_1, name: tullaren Holm}
+  - {ref: tullare, id: tullare_2, name: tullaren Ek, when: not flag.ek_mutad}
+```
+
+It is read once, as the encounter begins. What the flag becomes later lets nobody in or out. A saved fight goes on with those who were in it. Somebody whose `when` does not hold is not there: they get no turn, nobody can aim at them, the narrator hears nothing of them and the fight can be won without them. The rest of the file may still name them. An effect on somebody who is not there does nothing, and a condition that asks about them does not hold. That goes for `not has('tullare_2', 'prone')` too, so ask `'tullare_2' in combatants` to know if they are there. A written line that names them has to stand in such an `if`, or it is said anyway. If nobody is left on the hostile side the encounter still begins, and under `srd521` it is won at once: its `victory` exit is taken before anyone has had a turn. `galdr validate` warns when everyone on that side has a `when`. To leave the fight out altogether, put the condition on the action or the trigger that begins it. In a trial in `proofs.yaml`, and for a line under `combat` in `tests/intents.yaml`, `state` decides who is there.
+
 `surprised` says when a side is taken by surprise, `party` or `hostile`, as a condition on the state of the game. Under `srd521` everyone on that side rolls initiative twice and keeps the lower, and a fixed `initiative` is 5 lower.
 
 `zones` are the places a fight goes over. Without them everyone is within reach of everyone else and nobody moves, as in `dodlage` above. With them everyone stands in a zone, and `range` decides who reaches whom:

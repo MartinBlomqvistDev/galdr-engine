@@ -740,6 +740,7 @@ Someone in an encounter beside the player characters, who are always in it.
 | `pronouns` | list of text | none | The words that mean it in this encounter, such as `[he, him]`; those of its cast member or its stat block when left out. |
 | `side` | `party` or `hostile` | none | Its side in this encounter; its stat block's when left out. |
 | `zone` | text | none | Where it stands as the encounter begins: one of the encounter's zones, or an expression on the state of the game that gives one. Needed when there are zones. |
+| `when` | text | none | A condition on the state of the game, read once as the encounter begins. It is in the encounter only when the condition holds; always when left out. |
 
 ### EncounterAction
 

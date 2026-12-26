@@ -1638,6 +1638,10 @@ class Combatant(StrictModel):
         "Where it stands as the encounter begins: one of the encounter's zones, or an expression "
         "on the state of the game that gives one. Needed when there are zones."
     ))
+    when: Expr | None = Field(default=None, description=(
+        "A condition on the state of the game, read once as the encounter begins. It is in the "
+        "encounter only when the condition holds; always when left out."
+    ))
 
 
 class Zone(StrictModel):

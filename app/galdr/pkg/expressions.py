@@ -1673,6 +1673,9 @@ def check_expressions(
             for side in SIDES:
                 walker.condition(docs[rel], ("surprised", side),
                                  getattr(encounter.surprised, side), STATE)
+        for index, one in enumerate(encounter.combatants):
+            if one.when is not None:
+                walker.condition(docs[rel], ("combatants", index, "when"), one.when, STATE)
         for name, way in encounter.exits.items():
             walker.effects(docs[rel], way.do, ("exits", name, "do"), STATE)
         if encounter.zones is not None:

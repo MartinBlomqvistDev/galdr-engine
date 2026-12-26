@@ -85,6 +85,10 @@ class Creatures:
             encounter.id: {one.id or one.ref: one.name for one in encounter.combatants if one.name}
             for encounter in (compiled.encounters or {}).values()
         }
+        self._listed = {
+            encounter.id: {one.id or one.ref: one.ref for one in encounter.combatants}
+            for encounter in (compiled.encounters or {}).values()
+        }
         self.blocks = compiled.statblocks or {}
         self.lasting = {
             ident: member.statblock for ident, member in self._cast.items()
@@ -96,6 +100,15 @@ class Creatures:
         ref = self.kind(state, ident)
         return self.blocks[ref] if ref is not None else None
 
+    def absent(self, state: GameState, ident: str) -> bool:
+        """Whether the encounter being played lists someone who is not in it.
+
+        So it is for a combatant whose ``when`` did not hold as it began.
+        """
+        fight = state.mode
+        return fight is not None and ident not in fight.combatants \
+            and ident in self._listed.get(fight.id, {})
+
     def kind(self, state: GameState, ident: str) -> str | None:
         """The id of an actor's stat block; None for a player character, or for nobody."""
         ref = self.lasting.get(ident)
@@ -106,6 +119,9 @@ class Creatures:
     def name(self, state: GameState, ident: str) -> str | None:
         """A creature's name: a cast member's own, else the encounter's for it, else its block's."""
         block = self.block(state, ident)
+        if block is None and self.absent(state, ident):
+            assert state.mode is not None
+            block = self.blocks[self._listed[state.mode.id][ident]]
         if block is None:
             return None
         if ident in self.lasting:

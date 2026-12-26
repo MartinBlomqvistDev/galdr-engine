@@ -35,6 +35,8 @@ EVERYWHERE = ""
 _COMPARED = ("==", "!=", "<", "<=", ">", ">=")
 # The parts of an encounter's file that are read outside the fight.
 _OUTSIDE = ("exits",)
+# Those that are read as an encounter begins: who is in it, where they stand and who is surprised.
+_BEGINS = ("combatants", "surprised", "start_positions")
 # The files whose expressions are read in a fight alone.
 _FIGHTS = ("content/", "rules.yaml")
 
@@ -53,7 +55,8 @@ def _outside(sites: Iterable[Site]) -> Iterator[Site]:
     """The expressions that are read outside the fights."""
     for site in sites:
         if not site.file.startswith(_FIGHTS) and (
-                not site.file.startswith("encounters/") or site.path[0] in _OUTSIDE):
+                not site.file.startswith("encounters/")
+                or site.path[0] in (*_OUTSIDE, *_BEGINS)):
             yield site
 
 
@@ -62,16 +65,17 @@ def minded(checked: CheckedPackage) -> dict[str, tuple[bool, bool]]:
 
     Returns:
         Whether hit points and whether conditions are read, by scene, by
-        ``encounters/<id>/<exit>`` and for ``EVERYWHERE``.
+        ``encounters/<id>/<exit>`` and for ``EVERYWHERE``. What is read as an
+        encounter begins is taken to be read everywhere.
     """
     found: dict[str, tuple[bool, bool]] = {}
     for site in _outside(checked.sites):
         place = EVERYWHERE
         if site.file.startswith("scenes/"):
             place = site.file.removeprefix("scenes/").removesuffix(".yaml")
-        elif site.file.startswith("encounters/"):
+        elif site.file.startswith("encounters/") and site.path[0] in _OUTSIDE:
             place = f"{site.file.removesuffix('.yaml')}/{site.path[1]}"
-        elif site.file != "state.yaml":
+        elif site.file != "state.yaml" and not site.file.startswith("encounters/"):
             continue
         hp, has = asks(site.checked.tree)
         before = found.get(place, (False, False))
