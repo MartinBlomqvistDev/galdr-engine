@@ -122,6 +122,17 @@ def test_two_present_members_whose_names_begin_with_the_same_word_stop_the_load(
     assert any("begins with 'torga'" in i.message for i in excinfo.value.issues)
 
 
+def test_two_present_members_who_are_described_are_told_apart_by_the_whole_description(tmp_path):
+    cast = CAST.replace("name: Ileja", "name: De som väntar").replace(
+        "name: Torga", "name: De som fiskar")
+    load_game(_package(tmp_path, _scene("[narrator, torga, ileja]"), cast))
+    same = cast.replace("De som väntar", "De som fiskar")
+    (tmp_path / "again").mkdir()
+    with pytest.raises(PackageError) as excinfo:
+        load_game(_package(tmp_path / "again", _scene("[narrator, torga, ileja]"), same))
+    assert any("begins with 'de som fiskar'" in i.message for i in excinfo.value.issues)
+
+
 KAJEN = "title: Kajen\npresent: [narrator, torga, ileja]\nopening: [{narrator: En kaj.}]\n"
 
 

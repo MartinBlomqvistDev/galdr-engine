@@ -145,7 +145,7 @@ voices:
 
 `python app/voice_play.py --game <package> --profile eu` plays the game by voice. While a roll waits, the loop listens for the game's `window_ms`, and silence lets the roll go. With one microphone and several player characters it cannot hear who is speaking, so it asks when the line needs a player: "Vem var det som sa det, Hanna eller Bo?".
 
-The recognizer is told which names to listen for: the player characters, the cast members present, the rooms, the items and, in a fight, everyone in it and its zones, each with its `spoken_aliases`. It also gets the phrases the engine answers by itself. Write the names as the players will say them, and give what they say for short as an alias.
+The recognizer is told which names to listen for: the player characters, the cast members present, the rooms, the items and, in a fight, everyone in it and its zones, each with its `spoken_aliases`. It also gets the phrases the engine answers by itself. Write the names as the players will say them, and give what they say for short as an alias. Two cast members in the same scene's `present` can't have spoken names that begin with the same word. A name that begins with one of the language's small words, such as "the woman with the chisel", is a description and is compared as a whole, so she can stand next to "the woman who wakes people".
 
 #### A button for each player
 

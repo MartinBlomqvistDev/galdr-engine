@@ -806,15 +806,24 @@ class _Resolver:
                         f"the ruleset has no {what} '{name}' to replace, and nothing in the game "
                         "uses one.", suggestion=suggest(name, set(there))))
 
-    def spoken_names(self, doc: SourceDoc, present: list[str], cast: CastFile) -> None:
-        """Stop two present cast members whose spoken names begin with the same word (decision 32)."""
+    def spoken_names(
+        self, doc: SourceDoc, present: list[str], cast: CastFile, small_words: Collection[str]
+    ) -> None:
+        """Stop two present cast members whose spoken names begin with the same word (decision 32).
+
+        A name that begins with one of the language's small words is a description, such as
+        ``the woman with the chisel``. The players say all of it, so it is compared whole.
+        """
         first: dict[str, str] = {}
         for member in present:
             if member not in cast.members:
                 continue
             spoken = (cast.members[member].name, *cast.members[member].spoken_aliases)
             for name in spoken:
-                word = normalize_phrase(name).split(" ")[0]
+                phrase = normalize_phrase(name)
+                word = phrase.split(" ")[0]
+                if word in small_words:
+                    word = phrase
                 other = first.setdefault(word, member)
                 if word and other != member:
                     self.issues.append(_issue(
@@ -1426,6 +1435,7 @@ class _Resolver:
         game = _dump(self.game)
         game_doc = docs["game.yaml"]
         game_pack = self._game_pack(game_doc)
+        small_words = set(game_pack.matcher.small_words) if game_pack is not None else set()
         self.resolve_ruleset(game_doc)
         self.physical_dice(game_doc)
         self.narration(game_doc)
@@ -1462,7 +1472,7 @@ class _Resolver:
             data = _dump(scene)
             for index, member in enumerate(data["present"]):
                 self.cast_ref(doc, ("present", index), member)
-            self.spoken_names(doc, scene.present, loaded.cast)
+            self.spoken_names(doc, scene.present, loaded.cast, small_words)
             for member, voice in data["voices"].items():
                 if voice not in voice_ids:
                     self._unknown(doc, ("voices", member), "the voice", voice, voice_ids)
