@@ -211,6 +211,24 @@ def test_actions_that_come_to_the_same_are_taken_once(tmp_path):
     assert {action for index, action in played if index is not None} == {"h1", "hem", ""}
 
 
+@pytest.mark.parametrize(("first", "second", "status"), [
+    (60, 10, "broken"), (10, 60, "broken"), (60, 60, "proven")])
+def test_a_roll_that_cannot_go_a_way_does_not_stand_for_one_that_can(
+        tmp_path, first, second, status):
+    """At 60 only a natural 20 helps, and that is spectacular: the key takes a plain success."""
+    rolls = [f"id: {name}, label: {name}, narration: Letar., check: {{use: skill_check, "
+             f"ability: wisdom, dc: {dc}}}, outcomes: {{spectacular: [], "
+             "success: [{set: {flag.nyckel: true}}], failure: []}"
+             for name, dc in (("ett", first), ("tva", second))]
+    path = _proofs(package(tmp_path, {"start": _scene(
+        *rolls,
+        "id: hem, label: Hem, narration: Hem., do: [{goto: slut}]"), "slut": SLUT},
+        state=f"flags: {{{NYCKEL}}}\n"), "never: [flag.nyckel]\n")
+    assert _whole(path) == [status]
+    [one] = _alone(path)[0].values()
+    assert one.status == status
+
+
 @pytest.mark.parametrize(("back", "status"), [("slut", "proven"), ("start", "broken")])
 def test_an_at_is_followed_for_as_long_as_its_scene_lies_ahead(tmp_path, back, status):
     """What the counter comes to in the yard says nothing of the first scene, unless it leads back."""

@@ -275,9 +275,10 @@ class _Memory:
     def comes_to(self, action: Action) -> frozenset[str] | None:
         """What an action can do that matters, a text for each way its check can go.
 
-        Two actions that come to the same leave the session alike. The empty
-        text is for a way that does nothing. None when working out the check
-        can stop the turn, or when what it does reads how the check went.
+        Two ways with the same text leave the session alike. The empty text is
+        for a way that does nothing. A roll may never go one of its ways, when
+        the check is too hard or too easy for it. None when working out the
+        check can stop the turn, or when what it does reads how the check went.
         """
         check = action.check
         if check is None:
@@ -579,7 +580,9 @@ class _Sliced(_Walker):
     def _moves(self, index: int, position: Position) -> list[Move]:
         """The inputs that can change something, one for all that come to the same.
 
-        A line stands for the actions that do nothing. Where whom a line talks
+        A line stands for the actions that do nothing, and an action that can go
+        only one way for others that go that way. One whose roll decides stands
+        for none, since the roll may never go every way. Where whom a line talks
         to matters, or what a roll spends, each action is taken all the same.
         None is played where the scene of an ``at`` lies behind the group for good.
         """
@@ -602,7 +605,8 @@ class _Sliced(_Walker):
             known = covered.setdefault((move.seat, move.text), {""})
             if comes_to is None or not comes_to <= known:
                 taken.append(move)
-                known |= comes_to or set()
+                if comes_to is not None and len(comes_to) == 1:
+                    known |= comes_to
         return [move for move in moves if move.kind != "act" or move in taken]
 
     def _by_use(self, node: str) -> tuple[dict[str, frozenset[str] | None], dict[str, int]]:
