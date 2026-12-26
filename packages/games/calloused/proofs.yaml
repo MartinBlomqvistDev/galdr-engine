@@ -11,6 +11,7 @@ at:
   # The prologue ends at 4 to 6.
   prologue/the_light: counter.pressure >= 4 and counter.pressure <= 6
   # Four things happen on the way over the salt, and one of them is always a danger.
-  white_sea/the_tanker: counter.salt_events == 4 and flag.had_a_danger
+  # The order they come in is always drawn; the proof has to be told to follow it.
+  white_sea/the_tanker: counter.salt_events == 4 and flag.had_a_danger and counter.salt_order >= 1
   # Nobody gets across for nothing.
   white_sea/the_other_side: flag.price != 'none_paid'

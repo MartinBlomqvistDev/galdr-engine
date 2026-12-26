@@ -33,7 +33,7 @@ RUNS = {
 }
 
 
-# The packages where a walk takes too long even for one condition at a time, and how many times each
+# The packages whose walks take minutes, also with one for each condition, and how many times each
 # persona plays them instead. Random play has to come to every scene and break nothing. A run is all
 # the evenings of the game.
 TOO_LARGE = {"calloused": "25"}
