@@ -40,7 +40,7 @@ def test_validate_lists_every_issue_and_compiles_nothing(tmp_path, capsys):
     )
     assert main(["validate", str(package_dir)]) == 1
     err = capsys.readouterr().err.splitlines()
-    assert err[0].startswith("scenes/kvall1/start.yaml:4: end: Input should be a valid boolean")
+    assert err[0].startswith("scenes/kvall1/start.yaml:4: end: a scene's end is true, false or ")
     assert err[1] == (
         "scenes/kvall1/start.yaml:5: unknown field 'openning' at openning. Did you mean 'opening'?"
     )
