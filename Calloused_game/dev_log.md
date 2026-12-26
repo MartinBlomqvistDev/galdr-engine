@@ -2320,7 +2320,9 @@ CALLOUSED goes on where the prologue ends. The package has 50 new scenes, 65 in 
 
 **Checked:** three written playthroughs of the second evening, one of them with a death in the tanker, and 116 new player lines, which the offline matcher reads right. Random play went through the whole game 200 times. No turn failed. 194 of the runs reached the other side of the White Sea, and the other six ran out of the 200 turns an evening was given.
 
-**Left:** the game now has more states than `galdr prove` can walk, so what `proofs.yaml` says of the second evening is only tried at random. What it says of the prologue is still proven. The animal on the ice is settled with checks, since the ruleset CALLOUSED uses has no fights.
+**Proven:** the game now has more states than one walk of `galdr prove` can keep, so each condition in `proofs.yaml` gets a walk of its own. All five hold, and the ends of both evenings can be reached. That took just under six minutes on a laptop, with `--states 1500 --runs 25`.
+
+**Left:** whether every action can be taken is open. Six of them were never taken in the 100 random evenings of that run. The animal on the ice is settled with checks, since the ruleset CALLOUSED uses has no fights.
 
 ---
 
@@ -2337,6 +2339,7 @@ A playthrough in `tests/playthroughs` can begin in a later evening or a named sc
 ## 2026-12-26: Proofs for long games, who is in a fight, and charges that come back
 
 - **Random play alone:** `galdr prove --no-walk` plays a game at random without the walk, for a game with too many states. `--run-turns` says how long an evening may take. The report counts how the runs ended and gives the shortest way to whatever broke, with its seed and what was said.
+- **Conditions in long games:** the walk that settles one condition on its own needs fewer turns. It forgets what the next scene sets anew, knows that nobody has taken a turn in a scene just entered, and plays only one of several actions that come to the same for the condition.
 - **Fights at the right level:** a trial in `proofs.yaml` can give the characters' level and ability scores. They gain the levels as in play.
 - **Who is there:** a combatant in an encounter can have a `when`, read once as the encounter begins. One file can then serve a fight whose opponents depend on what the group has done.
 - **Charges that come back:** a device can name the rest that fills it, with `recharge: long_rest` or `recharge: short_rest`. What each rest fills is written in the ruleset's rest rules, so a game can change it or add a rest of its own.
@@ -2349,4 +2352,4 @@ A playthrough in `tests/playthroughs` can begin in a later evening or a named sc
 - **The wait with Claude:** not measured with voice. The only measured figure, 2.9 s at p50 from input to first audio, comes from the setup of May 2026 with gpt-4o and Azure AI Speech (44 generated turns, benchmarks 03 to 09).
 - **Speaking over the narrator:** not built. It needs headphones or echo cancellation, since the microphone also hears the loudspeakers. With `--buttons` a press already cuts the narrator short.
 - **Scenes that start by GPS position:** not built. In a game that turns on `sources.geo`, a position sent to the server gives the narrator a line about how near the place is and sets the reverb. It starts no scene, and the voice loop sends no position.
-- **Proofs for long games:** a walk in `galdr prove` keeps at most 20 000 states. CALLOUSED has more, and so can a game with levels and rests over several evenings. Some of their proofs are then left open. `--no-walk` finds faults in such a game but cannot show that something never happens.
+- **Proofs for long games:** a walk in `galdr prove` keeps at most 20 000 states. CALLOUSED has more, and so can a game with levels and rests over several evenings. A condition can then be settled by a walk of its own. One that hangs on many flags can still be left open. `--no-walk` finds faults in such a game but cannot show that something never happens.
