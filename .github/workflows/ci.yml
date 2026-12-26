@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a branch stops the run of the one before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install the pinned ruff
+        run: pip install "$(grep '^ruff==' requirements-lock.txt)"
+      - name: Lint the engine and its scripts
+        run: ruff check app/galdr app/voice_play.py app/parse_benchmark.py
+
+  # The mock profile only: no keys, and no call to a model or a speech service.
+  tests:
+    name: tests (${{ matrix.part }}/${{ strategy.job-total }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every test goes to one of the parts by itself. For more parts, add a number.
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-lock.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Install
+        run: pip install -r requirements-lock.txt
+      - name: Test
+        run: python -m pytest app/tests -q -rs --durations=10 --part ${{ matrix.part }}/${{ strategy.job-total }}
+
+  games:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-lock.txt
+      - name: Install
+        run: |
+          pip install -r requirements-lock.txt
+          pip install -e . --no-deps
+      - name: Validate every game package
+        run: for game in packages/games/*/; do galdr validate "$game"; done
+      - name: Play every game package's own tests
+        run: for game in packages/games/*/; do galdr test "$game"; done

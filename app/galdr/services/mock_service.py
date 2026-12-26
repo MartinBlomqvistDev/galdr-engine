@@ -8,9 +8,8 @@ from collections import deque
 from collections.abc import AsyncIterator
 from typing import TextIO
 
-from pydantic import BaseModel
-
 from galdr.services.interfaces import LLMService, LLMStop, StopReason, TTSService, VoiceParams
+from pydantic import BaseModel
 
 DEFAULT_RESPONSE = "Mock AI response"
 

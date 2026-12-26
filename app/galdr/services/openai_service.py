@@ -8,7 +8,6 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
-from openai import AsyncOpenAI
 from galdr.services.interfaces import (
     LLMService,
     LLMStop,
@@ -17,6 +16,7 @@ from galdr.services.interfaces import (
     StopReason,
     report_usage,
 )
+from openai import AsyncOpenAI
 
 logger = logging.getLogger(__name__)
 

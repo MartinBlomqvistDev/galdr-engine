@@ -17,7 +17,6 @@ from collections.abc import AsyncIterator, Sequence
 from typing import Any
 from xml.sax.saxutils import quoteattr
 
-from openai import AsyncAzureOpenAI
 from galdr.services.interfaces import (
     LLMService,
     LLMStop,
@@ -27,6 +26,7 @@ from galdr.services.interfaces import (
     VoiceParams,
 )
 from galdr.services.openai_service import chat_answer, chat_request, stream_chat
+from openai import AsyncAzureOpenAI
 
 logger = logging.getLogger(__name__)
 

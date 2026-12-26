@@ -1,10 +1,10 @@
 from galdr.geo.geofence import (
     GeoPoint,
     ProximityResult,
-    haversine_distance,
+    calculate_reverb,
     check_proximity,
     find_nearest_nodes,
-    calculate_reverb,
+    haversine_distance,
 )
 
 __all__ = [

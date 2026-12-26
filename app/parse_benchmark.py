@@ -27,11 +27,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from pydantic import ValidationError
-
 from galdr.pkg.loader import PackageError
 from galdr.runtime.metering import TURN_LINE_MARK, TurnLine
 from galdr.runtime.profiles import load_profile
+from pydantic import ValidationError
 
 # The timing fields reported, with their labels, in the order they happen.
 METRICS: list[tuple[str, str]] = [

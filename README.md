@@ -1,5 +1,7 @@
 # GALDR Engine
 
+[![CI](https://github.com/MartinBlomqvistDev/galdr-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/MartinBlomqvistDev/galdr-engine/actions/workflows/ci.yml)
+
 GALDR is an engine for voice-first interactive stories, written from scratch in Python 3.12 with no agent framework. A dramatist authors the story graph (nod-regi) and directs the AI's performance in each scene (prompt-regi). Dice and authored rules decide every outcome. The AI narrates the decided outcome and never decides it.
 
 **What runs today**
@@ -20,7 +22,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. A format 1 node without a voice name gets the English default `Narrator` as its cast name.
 - Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening. `galdr eval` measures candidate models on labelled intent lines and played turns and writes their answers for a blind test.
-- 3555 tests in 109 modules. Without the game files kept outside the repository, 3548 pass and 7 are skipped.
+- 3568 tests in 110 modules. Without the game files kept outside the repository, 3561 pass and 7 are skipped.
 
 **What is being built next**
 
@@ -336,7 +338,9 @@ ACCESS_TOKEN=...
 python -m pytest app/tests
 ```
 
-3555 tests in 109 modules: 3548 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 3555 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 12 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr`.
+3568 tests in 110 modules: 3561 pass and 7 are skipped. The skipped seven read evening 1 of a Swedish game whose files are kept outside the repository; `GALDR_EXTRA_PACKAGES` names their folder. With it, all 3568 pass. CALLOUSED's goldens in `app/tests/golden/calloused` hold the system prompt of every scene, the message list sent to the narrator for a line that matches nothing in every scene, and 12 seeded walks that together take every action and see both outcomes of every check. Two of the walks also hold every message sent to the narrator. `app/tests/golden/calloused_format1` holds the same for the earlier prologue, with ten walks. All are compared byte for byte. A boundary test checks that no game id or role name stands in `app/galdr`.
+
+The workflow in `.github/workflows/ci.yml` runs the suite on Linux at every push and pull request, divided among eight jobs, together with `ruff check` and with `galdr validate` and `galdr test` on every package in `packages/games`. It uses the mock profile and no keys. `python -m pytest app/tests --part 2/8` runs the second of the eight parts.
 
 ---
 

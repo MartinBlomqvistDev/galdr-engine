@@ -49,3 +49,17 @@ packages = ["app/galdr"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+# What stands against ruff's default rules in the engine today, file by file.
+# Every other rule holds in these files, and all of them in a new one.
+[tool.ruff.lint.per-file-ignores]
+"app/galdr/__init__.py" = ["RUF022"]
+"app/galdr/config.py" = ["PLC0206"]
+"app/galdr/core/__init__.py" = ["RUF022"]
+"app/galdr/core/engine.py" = ["BLE001"]
+"app/galdr/core/nodes.py" = ["SIM103", "UP037"]
+"app/galdr/geo/__init__.py" = ["RUF022"]
+"app/galdr/pkg/loader.py" = ["PLR0124", "SIM114", "UP033", "UP047"]
+"app/galdr/pkg/schemas.py" = ["ISC004"]
+"app/galdr/runtime/metering.py" = ["BLE001"]
+"app/galdr/services/azure_service.py" = ["F401", "RUF012"]
