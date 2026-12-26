@@ -10,6 +10,10 @@ everywhere: ``state.yaml``, a ``never`` and every file that is no scene and no
 encounter. A proof that reads nothing which can still change has said what it
 has to say.
 
+What a scene sets anew every time it is entered is forgotten on the way there,
+unless something reads it first. A journey that can begin again would otherwise
+keep every question asked on it, since the scene that asked lies ahead once more.
+
 Hit points and lasting conditions are kept the same way, but not past the
 start of a fight: the walk lets everyone come out of it in some way of their
 own (``galdr.prove.standing``), as far as something after it asks. Where
@@ -30,10 +34,10 @@ from galdr.pkg.compiler import CheckedPackage, all_effects
 from galdr.pkg.evenings import next_starts
 from galdr.pkg.expressions import Site
 from galdr.pkg.schemas import effect_name, nested
-from galdr.prove.reads import reads
+from galdr.prove.reads import reads, variables_in
 from galdr.prove.standing import EVERYWHERE, Standing, asks, minded, rests
 from galdr.rules.rulesets import Ruleset
-from galdr.rules.store import VISIT_PREFIX
+from galdr.rules.store import VISIT_PREFIX, WEIGHT_PREFIX
 
 __all__ = ["Ahead", "Kept"]
 
@@ -51,7 +55,7 @@ class Kept:
     Attributes:
         scenes: The scenes that can still be played, so whose triggers can
             still run.
-        variables: The flags and counters that can still be read.
+        variables: The flags and counters that can still be read as they are now.
         visited: The scenes ``visited()`` can still ask about.
         turns: ``scene.player_turns`` of the scene can still be read.
         hp: The player characters' hit points can still be read before a
@@ -129,6 +133,7 @@ class Ahead:
                 way.goto for way in encounter.exits.values())
             if any(rests(nested(way.do), ruleset) for way in encounter.exits.values()):
                 self._rests.add(f"{_ENCOUNTERS}{ident}")
+        self._read, self._anew = self._reads_and_sets()
         self._minded = minded(checked)
         for site in checked.sites:
             if any(isinstance(node, TVar) and node.path in _SPEAKER
@@ -155,13 +160,16 @@ class Ahead:
         return known
 
     def _found(self, scene: str, encounter: str) -> Kept:
+        starts = [scene]
         if encounter:
             fight = f"{_ENCOUNTERS}{encounter}"
+            starts = [fight]
             places = self._from([fight])
             # The group stays where it is when the scene an exit leads to does not let it in.
             if any(self.scenes[place].enter_when is not None
                    for place in self._next[fight] if place in self.scenes):
                 places |= self._from([scene])
+                starts.append(scene)
         else:
             places = self._from([scene])
         written = {name for place in (EVERYWHERE, *places) for name in self._writes.get(place, ())}
@@ -180,7 +188,7 @@ class Ahead:
             hp, conditions, exact = self._asked(self.standing, scene)
         return Kept(
             scenes=frozenset(self.scenes.keys() & places),
-            variables=frozenset(found.variables),
+            variables=frozenset(path for path in found.variables if self._matters(path, scene, starts)),
             visited=frozenset(found.visited),
             turns=scene in found.turns,
             hp=hp, conditions=conditions, exact=exact,
@@ -189,6 +197,60 @@ class Ahead:
             rests=self.standing is not None and self.standing.hp and not self._rests.isdisjoint(
                 (EVERYWHERE, *places)),
         )
+
+    def _reads_and_sets(self) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+        """What each place reads, and what each scene always sets anew as it is entered.
+
+        A scene sets a variable anew when its ``on_enter`` has a ``set`` for it
+        that stands under no ``if``, and neither ``enter_when`` nor an effect up
+        to that one reads it. What it was before is then of no use from there on.
+        The ability weights, the visit counters, the counters that may not leave
+        their bounds and the flags with a player's own words are never counted so.
+        """
+        read: dict[str, set[str]] = {}
+        for site in [*self.checked.sites, *self.checked.checks.sites]:
+            place = _where(site) if site in self.checked.checks.sites else _place(site)
+            read.setdefault(place, set()).update(variables_in([site.checked.tree]))
+        state = self.checked.package.state
+        never = {f"counter.{name}" for name, counter in state.counters.items()
+                 if counter.overflow == "error" or name.startswith((VISIT_PREFIX, WEIGHT_PREFIX))}
+        never |= {f"flag.{name}" for name, flag in state.flags.items() if flag.player_text}
+        anew: dict[str, set[str]] = {}
+        for ref, scene in self.scenes.items():
+            before = {name for site in self.checked.sites
+                      if _place(site) == ref and site.path[0] == "enter_when"
+                      for name in variables_in([site.checked.tree])}
+            sets = anew.setdefault(ref, set())
+            for index, effect in enumerate(scene.on_enter):
+                before |= {name for site in self.checked.sites
+                           if _place(site) == ref and site.path[:2] == ("on_enter", index)
+                           for name in variables_in([site.checked.tree])}
+                inside = list(nested([effect]))
+                if any(one.start is not None for one in inside):
+                    break  # the fight may read what is set after it as it was
+                before |= {name for one in inside for name in one.add or {}}
+                sets |= set(effect.set or {}) - before - never
+        return read, anew
+
+    def _matters(self, path: str, scene: str, starts: Iterable[str]) -> bool:
+        """Whether what a variable is now can matter before a scene sets it anew.
+
+        One that no scene sets anew always can, also when nothing but its bounds asks for it.
+        """
+        if not any(path in sets for sets in self._anew.values()) \
+                or any(path in self._read.get(place, ()) for place in (EVERYWHERE, scene)):
+            return True
+        found: set[str] = set()
+        left = list(starts)
+        while left:
+            place = left.pop()
+            if place in found:
+                continue
+            found.add(place)
+            if path in self._read.get(place, ()):
+                return True
+            left += [to for to in self._next[place] if path not in self._anew.get(to, ())]
+        return False
 
     def _from(self, starts: Iterable[str], *, fights: bool = True) -> set[str]:
         """The places some places can lead to, those themselves included."""

@@ -1,8 +1,9 @@
 """The walk forgets what nothing ahead reads, and says the same as one that forgets nothing.
 
 Small games are drawn from a seed, with flags, counters, visits, triggers and a
-fight that some of their scenes and proofs ask about. Each is walked in both
-ways, and the reports are compared.
+fight that some of their scenes and proofs ask about. In some the scenes lead
+back to one another and set things anew as they are entered. Each is walked in
+both ways, and the reports are compared.
 """
 
 from __future__ import annotations
@@ -72,30 +73,41 @@ def _effect(dice: random.Random, fight: bool) -> str:
           if fight else [])])
 
 
-def _scene(dice: random.Random, name: str, fight: bool) -> str:
+def _anew(dice: random.Random) -> str:
+    """What a scene does as it is entered: sets something, at times only when a condition holds."""
+    name, value = dice.choice([("flag.a", "false"), ("flag.b", "false"), ("flag.c", "false"),
+                               ("flag.a", "flag.b"), ("counter.x", "0"), ("counter.y", "0"),
+                               ("counter.x", "counter.y"), ("counter.y", "counter.y")])
+    one = f"{{set: {{{name}: {value}}}}}"
+    return one if dice.random() < 0.6 else f"{{if: \"{_condition(dice, False)}\", then: [{one}]}}"
+
+
+def _scene(dice: random.Random, name: str, fight: bool, again: bool) -> str:
     # Later scenes seldom lead back, so that there is something to forget.
     ahead = [*SCENES[SCENES.index(name) + 1:], "slut", "slut"]
+    onwards = 0.3 if again else 0.8
     actions = []
     for number in range(dice.randint(2, 3)):
         do = [_effect(dice, fight)]
         if number == 0 or dice.random() < 0.4:
-            do.append(f"{{goto: {dice.choice(ahead if dice.random() < 0.8 else SCENES)}}}")
+            do.append(f"{{goto: {dice.choice(ahead if dice.random() < onwards else SCENES)}}}")
         elif fight and name in ("start", "kok"):
             do.append("{start: {encounter: strid}}")
         when = f", available_when: \"{_condition(dice, fight)}\"" \
             if number and dice.random() < 0.6 else ""
         actions.append(f"  - {{id: h{number}, label: Hopp {number}, narration: Hopp.{when}, "
                        f"do: [{', '.join(do)}]}}\n")
+    enter = f"on_enter: [{', '.join(_anew(dice) for _ in range(2))}]\n" if again else ""
     more = ""
     if dice.random() < 0.5:
         more = (f"triggers:\n  - {{id: t, when: \"{_condition(dice, False)}\", once: true, "
                 f"do: [{_effect(dice, fight)}]}}\n")
-    return f"title: {name.title()}\nactions:\n{''.join(actions)}{more}"
+    return f"title: {name.title()}\n{enter}actions:\n{''.join(actions)}{more}"
 
 
-def _game(tmp_path: Path, seed: int, fight: bool) -> Path:
+def _game(tmp_path: Path, seed: int, fight: bool, again: bool = False) -> Path:
     dice = random.Random(seed)
-    scenes = {name: _scene(dice, name, fight) for name in SCENES} | {"slut": END}
+    scenes = {name: _scene(dice, name, fight, again) for name in SCENES} | {"slut": END}
     if fight:
         out = "{goto: kvall1/%s, do: [%s]}"
         strid = STRID.partition("exits:")[0] + "exits:\n" + "".join(
@@ -108,11 +120,16 @@ def _game(tmp_path: Path, seed: int, fight: bool) -> Path:
                 f"schema: galdr/scene@2\nid: {name}\n{scenes[name]}", encoding="utf-8")
     else:
         path = package(tmp_path, scenes, state=STATE)
-    never = {_condition(dice, fight).replace("speaker.hp > 3", "counter.x > 1") for _ in range(3)}
+    if again:  # a never is read everywhere, and leaves nothing it reads to forget
+        held = "never: []\nat:\n" + "".join(
+            f"  kvall1/{name}: \"not ({_condition(dice, False)})\"\n" for name in SCENES)
+    else:
+        never = {_condition(dice, fight).replace("speaker.hp > 3", "counter.x > 1")
+                 for _ in range(3)}
+        held = "never:\n" + "".join(f"  - \"{one}\"\n" for one in sorted(never)) \
+            + f"at: {{kvall1/{dice.choice(SCENES)}: \"counter.x < 3 or flag.a\"}}\n"
     (path / "proofs.yaml").write_text(
-        "schema: galdr/proofs@2\nreachable: [kvall1/slut]\nnever:\n"
-        + "".join(f"  - \"{one}\"\n" for one in sorted(never))
-        + f"at: {{kvall1/{dice.choice(SCENES)}: \"counter.x < 3 or flag.a\"}}\n", encoding="utf-8")
+        f"schema: galdr/proofs@2\nreachable: [kvall1/slut]\n{held}", encoding="utf-8")
     return path
 
 
@@ -141,9 +158,13 @@ def _said(seen: Walk, found: Report) -> dict[str, object]:
     }
 
 
-@pytest.mark.parametrize("seed", range(24))
-def test_a_walk_that_forgets_says_what_one_that_forgets_nothing_says(tmp_path, monkeypatch, seed):
-    path = _game(tmp_path, seed, fight=False)
+# The last three go wrong when a set under an if counts as one that always runs.
+@pytest.mark.parametrize(("seed", "again"), [
+    *((seed, False) for seed in range(24)),
+    *((seed, True) for seed in (*range(12), 100035, 200042, 300017))])
+def test_a_walk_that_forgets_says_what_one_that_forgets_nothing_says(
+        tmp_path, monkeypatch, seed, again):
+    path = _game(tmp_path, seed, fight=False, again=again)
     seen, found, _ = _walked(path)
     monkeypatch.setattr(walker, "Ahead", Everything)
     whole, all_found, _ = _walked(path)
@@ -171,3 +192,34 @@ def test_it_does_so_where_a_fight_leaves_the_party_in_many_ways(tmp_path, monkey
     for proof, other in zip(found.proofs, all_found.proofs, strict=True):
         # Judged per way out of the fight, a proof can be settled where it was open before.
         assert other.status in (proof.status, "open")
+
+
+# A journey that begins again: the yard leads out, and the well leads back to it.
+AGAIN = {
+    "start": "title: Start\n{enter}actions:\n"
+             "  - {{id: fraga, label: Fråga, narration: Hon frågar., do: [{{set: {{flag.a: true}}}}]}}\n"
+             "  - {{id: ut, label: Gå ut, narration: Hon går ut., do: [{{goto: gard}}]}}\n"
+             "  - {{id: mer, label: Mer, narration: Mer., available_when: flag.a, "
+             "do: [{{goto: slut}}]}}\n",
+    "gard": "title: Gård\nactions:\n"
+            "  - {{id: hem, label: Gå hem, narration: Hon går hem., do: [{{goto: start}}]}}\n",
+    "slut": END,
+}
+
+
+@pytest.mark.parametrize(("enter", "forgotten"), [
+    ("on_enter: [{set: {flag.a: false}}]\n", True),
+    ("on_enter: [{set: {flag.b: true}}, {set: {flag.a: flag.b}}]\n", True),
+    ("", False),
+    ("on_enter: [{if: flag.b, then: [{set: {flag.a: false}}]}]\n", False),
+    ("on_enter: [{if: flag.a, then: [{set: {flag.b: true}}]}, {set: {flag.a: false}}]\n", False),
+    ("on_enter: [{set: {flag.a: not flag.a}}]\n", False),
+    ("enter_when: flag.a or not flag.b\non_enter: [{set: {flag.a: false}}]\n", False),
+])
+def test_what_the_next_scene_always_sets_anew_is_forgotten(tmp_path, enter, forgotten):
+    scenes = {name: text.format(enter=enter) if name != "slut" else text
+              for name, text in AGAIN.items()}
+    checked, game = open_table(package(tmp_path, scenes, state=STATE))
+    ahead = Ahead(checked, ProofEngine(game).rules.book.ruleset, None)
+    assert "flag.a" in ahead.of("kvall1/start").variables
+    assert ("flag.a" not in ahead.of("kvall1/gard").variables) is forgotten
