@@ -13,7 +13,7 @@ import pytest
 from galdr.cli import main
 from galdr.prove.random_walker import RandomPlay, play_at_random
 from galdr.prove.report import Report, render, report
-from galdr.prove.slices import Slice, slices
+from galdr.prove.slices import Slice, _Sliced, slices
 from galdr.prove.table import Branch, ProofEngine, open_table
 from galdr.prove.walker import Limits, Walk, walk
 
@@ -168,6 +168,74 @@ def test_the_turns_in_a_scene_are_followed_when_they_matter(tmp_path, most, stat
         "do: [{add: {counter.tryck: 1}}]")
     assert (said.status, judged) == (status, status)
     assert ("scene.player_turns" in said.follows) == (status == "proven")
+
+
+@pytest.mark.parametrize(("when", "status"), [
+    ("scene.player_turns >= 1", "proven"), ("scene.player_turns == 0", "broken")])
+def test_a_scene_come_to_this_turn_is_known_to_have_had_no_turns(tmp_path, when, status):
+    """Nobody is still up as evening comes, unless it comes in the turn that led to the yard."""
+    path = _proofs(package(tmp_path, {
+        "start": _scene("id: in, label: In, narration: In., do: [{goto: gard}]"),
+        "gard": _scene("id: hem, label: Hem, narration: Hem., do: [{goto: slut}]",
+                       more="on_enter: [{set: {flag.nyckel: true}}]\n"
+                            f"triggers:\n  - {{id: dags, when: {when}, do: [{{goto: kvall}}]}}\n"
+                            "  - {id: sova, when: flag.nyckel, do: [{set: {flag.nyckel: false}}]}\n"),
+        "kvall": _scene("id: hem, label: Hem, narration: Hem., do: [{goto: slut}]"),
+        "slut": SLUT}, state=f"flags: {{{NYCKEL}}}\n"), "at: {kvall1/kvall: not flag.nyckel}\n")
+    assert _whole(path) == [status]
+    [one] = _alone(path)[0].values()
+    assert one.status == status and "scene.player_turns" not in one.follows
+
+
+def test_actions_that_come_to_the_same_are_taken_once(tmp_path):
+    """Only what the proof asks about tells two actions apart, and a check is not rolled for it."""
+    same = [f"id: h{number}, label: Hopp {number}, narration: Hopp., do: "
+            f"[{{set: {{flag.nyckel: true}}}}, {{add: {{counter.lager: {number}}}}}]"
+            for number in range(1, 4)]
+    rolled = "id: leta, label: Leta, narration: Letar., check: {use: skill_check, ability: wisdom, " \
+        "dc: 12}, outcomes: {success: [{set: {flag.nyckel: true}}], " \
+        "failure: [{set: {flag.nyckel: true}}]}"
+    path = _proofs(package(tmp_path, {"start": _scene(
+        rolled, *same, "id: hem, label: Hem, narration: Hem., do: [{goto: slut}]"),
+        "slut": SLUT}, state=f"flags: {{{NYCKEL}}}\ncounters: {{{TRYCK}, {LAGER}}}\n"),
+        "never: [flag.nyckel and counter.tryck > 0]\n")
+    checked, game = open_table(path)
+    engine = ProofEngine(game)
+    seen, played = _cut(checked, engine), []
+    before = _Sliced._try
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_Sliced, "_try", lambda self, index, move, *rest: (
+            played.append((index, move.action)), before(self, index, move, *rest))[1])
+        [one] = slices(checked, engine, seen).values()
+    assert one.status == "proven"
+    assert {action for index, action in played if index is not None} == {"h1", "hem", ""}
+
+
+@pytest.mark.parametrize(("back", "status"), [("slut", "proven"), ("start", "broken")])
+def test_an_at_is_followed_for_as_long_as_its_scene_lies_ahead(tmp_path, back, status):
+    """What the counter comes to in the yard says nothing of the first scene, unless it leads back."""
+    path = _proofs(package(tmp_path, {
+        "start": _scene("id: ut, label: Ut, narration: Ut., do: [{goto: gard}]"),
+        "gard": _scene("id: mer, label: Mer, narration: Mer., do: [{add: {counter.tryck: 1}}]",
+                       f"id: hem, label: Hem, narration: Hem., do: [{{goto: {back}}}]"),
+        "slut": SLUT}, state=f"counters: {{{TRYCK}}}\n"), "at: {kvall1/start: counter.tryck == 0}\n")
+    assert _whole(path) == [status]
+    [one] = _alone(path)[0].values()
+    assert one.status == status
+    assert (one.states == 2) == (status == "proven")
+
+
+@pytest.mark.parametrize(("most", "status"), [(3, "proven"), (2, "broken")])
+def test_what_one_action_does_beside_the_others_is_not_lost(tmp_path, most, status):
+    said, judged, _ = _one(
+        tmp_path, f"counter.tryck > {most}",
+        "id: ett, label: Ett, narration: Ett., available_when: counter.tryck == 0, "
+        "do: [{set: {counter.tryck: 1}}]",
+        "id: tva, label: Två, narration: Två., available_when: flag.nyckel, "
+        "do: [{set: {counter.tryck: 3}}]",
+        "id: hitta, label: Hitta, narration: Hittar., do: [{set: {flag.nyckel: true}}]",
+        "id: igen, label: Igen, narration: Igen., do: [{set: {counter.tryck: 1}}]")
+    assert (said.status, judged) == (status, status)
 
 
 @pytest.mark.parametrize(("most", "status"), [(1, "proven"), (0, "broken")])

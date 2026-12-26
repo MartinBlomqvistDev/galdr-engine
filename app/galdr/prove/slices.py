@@ -13,6 +13,7 @@ value (``_Context``, ``_Rules``):
 
 - a condition that reads something forgotten goes both ways, unless what it
   reads beside that settles it, and each way is noted as ``supposing``;
+- the turns taken in a scene are known to be none in the turn that comes into it;
 - an action is on the menu when it may be, and taking it supposes that it was;
 - a trigger with ``once`` may have run before, or not;
 - a value that is worked out from something forgotten is never guessed, and
@@ -22,8 +23,9 @@ value (``_Context``, ``_Rules``):
 So whatever the game can do, this walk does too, up to what it has forgotten,
 and a condition that never breaks here never breaks in the game. To be quick
 it leaves out what cannot matter: a write to something forgotten and a written
-line, unless one can stop the turn, and an action that does nothing else,
-since a line that means nothing takes the same turn.
+line, unless one can stop the turn, an action that does nothing else, since a
+line that means nothing takes the same turn, and one that comes to no more
+than others on the menu do. An ``at`` is followed as long as its scene lies ahead.
 
 The other way round nothing follows: a break on a way that supposed something,
 or a turn that stops there with an error, may be one the game cannot come to.
@@ -58,6 +60,7 @@ from galdr.prove.fights import SUPPOSED, reasoned
 from galdr.prove.reads import TURNS, deciding, unset_flags
 from galdr.prove.table import (
     Branch,
+    Chooser,
     ChosenContext,
     Invariant,
     Move,
@@ -70,7 +73,7 @@ from galdr.prove.table import (
 )
 from galdr.prove.walker import Limits, Met, Step, Walk, _Walker
 from galdr.rules.announcer import Desk
-from galdr.rules.context import Frame, LiveContext
+from galdr.rules.context import Frame, LiveContext, TurnOutput
 from galdr.rules.play import Resolution, TriggerPass
 from galdr.rules.store import VISIT_PREFIX
 from galdr.story.triggers import trigger_key
@@ -79,7 +82,7 @@ __all__ = ["MOST_TURNS", "Slice", "slices"]
 
 # The most turns played for one condition, all its walks together; more when the walk of
 # the whole game may keep more states than this.
-MOST_TURNS = 30_000
+MOST_TURNS = 60_000
 
 
 @dataclass(frozen=True)
@@ -269,13 +272,25 @@ class _Memory:
             return None
         return effect
 
-    def idle(self, action: Action) -> bool:
-        """Whether an action does nothing that matters, whatever its check gives."""
+    def comes_to(self, action: Action) -> frozenset[str] | None:
+        """What an action can do that matters, a text for each way its check can go.
+
+        Two actions that come to the same leave the session alike. The empty
+        text is for a way that does nothing. None when working out the check
+        can stop the turn, or when what it does reads how the check went.
+        """
         check = action.check
-        return not self.trimmed([*action.do, *(one for listed in action.outcomes.values()
-                                               for one in listed)]) and (
-            check is None or all(when is None or when in self.names.sure for when in (
-                check.advantage_when, check.disadvantage_when)))
+        if check is None:
+            ways = [action.do]
+        elif all(when is None or when in self.names.sure
+                 for when in (check.advantage_when, check.disadvantage_when)):
+            ways = list(action.outcomes.values())
+        else:
+            return None
+        found = {"\n".join(effect.model_dump_json(exclude_none=True)
+                           for effect in self.trimmed(way)) for way in ways}
+        return None if check is not None and any("check." in way for way in found) \
+            else frozenset(found)
 
 
 @dataclass
@@ -284,13 +299,28 @@ class _Context(ChosenContext):
 
     Attributes:
         memory: What the walk keeps; set when the context is made.
+        entered: Asked for whether the turn has come into a scene, where
+            nobody has taken a turn yet; set when the context is made.
     """
 
     memory: _Memory = None  # type: ignore[assignment]
+    entered: Callable[[], bool] = bool
+
+    def _begun(self) -> bool:
+        """Whether the turns taken in the scene are known: none, in the turn that came into it.
+
+        A menu is read of every session a state stands for, and only this one is new there.
+        """
+        return self.chooser is not None and self.entered()
+
+    def forgotten(self, tree: TExpr) -> frozenset[str]:
+        """What an expression reads that is not known."""
+        names = self.memory.forgotten(tree)
+        return names - {TURNS} if self._begun() else names
 
     def value(self, path: str) -> Value:
-        """A variable's value, which has to be kept to be read."""
-        if self.memory.names.can_forget(path):
+        """A variable's value, which has to be known to be read."""
+        if self.memory.names.can_forget(path) and not (path == TURNS and self._begun()):
             self.memory.need([path])
         return super().value(path)
 
@@ -325,11 +355,11 @@ class _Context(ChosenContext):
         if source is None:
             return True, frozenset()
         tree = self.book.expression(source, frame, BOOL).tree
-        read = self.memory.forgotten(tree)
+        read = self.forgotten(tree)
         if read and self.state.mode is None and not self.memory.names.can_stop(tree):
 
             def told(part: TExpr) -> bool | None:
-                return None if self.memory.forgotten(part) \
+                return None if self.forgotten(part) \
                     else evaluate(part, self, frame.names) is True
 
             try:
@@ -389,22 +419,34 @@ class _Context(ChosenContext):
                 sides = [because(tree.left), because(tree.right)]
                 alone = [names for value, names in sides if value == (tree.op == "or")]
                 return holds, min(alone, key=len) if alone else sides[0][1] | sides[1][1]
-            return holds, self.memory.forgotten(tree)
+            return holds, self.forgotten(tree)
 
         return because(self.book.expression(source, frame, BOOL).tree)
 
 
 class _Rules(ProofRules):
-    """The rules of a walk that forgets; ``memory`` says what it keeps."""
+    """The rules of a walk that forgets.
+
+    Attributes:
+        memory: What it keeps.
+        entered: The turn being played has come into a scene.
+    """
 
     context_type = _Context
     memory: _Memory
+    entered = False
+
+    def enter(self, state: GameState, node_id: str, seat: str = "") -> TurnOutput:
+        """Enter a scene, whose turns are known to be none for the rest of this turn."""
+        self.entered = True
+        return super().enter(state, node_id, seat)
 
     def context(self, state: GameState, node_id: str, **said: Any) -> _Context:
         """A context that knows what is kept."""
         ctx = super().context(state, node_id, **said)
         assert isinstance(ctx, _Context)
         ctx.memory = self.memory
+        ctx.entered = lambda: self.entered
         return ctx
 
     def available(self, state: GameState, node: NarrativeNode, seat: str = "",
@@ -462,6 +504,11 @@ class _Engine(ProofEngine):
     rules_type = _Rules
     rules: _Rules
 
+    def fresh(self, chooser: Chooser | None, *, assumes: bool = False) -> None:
+        """Forget what the last turn's rules did, and that it came into a scene."""
+        super().fresh(chooser, assumes=assumes)
+        self.rules.entered = False
+
 
 class _Enough(BaseException):  # not an error of the game, so nothing on the way may catch it
     """The walk needs to go no further."""
@@ -493,6 +540,7 @@ class _Sliced(_Walker):
         engine.rules.memory = memory
         super().__init__(checked, engine, limits, None, whole.possible)
         self.memory, self.left, self.spent = memory, left, False
+        self._listed: dict[str, tuple[dict[str, frozenset[str] | None], dict[str, int]]] = {}
         self.invariants = [one]
         kept, found = memory.kept, self.reads
         found.variables = [path for path in found.variables
@@ -529,18 +577,46 @@ class _Sliced(_Walker):
             raise _Enough
 
     def _moves(self, index: int, position: Position) -> list[Move]:
-        """The inputs that can change something, but for the actions a line stands for.
+        """The inputs that can change something, one for all that come to the same.
 
-        Where whom a line talks to matters, or what a roll spends, each
-        action is taken all the same.
+        A line stands for the actions that do nothing. Where whom a line talks
+        to matters, or what a roll spends, each action is taken all the same.
+        None is played where the scene of an ``at`` lies behind the group for good.
         """
+        [one] = self.invariants
+        if one.node and self.rules.scene_refs[one.node] not in self._kept(position.state).scenes:
+            return []
         moves = super()._moves(index, position)
         self._go_on()
         if position.state.mode is not None or self.reads.addressee or self.reads.spends:
             return moves
-        idle = {action.id for action in self.rules.scene(position.state.current_node_id).actions
-                if self.memory.idle(action)}
-        return [move for move in moves if move.kind != "act" or move.action not in idle]
+        node = position.state.current_node_id
+        if node not in self._listed:
+            self._listed[node] = self._by_use(node)
+        ways, order = self._listed[node]
+        covered: dict[tuple[str, str], set[str]] = {}
+        taken: list[Move] = []
+        for move in sorted((move for move in moves if move.kind == "act"),
+                           key=lambda move: order[move.action]):
+            comes_to = ways[move.action]
+            known = covered.setdefault((move.seat, move.text), {""})
+            if comes_to is None or not comes_to <= known:
+                taken.append(move)
+                known |= comes_to or set()
+        return [move for move in moves if move.kind != "act" or move in taken]
+
+    def _by_use(self, node: str) -> tuple[dict[str, frozenset[str] | None], dict[str, int]]:
+        """What each action of a scene comes to, and in which order to take them.
+
+        Those that suppose nothing to be on offer come first, then those that roll nothing.
+        """
+        actions = self.rules.scene(node).actions
+        supposed = {action.id: action.available_when is not None and bool(self.memory.forgotten(
+            self.rules.book.expression(action.available_when, Frame(ACTION), BOOL).tree))
+            for action in actions}
+        first = sorted(actions, key=lambda action: (supposed[action.id], action.check is not None))
+        return {action.id: self.memory.comes_to(action) for action in actions}, \
+            {action.id: place for place, action in enumerate(first)}
 
     # What the walk of the whole game notes beside the conditions is not asked of this one.
 
