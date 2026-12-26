@@ -2305,10 +2305,48 @@ A sixth turned up on the way: "Bo, you're mad! I hit the guard" was asked about,
 
 ---
 
+## 2026-12-26: The morning after, and the way over the White Sea
+
+CALLOUSED goes on where the prologue ends. The package has 50 new scenes, 65 in all.
+
+- **The days at home, 28 scenes.** The village has seen the light in the crater and wants to know what it is. The heat is gone, and people decide one by one whether to stay. The player can help with the steps, the goats, the rope and the ice, or leave as soon as Lo's hands have healed.
+- **The White Sea, 22 scenes.** Lo and the player cross a plain of salt that does not hold everywhere. Four things happen on the way: one calm stretch, one meeting and two dangers, never two dangers in a row. The dice decide which ones and in what order. The player can die there, and the journey then begins again from the morning they left.
+
+**Written arrivals:** where one day ends and the next begins, the narrator used to add two sentences of its own between two written ones. A scene with `arrival: written` leaves that moment to its written lines.
+
+**Lines said once:** three of Lo's answers by the wall could be heard word for word several times. Each is now said once.
+
+**The voice:** every narrator voice of the package is bound to one at Azure. Nobody has listened to it in an evening yet.
+
+**Checked:** three written playthroughs of the second evening, one of them with a death in the tanker, and 116 new player lines, which the offline matcher reads right. Random play went through the whole game 200 times. No turn failed. 194 of the runs reached the other side of the White Sea, and the other six ran out of the 200 turns an evening was given.
+
+**Left:** the game now has more states than `galdr prove` can walk, so what `proofs.yaml` says of the second evening is only tried at random. What it says of the prologue is still proven. The animal on the ice is settled with checks, since the ruleset CALLOUSED uses has no fights.
+
+---
+
+## 2026-12-26: One evening after another
+
+A package could list several evenings in `game.yaml`, but only the first was ever played. A scene with `end: evening` now ends an evening without ending the story. The group's save says which one is next, and it begins the next time they play. Flags, counters, belongings, wounds and the places visited go along. The conversation the narrator was told of does not. The text runner, the voice loop and the server all do this, and so does the replay of a journal.
+
+The triggers of the next evening's first scene are read as it begins, so a game can open on one of several mornings.
+
+A playthrough in `tests/playthroughs` can begin in a later evening or a named scene, with flags and counters set. `galdr validate` stops at an evening's end that nothing follows. `galdr prove` walks the evenings in their order and says how far it came in each.
+
+---
+
+## 2026-12-26: Proofs for long games, who is in a fight, and charges that come back
+
+- **Random play alone:** `galdr prove --no-walk` plays a game at random without the walk, for a game with too many states. `--run-turns` says how long an evening may take. The report counts how the runs ended and gives the shortest way to whatever broke, with its seed and what was said.
+- **Fights at the right level:** a trial in `proofs.yaml` can give the characters' level and ability scores. They gain the levels as in play.
+- **Who is there:** a combatant in an encounter can have a `when`, read once as the encounter begins. One file can then serve a fight whose opponents depend on what the group has done.
+- **Charges that come back:** a device can name the rest that fills it, with `recharge: long_rest` or `recharge: short_rest`. What each rest fills is written in the ruleset's rest rules, so a game can change it or add a rest of its own.
+
+---
+
 ## Pending / Next
 
-- **CALLOUSED's prologue by voice:** nobody has played the package through with speech yet. Its `voices.yaml` names no voice at a speech provider, so the voice loop on Azure still plays the earlier prologue.
+- **CALLOUSED by voice:** nobody has played the package with speech yet. Its `voices.yaml` names a voice at Azure that nobody has listened to in an evening.
 - **The wait with Claude:** not measured with voice. The only measured figure, 2.9 s at p50 from input to first audio, comes from the setup of May 2026 with gpt-4o and Azure AI Speech (44 generated turns, benchmarks 03 to 09).
 - **Speaking over the narrator:** not built. It needs headphones or echo cancellation, since the microphone also hears the loudspeakers. With `--buttons` a press already cuts the narrator short.
 - **Scenes that start by GPS position:** not built. In a game that turns on `sources.geo`, a position sent to the server gives the narrator a line about how near the place is and sets the reverb. It starts no scene, and the voice loop sends no position.
-- **Proofs for long games:** a walk in `galdr prove` keeps at most 20 000 states. A game with levels and rests over several evenings can have more, and some of its proofs are then left open.
+- **Proofs for long games:** a walk in `galdr prove` keeps at most 20 000 states. CALLOUSED has more, and so can a game with levels and rests over several evenings. Some of their proofs are then left open. `--no-walk` finds faults in such a game but cannot show that something never happens.
