@@ -305,7 +305,7 @@ def _given_back(book: RuleBook, ident: str) -> set[str]:
     mode = book.ruleset.modes[book.encounter(ident).mode]
     given: set[str] = set(book.ruleset.numbers)
     for effect in _happens(book, ident, _within_turns(mode)):
-        if effect.restore is not None:
+        if effect.restore is not None and effect.restore.recharge is None:
             given |= {effect.restore.resource} if effect.restore.resource is not None \
                 else set(book.ruleset.info.actor.budget)
     return given

@@ -76,7 +76,8 @@ DEFAULT_LOCALE = "en-GB"
 _NONE: frozenset[str] = frozenset()
 # The keys whose slots the rules fill with names and, for these slots, whole numbers.
 _PLAIN = ("prompt.encounter.", "effects.creature_", "effects.attack_", "effects.condition_",
-          "effects.death_save_", "effects.charge_spent", "effects.unharmed", "effects.moved",
+          "effects.death_save_", "effects.charge_spent", "effects.charges_regained",
+          "effects.unharmed", "effects.moved",
           "effects.number_", "effects.level_", "engine_lines.go_there_first",
           "engine_lines.illegal", "announcer.")
 _NUMBERS = frozenset({"amount", "now", "face", "total"})
@@ -341,6 +342,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "effects.death_save_made": _slots("name", "now"),
     "effects.death_save_failed": _slots("name", "now"),
     "effects.charge_spent": _slots("item", "now"),
+    "effects.charges_regained": _slots("item", "now"),
     "effects.number_changed": _slots("name", "number", "now"),
     "effects.level_gained": _slots("name", "now"),
     "effects.inspiration_gained": _slots("name"),

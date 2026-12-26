@@ -533,6 +533,7 @@ effects:
   death_save_made: "{{ slot.name }} made a death save (made: {{ slot.now }})"
   death_save_failed: "{{ slot.name }} failed a death save (failed: {{ slot.now }})"
   charge_spent: "{{ slot.item }}: one use fewer (left: {{ slot.now }})"
+  charges_regained: "{{ slot.item }}: all uses are back (left: {{ slot.now }})"
   number_changed: "{{ slot.name }}: {{ slot.number }} {{ slot.now }}"
   level_gained: "{{ slot.name }} is now level {{ slot.now }}"
   inspiration_gained: "{{ slot.name }} has inspiration"

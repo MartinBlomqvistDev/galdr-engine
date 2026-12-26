@@ -61,7 +61,8 @@ actions:
 
 
 def _hall(tmp_path: Path, *, line: str = SILENT, level: int = 1, hall: str = HALL,
-          party: str = PARTY, rules: str = "", state: str = "", name: str = "skeleton") -> Path:
+          party: str = PARTY, rules: str = "", state: str = "", name: str = "skeleton",
+          items: str = "") -> Path:
     path = package(tmp_path, {"start": hall}, cast=CAST, game=f"\n{line}", state=state,
                    game_id=name)
     game = path / "game.yaml"
@@ -70,6 +71,8 @@ def _hall(tmp_path: Path, *, line: str = SILENT, level: int = 1, hall: str = HAL
     (path / "party.yaml").write_text(party.replace("LEVEL", str(level)), encoding="utf-8")
     (path / "content").mkdir(exist_ok=True)
     (path / "content" / "statblocks.yaml").write_text(BLOCKS, encoding="utf-8")
+    if items:
+        (path / "content" / "items.yaml").write_text(items, encoding="utf-8")
     if rules:
         (path / "rules.yaml").write_text(f"schema: galdr/game_rules@1\n{rules}", encoding="utf-8")
     return path
@@ -160,6 +163,104 @@ def test_a_game_without_an_announcer_rests_in_silence(tmp_path):
     table = _table(tmp_path, [4], line="")
     _hurt(table, ada=5)
     assert table.choose("vila", seat="Ada").announced == [] and _hp(table) == [11, 10]
+
+
+# -- devices that a rest fills ---------------------------------------------------------
+
+
+ITEMS = """\
+schema: galdr/items@2
+stav: {name: staven, kind: device, charges: {max: 3}, recharge: long_rest}
+flaska: {name: flaskan, kind: device, charges: {max: 2, start: 1}, recharge: short_rest}
+fackla: {name: facklan, kind: device, charges: {max: 1}}
+"""
+CARRIED = PARTY.replace("hp_max: 12}", "hp_max: 12, items: [stav, flaska, fackla]}").replace(
+    "hp_max: 10}", "hp_max: 10, items: [stav]}")
+
+
+def _spent(tmp_path: Path, **hall: str) -> Table:
+    """Two characters whose devices are empty."""
+    table = _table(tmp_path, [], **{"items": ITEMS, "party": CARRIED, **hall})
+    for pc in table.state.party.values():
+        pc.charges = {"stav": 0, "flaska": 0, "fackla": 0} if pc.name == "Ada" else {"stav": 1}
+    return table
+
+
+def _charges(table: Table) -> list[dict[str, int]]:
+    return [pc.charges for pc in table.state.party.values()]
+
+
+def test_a_short_rest_fills_what_a_short_rest_recharges(tmp_path):
+    table = _spent(tmp_path)
+    rested = table.choose("vila", seat="Ada")
+    assert _charges(table) == [{"stav": 0, "flaska": 2, "fackla": 0}, {"stav": 1}]
+    assert rested.effects == ["flaskan: alla användningar är tillbaka (kvar: 2)"]
+    assert _said(rested) == ["Det blir en timmes vila.", "*"]
+    assert table.choose("vila", seat="Ada").effects == []  # nothing more to give back
+
+
+def test_a_long_rest_fills_that_too_and_leaves_what_nothing_recharges(tmp_path):
+    table = _spent(tmp_path)
+    table.choose("sov", seat="Ada")
+    assert _charges(table) == [{"stav": 3, "flaska": 2, "fackla": 0}, {"stav": 3}]
+
+
+def test_a_device_that_was_never_used_is_filled_from_what_it_started_with(tmp_path):
+    table = _table(tmp_path, [], items=ITEMS, party=CARRIED)
+    assert table.engine.rules.context(table.state, "start").charges("ada", "flaska") == 1
+    table.choose("vila", seat="Ada")
+    assert _charges(table) == [{"flaska": 2}, {}]
+
+
+def test_what_the_dead_carry_is_not_filled(tmp_path):
+    table = _spent(tmp_path)
+    table.state.party["bo"].hp, table.state.party["bo"].conditions = 0, ["dead"]
+    table.choose("sov", seat="Ada")
+    assert _charges(table)[1] == {"stav": 1}
+
+
+def test_a_rest_of_the_games_own_fills_devices(tmp_path):
+    dawn = ("rules: {gryning: {outside_encounters: true, do: [{for_each: {in: party, as: who, "
+            "do: [{restore: {target: who, recharge: [gryning]}}]}}]}}\n")
+    table = _spent(tmp_path, rules=dawn, items=ITEMS.replace("long_rest", "gryning"),
+                   hall=HALL.replace("rule: long_rest", "rule: gryning"))
+    table.choose("sov", seat="Ada")
+    assert _charges(table) == [{"stav": 3, "flaska": 0, "fackla": 0}, {"stav": 3}]
+
+
+REPLACED = ("rules: {long_rest: {do: [{for_each: {in: party, as: who, do: "
+            "[{restore: {target: who, WHAT}}]}}]}}\n")
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"items": ITEMS.replace("recharge: long_rest", "recharge: long_rst")},
+     "'long_rst' is no rest that gives charges back; those that do are long_rest, short_rest."),
+    # A long rest of the game's own that forgets them.
+    ({"rules": REPLACED.replace("WHAT", "resource: hit_dice")},
+     "'long_rest' is no rest that gives charges back; those that do are short_rest."),
+    ({"rules": REPLACED.replace("WHAT", "recharge: [long_rst]")},
+     "the rule 'long_rst' does not exist."),
+    ({"rules": REPLACED.replace("WHAT", "recharge: [long_rest], resource: hit_dice")},
+     "recharge fills devices, and takes no resource and no amount"),
+    ({"items": ITEMS.replace("charges: {max: 3}, ", "")},
+     "recharge gives charges back, and the item has none"),
+    ({"hall": HALL.replace("{call: {rule: long_rest}}",
+                           "{restore: {target: speaker, recharge: [long_rest]}}")},
+     "restore in a scene names a resource"),
+])
+def test_a_recharge_that_nothing_gives_does_not_compile(tmp_path, change, message):
+    with pytest.raises(PackageError) as stopped:
+        load_game(_hall(tmp_path, **{"items": ITEMS, "party": CARRIED, **change}))
+    assert any(message in issue.message for issue in stopped.value.issues), [
+        issue.message for issue in stopped.value.issues]
+
+
+def test_a_ruleset_without_rests_recharges_nothing(tmp_path):
+    path = package(tmp_path, {"start": "title: Hallen\nactions: []\n"})
+    (path / "content").mkdir(exist_ok=True)
+    (path / "content" / "items.yaml").write_text(ITEMS, encoding="utf-8")
+    with pytest.raises(PackageError, match="galdr-classic@1.0.0 has none that does"):
+        load_game(path)
 
 
 # -- a level -----------------------------------------------------------------------

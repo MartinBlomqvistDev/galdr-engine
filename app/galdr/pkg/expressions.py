@@ -1149,6 +1149,8 @@ class RuleWalker(_Walker):
                        {*parts, *self.rules.numbers})
         for index, part in enumerate(getattr(args, "keep", None) or ()):
             self.known(doc, (*path, "keep", index), "the part of a turn", part, parts)
+        for index, rest in enumerate(getattr(args, "recharge", None) or ()):
+            self.known(doc, (*path, "recharge", index), "the rule", rest, self.rules.rules)
 
     @property
     def payable(self) -> str:
@@ -1457,7 +1459,9 @@ class _SceneRule(RuleWalker):
         super().set_value(doc, path, target, value, place, rolls)
 
     def resource(self, doc: SourceDoc, path: DataPath, args: SpendArgs | RestoreArgs) -> None:
-        """What a ``spend`` or a ``restore`` names: a number that lasts between the scenes."""
+        """What a ``spend`` or a ``restore`` names: what is kept between the scenes."""
+        if isinstance(args, RestoreArgs) and args.recharge is not None:
+            return
         if args.resource not in self.lasting:
             self.issue(doc, path, "err.not_playable",
                        f"{args.resource or 'a turn'} is spent and given back in an encounter alone.")

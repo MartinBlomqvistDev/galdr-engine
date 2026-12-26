@@ -296,6 +296,7 @@ plunta:
   name: pluntan
   kind: device
   charges: {max: 2}                   # saved with the game
+  recharge: long_rest                 # full again after a night; left out, what is spent is gone
   actions:
     - id: klunk
       label: "Ge {{ slot.vem }} en klunk ur pluntan"
@@ -378,10 +379,12 @@ actions:
 
 | Rule | What it does |
 | --- | --- |
-| `short_rest` | An hour. Every player character who is hurt and not at 0 spends hit dice, as many as the wound takes on average, for as long as there are any. Each heals a d8 and the Constitution modifier. |
-| `long_rest` | A night. Everyone who is alive has all hit points and hit dice in the morning, also someone who was at 0. |
+| `short_rest` | An hour. Every player character who is hurt and not at 0 spends hit dice, as many as the wound takes on average, for as long as there are any. Each heals a d8 and the Constitution modifier. Devices with `recharge: short_rest` are full again. |
+| `long_rest` | A night. Everyone who is alive has all hit points and hit dice in the morning, also someone who was at 0. Devices with `recharge: long_rest` or `short_rest` are full again. |
 
 A character has one hit die a level, and how many are left goes with them from scene to scene and in the group's save. The announcer says that they rest, how each one came out of it, and who needs a night's sleep because no hit dice are left. When a rest is possible is for the game to say, with the action's `available_when`: nothing in the engine stops a group from sleeping ten nights in a row. Both can be called in a scene, a hook and an exit, and neither during an encounter. A cast member does not rest; `heal` is for them.
+
+A device in `content/items.yaml` gets its charges back from the rest that its `recharge` names, and always all of them. In the SRD many magic items regain charges daily at dawn, and some regain a rolled number. A rolled number cannot be written here. The rest fills what every living player character carries, up to `charges: max`, also when the device started with fewer. The announcer does not mention it, but it is among the turn's `effects`, as the hit dice are, for an app that wants to show it. A `recharge` that no rest gives is an error, and so is one in a game whose ruleset has no rests, such as `galdr-classic`.
 
 `level_up` raises the whole party. `{level_up: {}}` gives everyone who is alive one level more, and `{level_up: {to: 3}}` brings everyone below level 3 to it and leaves the others as they are:
 
@@ -392,7 +395,7 @@ on_enter:
 
 Write `to` where the group can come more than once; `galdr validate` warns where a level is given again each time. A level adds hit points, to the maximum and to what a character has left, and a hit die. Someone at 0 stays there. The proficiency bonus and how much a level adds are in the ruleset's `progression.yaml`. The announcer says who went up and never a number. In a hook for the session's start nothing is said, which is how a game begins with `party.yaml: level` at 1 and ready-made characters on level 3. The levels follow a group into its next package.
 
-A game changes how a rest goes in its `rules.yaml`, where `rules` can replace `short_rest`, `use_hit_dice` and `long_rest`, and `hp_per_level` says what a level adds, as a number or an expression such as `6 + mod(self, 'constitution')`. A rule of the game's own that is only for the time between the fights is marked `outside_encounters: true`, and calling it in an encounter then stops validation. A new number a scene can spend and give back is one that is `lasting` (Numbers of the game's own below).
+A game changes how a rest goes in its `rules.yaml`, where `rules` can replace `short_rest`, `use_hit_dice` and `long_rest`, and `hp_per_level` says what a level adds, as a number or an expression such as `6 + mod(self, 'constitution')`. A rule of the game's own that is only for the time between the fights is marked `outside_encounters: true`, and calling it in an encounter then stops validation. What a rest fills is written in its rule, as `restore: {target: who, recharge: [short_rest, long_rest]}` for each `who` in the party, where the list holds the ids of the rests it counts as. A `long_rest` of the game's own needs that line too. With a rule `gryning` that restores `recharge: [gryning]`, a device can say `recharge: gryning`. A new number a scene can spend and give back is one that is `lasting` (Numbers of the game's own below).
 
 `galdr prove` follows hit points, hit dice and levels from scene to scene for as long as something ahead asks for them. What a rest gives after a fight, where it does not know how each one came out, it leaves to random play and reports as `open` when that did not settle it.
 

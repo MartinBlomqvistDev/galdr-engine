@@ -303,6 +303,12 @@ class Ruleset:
         return table[min(level, len(table)) - 1]
 
     @property
+    def rests(self) -> set[str]:
+        """The rests a device can be recharged by: those its rules give charges back for."""
+        return {rest for rule in self.rules.values() for effect in nested(rule.do)
+                if effect.restore is not None for rest in effect.restore.recharge or ()}
+
+    @property
     def highest_level(self) -> int:
         """The last level of ``progression.yaml``; 1 for a ruleset without one."""
         return 1 if self.progression is None else len(self.progression.proficiency)

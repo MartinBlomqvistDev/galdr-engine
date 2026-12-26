@@ -528,8 +528,26 @@ def _spend(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
 
 def _restore(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     assert effect.restore is not None
-    _change_budget(ctx, effect.restore, frame, 1)
+    if effect.restore.recharge is not None:
+        _recharge(ctx, effect.restore, frame)
+    else:
+        _change_budget(ctx, effect.restore, frame, 1)
     return frame
+
+
+def _recharge(ctx: LiveContext, args: RestoreArgs, frame: Frame) -> None:
+    """Fill the devices a player character carries that these rests recharge; no other has any."""
+    ident = _actor(ctx, args.target, frame)
+    if ident not in ctx.state.party:
+        return
+    for held in ctx.field("actor", ident, "items"):
+        item = ctx.book.items[held]
+        if item.charges is None or item.recharge not in (args.recharge or ()):
+            continue
+        most = item.charges.max
+        if ctx.charges(ident, held) < most:
+            ctx.state.party[ident].charges[held] = most
+            report(ctx, "charges_regained", item=item.name, now=most)
 
 
 def _change_budget(ctx: LiveContext, args: SpendArgs | RestoreArgs, frame: Frame,

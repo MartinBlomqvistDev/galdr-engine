@@ -28,6 +28,7 @@ This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1
 - Every Hit Point Die is a d8, and a level adds 5 plus the Constitution modifier to the hit point maximum; under the SRD both follow the class, and the die can be rolled instead.
 - The player characters gain levels together, when the game says so, and their hit points rise as much as the maximum; the SRD counts Experience Points and raises the maximum.
 - A Long Rest also helps a player character who is alive with 0 hit points; the SRD asks for at least 1.
+- A device that a rest recharges gets all its charges back when the rest ends; in the SRD many magic items regain them at dawn, some of them a rolled number.
 - Nothing interrupts a rest, a Long Rest can follow at once on another, and it does not lower exhaustion, which ends with its encounter; the SRD has rules for the first, asks for 16 hours between two and lets each lower exhaustion by 1.
 - The Dash, Help, Hide, Influence, Ready, Search, Study and Utilize actions, bonus actions and other reactions are not part of this version, nor are the conditions charmed, deafened, invisible, paralyzed and petrified. There is no action that stabilizes someone at 0 hit points, so a game that wants first aid adds its own.
 - Weapons have no mastery properties, and nothing is made of Versatile, Loading, ammunition or long range.

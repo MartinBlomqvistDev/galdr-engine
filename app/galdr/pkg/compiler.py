@@ -969,6 +969,13 @@ class _Resolver:
             if item.range is not None and item.range not in ruleset.info.range_bands:
                 self._unknown(doc, (item_id, "range"), f"the range band of {ruleset.ref}",
                               item.range, set(ruleset.info.range_bands))
+            if item.recharge is not None and item.recharge not in ruleset.rests:
+                there = f"those that do are {', '.join(sorted(ruleset.rests))}" \
+                    if ruleset.rests else f"{ruleset.ref} has none that does"
+                self.issues.append(_issue(
+                    doc, (item_id, "recharge"), "err.unknown_ref",
+                    f"'{item.recharge}' is no rest that gives charges back; {there}.",
+                    suggestion=suggest(item.recharge, ruleset.rests)))
             if item.damage is not None:
                 try:
                     parse_dice(item.damage)

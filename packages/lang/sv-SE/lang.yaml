@@ -545,6 +545,7 @@ effects:
   death_save_made: "{{ slot.name }} klarade ett dödsslag (klarade: {{ slot.now }})"
   death_save_failed: "{{ slot.name }} misslyckades med ett dödsslag (misslyckade: {{ slot.now }})"
   charge_spent: "{{ slot.item }}: en användning mindre (kvar: {{ slot.now }})"
+  charges_regained: "{{ slot.item }}: alla användningar är tillbaka (kvar: {{ slot.now }})"
   number_changed: "{{ slot.name }}: {{ slot.number }} {{ slot.now }}"
   level_gained: "{{ slot.name }} är nu på nivå {{ slot.now }}"
   inspiration_gained: "{{ slot.name }} har inspiration"

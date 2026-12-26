@@ -458,13 +458,14 @@ Take a condition from an actor; nothing happens when it does not have it.
 
 ### RestoreArgs
 
-Give an actor back a part of its turn or all of it, or some of a number of the game's own. A part of a turn goes back to what `actor.budget` says, and a number to what the actor began with. In a scene and an exit only a lasting number can be given back, to a player character, and the amount is written out.
+Give an actor back a part of its turn or all of it, or some of a number of the game's own. A part of a turn goes back to what `actor.budget` says, and a number to what the actor began with. In a scene and an exit only a lasting number can be given back, to a player character, and the amount is written out. A rule that is a rest can also fill the devices a player character carries.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `target` | text | required | Whose, an actor. |
 | `resource` | id | none | One of `actor.budget`, such as `action`, or of the game's own `numbers`; every part of the turn when left out. |
 | `amount` | whole number or text | none | How many of the `resource`, at least 1; all when left out. |
+| `recharge` | list of id | none | In a rule, instead of a `resource`: the rests this counts as, each the id of a rule. Every device a player character carries whose `recharge` is one of them is full again. |
 
 ### RollArgs
 
@@ -910,6 +911,7 @@ A weapon or a device someone in the game can carry.
 | `attack_bonus` | whole number | none | Added to every attack roll made with the weapon; below zero it is taken from it. |
 | `damage_bonus` | whole number | none | Added to the weapon's damage dice; below zero it is taken from them. |
 | `charges` | [ItemCharges] | none | A device's charges; without them it is never spent. |
+| `recharge` | id | none | The rest that gives a device all its charges back: a rest of the ruleset's, such as `long_rest`. Charges that are spent stay spent when left out. |
 | `actions` | list of [ItemAction] | empty | What a device can be used for in an encounter. |
 
 ### ItemAction

@@ -216,7 +216,8 @@ class RestoreArgs(StrictModel):
 
     A part of a turn goes back to what `actor.budget` says, and a number to what
     the actor began with. In a scene and an exit only a lasting number can be
-    given back, to a player character, and the amount is written out.
+    given back, to a player character, and the amount is written out. A rule that
+    is a rest can also fill the devices a player character carries.
     """
 
     target: Expr = Field(description="Whose, an actor.")
@@ -227,9 +228,15 @@ class RestoreArgs(StrictModel):
     amount: int | Expr | None = Field(default=None, description=(
         "How many of the `resource`, at least 1; all when left out."
     ))
+    recharge: list[Id] | None = Field(default=None, min_length=1, description=(
+        "In a rule, instead of a `resource`: the rests this counts as, each the id of a rule. "
+        "Every device a player character carries whose `recharge` is one of them is full again."
+    ))
 
     @model_validator(mode="after")
     def _of_what(self) -> RestoreArgs:
+        if self.recharge is not None and (self.resource is not None or self.amount is not None):
+            raise ValueError("recharge fills devices, and takes no resource and no amount")
         if self.resource is None and self.amount is not None:
             raise ValueError("an amount is of one resource, so name it")
         if isinstance(self.amount, int) and self.amount < 1:
@@ -1556,6 +1563,10 @@ class Item(StrictModel):
     charges: ItemCharges | None = Field(
         default=None, description="A device's charges; without them it is never spent.",
     )
+    recharge: Id | None = Field(default=None, description=(
+        "The rest that gives a device all its charges back: a rest of the ruleset's, such as "
+        "`long_rest`. Charges that are spent stay spent when left out."
+    ))
     actions: list[ItemAction] = Field(
         default_factory=list, description="What a device can be used for in an encounter.",
     )
@@ -1568,12 +1579,14 @@ class Item(StrictModel):
             missing = [name for name, value in weapon.items() if value is None]
             if missing:
                 raise ValueError(f"a weapon needs {', '.join(missing)}")
-            if self.charges is not None or self.actions:
-                raise ValueError("only a device has charges and actions")
+            if self.charges is not None or self.recharge is not None or self.actions:
+                raise ValueError("only a device has charges, recharge and actions")
         elif self.ranged or any(value is not None for value in (
                 self.range, self.attack_bonus, self.damage_bonus, *weapon.values())):
             raise ValueError(f"only a weapon has {', '.join(weapon)}, ranged, range, attack_bonus "
                              "and damage_bonus")
+        if self.recharge is not None and self.charges is None:
+            raise ValueError("recharge gives charges back, and the item has none")
         _unique([action.id for action in self.actions], "the action")
         for action in self.actions:
             if "charges" in action.cost and self.charges is None:

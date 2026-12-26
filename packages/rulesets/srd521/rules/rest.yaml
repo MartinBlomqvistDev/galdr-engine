@@ -24,6 +24,12 @@ rules:
                 - call: {rule: use_hit_dice, with: {who: who, dice: "min(who.numbers.hit_dice, 1 + (who.hp_max - who.hp - 1) // max(1, 5 + mod(who, 'constitution')))"}}
               else:
                 - announce: {key: needs_long_rest, slots: {name: who}}
+      - for_each:
+          in: party
+          as: who
+          where: not has(who, 'dead')
+          do:
+            - restore: {target: who, recharge: [short_rest]}
   use_hit_dice:
     outside_encounters: true
     params: {who: actor, dice: int}
@@ -32,7 +38,8 @@ rules:
       - spend: {target: who, resource: hit_dice, amount: dice}
       # A hit die never heals less than 1.
       - set: {who.hp: "who.hp + max(dice, hit_dice.total)"}
-  # A night. Everyone who is alive has all hit points and hit dice in the morning.
+  # A night. Everyone who is alive has all hit points and hit dice in the morning, and full
+  # devices: those a short rest fills too, since a night holds more than an hour.
   long_rest:
     outside_encounters: true
     params: {}
@@ -44,4 +51,5 @@ rules:
           where: not has(who, 'dead')
           do:
             - restore: {target: who, resource: hit_dice}
+            - restore: {target: who, recharge: [short_rest, long_rest]}
             - set: {who.hp: who.hp_max}
