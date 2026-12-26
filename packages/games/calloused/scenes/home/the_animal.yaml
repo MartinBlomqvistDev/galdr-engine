@@ -1,0 +1,95 @@
+# Day 5: an animal has lain down against the rock. The fight can't kill the player.
+schema: galdr/scene@2
+id: the_animal
+title: The animal
+present: [narrator, lo, woman_with_chisel, man_who_milks, older_brother]
+arrival: written
+direction: |-
+  Daytime below the goat pen. A big animal with thick grey fur has lain down with its back against the rock, where there is still a bit of heat. Nobody knows what it is. It is cold and tired and doesn't want anything from anybody. The goats keep away from it.
+  When people push it with poles it pushes back. Nobody dies, and it bites nobody.
+opening:
+  - narrator: "It's lying with its back against the rock, where there's still a bit of heat. You don't know what it is. It's got thick grey fur, and you can see its side going up and down. The goats won't go anywhere near it."
+  - narrator: "\"They didn't use to come this close,\" Lo says. \"It was too loud for them.\" Lo looks at it for a while. \"It's just cold. Can't we leave it?\""
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - {set: {flag.went_to_the_animal: true}}
+actions:
+  - id: scare_it_off
+    label: Make a lot of noise and scare it off
+    examples: ["we make a noise", "everybody bang on something", "i shout at it", "let's scare it away"]
+    narration: "The player gets everybody to make as much noise as they can."
+    available_when: not flag.made_a_noise and not flag.took_a_pole
+    check: {use: skill_check, ability: charisma, dc: 12}
+    outcomes:
+      success:
+        - {set: {flag.made_a_noise: true}}
+        - {set: {flag.animal: driven_off}}
+        - {line: {cast: narrator, text: "You get everybody to find something to bang on, and then you all start at once. It's the loudest thing you've heard since the Breath stopped. The animal gets up and looks at you, and then it walks off down the slope. It isn't in any hurry."}}
+        - {goto: fifth_evening}
+      failure:
+        - {set: {flag.made_a_noise: true}}
+        - {line: {cast: narrator, text: "You get everybody to find something to bang on. It opens one eye, moves a bit closer to the rock, and goes back to sleep."}}
+  - id: take_a_pole
+    label: Go down with the others and drive it off
+    examples: ["i take a pole", "let's drive it off", "i go with them", "we push it away", "i attack it"]
+    narration: "The player takes a pole and goes down there with the others."
+    available_when: not flag.took_a_pole
+    do:
+      - {set: {flag.took_a_pole: true}}
+      - {line: {cast: narrator, text: "Six of you go down there with poles. The woman with the chisel pokes it, and it gets up. It's a lot bigger when it's standing."}}
+  - id: push_it
+    label: Push it with your pole
+    examples: ["i push", "i push as hard as i can", "i hit it with the pole", "again", "i shove it"]
+    narration: "The player pushes the animal with the pole."
+    available_when: flag.took_a_pole
+    check: {use: skill_check, ability: strength, dc: 11}
+    outcomes:
+      success:
+        - {add: {counter.animal_gives_way: 1}}
+        - if: counter.animal_gives_way >= 2
+          then:
+            - {set: {flag.animal: driven_off}}
+            - {line: {cast: narrator, text: "It backs away from you, and then it turns round and goes. The rock's warm where it was lying. The older brother's already gone to get his blanket."}}
+            - {goto: fifth_evening}
+          else: [{line: {cast: narrator, text: "You get your pole against its shoulder and push as hard as you can, and it takes a step back."}}]
+      failure:
+        - {add: {counter.animal_wins: 1}}
+        - {if: counter.animal_wins == 1, then: [{line: {cast: narrator, text: "You push, and it isn't there any more. You nearly go down the slope yourself."}}]}
+        - {if: counter.animal_wins == 2, then: [{line: {cast: narrator, text: "It swings its head round, and you're sitting on the ground, and you can't get your breath."}}]}
+        - if: counter.animal_wins >= 3
+          then:
+            - {set: {flag.animal: left_alone}}
+            - {line: {cast: narrator, text: "You can't shift it. One of the men is holding his arm, and two of the poles have snapped. \"Come on,\" says the woman with the chisel. \"Leave it.\""}}
+            - {goto: fifth_evening}
+  - id: kill_it
+    label: Kill it
+    examples: ["we kill it", "lo, give me the spear", "i want the spear", "i stab it"]
+    narration: "The player wants the spear to kill it with, and Lo says no."
+    available_when: not flag.asked_for_the_spear
+    do:
+      - {set: {flag.asked_for_the_spear: true}}
+      - {line: {cast: narrator, text: "Lo won't give you the spear. \"You'd only make it angry,\" Lo says."}}
+  - id: let_it_lie
+    label: Let it lie there
+    examples: ["leave it alone", "let it sleep", "lo's right, we leave it", "it isn't doing any harm"]
+    narration: "The player tells them to leave the animal alone."
+    available_when: not flag.took_a_pole
+    do:
+      - {set: {flag.animal: left_alone}}
+      - {line: {cast: narrator, text: "You tell them to leave it alone. \"It'll eat the goats,\" says the man who does the milking. But he goes down there himself in the evening, and stands there looking at it."}}
+      - {goto: fifth_evening}
+  - id: give_up
+    label: Give up and leave it
+    examples: ["leave it", "we give up", "this isn't working", "i put the pole down"]
+    narration: "The player gives up, and so do the others."
+    available_when: flag.took_a_pole
+    do:
+      - {set: {flag.animal: left_alone}}
+      - {line: {cast: narrator, text: "You can't shift it. One of the men is holding his arm, and two of the poles have snapped. \"Come on,\" says the woman with the chisel. \"Leave it.\""}}
+      - {goto: fifth_evening}
+triggers:
+  - id: they_leave_it
+    when: scene.player_turns >= 8
+    do:
+      - {set: {flag.animal: left_alone}}
+      - {goto: fifth_evening}

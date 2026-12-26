@@ -1,0 +1,37 @@
+# Across, with what it cost.
+schema: galdr/scene@2
+id: the_other_side
+title: The other side
+present: [narrator, lo, somebody_from_the_houses]
+arrival: written
+direction: |-
+  The far side of the White Sea, some days after the tanker. The ground is grey and solid. There are houses up on the slope that lean on each other, and people who put a hand flat on the ground before every step, because the slope can slide. They are not unfriendly. There are two hundred and fifty of them, and the place can't carry more.
+  The player and Lo have come a long way and are tired. Nobody here knows them.
+opening:
+  - narrator: "The ground starts going up, and it's grey now. Lo knocks, and it's dull. They knock again, and it's still dull, and then they put the spear over their shoulder."
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - {set: {flag.hurt_ankle: false}}
+  - {if: flag.price == 'the_knee', then: [{line: {cast: narrator, text: "Your knee's stopped swelling, but it won't bend all the way. It's not going to, either."}}]}
+  - {if: flag.price == 'los_hand', then: [{line: {cast: narrator, text: "Lo's got the spear in their left hand. The two outer fingers on the right one won't close any more. \"It doesn't hurt that much,\" Lo says."}}]}
+  - {if: flag.price == 'the_coat', then: [{line: {cast: narrator, text: "You left your coat back there, and most of the water. You only think about the coat now, when the wind gets up."}}]}
+  - {if: flag.price == 'los_silence', then: [{line: {cast: narrator, text: "Lo hasn't said much since the tanker. They still wait for you when you fall behind. But they don't walk next to you."}}]}
+  - {line: {cast: narrator, text: "There are houses up ahead, and they're leaning on each other. Somebody's coming down the slope towards you, and before every step they put a hand flat on the ground. The people behind wait till they've done it."}}
+actions:
+  - id: ask_if_there_is_room
+    label: Ask if there's room for more people here
+    examples: ["is there room for more here", "could two hundred people live here", "we're looking for somewhere to live", "we've got people who need a place"]
+    narration: "The player asks if there is room for more people."
+    available_when: not flag.asked_if_there_is_room
+    do:
+      - {set: {flag.asked_if_there_is_room: true}}
+      - {line: {cast: narrator, text: "\"There's two hundred and fifty of us,\" somebody says. \"There were nine more last winter, and the houses on that side started to slide. So they had to go.\" They look at how you're dressed. \"How many are you?\""}}
+  - id: sit_down
+    label: Sit down
+    examples: ["i sit down", "we rest", "come on, lo, sit down", "i need to sit"]
+    narration: "The player and Lo sit down at last."
+    do: [{goto: salt_in_the_boots}]
+triggers:
+  - id: lo_sits_down
+    when: scene.player_turns >= 4
+    do: [{goto: salt_in_the_boots}]

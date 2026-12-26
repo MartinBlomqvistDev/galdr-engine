@@ -1,0 +1,45 @@
+# A meeting: a woman who has run out of water.
+schema: galdr/scene@2
+id: the_empty_skin
+title: The empty water skin
+present: [narrator, woman_on_the_salt, lo]
+arrival: written
+direction: |-
+  Out on the White Sea: flat white salt, no wind. Solid ground answers a knock with a dull thud, hollow ground answers a moment late, and whoever stands still sinks into the salt, slowly. Under the crust there is freezing black water.
+  A woman on her way in the other direction has stopped a good way off. Her water skin is empty. She knows what the ground is like ahead and tells it for water, and not before. She doesn't threaten anybody.
+opening:
+  - narrator: "There's somebody coming the other way. There's nothing else to look at out here, so you see her for a long time before you meet. She stops a good way off and holds up a water skin, and it's empty."
+  - narrator: "\"I've just come from over there,\" she says. \"Give me something to drink and I'll tell you what it's like.\""
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: give_her_water
+    label: Give her some water
+    examples: ["here, have some water", "i give her a skin", "drink", "you can have some of ours"]
+    narration: "The player gives her water, and she tells them about the tanker."
+    available_when: counter.water > 0
+    do:
+      - {add: {counter.water: -1}}
+      - {set: {flag.told_to_stay_near_the_door: true}}
+      - {line: {cast: narrator, text: "She drinks slowly, and she stops before you have to ask. \"There's a tanker,\" she says. \"You can't miss it. Everybody sleeps in it, and it's fine, but stay near the door. It moves about more than it used to.\""}}
+      - {goto: on_the_salt}
+  - id: ask_her_first
+    label: Ask her to tell you first
+    examples: ["tell us first", "what's it like over there", "what do you know", "first you talk"]
+    narration: "The player wants to hear it first."
+    available_when: not flag.asked_her_first
+    do:
+      - {set: {flag.asked_her_first: true}}
+      - {line: {cast: narrator, text: "\"No,\" she says. \"Water first.\" She doesn't sound angry about it."}}
+  - id: say_no
+    label: Say no
+    examples: ["no", "we need it ourselves", "we haven't got any to spare", "sorry"]
+    narration: "The player doesn't give her any water."
+    do:
+      - {line: {cast: narrator, text: "She nods and hangs the skin back on her belt. She keeps her distance when she goes past you."}}
+      - {goto: on_the_salt}
+triggers:
+  - id: she_goes_on
+    when: scene.player_turns >= 4
+    do:
+      - {line: {cast: narrator, text: "She nods and hangs the skin back on her belt. She keeps her distance when she goes past you."}}
+      - {goto: on_the_salt}

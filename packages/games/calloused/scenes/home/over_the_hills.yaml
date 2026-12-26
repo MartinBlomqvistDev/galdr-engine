@@ -1,0 +1,33 @@
+# Day 4: out over the hills with Lo.
+schema: galdr/scene@2
+id: over_the_hills
+title: Over the hills
+present: [narrator, lo]
+arrival: written
+max_words: 25
+direction: |-
+  Daytime, out over the hills behind the Cleft, stones and a bit of grey moss. It is windy and cold. The player and Lo are looking for the woman who always packs. Lo has walked this way once, when they came here.
+opening:
+  - narrator: "You and Lo go out over the first hill, and the second. There's hardly anything out here, just stones, and a bit of grey moss."
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - {set: {flag.went_after_her: true}}
+  - {if: flag.no_lining, then: [{line: {cast: narrator, text: "Your coat hasn't got a lining any more, and the wind goes straight through it."}}]}
+actions:
+  - id: ask_how_to_manage_out_here
+    label: Ask Lo how you manage out here
+    examples: ["how do you survive out here", "what do you do when it's this cold", "how did you manage, lo"]
+    narration: "The player asks Lo how to manage out here."
+    available_when: not flag.asked_how_to_manage
+    do:
+      - {set: {flag.asked_how_to_manage: true}}
+      - {line: {cast: narrator, text: "\"Keep out of the wind,\" Lo says. \"And don't sit down if you're cold. You won't want to get up again.\""}}
+  - id: keep_looking
+    label: Keep looking for her
+    examples: ["we keep going", "i shout for her", "come on, over the third hill", "i look around for her"]
+    narration: "The player and Lo keep looking."
+    do: [{goto: behind_a_rock}]
+triggers:
+  - id: there_she_is
+    when: scene.player_turns >= 2
+    do: [{goto: behind_a_rock}]

@@ -1,0 +1,57 @@
+# The hard choice: the tanker sinks, and there is a light on further down.
+schema: galdr/scene@2
+id: it_goes_down
+title: It goes down
+present: [narrator, lo]
+arrival: written
+max_words: 20
+direction: |-
+  Night. The tanker is sinking into the salt. The floor has come apart, and there is a small room under it with a light on, bunks, and writing all over one wall. The player can't read it from here. Lo wants to get away at once.
+  It goes fast. Never say what the writing is.
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - if: flag.slept == 'outside'
+    then: [{line: {cast: narrator, text: "You wake up because the ground's shaking. The tanker's going down. The front end's already under, and the side has split open, so you can see right into it."}}]
+    else: [{line: {cast: narrator, text: "You wake up because you're sliding. The floor's leaning, and everything that was loose is coming past you in the dark. \"Get up!\" Lo's shouting. \"It's going down! Get up!\""}}]
+  - {line: {cast: narrator, text: "There's a light on, further down. The floor's come apart, and there's a small room under it that must have been shut till now. You can see bunks, and writing all over one wall. The salt's coming in along the floor. Lo's seen where you're looking. \"Don't you dare,\" they say."}}
+actions:
+  - id: ask_lo
+    label: Ask Lo
+    examples: ["lo, what is that", "what do you think, lo", "should we", "lo, did you see that"]
+    narration: "The player asks Lo."
+    available_when: not flag.asked_lo_about_the_light
+    do:
+      - {set: {flag.asked_lo_about_the_light: true}}
+      - {line: {cast: narrator, text: "\"No,\" Lo says. \"No. Whatever it is, no.\""}}
+  - id: climb_down
+    label: Get down there and read it
+    examples: ["i go down there", "i have to see what it says", "i climb down to the light", "i slide down"]
+    narration: "The player goes down to the room with the light."
+    do: [{goto: the_room_with_the_light}]
+  - id: get_out
+    label: Get out with Lo
+    examples: ["we get out", "run!", "i follow lo", "out, now", "out, come on, lo"]
+    narration: "The player gets out with Lo."
+    available_when: flag.slept != 'outside'
+    do:
+      - {set: {flag.price: the_coat}}
+      - {line: {cast: narrator, text: "You go up the floor on your hands and knees, and out, and you run. Neither of you knocks. When you look back there's only a bit of it left sticking up. The light's still on in there. You can see it through the salt for a while, and then you can't."}}
+      - {goto: the_other_side}
+  - id: run_from_it
+    label: Run from there with Lo
+    examples: ["we run", "run!", "i follow lo", "away from here"]
+    narration: "The player runs with Lo."
+    available_when: flag.slept == 'outside'
+    do:
+      - {set: {flag.price: the_coat}}
+      - {line: {cast: narrator, text: "You run. The ground's going in behind you as well, and you don't stop to pick anything up. When you look back the tanker's gone, and so is the place where you were sleeping."}}
+      - {goto: the_other_side}
+triggers:
+  - id: lo_drags_you_along
+    when: scene.player_turns >= 3
+    do:
+      - {set: {flag.price: the_coat}}
+      - if: flag.slept == 'outside'
+        then: [{line: {cast: narrator, text: "You run. The ground's going in behind you as well, and you don't stop to pick anything up. When you look back the tanker's gone, and so is the place where you were sleeping."}}]
+        else: [{line: {cast: narrator, text: "You go up the floor on your hands and knees, and out, and you run. Neither of you knocks. When you look back there's only a bit of it left sticking up. The light's still on in there. You can see it through the salt for a while, and then you can't."}}]
+      - {goto: the_other_side}

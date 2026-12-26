@@ -1,0 +1,121 @@
+# Day 4: the rope is gone, and people think Lo took it. The younger brother did.
+schema: galdr/scene@2
+id: the_rope
+title: The rope
+present: [narrator, lo, woman_with_chisel, older_brother, younger_brother, woman_who_wakes_people]
+arrival: written
+direction: |-
+  Daytime by the wall. The rope the woman with the chisel hangs from is gone, and a lot of people are looking at Lo. Lo didn't take it.
+  The two brothers are here as well, and the younger one stays on his blanket. Never hint at who has the rope, unless you have been told that the player knows.
+  The woman with the chisel only wants her rope back.
+opening:
+  - narrator: "The woman with the chisel is standing there with her arms folded. \"I'm not saying it was anybody,\" she says. A lot of people are looking at Lo, and the woman who wakes people is one of them. \"I only went for a pee,\" Lo says."
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - {set: {flag.went_to_the_rope: true}}
+actions:
+  - id: ask_lo_why_she_looks
+    label: Ask Lo why the woman who wakes people looks at them like that
+    examples: ["why is she looking at you like that", "what's she got against you, lo", "lo, what's with her"]
+    narration: "The player asks Lo about the woman who wakes people."
+    available_when: not flag.knows_about_her_son and not flag.asked_what_for
+    do:
+      - {set: {flag.knows_about_her_son: true}}
+      - {line: {cast: narrator, text: "\"It's because of her son,\" Lo says. \"He went to the Choke. I'd told him what it's like there, because he kept asking.\" Lo looks over at her. \"She's never said anything to me about it.\""}}
+  - id: say_it_wasnt_lo
+    label: Say that it wasn't Lo
+    examples: ["lo didn't take it", "it wasn't lo", "leave lo alone", "lo was with me"]
+    narration: "The player says that it wasn't Lo."
+    available_when: not flag.stood_up_for_lo and not flag.blamed_lo and not flag.asked_what_for
+    do:
+      - {set: {flag.stood_up_for_lo: true}}
+      - {line: {cast: narrator, text: "\"Who was it, then?\" says the woman with the chisel."}}
+  - id: say_it_was_lo
+    label: Say that it was Lo
+    examples: ["lo took it", "it was lo", "lo, give it back", "maybe it was lo", "i think lo took it"]
+    narration: "The player says that Lo took it."
+    available_when: not flag.blamed_lo and not flag.stood_up_for_lo and not flag.found_the_rope and not flag.asked_what_for
+    do:
+      - {set: {flag.blamed_lo: true}}
+      - {line: {cast: narrator, text: "Lo gets up and shakes out their blanket in front of everybody. There's nothing in it. Then Lo goes and sits somewhere else."}}
+  - id: look_for_the_rope
+    label: Look for the rope
+    examples: ["i look for it", "i search for the rope", "i look under the blankets", "i go round and look"]
+    narration: "The player looks for the rope."
+    available_when: not flag.found_the_rope and not flag.asked_what_for
+    check: {use: skill_check, ability: wisdom, dc: 12}
+    outcomes:
+      success:
+        - {set: {flag.found_the_rope: true}}
+        - {line: {cast: narrator, text: "The younger brother won't get up off his blanket, even when his brother calls him. You go over there, and there's a bit of rope sticking out from under him."}}
+      failure:
+        - {set: {flag.found_the_rope: true}}
+        - {line: {cast: narrator, text: "You look everywhere you can think of, and all the time you can hear them going on about Lo. In the end the younger brother comes up to you. \"I've got it,\" he says. \"I've been sitting on it.\""}}
+  - id: ask_him_why
+    label: Ask the younger brother why he took it
+    examples: ["why did you take it", "what did you do that for", "why are you sitting on the rope"]
+    narration: "The player asks the younger brother why he took the rope."
+    available_when: flag.found_the_rope and not flag.asked_him_why and not flag.asked_what_for
+    do:
+      - {set: {flag.asked_him_why: true}}
+      - {line: {cast: narrator, text: "\"He's going down there as soon as the steps are finished,\" he says, and nods at his brother. \"And then I'll be up here on my own.\" He looks over at Lo. \"I didn't think they'd say it was Lo.\""}}
+  - id: tell_them_who_took_it
+    label: Tell them how it was
+    examples: ["he took it", "he's got it", "the younger brother took it", "it's under his blanket", "i tell them the truth"]
+    narration: "The player tells everybody who took the rope."
+    available_when: flag.found_the_rope and not flag.asked_what_for
+    do:
+      - {set: {flag.the_rope_ended: told}}
+      - {line: {cast: narrator, text: "You tell them where it is. The older brother goes and gets the rope, and he's gone red all the way down his neck. Nobody says sorry to Lo. The younger brother doesn't come and eat with everybody that evening."}}
+      - {goto: fourth_evening}
+  - id: hang_it_back
+    label: Hang it back without saying anything
+    examples: ["i hang the rope back", "i put it back when nobody's looking", "i sneak it back"]
+    narration: "The player hangs the rope back and says nothing."
+    available_when: flag.found_the_rope and not flag.asked_what_for
+    do:
+      - {set: {flag.the_rope_ended: hung_back}}
+      - {line: {cast: narrator, text: "You wait till they're all eating, and hang it back where it was. \"So it was here the whole time?\" says the woman with the chisel. \"Lo must have put it back,\" a man says."}}
+      - {goto: fourth_evening}
+  - id: say_it_was_you
+    label: Say that you took it
+    examples: ["it was me", "i took it", "i've got your rope", "i borrowed it"]
+    narration: "The player says that they took it themselves."
+    available_when: not flag.asked_what_for and (flag.found_the_rope or not flag.asked_where_it_is)
+    do:
+      - if: flag.found_the_rope
+        then:
+          - {set: {flag.asked_what_for: true}}
+          - {line: {cast: narrator, text: "You say it was you. \"What did you want it for?\" says the woman with the chisel."}}
+        else:
+          - {set: {flag.asked_where_it_is: true}}
+          - {line: {cast: narrator, text: "\"So where is it?\" says the woman with the chisel."}}
+  - id: say_what_for
+    label: Tell her what you wanted it for
+    match: any
+    narration: "The player tells her what they wanted the rope for."
+    available_when: flag.asked_what_for
+    do:
+      - {set: {flag.the_rope_ended: took_the_blame}}
+      - {line: {cast: narrator, text: "\"Right,\" she says, and she doesn't let you near it after that."}}
+      - {line: {cast: narrator, text: "\"You didn't have to say that,\" Lo says, when it's just the two of you."}}
+      - {goto: fourth_evening}
+  - id: get_the_brothers_to_talk
+    label: Get the brothers to talk to each other
+    examples: ["you two should talk", "tell your brother", "i get them to sit down together", "talk to him about it"]
+    narration: "The player gets the two brothers to sit down and talk."
+    available_when: flag.found_the_rope and not flag.asked_what_for
+    check: {use: skill_check, ability: charisma, dc: 12}
+    outcomes:
+      success:
+        - {set: {flag.the_rope_ended: made_up}}
+        - {line: {cast: narrator, text: "You get them to sit down on the same blanket. \"You could just come with me,\" says the older one. \"You never asked me,\" says the younger one. After a bit the younger one goes and gives the woman with the chisel her rope back, and tells her why he took it."}}
+        - {goto: fourth_evening}
+      failure:
+        - {set: {flag.the_rope_ended: old_quarrel}}
+        - {line: {cast: narrator, text: "You get them to sit down on the same blanket. They start with the rope, and before long it's about something that happened when they were little. The rope's back by the evening, and people still think it was Lo."}}
+        - {goto: fourth_evening}
+triggers:
+  - id: it_turns_up
+    when: scene.player_turns >= 8 and not flag.asked_what_for
+    do: [{goto: fourth_evening}]

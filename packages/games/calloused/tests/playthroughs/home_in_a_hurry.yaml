@@ -1,0 +1,31 @@
+# Said it was just a hole and wants to leave at once. Takes the water, and wastes it, and sleeps where it's dry.
+schema: galdr/playthrough@2
+seed: 1
+evening: home
+state: {flag.last_answer: hole, flag.told_lo: held_back, flag.tied_los_hands: false, flag.warm_place: taken, counter.pressure: 6, counter.lo_trust: 2, flag.cut_forearm: true}
+steps:
+  - {say: "it's just a hole", expect: {action: say_it_is_only_a_hole}}
+  - {say: "i climb down and try the glass", expect: {action: try_the_glass}}
+  - {say: "that's all, i go in", expect: {action: leave_it_there, scene: home/by_the_wall}}
+  - {say: "i want to leave now", expect: {action: say_you_want_to_leave}}
+  - {say: "i'm going anyway", expect: {action: go_anyway}}
+  - {say: "let's go, lo", expect: {action: say_you_want_to_leave}}
+  - {say: "all right, i'll wait till your hands are better", expect: {action: wait_for_lo, set: {counter.pressure: 1}}}
+  - {say: "let's go to the white sea", expect: {action: say_the_white_sea, scene: white_sea/packing}}
+  - {say: "i take all the water", expect: {action: take_water, scene: white_sea/the_way_out, set: {flag.packed: water, counter.water: 5}}}
+  - {say: "i can't promise anything", expect: {action: cant_promise, scene: white_sea/past_the_rest, set: {flag.promised_a_place: no_promise}}}
+  - {say: "i go", expect: {action: go_now, scene: white_sea/the_edge}}
+  - {say: "can i try the spear", expect: {action: try_the_spear}}
+  - {say: "i walk straight out", expect: {action: walk_straight_out}}
+  - {say: "we knock as we go", force: {faces: [4, 1]}, expect: {action: go_on_knocking, scene: white_sea/the_empty_skin}}
+  - {say: "tell me first what it's like over there", expect: {action: ask_her_first}}
+  - {say: "no, we need it ourselves", force: {faces: [1]}, expect: {action: say_no, scene: white_sea/you_go_through}}
+  - {say: "i try to pull myself up", expect: {action: get_up_alone}}
+  - {say: "i grab the spear", force: {faces: [3, 1]}, expect: {action: take_the_spear, scene: white_sea/the_silence, set: {counter.pressure: 2}}}
+  - {say: "i listen, where does it come from", force: {faces: [3, 3]}, expect: {action: listen_for_it, scene: white_sea/the_wrong_sound}}
+  - {say: "you're wrong, lo, we go straight on", force: {tier: failure}, expect: {action: trust_your_ears, scene: white_sea/the_tanker, set: {counter.lo_trust: 1, counter.pressure: 3}}}
+  - {say: "we sleep further in", expect: {action: sleep_further_in, scene: white_sea/it_goes_down, set: {flag.slept: further_in}}}
+  - {say: "i climb down there", expect: {action: climb_down, scene: white_sea/the_room_with_the_light}}
+  - {say: "is there anything else in here", expect: {action: look_for_more}}
+  - {say: "i climb back up", force: {tier: failure}, expect: {action: climb_the_long_way, scene: white_sea/the_other_side, set: {flag.price: the_knee}}}
+  - {say: "i sit down", expect: {action: sit_down, scene: white_sea/salt_in_the_boots, ended: true}}

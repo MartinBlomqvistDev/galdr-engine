@@ -1,0 +1,13 @@
+# Day 4, the evening: what happened where the player wasn't.
+schema: galdr/scene@2
+id: fourth_evening
+title: The fourth evening
+present: [narrator]
+arrival: written
+on_enter:
+  - {set: {flag.home_time: fourth_evening}}
+  - {set: {flag.wants_to_leave: false}}
+  - {if: flag.the_rope_ended == 'not_yet', then: [{set: {flag.the_rope_ended: turned_up}}, {line: {cast: narrator, text: "The rope's turned up. \"It was under some blankets,\" a man tells you, with Lo standing right there. \"Funny how it turned up as soon as Lo was out of the way.\""}}]}
+  - {if: not flag.went_after_her, then: [{set: {flag.packer: home}}, {line: {cast: narrator, text: "Two of the others have been out and fetched the woman who's always packing. She's sitting by the wall with her boots on. \"It was windy,\" she says after a while."}}]}
+  - {line: {cast: narrator, text: "The warm part of the wall doesn't go very far now. Three people can lie there at the same time, if they lie close together."}}
+route: {goto: by_the_wall}

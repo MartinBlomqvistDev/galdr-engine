@@ -1,0 +1,40 @@
+# The night after day 2: the player is asked to go the round along the wall.
+schema: galdr/scene@2
+id: the_round
+title: The round
+present: [narrator, woman_who_wakes_people]
+arrival: written
+max_words: 25
+direction: |-
+  The middle of the night by the wall. It is dark and people are asleep. The woman who wakes people when it is time to swap places has lost her voice and whispers, and she wants the player to go the round tonight.
+opening:
+  - narrator: "Somebody's got hold of your foot. It's the woman who wakes people, and she's lost her voice. \"You do it,\" she whispers. \"You're up anyway.\""
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - {set: {flag.home_time: the_round}}
+actions:
+  - id: go_the_round
+    label: Get up and go the round
+    examples: ["all right", "i get up", "i'll do it", "okay, i'm up", "fine"]
+    narration: "The player gets up and goes the round."
+    do:
+      - {set: {flag.went_the_round: true}}
+      - {line: {cast: narrator, text: "So you go along the wall in the dark. You pull at a foot, you say \"budge up\", and you go on to the next one, so that the ones who've been lying out in the cold can get in. She wants you to count them as well. She does it every time."}}
+      - if: flag.father_is_ill
+        then: [{line: {cast: narrator, text: "Your father's out by the edge, so you start with him. He's already awake, and he tries not to cough while you're standing there."}}]
+        else: [{line: {cast: narrator, text: "The first one's your father, and he's got his feet under the goat. He moves over without waking up, but the goat won't."}}]
+      - {line: {cast: narrator, text: "Then it's the two brothers. They stop talking when they hear you, and they move over. The man who does the milking wants to know if it's morning."}}
+      - {goto: along_the_wall}
+  - id: stay_in_bed
+    label: Say no and stay where you are
+    examples: ["no", "leave me alone", "i stay in bed", "i pull the blanket up", "do it yourself", "i go back to sleep", "no way, i'm sleeping"]
+    narration: "The player stays where they are."
+    do:
+      - {line: {cast: narrator, text: "You pull the blanket over your head. After a while you can hear one of the brothers going along the wall. \"There's nobody in this one,\" he says. In the morning the woman who's always packing is back, and she's got her boots on under the blanket."}}
+      - {goto: after_the_round}
+triggers:
+  - id: somebody_else_goes
+    when: scene.player_turns >= 3
+    do:
+      - {line: {cast: narrator, text: "You pull the blanket over your head. After a while you can hear one of the brothers going along the wall. \"There's nobody in this one,\" he says. In the morning the woman who's always packing is back, and she's got her boots on under the blanket."}}
+      - {goto: after_the_round}

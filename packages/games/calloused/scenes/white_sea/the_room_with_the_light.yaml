@@ -1,0 +1,88 @@
+# Down in the tanker while it sinks. Whoever stays after Lo has shouted dies there.
+schema: galdr/scene@2
+id: the_room_with_the_light
+title: The room with the light
+present: [narrator, lo]
+arrival: written
+max_words: 20
+direction: |-
+  Inside the sinking tanker, in a small room with bunks and a light that is still on. One wall is covered with the same number, 480, cut in rows, and the last one says 479. Next to it is written: LEAVE IT AT THAT. The salt is coming in along the floor and rises. Lo lies at the top and holds the spear down.
+  There is nothing else here to read or to take. Nobody knows who wrote it. The player has not got out until a written line has told it.
+opening:
+  - narrator: "You let go and slide, and you hit the bunks and hold on. Somebody's cut a number into the wall for every day, in rows, all the way up to the ceiling. It says 480, and 480, and 480. The last one says 479, and next to it there's a line of writing. LEAVE IT AT THAT."
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - {set: {flag.read_the_wall: true}}
+actions:
+  # Easier for whoever slept by the door, has the rope or was told about the door.
+  - id: climb_the_short_way
+    label: Climb out
+    examples: ["i climb", "i climb up to lo", "i grab the spear", "out of here"]
+    narration: "The player climbs."
+    available_when: flag.slept == 'by_the_door' or flag.packed == 'rope' or flag.told_to_stay_near_the_door
+    check: {use: skill_check, ability: dexterity, dc: 10}
+    outcomes:
+      success:
+        - {set: {flag.price: los_silence}}
+        - {add: {counter.lo_trust: -1}}
+        - {line: {cast: narrator, text: "You climb. Lo's lying flat at the top, holding the spear down to you with both hands, and you get hold of it. Then you're out, and you run, and neither of you knocks."}}
+        - {goto: the_other_side}
+      failure:
+        - if: counter.lo_trust >= 4
+          then:
+            - {set: {flag.price: los_hand}}
+            - {line: {cast: narrator, text: "You try to climb, but the floor's nearly a wall by now, and you slide back down. Then Lo's there. They've come down after you. They shove you up ahead of them, and you get out, and a bunk comes loose and lands on Lo's hand."}}
+          else:
+            - {set: {flag.price: the_knee}}
+            - {line: {cast: narrator, text: "You climb, and a bunk comes loose and gets you across the knee. You pull yourself up the rest of the way with your arms. Lo's there at the top, shouting at you to hurry."}}
+        - {goto: the_other_side}
+  - id: climb_the_long_way
+    label: Climb out
+    examples: ["i climb", "i climb up to lo", "i grab the spear", "out of here"]
+    narration: "The player climbs."
+    available_when: not (flag.slept == 'by_the_door' or flag.packed == 'rope' or flag.told_to_stay_near_the_door)
+    check: {use: skill_check, ability: dexterity, dc: 14}
+    outcomes:
+      success:
+        - {set: {flag.price: los_silence}}
+        - {add: {counter.lo_trust: -1}}
+        - {line: {cast: narrator, text: "You climb. Lo's lying flat at the top, holding the spear down to you with both hands, and you get hold of it. Then you're out, and you run, and neither of you knocks."}}
+        - {goto: the_other_side}
+      failure:
+        - if: counter.lo_trust >= 4
+          then:
+            - {set: {flag.price: los_hand}}
+            - {line: {cast: narrator, text: "You try to climb, but the floor's nearly a wall by now, and you slide back down. Then Lo's there. They've come down after you. They shove you up ahead of them, and you get out, and a bunk comes loose and lands on Lo's hand."}}
+          else:
+            - {set: {flag.price: the_knee}}
+            - {line: {cast: narrator, text: "You climb, and a bunk comes loose and gets you across the knee. You pull yourself up the rest of the way with your arms. Lo's there at the top, shouting at you to hurry."}}
+        - {goto: the_other_side}
+  - id: look_for_more
+    label: Stay and look for more
+    examples: ["is there anything else in here", "i look under the bunks", "i search the room", "i read more of it"]
+    narration: "The player stays and looks for more."
+    available_when: not flag.lo_shouted_now
+    do:
+      - {set: {flag.lo_shouted_now: true}}
+      - {line: {cast: narrator, text: "You pull at the bunks to see if there's anything else in there. The salt's up to your knees now, and it's heavy. \"Now!\" Lo shouts. \"You've got to come now!\""}}
+  - id: keep_looking
+    label: Keep looking all the same
+    examples: ["i keep looking", "just a bit more", "i stay", "wait, there has to be something else"]
+    narration: "The player still stays."
+    available_when: flag.lo_shouted_now
+    do:
+      - {line: {cast: narrator, text: "You're still looking when the light goes out. You can hear Lo up there, shouting for you. Then the floor goes the rest of the way."}}
+      - {goto: packing}
+triggers:
+  # Whoever only hesitates is fetched and never dies of it.
+  - id: lo_comes_down
+    when: scene.player_turns >= 4
+    do:
+      - if: counter.lo_trust >= 4
+        then:
+          - {set: {flag.price: los_hand}}
+          - {line: {cast: narrator, text: "You try to climb, but the floor's nearly a wall by now, and you slide back down. Then Lo's there. They've come down after you. They shove you up ahead of them, and you get out, and a bunk comes loose and lands on Lo's hand."}}
+        else:
+          - {set: {flag.price: the_knee}}
+          - {line: {cast: narrator, text: "You climb, and a bunk comes loose and gets you across the knee. You pull yourself up the rest of the way with your arms. Lo's there at the top, shouting at you to hurry."}}
+      - {goto: the_other_side}

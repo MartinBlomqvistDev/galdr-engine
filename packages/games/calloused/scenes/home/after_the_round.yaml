@@ -1,0 +1,10 @@
+# The nights after the round. Only passed through.
+schema: galdr/scene@2
+id: after_the_round
+title: The nights after
+present: [narrator]
+arrival: written
+on_enter:
+  - {line: {cast: narrator, text: "The next time it's your turn by the wall you can't feel anything with your palm, so you turn your hand over and try with your wrist. The warm part stops a good way before the goats now."}}
+  - {if: flag.what_i_told_her == 'all_there', then: [{line: {cast: narrator, text: "The next night she does the round herself. She's heard about the blanket. She still hasn't got her voice back, so she just pulls people's feet a bit harder."}}]}
+route: {goto: the_first_ones_leave}

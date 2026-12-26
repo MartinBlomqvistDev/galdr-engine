@@ -50,7 +50,7 @@ python -m pytest tests
 | Path | Holds |
 |------|-------|
 | `galdr/` | The engine package; the root README lists its modules |
-| `scenarios/calloused_prologue.json` | CALLOUSED's earlier prologue, 19 nodes, format 1; the prologue as it is now is `../packages/games/calloused` |
+| `scenarios/calloused_prologue.json` | CALLOUSED's earlier prologue, 19 nodes, format 1; the game as it is now is `../packages/games/calloused` |
 | `static/` | Browser client for the server: a page, its style and two scripts, with no build step |
 | `benchmark_01.log` to `benchmark_09.log` | Voice loop logs from May 2026, the player's spoken turns redacted |
 | `tests/` | 3568 tests in 110 modules; goldens in `tests/golden`, package fixtures in `tests/fixtures` |

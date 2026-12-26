@@ -1,0 +1,60 @@
+# Calm: somebody has laid out stones across the salt.
+schema: galdr/scene@2
+id: the_stones
+title: The row of stones
+present: [narrator, lo]
+arrival: written
+direction: |-
+  Out on the White Sea: flat white salt, no wind. Solid ground answers a knock with a dull thud, hollow ground answers a moment late, and whoever stands still sinks into the salt, slowly. Under the crust there is freezing black water.
+  Somebody has carried stones out here and laid them in a row, about ten steps apart. Nobody knows who.
+opening:
+  - narrator: "There's a row of stones in front of you, about ten steps apart, going straight out over the salt. You haven't seen a single stone since the edge. Somebody must have carried them here."
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: follow_the_stones
+    label: Follow the stones
+    examples: ["we follow them", "i follow the stones", "somebody knew the way, come on", "let's see where they go"]
+    narration: "The player and Lo follow the stones to the last one."
+    available_when: not flag.followed_the_stones
+    do:
+      - {set: {flag.followed_the_stones: true}}
+      - {line: {cast: narrator, text: "You follow them for most of the day, and the ground's good the whole way. Then you get to the last one. Lo knocks on the ground behind it, and it's hollow."}}
+  - id: keep_away_from_the_stones
+    label: Keep away from the stones
+    examples: ["i don't trust them", "we go our own way", "we keep away from them", "we knock our own way"]
+    narration: "The player and Lo keep away from the stones."
+    available_when: not flag.followed_the_stones
+    do:
+      - {line: {cast: narrator, text: "You keep away from them and knock your own way. You can see them off to the side for most of the day, and then there aren't any more."}}
+      - {goto: on_the_salt}
+  - id: look_at_the_last_stone
+    label: Look round the last stone
+    examples: ["i look around", "is there anything here", "what happened here", "i look at the stone"]
+    narration: "The player looks round the last stone."
+    available_when: flag.followed_the_stones and not flag.looked_at_the_last_stone
+    do:
+      - {set: {flag.looked_at_the_last_stone: true}}
+      - {line: {cast: narrator, text: "There's a strap lying next to it, stiff with salt. You don't find anything else."}}
+  - id: move_the_stone_on
+    label: Move the last stone on past the hollow part
+    examples: ["i move the stone", "i carry it further", "i put the stone where it's solid", "i leave it for the next one"]
+    narration: "The player moves the last stone past the hollow part."
+    available_when: flag.followed_the_stones
+    do:
+      - {line: {cast: narrator, text: "You pick up the last stone and go round the hollow part with it, and put it down on the other side, where it's solid. Lo doesn't say anything, but they wait till you're done."}}
+      - {goto: on_the_salt}
+  - id: go_round_the_hollow
+    label: Go round the hollow part and on
+    examples: ["we go round it", "we go on", "come on, lo", "we knock our way round"]
+    narration: "The player and Lo go round the hollow part and leave the stone where it is."
+    available_when: flag.followed_the_stones
+    do: [{goto: on_the_salt}]
+triggers:
+  - id: past_the_stones
+    when: scene.player_turns >= 3 and not flag.followed_the_stones
+    do:
+      - {line: {cast: narrator, text: "You keep away from them and knock your own way. You can see them off to the side for most of the day, and then there aren't any more."}}
+      - {goto: on_the_salt}
+  - id: on_from_the_last_stone
+    when: scene.player_turns >= 5
+    do: [{goto: on_the_salt}]

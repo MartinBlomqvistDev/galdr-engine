@@ -1,0 +1,42 @@
+# Danger: the crust breaks under the player, who carries the most.
+schema: galdr/scene@2
+id: you_go_through
+title: You go through
+present: [narrator, lo]
+arrival: written
+max_words: 25
+direction: |-
+  Out on the White Sea: flat white salt, no wind. Solid ground answers a knock with a dull thud, hollow ground answers a moment late, and whoever stands still sinks into the salt, slowly. Under the crust there is freezing black water.
+  The crust has broken, and the player is in the freezing water up to the chest. Lo lies flat on the crust and holds out the spear. The player stays in the hole until a written line has told how they get out. Nobody drowns.
+opening:
+  - narrator: "Something cracks, and you go through up to the chest. It's freezing, and there's nothing under your feet. Lo's already lying flat on their stomach, pushing the spear out towards you."
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: get_up_alone
+    label: Try to get up by yourself
+    examples: ["i climb out", "i pull myself up", "i get my knee up on the edge", "i try to get out", "i try to pull myself up"]
+    narration: "The player tries to get up alone, and the edge breaks."
+    available_when: not flag.tried_to_get_up_alone
+    do:
+      - {set: {flag.tried_to_get_up_alone: true}}
+      - {line: {cast: narrator, text: "You try to get your knee up on the edge, and it breaks off. You try again, and it breaks again. \"Stop it,\" Lo says. \"You're making it bigger. Take the spear.\""}}
+  - id: take_the_spear
+    label: Take hold of the spear
+    examples: ["i grab the spear", "i take the spear", "pull, lo!", "i hold on to it"]
+    narration: "The player takes hold of the spear, and Lo pulls."
+    check: {use: skill_check, ability: strength, dc: 12}
+    outcomes:
+      success:
+        - {line: {cast: narrator, text: "You get both hands round the spear and kick, and Lo pulls. You come up onto the crust on your stomach. \"Stay flat,\" Lo says. \"Stay flat, stay flat.\""}}
+        - {goto: on_the_salt}
+      failure:
+        - {if: counter.pressure < 6, then: [{add: {counter.pressure: 1}}]}
+        - {line: {cast: narrator, text: "Your hands are so cold that you can't hold on. On the third go Lo gets you by the hair and the collar and pulls you out that way. You can't feel your fingers for the rest of the day."}}
+        - {goto: on_the_salt}
+triggers:
+  - id: lo_gets_you_out
+    when: scene.player_turns >= 3
+    do:
+      - {if: counter.pressure < 6, then: [{add: {counter.pressure: 1}}]}
+      - {line: {cast: narrator, text: "Your hands are so cold that you can't hold on. On the third go Lo gets you by the hair and the collar and pulls you out that way. You can't feel your fingers for the rest of the day."}}
+      - {goto: on_the_salt}

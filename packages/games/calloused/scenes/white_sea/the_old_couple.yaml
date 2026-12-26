@@ -1,0 +1,47 @@
+# A meeting: two people who fetch what comes up out of the salt.
+schema: galdr/scene@2
+id: the_old_couple
+title: The old couple
+present: [narrator, old_woman, old_man, lo]
+arrival: written
+direction: |-
+  Out on the White Sea: flat white salt, no wind. Solid ground answers a knock with a dull thud, hollow ground answers a moment late, and whoever stands still sinks into the salt, slowly. Under the crust there is freezing black water.
+  An old couple who live at the edge are out to fetch what comes up. They are trying to pull a big sheet of metal out of the salt. They have done this for years, and they bicker the whole time.
+opening:
+  - narrator: "There's an old couple out on the salt, with ropes over their shoulders. They're trying to pull a big sheet of metal up out of the ground, and they're not getting anywhere. \"Hey!\" the man shouts. \"Get hold of the end, will you?\""
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: help_them_pull
+    label: Help them pull
+    examples: ["i help them", "i get hold of the end", "lo, come on, we'll help", "i pull"]
+    narration: "The player and Lo help them pull."
+    check: {use: skill_check, ability: strength, dc: 12}
+    outcomes:
+      success:
+        - {set: {flag.has_hollow_pole: true}}
+        - {line: {cast: narrator, text: "You all pull at once, and it comes up with a noise that goes right through your teeth. \"That's the whole roof done,\" the woman says, and she gives you one of their poles. It's hollow all the way through. \"Put your ear to the end of it when you knock,\" she says. \"You'll hear better.\""}}
+        - {goto: on_the_salt}
+      failure:
+        - {line: {cast: narrator, text: "You pull till your hands slip, and it only goes further down. \"Never mind,\" the woman says. \"It'll come up again some other year.\" They share their food with you anyway."}}
+        - {goto: on_the_salt}
+  - id: ask_how_they_manage
+    label: Ask how they manage out here
+    examples: ["how do you manage out here", "do you live here", "aren't you afraid"]
+    narration: "The player asks how they manage out here."
+    available_when: not flag.asked_how_they_manage
+    do:
+      - {set: {flag.asked_how_they_manage: true}}
+      - {line: {cast: narrator, text: "\"We don't stay long,\" the woman says. \"You get tired, and then you stop listening.\""}}
+  - id: wave_and_walk_on
+    label: Wave and walk on
+    examples: ["we haven't got time", "i wave", "we go on", "sorry, we have to keep moving"]
+    narration: "The player waves and walks on."
+    do:
+      - {line: {cast: narrator, text: "You wave and keep walking. You can hear them arguing behind you for a long time."}}
+      - {goto: on_the_salt}
+triggers:
+  - id: they_walk_on
+    when: scene.player_turns >= 4
+    do:
+      - {line: {cast: narrator, text: "You wave and keep walking. You can hear them arguing behind you for a long time."}}
+      - {goto: on_the_salt}

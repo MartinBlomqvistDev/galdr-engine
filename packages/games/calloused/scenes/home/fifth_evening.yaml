@@ -1,0 +1,15 @@
+# Day 5, the evening: what happened where the player wasn't.
+schema: galdr/scene@2
+id: fifth_evening
+title: The fifth evening
+present: [narrator]
+arrival: written
+on_enter:
+  - {set: {flag.home_time: fifth_evening}}
+  - {set: {flag.wants_to_leave: false}}
+  - {set: {flag.took_a_pole: false}}
+  - {if: not flag.went_to_the_ice, then: [{line: {cast: narrator, text: "One of the men is sitting on a folded blanket while you're all eating, and he won't say why. Everybody else tells you."}}]}
+  - {if: not flag.went_to_the_animal, then: [{set: {flag.animal: left_alone}}, {line: {cast: narrator, text: "\"We left it,\" says the woman with the chisel when you ask her about the animal. \"It didn't even wake up.\""}}]}
+  - {line: {cast: narrator, text: "You could cover the warm part of the wall with two blankets now. You get to lie there for a bit, and then somebody pulls your foot."}}
+  - {if: flag.animal == 'left_alone', then: [{line: {cast: narrator, text: "You can hear it snoring from where you're lying."}}]}
+route: {goto: by_the_wall}

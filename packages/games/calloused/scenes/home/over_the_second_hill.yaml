@@ -1,0 +1,36 @@
+# Day 3: they are out of reach of anything but a shout.
+schema: galdr/scene@2
+id: over_the_second_hill
+title: On their way
+present: [narrator, man_who_milks]
+arrival: written
+max_words: 25
+direction: |-
+  The ones who left are halfway up the second hill. They can still hear a shout, and it takes a while for an answer to come back. Nobody turns round.
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - {set: {flag.packer: left}}
+  - {if: flag.the_pan == 'not_settled', then: [{line: {cast: narrator, text: "He doesn't take it off her."}}]}
+  - if: flag.the_pan == 'his'
+    then: [{line: {cast: narrator, text: "They're halfway up the second hill when the man who does the milking starts worrying. \"What are you going to cook in?\" he shouts. It takes a while, and then you can hear them shouting back that they don't know."}}]
+    else: [{line: {cast: narrator, text: "They're halfway up the second hill when the man who does the milking starts worrying about the pan. \"Is it heavy?\" he shouts. It takes a while, and then you can hear them shouting back that it is."}}]
+actions:
+  - id: shout_after_them
+    label: Shout something after them
+    examples: ["good luck!", "i shout that they should be careful", "come back if it doesn't work out!", "keep going!"]
+    narration: "The player shouts something after them."
+    available_when: not flag.shouted_after_them
+    do:
+      - keep_line: {text: flag.what_i_shouted, speaker: flag.who_shouted_after}
+      - {set: {flag.shouted_after_them: true}}
+      - {line: {cast: narrator, text: "You shout it as loud as you can. One of them puts a hand up."}}
+      - {goto: third_evening}
+  - id: go_back_to_the_wall
+    label: Go back to the wall
+    examples: ["i go back in", "i turn round", "i go home", "i don't say anything"]
+    narration: "The player goes back to the wall."
+    do: [{goto: third_evening}]
+triggers:
+  - id: out_of_sight
+    when: scene.player_turns >= 2
+    do: [{goto: third_evening}]

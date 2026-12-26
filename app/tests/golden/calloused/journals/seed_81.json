@@ -1,6 +1,6 @@
 {
   "scenario": "calloused_prologue",
-  "scenario_version": "4.0.0",
+  "scenario_version": "4.1.0",
   "seed": 81,
   "max_turns": 60,
   "end": "max_turns",
@@ -82,7 +82,7 @@
       "changes": {
         "locations.crater_investigation": 1
       },
-      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
+      "prompt_sha256": "ef559acad0d52153058795d73036a0a0531296ab1bede30704348fb691936f56"
     },
     {
       "turn": 1,
@@ -126,7 +126,7 @@
         "flags.felt_the_void": true,
         "counter.stil_anchor": 1
       },
-      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
+      "prompt_sha256": "ef559acad0d52153058795d73036a0a0531296ab1bede30704348fb691936f56"
     },
     {
       "turn": 2,
@@ -155,7 +155,7 @@
       "changes": {
         "flags.checked_belongings": true
       },
-      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
+      "prompt_sha256": "ef559acad0d52153058795d73036a0a0531296ab1bede30704348fb691936f56"
     },
     {
       "turn": 3,
@@ -186,7 +186,7 @@
         "counter.questions_to_lo": 1,
         "counter.stil_listener": 1
       },
-      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
+      "prompt_sha256": "ef559acad0d52153058795d73036a0a0531296ab1bede30704348fb691936f56"
     },
     {
       "turn": 4,
@@ -214,7 +214,7 @@
         "flags.asked_cleft": true,
         "counter.questions_to_lo": 2
       },
-      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
+      "prompt_sha256": "ef559acad0d52153058795d73036a0a0531296ab1bede30704348fb691936f56"
     },
     {
       "turn": 5,
@@ -256,7 +256,7 @@
         "locations.the_dark": 1,
         "counter.stil_anchor": 2
       },
-      "prompt_sha256": "b3e54883364179d58a35956cd869aa7ef8485ffb4d5099faaade1d26ee8f65aa"
+      "prompt_sha256": "592f379afb9d6fb347edd60d404421c68b2c00cab0a6602052420621e4b4fcac"
     },
     {
       "turn": 6,
@@ -285,7 +285,7 @@
         "flags.shouted_to_lo": true,
         "counter.stil_listener": 2
       },
-      "prompt_sha256": "b3e54883364179d58a35956cd869aa7ef8485ffb4d5099faaade1d26ee8f65aa"
+      "prompt_sha256": "592f379afb9d6fb347edd60d404421c68b2c00cab0a6602052420621e4b4fcac"
     },
     {
       "turn": 7,
@@ -315,7 +315,7 @@
         "flags.climbed_to_lo": true,
         "counter.stil_anchor": 3
       },
-      "prompt_sha256": "b3e54883364179d58a35956cd869aa7ef8485ffb4d5099faaade1d26ee8f65aa"
+      "prompt_sha256": "592f379afb9d6fb347edd60d404421c68b2c00cab0a6602052420621e4b4fcac"
     },
     {
       "turn": 8,
@@ -364,7 +364,7 @@
         "locations.cryo_room": 1,
         "counter.stil_flow": 1
       },
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 9,
@@ -405,7 +405,7 @@
         "flags.found_the_column": true,
         "counter.stil_anchor": 4
       },
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 10,
@@ -447,7 +447,7 @@
         "flags.counted_the_pods": "many",
         "counter.stil_anchor": 5
       },
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 11,
@@ -475,7 +475,7 @@
         "flags.saw_the_hands": true,
         "counter.stil_listener": 3
       },
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 12,
@@ -501,7 +501,7 @@
       ],
       "node": "cryo_room",
       "changes": {},
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 13,
@@ -527,7 +527,7 @@
       ],
       "node": "cryo_room",
       "changes": {},
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 14,
@@ -555,7 +555,7 @@
         "flags.left_the_pod_alone": true,
         "counter.stil_listener": 4
       },
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 15,
@@ -586,7 +586,7 @@
         "node": "console_chamber",
         "locations.console_chamber": 1
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 16,
@@ -620,7 +620,7 @@
         "flags.has_piece": true,
         "counter.stil_flow": 2
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 17,
@@ -653,7 +653,7 @@
         "flags.spoke_to_the_screen": true,
         "counter.stil_listener": 5
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 18,
@@ -682,7 +682,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 19,
@@ -728,7 +728,7 @@
         "flags.read_the_startup": "only_reset",
         "counter.stil_anchor": 6
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 20,
@@ -756,7 +756,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 21,
@@ -784,7 +784,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 22,
@@ -817,7 +817,7 @@
         "flags.has_card": true,
         "counter.stil_flow": 3
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 23,
@@ -846,7 +846,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 24,
@@ -874,7 +874,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 25,
@@ -902,7 +902,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 26,
@@ -930,7 +930,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 27,
@@ -963,7 +963,7 @@
         "pressure": 3,
         "flags.system_detected_player": true
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 28,
@@ -991,7 +991,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 29,
@@ -1019,7 +1019,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 30,
@@ -1047,7 +1047,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 31,
@@ -1079,7 +1079,7 @@
         "flags.saw_479_terminal": true,
         "counter.stil_anchor": 7
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 32,
@@ -1111,7 +1111,7 @@
         "flags.hit_the_casing": true,
         "counter.stil_flow": 4
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 33,
@@ -1137,7 +1137,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 34,
@@ -1163,7 +1163,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 35,
@@ -1193,7 +1193,7 @@
         "flags.tried_the_card": true,
         "counter.stil_anchor": 8
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 36,
@@ -1219,7 +1219,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 37,
@@ -1245,7 +1245,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 38,
@@ -1271,7 +1271,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 39,
@@ -1297,7 +1297,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 40,
@@ -1323,7 +1323,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 41,
@@ -1349,7 +1349,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 42,
@@ -1375,7 +1375,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 43,
@@ -1401,7 +1401,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 44,
@@ -1427,7 +1427,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 45,
@@ -1453,7 +1453,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 46,
@@ -1479,7 +1479,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 47,
@@ -1505,7 +1505,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 48,
@@ -1531,7 +1531,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 49,
@@ -1557,7 +1557,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 50,
@@ -1583,7 +1583,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 51,
@@ -1609,7 +1609,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 52,
@@ -1635,7 +1635,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 53,
@@ -1661,7 +1661,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 54,
@@ -1687,7 +1687,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 55,
@@ -1713,7 +1713,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 56,
@@ -1739,7 +1739,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 57,
@@ -1765,7 +1765,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 58,
@@ -1791,7 +1791,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 59,
@@ -1817,7 +1817,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 60,
@@ -1843,7 +1843,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     }
   ],
   "final": {
@@ -1866,34 +1866,80 @@
     "stat_accumulator.strength": 8.5,
     "stat_accumulator.intelligence": 6.0,
     "stat_accumulator.dexterity": 3.5,
+    "flags.animal": "not_come",
+    "flags.asked_about_a_fire": false,
+    "flags.asked_about_lo": false,
+    "flags.asked_about_the_song": false,
     "flags.asked_breath": true,
     "flags.asked_choke": false,
     "flags.asked_cleft": true,
+    "flags.asked_father_if_leaving": false,
+    "flags.asked_father_to_come": false,
+    "flags.asked_for_the_spear": false,
+    "flags.asked_her_first": false,
+    "flags.asked_him_why": false,
+    "flags.asked_how_lo_came": false,
+    "flags.asked_how_they_manage": false,
+    "flags.asked_how_to_manage": false,
+    "flags.asked_if_lo_misses_it": false,
+    "flags.asked_if_there_is_room": false,
+    "flags.asked_lo_about_ice": false,
+    "flags.asked_lo_about_the_light": false,
+    "flags.asked_lo_about_the_sound": false,
+    "flags.asked_the_goats_name": false,
+    "flags.asked_the_man_who_milks": false,
+    "flags.asked_them_to_stay": false,
+    "flags.asked_what_for": false,
     "flags.asked_what_lo_heard": false,
+    "flags.asked_what_people_say": false,
+    "flags.asked_what_she_listens_for": false,
+    "flags.asked_what_she_will_do": false,
+    "flags.asked_where_it_is": false,
+    "flags.asked_where_she_is_going": false,
     "flags.asked_who_they_are": false,
     "flags.asked_why_lo_left": false,
+    "flags.asked_why_she_counts": false,
+    "flags.asked_why_she_packs": false,
     "flags.asked_why_us": false,
+    "flags.blamed_lo": false,
+    "flags.broke_the_ice": false,
     "flags.burned_face": false,
     "flags.checked_belongings": true,
     "flags.climbed_to_lo": true,
     "flags.counted_the_pods": "many",
     "flags.crossed": "not_yet",
     "flags.cut_forearm": false,
+    "flags.father_is_ill": false,
     "flags.fell_through": true,
     "flags.felt_the_breathing": false,
     "flags.felt_the_void": true,
+    "flags.followed_the_stones": false,
+    "flags.found_her": false,
     "flags.found_the_column": true,
+    "flags.found_the_rope": false,
     "flags.glass_in_face": false,
+    "flags.goats": "not_decided",
     "flags.got_past": "crunched",
+    "flags.had_a_danger": false,
+    "flags.has_bowl": false,
     "flags.has_card": true,
     "flags.has_disc": false,
+    "flags.has_hollow_pole": false,
     "flags.has_piece": true,
+    "flags.has_spoon": false,
     "flags.heard_the_hum": false,
+    "flags.held_the_rope": false,
+    "flags.helped_them_carry": false,
     "flags.hit_the_casing": true,
+    "flags.home_time": "not_yet",
+    "flags.hurt_ankle": false,
     "flags.hurt_shin": false,
+    "flags.kept_the_score": false,
     "flags.kept_the_shout": false,
+    "flags.knows_about_her_son": false,
     "flags.knows_the_pipes": false,
     "flags.last_answer": "none_given",
+    "flags.left_home": false,
     "flags.left_the_pod_alone": true,
     "flags.let_lo_answer": false,
     "flags.lo_asked_how_big": false,
@@ -1911,51 +1957,117 @@
     "flags.lo_knows_pod": false,
     "flags.lo_knows_screen": false,
     "flags.lo_knows_startup": false,
+    "flags.lo_named_the_white_sea": false,
+    "flags.lo_shouted_now": false,
+    "flags.lo_showed_the_hands": "not_yet",
+    "flags.lo_wont_let_you_go_alone": false,
+    "flags.looked_at_the_last_stone": false,
+    "flags.looked_at_the_light": false,
     "flags.looked_back_down": false,
+    "flags.looked_round_the_tanker": false,
+    "flags.made_a_bet": false,
+    "flags.made_a_noise": false,
+    "flags.made_something_up": false,
+    "flags.my_crack": "not_tried",
+    "flags.my_cutting": "not_tried",
+    "flags.my_slide": "not_tried",
     "flags.named_the_sleepers": false,
+    "flags.no_lining": false,
     "flags.no_warning": false,
+    "flags.offered_the_knife": false,
+    "flags.opened_the_pen": false,
+    "flags.packed": "nothing",
+    "flags.packer": "home",
+    "flags.passed_the_disc_round": false,
+    "flags.passed_the_piece_round": false,
     "flags.picked_up_the_unit": false,
     "flags.pod": "untouched",
+    "flags.price": "none_paid",
+    "flags.promised_a_place": "not_yet",
     "flags.pulled_lo_away": true,
+    "flags.read_the_card_out": false,
     "flags.read_the_startup": "only_reset",
+    "flags.read_the_wall": false,
     "flags.rested": false,
+    "flags.said_dont_know": false,
+    "flags.said_hole_at_the_edge": false,
     "flags.said_only_a_hole": false,
+    "flags.said_to_her": "nothing",
+    "flags.said_what_the_light_is": false,
+    "flags.sat_down_with_him": false,
+    "flags.sat_with_her": false,
     "flags.saw_479_terminal": true,
     "flags.saw_the_hands": true,
+    "flags.shouted_after_them": false,
     "flags.shouted_to_lo": true,
     "flags.showed_the_way": "not_yet",
     "flags.shown_to_lo": "nothing",
     "flags.sleepy": false,
+    "flags.slept": "not_yet",
     "flags.spiraled_in_crash": false,
     "flags.spoke_to_the_screen": true,
     "flags.stamped_the_glass": false,
+    "flags.stayed_at_home": false,
+    "flags.stood_still": false,
+    "flags.stood_up_for_lo": false,
     "flags.system_detected_player": true,
+    "flags.talked_to_father": false,
+    "flags.the_cleft_knows": "nothing",
+    "flags.the_pan": "not_settled",
+    "flags.the_rope_ended": "not_yet",
+    "flags.tied_los_boots": false,
     "flags.tied_los_hands": false,
     "flags.told_lo": "not_yet",
     "flags.told_the_cleft": "not_yet",
+    "flags.told_the_count": false,
+    "flags.told_the_rest_of_the_screen": false,
+    "flags.told_them_at_the_edge": false,
+    "flags.told_to_stay_near_the_door": false,
+    "flags.took_a_pole": false,
     "flags.tried_the_card": true,
+    "flags.tried_the_glass": false,
+    "flags.tried_the_spear": false,
     "flags.tried_the_way_back": false,
+    "flags.tried_to_get_up_alone": false,
     "flags.tried_to_hold_back": false,
     "flags.unit": "smashed",
     "flags.used_acoustic_nav": false,
     "flags.walked_ahead": false,
+    "flags.walked_straight_out": false,
+    "flags.wants_to_leave": false,
     "flags.warm_place": "not_yet",
     "flags.warned": false,
     "flags.was_silent": false,
+    "flags.went_after_her": false,
+    "flags.went_the_round": false,
+    "flags.went_to_the_animal": false,
+    "flags.went_to_the_ice": false,
+    "flags.went_to_the_rope": false,
+    "flags.what_i_told_her": "nothing",
     "locations.crater_investigation": 1,
     "locations.the_fall": 1,
     "locations.the_dark": 1,
     "locations.out_of_the_dark": 1,
     "locations.cryo_room": 1,
     "locations.console_chamber": 1,
+    "counter.animal_gives_way": 0,
+    "counter.animal_wins": 0,
+    "counter.pressure_that_morning": 0,
     "counter.questions_to_lo": 2,
+    "counter.salt_danger": 1,
+    "counter.salt_events": 0,
+    "counter.salt_order": 1,
     "counter.stil_anchor": 8,
     "counter.stil_flow": 4,
     "counter.stil_listener": 5,
+    "counter.trust_that_morning": 3,
     "counter.turns_after_telling": 0,
+    "counter.water": 0,
     "flag.sleepers_name": "",
     "flag.the_shout": "",
+    "flag.what_i_shouted": "",
     "flag.who_named_them": null,
-    "flag.who_shouted": null
+    "flag.who_shouted": null,
+    "flag.who_shouted_after": null
   }
 }

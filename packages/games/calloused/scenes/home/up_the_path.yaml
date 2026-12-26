@@ -1,0 +1,63 @@
+# On the round: the woman who always packs is sitting up the path with her coat done up.
+schema: galdr/scene@2
+id: up_the_path
+title: Up the path
+present: [narrator, woman_who_packs]
+arrival: written
+direction: |-
+  Night, a little way up the path from the wall. It is very cold. The woman who always packs is sitting on her pack with her coat done up. She has thought about leaving for as long as anybody can remember, and she has got this far. She doesn't know where she would go.
+  She doesn't leave tonight. She stays where she sits as long as the player is here.
+opening:
+  - narrator: "You find her a little way up the path. She's sitting on her pack with her coat done up. \"I just wanted to see what it was like,\" she says. You can still hear the goats from here. \"Are you going to tell them?\""
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - {set: {flag.found_her: true}}
+actions:
+  - id: promise_not_to_tell
+    label: Promise not to tell anybody
+    examples: ["i won't say anything", "no, i won't tell them", "your secret's safe", "i promise"]
+    narration: "The player promises not to tell."
+    available_when: flag.said_to_her == 'nothing'
+    do:
+      - {set: {flag.said_to_her: promised}}
+      - {line: {cast: narrator, text: "\"All right,\" she says, and moves over so that you can sit down."}}
+  - id: say_you_have_to_tell
+    label: Say that you have to tell them
+    examples: ["i have to tell them", "she asked me to count", "yes, i've got to say something"]
+    narration: "The player says that they have to tell."
+    available_when: flag.said_to_her == 'nothing'
+    do:
+      - {set: {flag.said_to_her: have_to}}
+      - {line: {cast: narrator, text: "\"Then tell them I'm on my way in,\" she says. She doesn't get up."}}
+  - id: sit_down_with_her
+    label: Sit down with her
+    examples: ["i sit down next to her", "i keep her company", "i sit with her for a bit"]
+    narration: "The player sits down with her."
+    available_when: not flag.sat_with_her
+    do:
+      - {set: {flag.sat_with_her: true}}
+      - {line: {cast: narrator, text: "You sit there for a while. It's really cold. Then she unties her pack to check that she's got everything, and ties it up again."}}
+  - id: ask_where_she_is_going
+    label: Ask where she's going
+    examples: ["where are you going", "where would you go", "what's out there"]
+    narration: "The player asks where she is going."
+    available_when: not flag.asked_where_she_is_going
+    do:
+      - {set: {flag.asked_where_she_is_going: true}}
+      - {line: {cast: narrator, text: "\"I don't know,\" she says. \"Nobody's told me what's out there. I've asked Lo, but Lo only knows the one way.\""}}
+  - id: tell_her_to_come_in
+    label: Tell her to come in
+    examples: ["come in, it's cold", "come back with me", "you can't sit out here", "come on, let's go in"]
+    narration: "The player tells her to come in, and leaves her there when she won't."
+    do:
+      - {line: {cast: narrator, text: "\"I've only just sat down,\" she says. You leave her there."}}
+      - {goto: is_everybody_there}
+  - id: go_back_in
+    label: Go back in
+    examples: ["i go back in", "good night then", "i leave her there", "i go back to the wall"]
+    narration: "The player goes back in without her."
+    do: [{goto: is_everybody_there}]
+triggers:
+  - id: too_cold_to_stay
+    when: scene.player_turns >= 5
+    do: [{goto: is_everybody_there}]

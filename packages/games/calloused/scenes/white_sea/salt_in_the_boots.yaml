@@ -1,0 +1,11 @@
+# The journey over the White Sea ends here.
+schema: galdr/scene@2
+id: salt_in_the_boots
+title: Salt in the boots
+end: true
+present: [narrator]
+arrival: written
+direction: |-
+  The journey over the White Sea ends here.
+opening:
+  - narrator: "Lo sits down on a wall and takes their boots off. A lot of salt comes out."

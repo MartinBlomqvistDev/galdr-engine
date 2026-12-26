@@ -22,6 +22,25 @@ counters:
   stil_listener: {start: 0, min: 0, max: 100000}
   questions_to_lo: {start: 0, min: 0, max: 10}
   turns_after_telling: {start: 0, min: 0, max: 10}
+  # The animal, day 5
+  animal_gives_way: {start: 0, min: 0, max: 3}
+  animal_wins: {start: 0, min: 0, max: 5}
+  # The White Sea. A journey that ends in the tanker begins again with what these two hold.
+  trust_that_morning: {start: 3, min: 0, max: 5}
+  pressure_that_morning: {start: 0, min: 0, max: 10}
+  # Skins of water. The player never hears it as a number.
+  water:
+    start: 0
+    min: 0
+    max: 5
+    narrator:
+      bands:
+        - {when: counter.water >= 4, text: "The player and Lo carry more water than they need."}
+        - {when: counter.water == 1, text: "The player and Lo have a little water left."}
+  # What was drawn for the way over the salt, and how much of it has happened.
+  salt_order: {start: 1, min: 1, max: 4}
+  salt_danger: {start: 1, min: 1, max: 4}
+  salt_events: {start: 0, min: 0, max: 4}
 flags:
   # 1. The crater
   asked_breath: {type: bool, default: false}
@@ -110,3 +129,131 @@ flags:
   sleepers_name: {type: text, default: '', player_text: true, max_words: 4}
   named_the_sleepers: {type: bool, default: false}
   warm_place: {type: enum, values: [not_yet, taken, given_back], default: not_yet}
+  # Home. Which day it is there; by_the_wall reads it.
+  home_time:
+    type: enum
+    values: [not_yet, first_evening, days_later, day_two, the_round, day_three, third_evening, day_four, fourth_evening, day_five, fifth_evening, healed, away]
+    default: not_yet
+    narrator:
+      first_evening: "It is the evening after the light came on. People by the wall have begun to lie down."
+      days_later: "It is morning, a few days after the light came on."
+      day_two: "It is daytime. The woman with the chisel is waiting by the edge for somebody to hold her rope. Over by the pen they are arguing about whose the goats are, and they have shouted for the player."
+      the_round: "It is the middle of the night, and almost everybody is asleep."
+      day_three: "It is morning, and about twenty people are leaving the Cleft today."
+      third_evening: "It is evening. About twenty people left today, and the woman who always packs went with them."
+      day_four: "It is daytime. The rope the woman with the chisel hangs from has gone missing, and some people think Lo took it. The woman who always packs is sitting out beyond the hills with all her things."
+      fourth_evening: "It is evening. The rope is back."
+      day_five: "It is daytime, a good week after the rope. The pool has frozen, and people are sliding on it. A big animal has lain down against the rock below the goat pen."
+      fifth_evening: "It is evening."
+      healed: "A couple of weeks have gone. The hands Lo cut on the glass have healed, and Lo is ready to go wherever the player wants to go."
+  # Day 1
+  the_cleft_knows: {type: enum, values: [nothing, heard_it, all_of_it], default: nothing, narrator: {all_of_it: "Everybody in the Cleft has heard from the player that people are asleep down there."}}
+  told_them_at_the_edge: {type: bool, default: false}
+  told_the_count: {type: bool, default: false, narrator: {"true": "The player has told everybody in the Cleft that the screen counted to 479 where it should be 480."}}
+  said_what_the_light_is: {type: bool, default: false}
+  told_the_rest_of_the_screen: {type: bool, default: false}
+  passed_the_disc_round: {type: bool, default: false}
+  passed_the_piece_round: {type: bool, default: false}
+  read_the_card_out: {type: bool, default: false}
+  said_hole_at_the_edge: {type: bool, default: false}
+  made_something_up: {type: bool, default: false}
+  said_dont_know: {type: bool, default: false}
+  tried_the_glass: {type: bool, default: false}
+  no_lining: {type: bool, default: false, narrator: {"true": "The player's coat has no lining."}}
+  father_is_ill: {type: bool, default: false, narrator: {"true": "The player's father coughs. He gave the player his warm place by the wall and has slept out by the edge since then."}}
+  # At any time at home
+  wants_to_leave: {type: bool, default: false}
+  lo_showed_the_hands: {type: enum, values: [not_yet, two_weeks, a_week], default: not_yet, narrator: {two_weeks: "Lo has shown the player both hands. Lo can't hold the spear yet and has asked for a couple of weeks.", a_week: "Lo has shown the player both hands. They are getting better, and Lo has asked for another week or so."}}
+  lo_wont_let_you_go_alone: {type: bool, default: false}
+  lo_named_the_white_sea: {type: bool, default: false, narrator: {"true": "Lo has told the player about the White Sea and has never met anybody who has been there. Lo names no other place to go to."}}
+  stayed_at_home: {type: bool, default: false}
+  talked_to_father: {type: bool, default: false}
+  asked_father_if_leaving: {type: bool, default: false}
+  asked_father_to_come: {type: bool, default: false}
+  asked_about_lo: {type: bool, default: false}
+  asked_why_she_packs: {type: bool, default: false}
+  asked_about_the_song: {type: bool, default: false}
+  asked_about_a_fire: {type: bool, default: false}
+  looked_at_the_light: {type: bool, default: false}
+  # Day 2
+  tied_los_boots: {type: bool, default: false}
+  held_the_rope: {type: bool, default: false}
+  asked_what_she_listens_for: {type: bool, default: false}
+  asked_what_she_will_do: {type: bool, default: false}
+  my_cutting: {type: enum, values: [not_tried, good, bad], default: not_tried}
+  my_crack: {type: enum, values: [not_tried, good, bad], default: not_tried}
+  asked_the_man_who_milks: {type: bool, default: false}
+  asked_the_goats_name: {type: bool, default: false}
+  opened_the_pen: {type: bool, default: false}
+  goats: {type: enum, values: [not_decided, eighteen_go, eleven_go, all_stay], default: not_decided, narrator: {eighteen_go: "It was settled that eighteen of the goats go with the ones who leave.", eleven_go: "It was settled that eleven of the goats go with the ones who leave.", all_stay: "It was settled that all the goats stay in the Cleft."}}
+  # The round
+  went_the_round: {type: bool, default: false}
+  found_her: {type: bool, default: false, narrator: {"true": "On the round one night the player found the woman who always packs. She sat on her pack up the path with her coat done up, and the player talked to her."}}
+  said_to_her: {type: enum, values: [nothing, promised, have_to], default: nothing}
+  sat_with_her: {type: bool, default: false}
+  asked_where_she_is_going: {type: bool, default: false}
+  asked_why_she_counts: {type: bool, default: false}
+  what_i_told_her: {type: enum, values: [nothing, one_missing, all_there, lost_count], default: nothing}
+  # Day 3. The woman who always packs: home, on her way with the others, out by the rock, gone on.
+  packer: {type: enum, values: [home, left, out_there, went_on], default: home, narrator: {left: "The woman who always packs has left the Cleft with about twenty others.", went_on: "The woman who always packs has gone on alone, after the ones who left."}}
+  offered_the_knife: {type: bool, default: false}
+  has_spoon: {type: bool, default: false, narrator: {"true": "The player carries a wooden spoon that the ones who left gave back."}}
+  the_pan: {type: enum, values: [not_settled, hers, his], default: not_settled}
+  asked_them_to_stay: {type: bool, default: false}
+  helped_them_carry: {type: bool, default: false}
+  shouted_after_them: {type: bool, default: false}
+  what_i_shouted: {type: text, default: '', player_text: true, max_words: 10}
+  who_shouted_after: {type: actor, default: none}
+  # Day 4
+  went_to_the_rope: {type: bool, default: false}
+  knows_about_her_son: {type: bool, default: false}
+  stood_up_for_lo: {type: bool, default: false, narrator: {"true": "When the rope went missing the player said that Lo hadn't taken it."}}
+  blamed_lo: {type: bool, default: false, narrator: {"true": "When the rope went missing the player said that Lo had taken it. Lo heard it and hasn't forgotten."}}
+  found_the_rope: {type: bool, default: false, narrator: {"true": "The player found the rope under the younger brother's blanket. He took it so that the steps would never be finished, because his brother means to go down there and leave him up here."}}
+  asked_him_why: {type: bool, default: false}
+  asked_where_it_is: {type: bool, default: false}
+  asked_what_for: {type: bool, default: false}
+  the_rope_ended: {type: enum, values: [not_yet, told, hung_back, took_the_blame, made_up, old_quarrel, turned_up], default: not_yet, narrator: {told: "The player told everybody that the younger brother had taken the rope.", took_the_blame: "The player took the blame for the rope."}}
+  went_after_her: {type: bool, default: false}
+  asked_how_to_manage: {type: bool, default: false}
+  # Day 5
+  went_to_the_ice: {type: bool, default: false}
+  my_slide: {type: enum, values: [not_tried, across, fell], default: not_tried}
+  made_a_bet: {type: bool, default: false}
+  kept_the_score: {type: bool, default: false}
+  broke_the_ice: {type: bool, default: false}
+  asked_lo_about_ice: {type: bool, default: false}
+  animal: {type: enum, values: [not_come, asleep, driven_off, left_alone, gone], default: not_come, narrator: {asleep: "The animal below the pen is asleep. Nobody knows what it is.", driven_off: "A big animal lay against the rock below the goat pen. People drove it off.", left_alone: "A big grey animal is asleep against the rock below the goat pen, and people have let it lie."}}
+  went_to_the_animal: {type: bool, default: false}
+  made_a_noise: {type: bool, default: false}
+  took_a_pole: {type: bool, default: false, narrator: {"true": "Six people with poles are trying to push the animal away, and the player is one of them."}}
+  asked_for_the_spear: {type: bool, default: false}
+  # The White Sea
+  left_home: {type: bool, default: false, narrator: {"true": "The player and Lo have left the Cleft to cross the White Sea."}}
+  asked_what_people_say: {type: bool, default: false}
+  packed: {type: enum, values: [nothing, water, rope, light], default: nothing, narrator: {water: "The player carries all the water they could take from home, and it is heavy.", rope: "The player carries the long rope from the goat pen."}}
+  promised_a_place: {type: enum, values: [not_yet, promised, no_promise, said_nothing], default: not_yet, narrator: {promised: "The player has promised a man at home to find a place with room for two hundred people and the goats.", no_promise: "A man at home has asked the player to look for a place with room for two hundred people and the goats. The player promised nothing.", said_nothing: "A man at home has asked the player to look for a place with room for two hundred people and the goats."}}
+  has_bowl: {type: bool, default: false, narrator: {"true": "The player carries their father's bowl."}}
+  tried_the_spear: {type: bool, default: false}
+  walked_straight_out: {type: bool, default: false}
+  stood_still: {type: bool, default: false}
+  had_a_danger: {type: bool, default: false}
+  asked_lo_about_the_sound: {type: bool, default: false}
+  followed_the_stones: {type: bool, default: false, narrator: {"true": "The player and Lo followed the row of stones to the last one, and the ground behind it is hollow."}}
+  looked_at_the_last_stone: {type: bool, default: false}
+  asked_how_lo_came: {type: bool, default: false}
+  asked_if_lo_misses_it: {type: bool, default: false}
+  tried_to_get_up_alone: {type: bool, default: false}
+  hurt_ankle: {type: bool, default: false, narrator: {"true": "The player has twisted an ankle on the salt and limps."}}
+  asked_her_first: {type: bool, default: false}
+  told_to_stay_near_the_door: {type: bool, default: false, narrator: {"true": "A woman on the salt told them that everybody sleeps in the tanker, that they should stay near the door, and that it moves about more than it used to."}}
+  has_hollow_pole: {type: bool, default: false, narrator: {"true": "The player carries a hollow metal pole that carries sound out of the ground."}}
+  asked_how_they_manage: {type: bool, default: false}
+  sat_down_with_him: {type: bool, default: false}
+  looked_round_the_tanker: {type: bool, default: false}
+  slept: {type: enum, values: [not_yet, by_the_door, further_in, outside], default: not_yet, narrator: {by_the_door: "The player and Lo lay down to sleep right inside the door of the tanker.", further_in: "The player and Lo lay down to sleep further in, down some steps from the door of the tanker.", outside: "The player and Lo lay down to sleep out on the salt beside the tanker."}}
+  asked_lo_about_the_light: {type: bool, default: false}
+  read_the_wall: {type: bool, default: false, narrator: {"true": "In the sunk tanker the player saw a wall with 480 cut in rows. The last one said 479, and next to it was written: LEAVE IT AT THAT."}}
+  lo_shouted_now: {type: bool, default: false}
+  price: {type: enum, values: [none_paid, the_knee, los_hand, the_coat, los_silence], default: none_paid, narrator: {the_knee: "The player hurt a knee in the tanker.", los_hand: "Lo hurt their right hand pulling the player out of the tanker.", the_coat: "The player's coat and most of the water went down with the tanker.", los_silence: "The player went down into the tanker although Lo said no. Lo got them out and hasn't said much since."}}
+  asked_if_there_is_room: {type: bool, default: false}

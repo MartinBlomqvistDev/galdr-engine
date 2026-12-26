@@ -1,0 +1,20 @@
+# On the round: he asks if it is morning, and any answer will do.
+schema: galdr/scene@2
+id: along_the_wall
+title: Along the wall
+present: [narrator, man_who_milks, lo]
+arrival: written
+max_words: 25
+direction: |-
+  The middle of the night. The player goes from one to the next along the wall in the dark, pulls their feet and tells them to move over. The man who does the milking has just asked if it is morning, half asleep.
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: answer_him
+    label: Answer him
+    match: any
+    narration: "The player answers the man who does the milking, and he falls asleep again."
+    do:
+      - {line: {cast: narrator, text: "He's asleep again before you've let go of his foot."}}
+      - {line: {cast: narrator, text: "Lo's lying awake. \"I thought she'd tell you to skip me,\" Lo says, and gets up."}}
+      - {line: {cast: narrator, text: "Then there's a blanket with nobody in it. It belongs to the woman who's always packing. You put your hand down on it, and it's cold."}}
+      - {goto: the_empty_blanket}

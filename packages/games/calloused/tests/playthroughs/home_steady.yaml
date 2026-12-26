@@ -1,0 +1,60 @@
+# Told Lo everything and keeps at it at home: the steps, the round, the rope and the ice, and then the rope over the salt.
+schema: galdr/playthrough@2
+seed: 1
+evening: home
+state: {flag.last_answer: warned, flag.told_lo: told, flag.saw_479_terminal: true, flag.has_card: true, flag.tied_los_hands: true, flag.warm_place: taken, counter.pressure: 5, counter.lo_trust: 4}
+steps:
+  - {say: "there are people asleep down there", expect: {action: tell_what_you_saw}}
+  - {say: "the screen was counting, and it stopped at 479", expect: {action: tell_about_the_count}}
+  - {say: "i read the card out to them", expect: {action: read_out_the_card}}
+  - {say: "that's all i know, i go in", expect: {action: leave_it_there, scene: home/by_the_wall}}
+  - {say: "you have the warm place, dad", expect: {action: give_father_his_place, set: {flag.warm_place: given_back}}}
+  - {say: "i go to sleep", expect: {action: go_to_sleep, set: {counter.pressure: 2}}}
+  - {say: "i help lo", expect: {action: help_lo_with_the_boots}}
+  - {say: "i'll go and hold the rope", expect: {action: go_to_the_steps, scene: home/the_steps}}
+  - {say: "what are you listening for", expect: {action: ask_what_she_listens_for}}
+  - {say: "can i cut for a bit", force: {tier: solid}, expect: {action: cut_a_step}}
+  - {say: "i hold the rope till it gets dark", expect: {action: hold_it_till_dark, scene: home/the_round, set: {flag.goats: eleven_go}}}
+  - {say: "all right, i get up", expect: {action: go_the_round, scene: home/along_the_wall}}
+  - {say: "it's me, it's your turn", expect: {action: answer_him, scene: home/the_empty_blanket}}
+  - {say: "i go and look for her", expect: {action: look_for_her, scene: home/up_the_path}}
+  - {say: "i sit down next to her", expect: {action: sit_down_with_her}}
+  - {say: "i won't tell anybody", expect: {action: promise_not_to_tell}}
+  - {say: "i go back in", expect: {action: go_back_in, scene: home/is_everybody_there}}
+  - {say: "one is missing", expect: {action: say_one_is_missing, scene: home/the_first_ones_leave}}
+  - {say: "let her have the pan", expect: {action: she_can_have_the_pan}}
+  - {say: "i help them carry", expect: {action: help_them_carry}}
+  - {say: "bye then, good luck", expect: {action: let_them_go, scene: home/over_the_second_hill, set: {flag.packer: left}}}
+  - {say: "i shout after them", expect: {action: shout_after_them, scene: home/by_the_wall, set: {flag.what_i_shouted: i shout after them}}}
+  - {say: "i go back to the wall", expect: {action: none}}
+  - {say: "i go to sleep", expect: {action: go_to_sleep, set: {flag.packer: out_there}}}
+  - {say: "i go over and help lo", expect: {action: go_and_help_lo, scene: home/the_rope}}
+  - {say: "lo didn't take it", expect: {action: say_it_wasnt_lo}}
+  - {say: "i look for the rope", force: {tier: solid}, expect: {action: look_for_the_rope}}
+  - {say: "why did you take it", expect: {action: ask_him_why}}
+  - {say: "i hang it back", expect: {action: hang_it_back, scene: home/by_the_wall, set: {flag.packer: home, flag.the_rope_ended: hung_back}}}
+  - {say: "i go to sleep", expect: {action: go_to_sleep, set: {flag.animal: asleep}}}
+  - {say: "i go down to the ice", expect: {action: go_to_the_ice, scene: home/the_ice}}
+  - {say: "i take a run at it", force: {tier: solid}, expect: {action: slide}}
+  - {say: "i go in", expect: {action: go_in_again, scene: home/by_the_wall, set: {flag.animal: left_alone}}}
+  - {say: "i go to sleep", expect: {action: go_to_sleep, set: {flag.animal: gone, counter.pressure: 1}}}
+  - {say: "where can we go", expect: {action: say_you_dont_know_where}}
+  - {say: "the white sea", expect: {action: say_the_white_sea, scene: white_sea/packing}}
+  - {say: "what do people say about it", expect: {action: ask_what_people_say}}
+  - {say: "i take a rope", expect: {action: take_the_rope, scene: white_sea/the_way_out, set: {flag.packed: rope, counter.water: 2}}}
+  - {say: "i promise", expect: {action: promise_him, scene: white_sea/past_the_rest, set: {flag.promised_a_place: promised}}}
+  - {say: "i hug him", expect: {action: hug_him, scene: white_sea/the_edge}}
+  - {say: "i walk straight out", expect: {action: walk_straight_out}}
+  - {say: "we knock as we go", force: {faces: [1, 2]}, expect: {action: go_on_knocking, scene: white_sea/the_stones}}
+  - {say: "i follow the stones", expect: {action: follow_the_stones}}
+  - {say: "i move the last stone further on", force: {faces: [1]}, expect: {action: move_the_stone_on, scene: white_sea/lo_goes_through}}
+  - {say: "i crawl out to lo", force: {faces: [15, 2]}, expect: {action: crawl_out, scene: white_sea/the_old_couple, set: {counter.lo_trust: 5}}}
+  - {say: "i help them pull", force: {faces: [15, 3]}, expect: {action: help_them_pull, scene: white_sea/the_wrong_sound, set: {flag.has_hollow_pole: true}}}
+  - {say: "i heard it, it's solid, we go straight on", force: {tier: solid}, expect: {action: trust_the_pole, scene: white_sea/the_tanker}}
+  - {say: "i look round", expect: {action: look_round_inside}}
+  - {say: "we sleep by the door", expect: {action: sleep_by_the_door, scene: white_sea/it_goes_down, set: {flag.slept: by_the_door}}}
+  - {say: "what does it say", expect: {action: none}}
+  - {say: "i climb down there", expect: {action: climb_down, scene: white_sea/the_room_with_the_light}}
+  - {say: "i climb back up", force: {tier: solid}, expect: {action: climb_the_short_way, scene: white_sea/the_other_side, set: {flag.price: los_silence, counter.lo_trust: 4}}}
+  - {say: "is there room for more people here", expect: {action: ask_if_there_is_room}}
+  - {say: "i sit down", expect: {action: sit_down, scene: white_sea/salt_in_the_boots, ended: true}}

@@ -1,8 +1,8 @@
-# CALLOUSED, the prologue: seven scenes, as in calloused_master.md v3.1.
+# CALLOUSED: the prologue, the days at home and the way over the White Sea, as in calloused_master.md.
 schema: galdr/game@2
 engine_api: 1
 id: calloused_prologue
-version: 4.0.0
+version: 4.1.0
 title: 'CALLOUSED: The Drop'
 ruleset: {use: galdr-classic@1.0.0}
 language: en-GB
@@ -10,12 +10,13 @@ players: {min: 1, max: 1}
 start: prologue/crater_investigation
 evenings:
   - {id: prologue, start: prologue/crater_investigation}
+  - {id: home, start: home/first_morning}
 direction:
   version: 2
   one_voice: true
   identity: |-
     You are the narrator of CALLOUSED, a spoken story for one player. You tell it the way a good game master does at a kitchen table: plain words, short sentences, and mostly what can be heard, felt and smelled.
-    The world: people live in small places far apart, and the land between them is dangerous. The player was born in the Cleft, a village of about two hundred people and their goats, dug into the cliff above a crater of glass. The heat they lived on, the Eternal Breath, stopped three days ago. The world is not out to get anybody. It doesn't notice them.
+    The world: people live in small places far apart, and the land between them is dangerous. The player was born in the Cleft, a village of about two hundred people and their goats, dug into the cliff above a crater of glass. The heat they lived on, the Eternal Breath, stopped three days before the story began. The world is not out to get anybody. It doesn't notice them.
     Lo is the player's companion and came down into the crater together with them.
     Everybody has thick, calloused hands. They are good at pressure and poor at small differences. The thin skin at the inner wrist, throat and face feels what the palm misses.
   rules:

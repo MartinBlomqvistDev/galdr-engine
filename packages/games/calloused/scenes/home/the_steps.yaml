@@ -1,0 +1,91 @@
+# Day 2: holding the rope for the woman who cuts the steps.
+schema: galdr/scene@2
+id: the_steps
+title: The steps
+present: [narrator, woman_with_chisel]
+arrival: written
+direction: |-
+  Daytime at the edge of the ledge. The woman with the chisel hangs over the edge and cuts steps down towards the glass, and the player holds the other end of her rope. She talks while she works, short and dry. It is a long way down.
+  Nobody falls. The rope holds.
+opening:
+  - narrator: "She's hanging over the edge with her feet against the rock, and you've got the other end of the rope round your back. It's her own rope, and she's told you twice not to let it rub."
+  - narrator: "You can climb down without any steps if you have to, but not with a kid on your back. These are just wide enough for one foot. She hits the rock three times, and then she stops and puts her ear to it. \"Shout if you see a crack,\" she says."
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - {set: {flag.held_the_rope: true}}
+actions:
+  - id: ask_what_she_listens_for
+    label: Ask what she's listening for
+    examples: ["what are you listening for", "what do you hear", "why do you put your ear to it"]
+    narration: "The player asks what she is listening for."
+    available_when: not flag.asked_what_she_listens_for
+    do:
+      - {set: {flag.asked_what_she_listens_for: true}}
+      - {line: {cast: narrator, text: "\"It usually creaks before it comes down,\" she says."}}
+  - id: ask_what_she_will_do
+    label: Ask what she's going to do down there
+    examples: ["what are you going to do down there", "why do you want to get down", "what's down there for you"]
+    narration: "The player asks what she is going to do down there."
+    available_when: not flag.asked_what_she_will_do
+    do:
+      - {set: {flag.asked_what_she_will_do: true}}
+      - {line: {cast: narrator, text: "\"Get warm,\" she says, and hits it three more times. \"I've had cold feet ever since it stopped.\""}}
+  - id: cut_a_step
+    label: Change places and cut for a while
+    examples: ["let me have a go", "i'll cut for a bit", "can i try the chisel", "give me the chisel", "can i cut for a bit"]
+    narration: "The player and the woman change places, and the player cuts."
+    available_when: flag.my_cutting == 'not_tried'
+    check: {use: skill_check, ability: strength, dc: 12}
+    outcomes:
+      success:
+        - {set: {flag.my_cutting: good}}
+        - {line: {cast: narrator, text: "You change places. The first step takes you ages. She leans out over the edge and looks at it for a while. \"That'll do,\" she says. \"Do another one.\""}}
+      failure:
+        - {set: {flag.my_cutting: bad}}
+        - {line: {cast: narrator, text: "You change places. You hit it too hard, and a slab as big as a table comes off and goes all the way down. It takes yesterday's steps with it. \"Up you come,\" she says."}}
+  - id: look_for_a_crack
+    label: Look for a crack
+    examples: ["i look for a crack", "is there a crack anywhere", "i feel along the rock", "i look for somewhere easier"]
+    narration: "The player looks for a crack she can use."
+    available_when: flag.my_crack == 'not_tried'
+    check: {use: skill_check, ability: intelligence, dc: 12}
+    outcomes:
+      success:
+        - {set: {flag.my_crack: good}}
+        - {line: {cast: narrator, text: "There's a crack a bit further along, and it goes down at a slant. She gets the chisel into it, and a whole piece comes away, and there's a ledge behind it. \"That would have taken me four days,\" she says."}}
+      failure:
+        - {set: {flag.my_crack: bad}}
+        - {line: {cast: narrator, text: "You find a crack and show her, and she puts two fingers in it. \"That just goes straight in,\" she says. \"I need one that goes down.\""}}
+  - id: let_go_of_the_rope
+    label: Let go of the rope
+    examples: ["i let go", "i drop the rope", "i've had enough, i let go", "i let go of the rope"]
+    narration: "The player lets go of the rope."
+    do:
+      - {set: {flag.held_the_rope: false}}
+      - {line: {cast: narrator, text: "You let go. She's got both feet on a step, so she doesn't fall. She climbs up by herself and gives your end to somebody else."}}
+      - {goto: second_evening}
+  - id: hold_it_till_dark
+    label: Hold the rope till it gets dark
+    examples: ["i just hold the rope", "i keep holding on", "i hold it till she's done", "i stay here all day"]
+    narration: "The player holds the rope till it gets dark."
+    do:
+      - {line: {cast: narrator, text: "It's nearly dark when you pull her up. She's white with dust up to the elbows. \"How many did we get?\" she says, and you both lean out and count."}}
+      - if: flag.my_cutting == 'bad'
+        then: [{line: {cast: narrator, text: "There are fewer than there were this morning."}}]
+        else:
+          - if: flag.my_cutting == 'good' or flag.my_crack == 'good'
+            then: [{line: {cast: narrator, text: "There are ten more than this morning."}}]
+            else: [{line: {cast: narrator, text: "There are six more than this morning."}}]
+      - {goto: second_evening}
+triggers:
+  - id: it_gets_dark
+    when: scene.player_turns >= 6
+    do:
+      - {line: {cast: narrator, text: "It's nearly dark when you pull her up. She's white with dust up to the elbows. \"How many did we get?\" she says, and you both lean out and count."}}
+      - if: flag.my_cutting == 'bad'
+        then: [{line: {cast: narrator, text: "There are fewer than there were this morning."}}]
+        else:
+          - if: flag.my_cutting == 'good' or flag.my_crack == 'good'
+            then: [{line: {cast: narrator, text: "There are ten more than this morning."}}]
+            else: [{line: {cast: narrator, text: "There are six more than this morning."}}]
+      - {goto: second_evening}

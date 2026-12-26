@@ -1,0 +1,48 @@
+# The edge of the White Sea, where the player learns to listen and nothing can go badly wrong.
+schema: galdr/scene@2
+id: the_edge
+title: The edge of the salt
+present: [narrator, lo]
+arrival: written
+direction: |-
+  Afternoon at the edge of the White Sea: flat white salt as far as anybody can see, no wind and no sound. Under the crust there is freezing black water, and nobody has found the bottom. Solid ground answers a knock with a short dull thud. Hollow ground answers a moment late. A thin crust sounds sharp. Whoever stands still sinks into the salt, slowly.
+  Lo has never been here before either.
+opening:
+  - narrator: "Then one afternoon the ground just goes flat. It's white as far as you can see, and so bright that you have to squint. There's no wind. You can't hear anything at all, and it makes your ears feel strange."
+  - narrator: "Lo knocks on the ground with the end of the spear, and you get a short, dull thud. They take a few steps to the side and knock again. This time the sound comes a moment late. \"Did you hear that?\" Lo says."
+  - narrator: "The third time the spear goes straight through, and Lo nearly goes with it. It's in all the way up to their hand, and it hasn't hit anything."
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: try_the_spear
+    label: Take the spear and try it yourself
+    examples: ["let me try", "give me the spear", "i knock on the ground", "i listen to it myself"]
+    narration: "The player knocks on the ground and hears the difference."
+    available_when: not flag.tried_the_spear
+    do:
+      - {set: {flag.tried_the_spear: true}}
+      - {line: {cast: narrator, text: "You take the spear and try it. It's dull where you're standing, and dull again, and then late. A bit further out it's sharp, like tapping a cup, and you can see the crust bend under the tip. You go back to where it's dull."}}
+  - id: walk_straight_out
+    label: Walk straight out
+    examples: ["i just walk out on it", "i go straight ahead", "come on, it'll hold", "we just plow through"]
+    narration: "The player walks straight out, and the crust breaks."
+    available_when: not flag.walked_straight_out
+    do:
+      - {set: {flag.walked_straight_out: true}}
+      - {line: {cast: narrator, text: "You walk straight out. After ten steps or so the crust breaks under your foot, and you only just manage to throw yourself backwards. There's black water in the hole. \"I think we have to knock first,\" Lo says."}}
+  - id: stand_and_look
+    label: Stand there and look at it
+    examples: ["i look at it", "i stand still and listen", "i wait a bit", "i look for a way across"]
+    narration: "The player stands still, and the salt gets hold of their boots."
+    available_when: not flag.stood_still
+    do:
+      - {set: {flag.stood_still: true}}
+      - {line: {cast: narrator, text: "You stand there and look at it for a while. Then you notice you're looking up at Lo, and you don't normally. Your boots have gone down into the salt, right up to the laces, and when you try to lift one it won't come. You have to pull with both hands. \"Move,\" Lo says. \"Don't stand there.\""}}
+  - id: go_on_knocking
+    label: Go on, knocking as you go
+    examples: ["we go on", "we knock and walk", "you go first, lo", "let's go"]
+    narration: "They go out on the salt, knocking as they go."
+    do: [{goto: out_on_the_salt}]
+triggers:
+  - id: lo_goes_first
+    when: scene.player_turns >= 4
+    do: [{goto: out_on_the_salt}]

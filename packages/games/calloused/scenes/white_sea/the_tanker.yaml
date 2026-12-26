@@ -1,0 +1,58 @@
+# The night: a place where the ground holds and one can sleep.
+schema: galdr/scene@2
+id: the_tanker
+title: The tanker
+present: [narrator, lo]
+arrival: written
+direction: |-
+  Evening on the White Sea. The tanker is as big as the whole Cleft and lies out on the salt, a bit on its side. The ground is dull all the way round it and a door stands open. The player and Lo are worn out and need to sleep.
+  Nothing more is known about it than what you have been told.
+  Nobody knows who built it or what it was for. Never explain the pipes or the hooks.
+opening:
+  - narrator: "You can see it for two days before you get there. It's as big as the whole Cleft, and it's lying out on the salt all by itself, a bit on its side. Everybody calls them tankers. You've never met anybody who knew why."
+  - narrator: "The ground's dull all the way round it, and there's a door standing open. \"We could sleep the whole night in there,\" Lo says."
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  # What was drawn for the way does not matter any more.
+  - {set: {counter.salt_order: 1}}
+  - {set: {counter.salt_danger: 1}}
+actions:
+  - id: look_round_inside
+    label: Have a look round inside
+    examples: ["i look around", "what's in here", "i go in and look", "i feel along the walls"]
+    narration: "The player looks round inside the tanker."
+    available_when: not flag.looked_round_the_tanker
+    do:
+      - {set: {flag.looked_round_the_tanker: true}}
+      - {line: {cast: narrator, text: "There are pipes along the walls, thicker than you are, and they go down through the floor and on into the ground. By the door there's a row of hooks to hang things on. There's another row under it, about as high as your hip."}}
+  - id: sleep_by_the_door
+    label: Sleep by the door
+    examples: ["we sleep by the door", "i lie down near the door", "right here by the door", "we stay close to the way out"]
+    narration: "The player and Lo lie down by the door."
+    do:
+      - {set: {flag.slept: by_the_door}}
+      - {line: {cast: narrator, text: "You lie down right inside the door, with your boots on. It's cold there, but you can see out."}}
+      - {goto: it_goes_down}
+  - id: sleep_further_in
+    label: Sleep further in, where it's dry
+    examples: ["we go further in", "somewhere dry", "i find a floor to sleep on", "down the steps"]
+    narration: "The player and Lo go further in and lie down."
+    do:
+      - {set: {flag.slept: further_in}}
+      - {line: {cast: narrator, text: "You go down some steps to where it's dry, and lie down on a proper floor. It's the first time in days that nothing's moving under you. You're asleep before Lo is."}}
+      - {goto: it_goes_down}
+  - id: sleep_outside
+    label: Sleep out on the salt instead
+    examples: ["i don't like it, we sleep outside", "we sleep on the salt", "not in there", "we stay outside", "we sleep outside"]
+    narration: "The player and Lo sleep out on the salt."
+    do:
+      - {set: {flag.slept: outside}}
+      - {line: {cast: narrator, text: "You don't like it, so you find a place a good way off that sounds dull. Lo looks back at the door a few times, but they lie down next to you."}}
+      - {goto: it_goes_down}
+triggers:
+  - id: too_tired
+    when: scene.player_turns >= 4
+    do:
+      - {set: {flag.slept: by_the_door}}
+      - {line: {cast: narrator, text: "You lie down right inside the door, with your boots on. It's cold there, but you can see out."}}
+      - {goto: it_goes_down}

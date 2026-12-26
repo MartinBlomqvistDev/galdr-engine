@@ -1,0 +1,25 @@
+# On the round: one of them is missing.
+schema: galdr/scene@2
+id: the_empty_blanket
+title: The empty blanket
+present: [narrator]
+arrival: written
+max_words: 25
+direction: |-
+  The middle of the night by the wall. The blanket of the woman who always packs is empty and cold. Everybody else is asleep. A path goes up from here, out towards the hills.
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: look_for_her
+    label: Look for her
+    examples: ["i go and look for her", "where is she", "i go up the path", "i call out for her quietly"]
+    narration: "The player goes to look for her."
+    do: [{goto: up_the_path}]
+  - id: go_back_and_answer
+    label: Go back to the woman who wakes people
+    examples: ["i go back", "i'm going back to tell her", "i finish the round"]
+    narration: "The player goes back."
+    do: [{goto: is_everybody_there}]
+triggers:
+  - id: back_to_her
+    when: scene.player_turns >= 3
+    do: [{goto: is_everybody_there}]

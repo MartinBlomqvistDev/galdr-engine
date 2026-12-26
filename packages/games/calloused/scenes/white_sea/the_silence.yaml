@@ -1,0 +1,61 @@
+# Calm: something far away can be heard.
+schema: galdr/scene@2
+id: the_silence
+title: The silence
+present: [narrator, lo]
+arrival: written
+direction: |-
+  Out on the White Sea: flat white salt, no wind. Solid ground answers a knock with a dull thud, hollow ground answers a moment late, and whoever stands still sinks into the salt, slowly. Under the crust there is freezing black water.
+  It is so quiet that you hear yourself swallow. Something can be heard a long way off, as when somebody drags something heavy over a floor. Nobody knows what it is, and nobody finds out.
+opening:
+  - narrator: "You stop to drink, and it's so quiet that you can hear Lo swallow. Then you hear something else, a long way off. It sounds like somebody dragging something heavy over a floor."
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: listen_for_it
+    label: Listen for where it comes from
+    examples: ["i listen", "where does it come from", "i hold my breath and listen", "i turn my head"]
+    narration: "The player listens for where the sound comes from."
+    available_when: not flag.has_hollow_pole
+    check: {use: skill_check, ability: wisdom, dc: 12}
+    outcomes:
+      success:
+        - {line: {cast: narrator, text: "You hold your breath and turn your head till you've got it. It's off to the left, and it's moving away from you. You keep to the right after that, and the ground's good for the rest of the day."}}
+        - {goto: on_the_salt}
+      failure:
+        - {line: {cast: narrator, text: "You try to work out where it's coming from, but it's somewhere else every time you turn your head. In the end you just pick a way and go."}}
+        - {goto: on_the_salt}
+  # The hollow pole makes it easier to hear.
+  - id: listen_through_the_pole
+    label: Listen for where it comes from
+    examples: ["i listen", "where does it come from", "i put my ear to the pole", "i listen through the pole"]
+    narration: "The player listens for where the sound comes from."
+    available_when: flag.has_hollow_pole
+    check: {use: skill_check, ability: wisdom, dc: 9}
+    outcomes:
+      success:
+        - {line: {cast: narrator, text: "You hold your breath and turn your head till you've got it. It's off to the left, and it's moving away from you. You keep to the right after that, and the ground's good for the rest of the day."}}
+        - {goto: on_the_salt}
+      failure:
+        - {line: {cast: narrator, text: "You try to work out where it's coming from, but it's somewhere else every time you turn your head. In the end you just pick a way and go."}}
+        - {goto: on_the_salt}
+  - id: ask_lo_about_the_sound
+    label: Ask Lo what it is
+    examples: ["lo, can you hear that", "what's that, lo", "do you know what that is", "lo, what is that"]
+    narration: "The player asks Lo about the sound."
+    available_when: not flag.asked_lo_about_the_sound
+    do:
+      - {set: {flag.asked_lo_about_the_sound: true}}
+      - {line: {cast: narrator, text: "\"I can hear it,\" Lo says. \"I've got no idea what it is.\""}}
+  - id: walk_on
+    label: Walk on
+    examples: ["we go on", "let's keep walking", "never mind, come on", "i put the water away"]
+    narration: "The player and Lo walk on."
+    do:
+      - {line: {cast: narrator, text: "You put the water away and keep walking. It goes on for an hour or so. You both look up when it stops."}}
+      - {goto: on_the_salt}
+triggers:
+  - id: they_walk_on
+    when: scene.player_turns >= 3
+    do:
+      - {line: {cast: narrator, text: "You put the water away and keep walking. It goes on for an hour or so. You both look up when it stops."}}
+      - {goto: on_the_salt}

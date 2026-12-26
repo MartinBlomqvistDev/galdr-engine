@@ -20,13 +20,13 @@ This is a steward story, not a hero story. The player becomes the system.
 
 ## Status
 
-**Prologue** (v4.0.0): a game package, `packages/games/calloused`, with 15 scenes. The text runner plays it.
+**The game** (v4.1.0): a game package, `packages/games/calloused`, with 65 scenes over two evenings. The first is the prologue, 15 scenes. The second is the days at home, 28 scenes, and the way over the White Sea, 22 scenes. The text runner, the server and the voice loop play it. The narrator has a voice at Azure, which has not been tried in an evening with speech yet.
 
-**Earlier prologue** (v3.2.0): 19 nodes in format 1, `app/scenarios/calloused_prologue.json`. The voice loop on Azure still plays this one, since the package names no voices at a speech provider yet. On the console it plays both, and so do the text runner and the server.
+**Earlier prologue** (v3.2.0): 19 nodes in format 1, `app/scenarios/calloused_prologue.json`. The text runner, the server and the voice loop still play it.
 
-The engine's test suite checks what the package's `proofs.yaml` demands of every way through the prologue, plays its five written evenings and compares the narrator's prompts and messages with goldens byte for byte. The earlier prologue's graph, intent matching, pressure budget and ability scores have tests of their own.
+The engine's test suite checks what the package's `proofs.yaml` demands of every way through the prologue, plays its ten written playthroughs and compares the narrator's prompts and messages with goldens byte for byte. The earlier prologue's graph, intent matching, pressure budget and ability scores have tests of their own.
 
-Act 1 (overland travel to The Cleft, Lo as guide) is in design.
+What comes after the White Sea is in design.
 
 ---
 
@@ -35,11 +35,12 @@ Act 1 (overland travel to The Cleft, Lo as guide) is in design.
 From the repository root:
 
 ```bash
-# Voice, the earlier prologue: the azure runtime profile, its keys in app/.env, and a microphone.
-python app/voice_play.py --scenario app/scenarios/calloused_prologue.json
+# Voice: the azure runtime profile, its keys in app/.env, and a microphone.
+python app/voice_play.py --game packages/games/calloused
 
-# Text, without keys or audio, on the mock narrator: the prologue, and the earlier one.
-galdr play packages/games/calloused --seed 7
+# Text, without keys or audio, on the mock narrator: the game, and the earlier prologue.
+# With --group the evening is saved, and the next one begins the next time.
+galdr play packages/games/calloused --seed 7 --group ours
 galdr play app/scenarios/calloused_prologue.json --seed 7
 ```
 
@@ -50,7 +51,7 @@ See the root `README.md` for installation.
 ## Mechanics
 
 - D&D 5e-flavoured skill checks decide an action's consequences before the LLM generates
-- Pressure (0-10): how hard it has been on the player's body. The narrator is told in words from 3 and from 5. It never passes 6 in the prologue and ends at 4 to 6
+- Pressure (0-10): how hard it has been on the player's body. The narrator is told in words from 3 and from 5. It never passes 6. The prologue ends at 4 to 6, and the nights at home bring it down to 2 and then 1
 - Lo trust (0-5): starts at 3, and only what Lo sees the player do changes it
 - What the player carries and what they have seen reach the narrator as sentences written in `state.yaml`
 - Abilities come from play: what the player does adds weight to an ability, and at the end of the prologue the D&D 5e standard array (15/14/13/12/10/8) is dealt out by rank
@@ -84,5 +85,5 @@ There is no villain. The math is right. The conclusion is monstrous.
 | `dev_log.md` | Development log since April 2026: design decisions, engine changes and benchmark results |
 | `SCENARIO_AUTHORING_GUIDE.md` | How to author nodes, actions, conditions, consequences, and game packages |
 | `PACKAGE_REFERENCE.md` | Every field of every game package file, generated from the schemas |
-| `packages/games/calloused` | The prologue, a game package |
-| `app/scenarios/calloused_prologue.json` | The earlier prologue, format 1, which the voice loop on Azure plays |
+| `packages/games/calloused` | The game as a package |
+| `app/scenarios/calloused_prologue.json` | The earlier prologue, format 1 |

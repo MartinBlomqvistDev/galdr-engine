@@ -1,0 +1,272 @@
+# Home between the things that happen: what can always be done there, and the way on to each day.
+schema: galdr/scene@2
+id: by_the_wall
+title: Home
+present: [narrator, lo, father, woman_with_chisel, man_who_milks, woman_who_wakes_people, woman_who_packs, older_brother, younger_brother]
+arrival: written
+direction: |-
+  Home in the Cleft, by the wall that has always been warm. The Breath has stopped, it gets colder every day, and the warm part of the wall gets smaller. People take turns lying by it, and someone goes round and wakes them when it is time to swap. The goats are there as well.
+  People know each other well and say what they think. They tease each other, and they argue about whether to stay, move down or leave. All of them have a point. Never take sides.
+  Nobody here has a name except Lo. Say them by what they do: the woman with the chisel, the man who does the milking.
+  Nobody has seen anything but the light since the player came up. The glass can't be crossed.
+  Never bring in a fire. There is only dried dung to burn, and that goes to the cooking.
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  # The first evening.
+  - id: give_father_his_place
+    label: Give your father his place back
+    examples: ["you have the warm place, dad", "swap with me, dad", "dad, come and lie here", "i give him his place back"]
+    narration: "The player gives their father the warm place back."
+    available_when: flag.home_time == 'first_evening' and flag.father_is_ill
+    do:
+      - {set: {flag.father_is_ill: false}}
+      - {set: {flag.warm_place: given_back}}
+      - {line: {cast: narrator, text: "He argues for a bit, and then he takes it, and the goat goes with him. You don't have to lie out there, though, because the older brother swaps with you. \"I'm not cold,\" he says, before you've asked him."}}
+  # A few days later.
+  - id: help_lo_with_the_boots
+    label: Tie Lo's boots for them
+    examples: ["i help lo", "let me do that", "i tie them for you", "give me your foot"]
+    narration: "The player ties Lo's boots."
+    available_when: flag.home_time == 'days_later'
+    do:
+      - {set: {flag.tied_los_boots: true}}
+      - {line: {cast: narrator, text: "You do it for them. \"Not so tight,\" Lo says."}}
+      - {goto: day_two}
+  - id: let_lo_do_it
+    label: Let Lo do it
+    examples: ["lo can do it", "i let lo do it", "you can manage", "i wait", "i don't help"]
+    narration: "The player leaves Lo to it."
+    available_when: flag.home_time == 'days_later'
+    do:
+      - {line: {cast: narrator, text: "Lo gets there in the end."}}
+      - {goto: day_two}
+  # Day 2.
+  - id: go_to_the_steps
+    label: Go and hold the rope
+    examples: ["i'll hold the rope", "i go to the woman with the chisel", "i help with the steps", "i go and help her"]
+    narration: "The player goes to hold the rope for the woman with the chisel."
+    available_when: flag.home_time == 'day_two'
+    do: [{goto: the_steps}]
+  - id: go_to_the_goats
+    label: Go over to the goat pen
+    examples: ["i go to the pen", "what are they shouting about", "i go and see about the goats", "i go to the goats"]
+    narration: "The player goes over to the argument about the goats."
+    available_when: flag.home_time == 'day_two'
+    do: [{goto: whose_goats}]
+  # Day 4.
+  - id: go_and_help_lo
+    label: Go over to the woman who can't find her rope
+    examples: ["i go and ask about the rope", "i help look for the rope", "lo didn't take it", "i go over to them", "i talk to the woman with the chisel"]
+    narration: "The player goes over to them about the rope."
+    available_when: flag.home_time == 'day_four'
+    do: [{goto: the_rope}]
+  - id: go_out_after_her
+    label: Go out to the woman who always packs
+    examples: ["i go and find her", "we go out and get her", "lo, come on, we'll fetch her", "i go after the woman who's always packing", "i go out after her"]
+    narration: "The player and Lo go out to look for her."
+    available_when: flag.home_time == 'day_four'
+    do: [{goto: over_the_hills}]
+  # Day 5.
+  - id: go_to_the_ice
+    label: Go down to the ice
+    examples: ["i want to try the ice", "i go to the pool", "i go and slide", "let's look at the ice", "i go down to the ice"]
+    narration: "The player goes to the frozen pool."
+    available_when: flag.home_time == 'day_five'
+    do: [{goto: the_ice}]
+  - id: go_to_the_animal
+    label: Go down to the animal
+    examples: ["i want to see the animal", "i go down to it", "what kind of animal is it", "i go with the ones with the poles"]
+    narration: "The player goes down to where the animal is asleep."
+    available_when: flag.home_time == 'day_five'
+    do: [{goto: the_animal}]
+  # When Lo's hands have healed.
+  - id: say_the_white_sea
+    label: Say that you want to go to the White Sea
+    examples: ["the white sea", "let's go to the white sea", "i want to see the white sea", "all right, the white sea then"]
+    narration: "The player wants to go to the White Sea."
+    available_when: flag.home_time == 'healed'
+    do: [{goto: white_sea/packing}]
+  - id: say_you_dont_know_where
+    label: Ask Lo where you could go
+    examples: ["i don't know", "where can we go", "what is there", "you decide", "anywhere but here", "somewhere warm"]
+    narration: "The player doesn't know where to go."
+    available_when: flag.home_time == 'healed'
+    do:
+      - if: not flag.lo_named_the_white_sea
+        then:
+          - {set: {flag.lo_named_the_white_sea: true}}
+          - {line: {cast: narrator, text: "\"There's the White Sea,\" Lo says. \"I've never met anybody who's been there.\""}}
+  - id: stay_at_home
+    label: Stay at home for now
+    examples: ["i want to stay", "not yet", "let's wait a bit", "i'm not going anywhere", "let's stay here"]
+    narration: "The player stays."
+    available_when: flag.home_time == 'healed' and not flag.stayed_at_home
+    do:
+      - {set: {flag.stayed_at_home: true}}
+      - {line: {cast: narrator, text: "It keeps getting colder, so everybody gets a bit less time by the wall."}}
+      - {goto: the_boots}
+  - id: stay_some_more
+    label: Stay a bit longer
+    examples: ["i want to stay", "not yet", "let's wait a bit more", "i'm still not going"]
+    narration: "The player stays a bit longer. Nothing happens except that it gets colder."
+    available_when: flag.home_time == 'healed' and flag.stayed_at_home
+  # Wanting to go before Lo can.
+  - id: say_you_want_to_leave
+    label: Say that you want to leave now
+    examples: ["i want to leave", "let's go, lo", "let's get out of here", "we should go", "i'm leaving", "i want to go and look for somewhere"]
+    narration: "The player wants to leave now, and Lo's hands aren't healed."
+    available_when: flag.home_time != 'healed' and not flag.wants_to_leave
+    do:
+      - {set: {flag.wants_to_leave: true}}
+      # Lo says each of these once.
+      - if: flag.home_time == 'fourth_evening' or flag.home_time == 'day_five' or flag.home_time == 'fifth_evening'
+        then:
+          - if: flag.lo_showed_the_hands != 'a_week'
+            then:
+              - {set: {flag.lo_showed_the_hands: a_week}}
+              - {line: {cast: narrator, text: "\"Look at these,\" Lo says, and holds up their hands. \"They're getting better. Give me another week or so.\""}}
+        else:
+          - if: flag.lo_showed_the_hands == 'not_yet'
+            then:
+              - {set: {flag.lo_showed_the_hands: two_weeks}}
+              - {line: {cast: narrator, text: "\"Look at these,\" Lo says, and holds up their hands. \"I can't even hold the spear. Give me a couple of weeks.\""}}
+  - id: wait_for_lo
+    label: Wait till Lo's hands have healed
+    examples: ["all right, i'll wait", "we wait till you're better", "i'll wait for you", "then we go when your hands are better"]
+    narration: "The player waits for Lo."
+    available_when: flag.wants_to_leave and flag.home_time != 'healed'
+    do:
+      - {set: {flag.wants_to_leave: false}}
+      - if: flag.home_time == 'day_five' or flag.home_time == 'fifth_evening'
+        then: [{goto: hands_healed}]
+        else:
+          - if: flag.home_time == 'fourth_evening'
+            then: [{line: {cast: narrator, text: "So you wait another week or so. One day there's ice on the pool, and they're all out there sliding on it."}}]
+            else:
+              - if: flag.home_time == 'third_evening' or flag.home_time == 'day_four'
+                then: [{line: {cast: narrator, text: "So you wait, and it takes a couple of weeks. There's some trouble about a rope, and then it turns up again. One day there's ice on the pool, and they're all out there sliding on it."}}]
+                else: [{line: {cast: narrator, text: "So you wait, and it takes a couple of weeks. The first ones leave. There's some trouble about a rope, and then it turns up again. One day there's ice on the pool, and they're all out there sliding on it."}}]
+          - {set: {flag.packer: home}}
+          - {goto: hands_healed}
+  - id: go_anyway
+    label: Say that you're going anyway
+    examples: ["i'll go without you", "i'm going anyway", "i'll go with the others then", "i can go on my own"]
+    narration: "The player wants to go without Lo, and Lo says no."
+    available_when: flag.wants_to_leave and flag.home_time != 'healed'
+    do:
+      - {set: {flag.wants_to_leave: false}}
+      - if: not flag.lo_wont_let_you_go_alone
+        then:
+          - {set: {flag.lo_wont_let_you_go_alone: true}}
+          - {line: {cast: narrator, text: "\"You're not going out there without me,\" Lo says. \"It isn't that long.\""}}
+  # At any time at home.
+  - id: talk_to_father
+    label: Talk to your father
+    examples: ["how are you, dad", "are you cold, dad", "i sit down with my father", "dad, how's it going"]
+    narration: "The player talks to their father."
+    available_when: not flag.talked_to_father
+    do:
+      - {set: {flag.talked_to_father: true}}
+      - if: flag.father_is_ill
+        then: [{line: {cast: narrator, text: "\"It's only the dust,\" he says, and then he coughs for a while."}}]
+        else: [{line: {cast: narrator, text: "\"I don't mind the cold that much,\" he says. \"But I can hear my knees.\""}}]
+  - id: ask_father_if_he_is_leaving
+    label: Ask your father if he's thinking of leaving
+    examples: ["dad, are you going to leave", "will you leave, dad", "are you going with the others"]
+    narration: "The player asks their father if he is thinking of leaving."
+    available_when: not flag.asked_father_if_leaving
+    do:
+      - {set: {flag.asked_father_if_leaving: true}}
+      - {line: {cast: narrator, text: "\"Where to?\" he says. The goat's chewing his sleeve, and he lets it."}}
+  - id: ask_father_to_come
+    label: Ask your father to come with you
+    examples: ["come with us, dad", "dad, you have to come along", "i want you to come too, dad"]
+    narration: "The player asks their father to come along."
+    available_when: not flag.asked_father_to_come
+    do:
+      - {set: {flag.asked_father_to_come: true}}
+      - if: flag.father_is_ill
+        then: [{line: {cast: narrator, text: "\"When I've got rid of this,\" he says, and coughs. \"You go and have a look.\""}}]
+        else: [{line: {cast: narrator, text: "\"You find somewhere first,\" he says. \"Then you can come and get me.\""}}]
+  - id: ask_about_lo
+    label: Ask the woman who wakes people about Lo
+    examples: ["what have you got against lo", "why don't you talk to lo", "do you let lo lie by the wall"]
+    narration: "The player asks the woman who wakes people about Lo."
+    available_when: not flag.asked_about_lo
+    do:
+      - {set: {flag.asked_about_lo: true}}
+      - {line: {cast: narrator, text: "\"Lo gets as long by the wall as everybody else,\" she says. \"I make sure of that.\" Then she goes off to wake somebody."}}
+  - id: ask_why_she_packs
+    label: Ask the woman who's always packing why she does it again every evening
+    examples: ["why do you pack every night", "why do you untie it again", "what are you packing for"]
+    narration: "The player asks her why she packs every evening."
+    available_when: flag.packer == 'home' and not flag.asked_why_she_packs
+    do:
+      - {set: {flag.asked_why_she_packs: true}}
+      - {line: {cast: narrator, text: "\"I keep thinking I've forgotten something,\" she says."}}
+  - id: ask_about_the_song
+    label: Ask the man who does the milking about the song
+    examples: ["you're singing it wrong", "what's that song", "why do you always go wrong there", "what's that song you're singing"]
+    narration: "The player asks him about the song."
+    available_when: not flag.asked_about_the_song
+    do:
+      - {set: {flag.asked_about_the_song: true}}
+      - {line: {cast: narrator, text: "\"That's how it goes,\" he says. \"My sister sings it like that as well.\""}}
+  - id: ask_about_a_fire
+    label: Ask why you don't just light a fire
+    examples: ["why don't we make a fire", "can't we just burn something", "let's light a fire"]
+    narration: "The player asks why they don't light a fire."
+    available_when: not flag.asked_about_a_fire
+    do:
+      - {set: {flag.asked_about_a_fire: true}}
+      - {line: {cast: narrator, text: "\"With what?\" says the woman with the chisel. There's the dried dung, and you need all of that for the cooking."}}
+  - id: look_at_the_light
+    label: Get up in the night and look at the light
+    examples: ["is the light still there", "i go out and look at the light", "i look down into the crater"]
+    narration: "The player goes out to the edge in the night and looks at the light."
+    available_when: (flag.home_time == 'third_evening' or flag.home_time == 'fourth_evening' or flag.home_time == 'fifth_evening') and not flag.looked_at_the_light
+    do:
+      - {set: {flag.looked_at_the_light: true}}
+      - {line: {cast: narrator, text: "The light's still there. Everybody got up to look at it the first few nights, but now it's just you."}}
+  # The evenings end when the player goes to sleep.
+  - id: go_to_sleep
+    label: Go to sleep
+    examples: ["i go to sleep", "i lie down", "good night", "i close my eyes", "i sleep"]
+    narration: "The player goes to sleep."
+    available_when: flag.home_time == 'first_evening' or flag.home_time == 'third_evening' or flag.home_time == 'fourth_evening' or flag.home_time == 'fifth_evening'
+    do:
+      - {set: {flag.wants_to_leave: false}}
+      - {if: flag.home_time == 'first_evening', then: [{line: {cast: narrator, text: "You turn your hand over and feel the wall with the inside of your wrist. It's warm nearly all the way out to the goats."}}, {goto: days_later}]}
+      - {if: flag.home_time == 'third_evening', then: [{goto: day_four}]}
+      - {if: flag.home_time == 'fourth_evening', then: [{goto: day_five}]}
+      - {if: flag.home_time == 'fifth_evening', then: [{goto: hands_healed}]}
+triggers:
+  # A day goes on when the player chooses nothing.
+  - id: the_first_evening_ends
+    when: flag.home_time == 'first_evening' and scene.player_turns >= 4
+    do:
+      - {line: {cast: narrator, text: "You turn your hand over and feel the wall with the inside of your wrist. It's warm nearly all the way out to the goats."}}
+      - {goto: days_later}
+  - id: lo_manages
+    when: flag.home_time == 'days_later' and scene.player_turns >= 3
+    do:
+      - {line: {cast: narrator, text: "Lo gets there in the end."}}
+      - {goto: day_two}
+  - id: the_second_day_goes
+    when: flag.home_time == 'day_two' and scene.player_turns >= 5
+    do: [{goto: second_evening}]
+  - id: the_third_evening_ends
+    when: flag.home_time == 'third_evening' and scene.player_turns >= 4
+    do: [{goto: day_four}]
+  - id: the_fourth_day_goes
+    when: flag.home_time == 'day_four' and scene.player_turns >= 5
+    do: [{goto: fourth_evening}]
+  - id: the_fourth_evening_ends
+    when: flag.home_time == 'fourth_evening' and scene.player_turns >= 4
+    do: [{goto: day_five}]
+  - id: the_fifth_day_goes
+    when: flag.home_time == 'day_five' and scene.player_turns >= 5
+    do: [{goto: fifth_evening}]
+  - id: the_fifth_evening_ends
+    when: flag.home_time == 'fifth_evening' and scene.player_turns >= 4
+    do: [{goto: hands_healed}]

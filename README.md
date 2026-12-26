@@ -7,7 +7,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 **What runs today**
 
 - Plays a game written as one JSON scenario (format 1) or as a game package (format 2, a folder of YAML files that `galdr validate` checks and compiles).
-- The repository ships the prologue of CALLOUSED, a voice-only RPG in English, as the game package `packages/games/calloused` with 15 scenes. `app/scenarios/calloused_prologue.json` is the earlier version of the prologue, 19 nodes in format 1. The voice loop on Azure still plays that one, until the package names voices at a speech provider. The repository also ships `packages/games/fyrstationen`, a short Swedish game for three players with a talk, a frozen hatch, a fight in an engine room and an end, and `packages/games/fixture_ship`, a small Swedish package with five scenes and two ends that the tests play.
+- The repository ships CALLOUSED, a voice-only RPG in English, as the game package `packages/games/calloused`: 65 scenes over two evenings, the prologue first and then the days at home and the way over the White Sea. Its narrator has a voice at Azure. `app/scenarios/calloused_prologue.json` is an earlier version of the prologue, 19 nodes in format 1. The repository also ships `packages/games/fyrstationen`, a short Swedish game for three players with a talk, a frozen hatch, a fight in an engine room and an end, and `packages/games/fixture_ship`, a small Swedish package with five scenes and two ends that the tests play.
 - Every client sends its turns through one function, `process_turn`: a voice loop (Azure Speech in and out, ElevenLabs optional, or the console with no keys), the text runner `galdr play`, which needs no API keys, and a FastAPI server with REST, WebSocket and a browser client. Each takes a package or a scenario file.
 - The server plays one game for several groups at once, each with a session, a budget and a save of its own. A group can sit at one screen or open the same evening on several phones. The browser client takes its title, language and every word from the game, reads lines aloud on request and has a button to hold while speaking. Without an access token the server answers only the computer it runs on. On a server without keys, a group can bring its own for the evening.
 - A package's own rules decide each turn. A state store with one write gate keeps every declared flag and counter to its type and bounds, and an effect interpreter runs the effects. Conditions, computed values and template holes are written in GEL, the engine's expression language. Anything in a package that the engine cannot play yet stops the load. Each refusal names the file it is in; a refusal inside an action also names the action.
@@ -212,7 +212,7 @@ packages/
 ├── rulesets/galdr-classic         # The skill check format 1 has always rolled, as data
 ├── rulesets/srd521                # The checks and the combat rules of the SRD 5.2.1, with its attribution
 └── games/
-    ├── calloused                  # CALLOUSED's prologue, 15 scenes
+    ├── calloused                  # CALLOUSED, 65 scenes over two evenings
     │   └── lang                   # CALLOUSED's language override (speech recognition stays en-US)
     ├── fixture_ship               # Small Swedish game package that the tests play
     └── fyrstationen               # Short Swedish game for three, with an SRD fight and its attribution
@@ -347,13 +347,15 @@ The workflow in `.github/workflows/ci.yml` runs the suite on Linux at every push
 
 ---
 
-## CALLOUSED (prologue)
+## CALLOUSED
 
 The included game is CALLOUSED, a voice-only RPG first built as a degree project. The heat a village lives on stopped three days ago, and the player and Lo have gone out on a crater floor of glass to find out why. The glass breaks. The player falls into a place that has been closed for 50,000 years: a small cleaning machine on its round in the dark, rows of people asleep in pods, a screen where a count stopped at 479 of 480. Lo is still up there. The prologue is 15 scenes with D&D 5e skill checks. Nobody fills in a character sheet: what the player does decides their abilities, which are dealt out at the end.
 
+The second evening begins the morning after. The village has to decide what to do without the heat, and the first ones leave. When the player and Lo go too, they cross the White Sea, a plain of salt that does not hold everywhere. What happens on the way, and in which order, is drawn anew each time.
+
 Stats emerge from play. Every action carries `stat_weights`, which add up across the prologue. At `prologue_close` the six abilities are ranked and given the standard array 15, 14, 13, 12, 10, 8 in rank order. The rank is the accumulated weight, highest first. On equal weight, the ability whose name starts earlier in the alphabet ranks higher. Constitution and charisma share a first letter, so between them the order in `state.py` decides (strength, dexterity, constitution, intelligence, wisdom, charisma). Constitution ranks before charisma. An empty accumulator gives constitution 15, charisma 14, dexterity 13, intelligence 12, strength 10, wisdom 8.
 
-GPS-triggered scenes and outdoor performance are planned. The engine seats several players at one table, which this prologue does not use.
+GPS-triggered scenes and outdoor performance are planned. The engine seats several players at one table, which CALLOUSED does not use.
 
 ---
 

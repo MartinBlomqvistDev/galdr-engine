@@ -62,7 +62,7 @@ def asker() -> Asker:
 
 def _written(game: Path) -> set[str]:
     """The scenes that have a file."""
-    return {f"prologue/{path.stem}" for path in (game / "scenes" / "prologue").glob("*.yaml")}
+    return {f"{path.parent.name}/{path.stem}" for path in (game / "scenes").glob("*/*.yaml")}
 
 
 def _scene(game: Path, name: str) -> Path:
@@ -103,7 +103,7 @@ def test_the_map_has_every_scene_and_every_way_of_calloused():
     assert {scene.ref for scene in scenes} == _written(package)
     assert sum(len(link.ways) for link in links) == sum(
         path.read_text(encoding="utf-8").count("goto: ")
-        for path in (package / "scenes" / "prologue").iterdir())
+        for path in (package / "scenes").glob("*/*.yaml"))
     assert [(way.id, way.outcome) for way in _ways(links, DARK, PAST_IT)][-4:] == [
         ("charge_at_it", "success"), ("charge_at_it", "failure"),
         ("find_the_panel", "success"), ("find_the_panel", "failure")]

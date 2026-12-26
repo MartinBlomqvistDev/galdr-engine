@@ -1,0 +1,86 @@
+# Day 5: the frozen pool.
+schema: galdr/scene@2
+id: the_ice
+title: The ice
+present: [narrator, lo, man_who_milks, woman_with_chisel, older_brother, younger_brother, woman_who_wakes_people]
+arrival: written
+direction: |-
+  Daytime by the frozen pool. Hardly anybody has seen ice before, and they are queueing to slide on it. Nobody argues today. The goats stand at the edge and can't get at the water.
+  The ice holds. Nobody gets hurt.
+opening:
+  - narrator: "One of the boys sits down on the ice and gets a push, and he slides about halfway across. After that there's a queue."
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - {set: {flag.went_to_the_ice: true}}
+actions:
+  - id: slide
+    label: Have a go yourself
+    examples: ["i want a go", "i slide", "my turn", "i take a run at it"]
+    narration: "The player takes a run and slides on the ice."
+    available_when: flag.my_slide == 'not_tried'
+    check: {use: skill_check, ability: dexterity, dc: 12}
+    outcomes:
+      success:
+        - {set: {flag.my_slide: across}}
+        - {line: {cast: narrator, text: "You take a run at it, and you get all the way across standing up. \"Do that again,\" says the older brother."}}
+      failure:
+        - {set: {flag.my_slide: fell}}
+        - {line: {cast: narrator, text: "You take a run at it, and your feet go from under you. You're lying on your back, and somebody's laughing so hard they've got hiccups."}}
+  - id: slide_again
+    label: Have another go
+    examples: ["again", "i do it again", "i have another go"]
+    narration: "The player slides on the ice again and gets up on the other side, and somebody else is already on the way."
+    available_when: flag.my_slide != 'not_tried'
+  - id: bet_on_the_woman_with_the_chisel
+    label: Bet that the woman with the chisel gets furthest
+    examples: ["i bet on the woman with the chisel", "she'll go furthest", "half a cheese on her with the chisel"]
+    narration: "The player bets on the woman with the chisel and wins."
+    available_when: not flag.made_a_bet
+    do:
+      - {set: {flag.made_a_bet: true}}
+      - {line: {cast: narrator, text: "She sits down on her apron and pushes off with the hammer, and she goes past the lot of them. You win half a cheese."}}
+  - id: bet_on_somebody_else
+    label: Bet on somebody else
+    examples: ["i bet on the older brother", "i bet on the boy", "i bet on lo", "i bet on myself", "let's bet on who gets furthest"]
+    narration: "The player bets on somebody else and loses."
+    available_when: not flag.made_a_bet
+    do:
+      - {set: {flag.made_a_bet: true}}
+      - {line: {cast: narrator, text: "The woman with the chisel sits down on her apron and pushes off with the hammer, and she goes past the lot of them. You owe the man who does the milking half a cheese."}}
+  - id: keep_the_score
+    label: Keep the score
+    examples: ["i keep count", "i measure how far they get", "i mark where they stop"]
+    narration: "The player marks how far each of them gets."
+    available_when: not flag.kept_the_score
+    do:
+      - {set: {flag.kept_the_score: true}}
+      - {line: {cast: narrator, text: "You scratch a mark for every go. The younger brother comes second, and he makes you measure it again so that his brother can see."}}
+  - id: break_the_ice_for_the_goats
+    label: Break up the ice so that the goats can drink
+    examples: ["i break the ice at the edge", "the goats need water", "i make a hole for the goats"]
+    narration: "The player breaks up the ice along the edge for the goats."
+    available_when: not flag.broke_the_ice
+    do:
+      - {set: {flag.broke_the_ice: true}}
+      - {line: {cast: narrator, text: "You start breaking up the ice along the edge so that the goats can drink. After a while Lo comes and helps you. You can hear them shouting over there the whole time."}}
+  - id: ask_lo_about_ice
+    label: Ask Lo about ice
+    examples: ["have you seen ice before, lo", "lo, do you want a go", "what do you think of it, lo"]
+    narration: "The player asks Lo about the ice."
+    available_when: not flag.asked_lo_about_ice
+    do:
+      - {set: {flag.asked_lo_about_ice: true}}
+      - {line: {cast: narrator, text: "\"I've never seen it either,\" Lo says. They put one foot on it, and then they take it off again. \"It sounds like the glass.\""}}
+  - id: go_in_again
+    label: Go in
+    examples: ["i go in", "i'm freezing, let's go in", "i've had enough", "come on, lo, we're going in"]
+    narration: "The player has had enough and goes in."
+    do:
+      - {line: {cast: narrator, text: "Lo does try it in the end, and falls over right in front of the woman who wakes people. She's got her hand out before she sees who it is. She pulls Lo up, and then she goes back to her place in the queue."}}
+      - {goto: fifth_evening}
+triggers:
+  - id: everybody_goes_in
+    when: scene.player_turns >= 7
+    do:
+      - {line: {cast: narrator, text: "Lo does try it in the end, and falls over right in front of the woman who wakes people. She's got her hand out before she sees who it is. She pulls Lo up, and then she goes back to her place in the queue."}}
+      - {goto: fifth_evening}

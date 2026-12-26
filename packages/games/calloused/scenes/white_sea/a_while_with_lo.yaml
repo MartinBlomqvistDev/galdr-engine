@@ -1,0 +1,40 @@
+# Calm: the ground is good, and there is time to talk.
+schema: galdr/scene@2
+id: a_while_with_lo
+title: Next to each other
+present: [narrator, lo]
+arrival: written
+direction: |-
+  Out on the White Sea: flat white salt, no wind. Solid ground answers a knock with a dull thud, hollow ground answers a moment late, and whoever stands still sinks into the salt, slowly. Under the crust there is freezing black water.
+  The ground has been good for a long time, and the player and Lo walk next to each other for once. Lo answers if they are asked, short and plain, and doesn't make a story of it.
+opening:
+  - narrator: "The ground's been good for so long that Lo's stopped knocking. You're walking next to each other for once."
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: ask_how_lo_came
+    label: Ask what it was like to come to the Cleft
+    examples: ["what was it like when you came to us", "how did you get to the cleft", "do you remember the first day"]
+    narration: "The player asks Lo what it was like to come to the Cleft."
+    available_when: not flag.asked_how_lo_came
+    do:
+      - {set: {flag.asked_how_lo_came: true}}
+      - {line: {cast: narrator, text: "\"I'd been walking for ages,\" Lo says. \"I don't remember much of it. I ate a lot of beetles.\" They think about it. \"Then I came over the rim, and it was so loud, and somebody gave me a bowl of milk. I'd never had milk before. I was sick all night.\""}}
+  - id: ask_if_lo_misses_the_choke
+    label: Ask if Lo misses the Choke
+    examples: ["do you miss the choke", "do you miss home", "would you go back there"]
+    narration: "The player asks Lo if they miss the Choke."
+    available_when: not flag.asked_if_lo_misses_it
+    do:
+      - {set: {flag.asked_if_lo_misses_it: true}}
+      - {line: {cast: narrator, text: "\"Some of it,\" Lo says. They walk for a bit. \"It smelled good after a burn. I miss that.\""}}
+  - id: say_nothing
+    label: Say nothing and just walk
+    examples: ["i don't say anything", "i just walk", "we keep walking", "it's nice and quiet"]
+    narration: "They walk without saying anything."
+    do:
+      - {line: {cast: narrator, text: "You don't say anything, and Lo doesn't either. It's nice to just walk."}}
+      - {goto: on_the_salt}
+triggers:
+  - id: the_day_goes_on
+    when: scene.player_turns >= 4
+    do: [{goto: on_the_salt}]

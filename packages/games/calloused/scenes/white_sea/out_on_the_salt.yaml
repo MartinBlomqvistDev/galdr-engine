@@ -1,0 +1,13 @@
+# Draws the order of the four things that happen on the way: one calm, one meeting and two
+# dangers, never two dangers in a row. Which ones they are is drawn as they come. Only passed
+# through.
+schema: galdr/scene@2
+id: out_on_the_salt
+title: Out on the salt
+present: [narrator]
+arrival: written
+on_enter:
+  - {line: {cast: narrator, text: "So that's how you do it. You knock, you listen, you walk, and you don't stand about. Lo goes first."}}
+  - roll: {name: order, dice: 1d4}
+  - {set: {counter.salt_order: order.total}}
+route: {goto: on_the_salt}

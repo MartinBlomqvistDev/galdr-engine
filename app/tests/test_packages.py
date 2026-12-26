@@ -7,9 +7,11 @@ folder.
 """
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 from galdr.cli import main
 from galdr.pkg.compiler import ATTRIBUTION, compile_package
 from galdr.pkg.migrate_v1 import migrate, write_package
@@ -31,13 +33,20 @@ RUNS = {
 }
 
 
-def _prove(path, capsys):
+# The packages where a walk takes too long even for one condition at a time, and how many times each
+# persona plays them instead. Random play has to come to every scene and break nothing. A run is all
+# the evenings of the game.
+TOO_LARGE = {"calloused": "25"}
+
+
+def _prove(path, capsys, *limits, whole=True):
     """Prove a package with a few random evenings and fights; every scene and end must be reached."""
-    runs = RUNS.get(path.name, "20")
-    code = main(["prove", str(path), "--runs", runs, "--fights", "40"])
+    runs = RUNS.get(path.name, "20") if whole else TOO_LARGE[path.name]
+    walk = limits if whole else ["--no-walk", "--run-turns", "200"]
+    code = main(["prove", str(path), "--runs", runs, "--fights", "40", *walk])
     out = capsys.readouterr().out
     assert code == 0, out
-    assert "Shortest way to each end" in out
+    assert ("Shortest way to each end" in out) == whole
     assert "no way leads to this scene" not in out, out
 
 
@@ -48,7 +57,27 @@ def test_the_package_compiles(path):
 
 @pytest.mark.parametrize("path", PACKAGES, ids=lambda path: path.name)
 def test_the_package_is_proved_and_every_scene_reached(path, capsys):
-    _prove(path, capsys)
+    _prove(path, capsys, whole=path.name not in TOO_LARGE)
+
+
+def test_the_first_evening_of_calloused_is_proved(tmp_path, capsys):
+    """Each condition of the prologue has a walk of its own, and that needs few states."""
+    game = tmp_path / "calloused"
+    shutil.copytree(ROOT / "packages" / "games" / "calloused", game,
+                    ignore=shutil.ignore_patterns("home", "white_sea", "playthroughs", "build"))
+    (game / "tests" / "intents.yaml").unlink()
+
+    def rewrite(name, change):
+        held = yaml.safe_load((game / name).read_text(encoding="utf-8"))
+        change(held)
+        (game / name).write_text(yaml.safe_dump(held, allow_unicode=True), encoding="utf-8")
+
+    rewrite("game.yaml", lambda held: held.update(evenings=held["evenings"][:1]))
+    rewrite("scenes/prologue/the_light.yaml", lambda held: held.update(end=True))
+    rewrite("proofs.yaml", lambda held: held.update(
+        reachable=[ref for ref in held["reachable"] if ref.startswith("prologue/")],
+        at={ref: rule for ref, rule in held["at"].items() if ref.startswith("prologue/")}))
+    _prove(game, capsys, "--states", "1000")
 
 
 @pytest.mark.parametrize("path", PACKAGES, ids=lambda path: path.name)

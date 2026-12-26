@@ -1,0 +1,56 @@
+# The morning they leave: the path goes past everybody.
+schema: galdr/scene@2
+id: the_way_out
+title: The way out
+present: [narrator, lo, man_who_wants_a_place, woman_with_chisel, man_who_milks]
+arrival: written
+max_words: 25
+direction: |-
+  First light at home in the Cleft. The path out goes past everybody by the wall, and they are all awake. They have heard where the player and Lo are going. A man sitting on his pack has asked them to look for somewhere with room for two hundred people, and the goats.
+  Nobody makes a speech.
+opening:
+  - narrator: "The path goes past everybody, and they're all awake."
+  - narrator: "\"They won't get further than the third hill,\" one of the brothers whispers. \"I can hear you,\" Lo says."
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - if: flag.held_the_rope
+    then: [{line: {cast: narrator, text: "You have to lean out over the edge to see the woman with the chisel, she's got so far down. \"Get me another chisel if you can!\" she shouts."}}]
+    else: [{line: {cast: narrator, text: "The woman with the chisel isn't as far down as she wanted to be by now. \"Get me another chisel if you can!\" she shouts."}}]
+  - {line: {cast: narrator, text: "The man who does the milking stops singing. \"If you meet my sister, ask her how the goats are,\" he says. \"She took two with her.\""}}
+  - if: flag.told_the_count
+    then: [{line: {cast: narrator, text: "\"If you find the one that's missing, bring it here,\" a man says, over by the wall."}}]
+    else: [{line: {cast: narrator, text: "\"Just get the heat back on,\" a man says, over by the wall. \"I don't care how you do it.\""}}]
+  - {if: flag.packer == 'home', then: [{line: {cast: narrator, text: "The woman who's always packing has got everything out on her blanket. \"Tell me what it's like out there when you get back,\" she says. \"Then I'll know what to bring.\""}}]}
+  - {line: {cast: narrator, text: "There's a man sitting on his pack by the path. \"We need somewhere with room for two hundred people,\" he says. \"And the goats, if you can.\""}}
+actions:
+  - id: promise_him
+    label: Promise him
+    examples: ["i promise", "we'll find somewhere", "yes, we will", "i'll find you a place"]
+    narration: "The player promises to find a place."
+    do:
+      - {set: {flag.promised_a_place: promised}}
+      - {line: {cast: narrator, text: "\"Good,\" he says, and shakes your hand."}}
+      - {goto: past_the_rest}
+  - id: cant_promise
+    label: Say that you can't promise anything
+    examples: ["i can't promise anything", "we'll see", "maybe", "i don't know if there is one"]
+    narration: "The player says that they can't promise anything."
+    do:
+      - {set: {flag.promised_a_place: no_promise}}
+      - {line: {cast: narrator, text: "\"No,\" he says. \"But you'll have a look.\""}}
+      - {goto: past_the_rest}
+  - id: say_nothing_to_him
+    label: Walk on without answering
+    examples: ["i don't say anything", "i keep walking", "i just nod", "i look at lo"]
+    narration: "The player doesn't answer him."
+    do:
+      - {set: {flag.promised_a_place: said_nothing}}
+      - {line: {cast: narrator, text: "He's already telling Lo about the goats."}}
+      - {goto: past_the_rest}
+triggers:
+  - id: he_talks_to_lo
+    when: scene.player_turns >= 2
+    do:
+      - {set: {flag.promised_a_place: said_nothing}}
+      - {line: {cast: narrator, text: "He's already telling Lo about the goats."}}
+      - {goto: past_the_rest}

@@ -1,0 +1,55 @@
+# Danger: the crust breaks under Lo.
+schema: galdr/scene@2
+id: lo_goes_through
+title: Lo goes through
+present: [narrator, lo]
+arrival: written
+max_words: 25
+direction: |-
+  Out on the White Sea: flat white salt, no wind. Solid ground answers a knock with a dull thud, hollow ground answers a moment late, and whoever stands still sinks into the salt, slowly. Under the crust there is freezing black water.
+  The crust has broken, and Lo is in the water up to the chest with both arms on the edge. Whoever runs there breaks more of it. Lo stays in the hole until a written line has told how they get out. Nobody drowns.
+opening:
+  - narrator: "Something cracks, and Lo goes through up to the chest. They've got both arms out on the crust, and they're keeping very still. \"Don't run,\" Lo says. \"Please don't run.\""
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: crawl_out
+    label: Lie down and crawl out to Lo
+    examples: ["i lie down and crawl", "i crawl out to lo", "i lie flat and reach for them", "slowly, on my stomach"]
+    narration: "The player lies down flat and crawls out to Lo."
+    check: {use: skill_check, ability: dexterity, dc: 12}
+    outcomes:
+      success:
+        - {add: {counter.lo_trust: 1}}
+        - {line: {cast: narrator, text: "You lie down flat and crawl out till you can reach Lo's hands. The crust creaks the whole time. You pull, and Lo comes up a bit at a time, and then you both roll away from the hole and just lie there."}}
+        - {goto: on_the_salt}
+      failure:
+        - {add: {counter.lo_trust: 1}}
+        - {if: counter.pressure < 6, then: [{add: {counter.pressure: 1}}]}
+        - {line: {cast: narrator, text: "You've nearly got hold of Lo when your elbow goes through. You do get them out, but the edge has taken the skin off your arm, and there's salt in it."}}
+        - {goto: on_the_salt}
+  - id: run_out
+    label: Run out to Lo
+    examples: ["i run", "i run to lo", "i rush over there", "hold on, i'm coming!"]
+    narration: "The player runs out to Lo and goes through as well."
+    do:
+      - {add: {counter.lo_trust: -1}}
+      - {if: counter.pressure < 6, then: [{add: {counter.pressure: 1}}]}
+      - {add: {counter.water: -1}}
+      - {line: {cast: narrator, text: "You run, and the crust breaks right in front of Lo, and then you're in it too. It takes the two of you a long time to get out, and when you do, one of the water skins is gone."}}
+      - {goto: on_the_salt}
+  - id: throw_the_rope
+    label: Throw Lo the rope
+    examples: ["i throw the rope", "grab the rope, lo", "i've got the rope", "catch!"]
+    narration: "The player throws Lo the rope and pulls them out."
+    available_when: flag.packed == 'rope'
+    do:
+      - {add: {counter.lo_trust: 1}}
+      - {line: {cast: narrator, text: "You throw Lo the rope and walk backwards, away from the hole, till they come sliding out on their stomach."}}
+      - {goto: on_the_salt}
+triggers:
+  - id: lo_cant_hold_on
+    when: scene.player_turns >= 3
+    do:
+      - {if: counter.pressure < 6, then: [{add: {counter.pressure: 1}}]}
+      - {line: {cast: narrator, text: "You've nearly got hold of Lo when your elbow goes through. You do get them out, but the edge has taken the skin off your arm, and there's salt in it."}}
+      - {goto: on_the_salt}

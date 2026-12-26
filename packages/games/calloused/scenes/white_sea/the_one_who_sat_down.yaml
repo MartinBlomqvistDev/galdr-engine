@@ -1,0 +1,60 @@
+# A meeting: a man who has stopped walking.
+schema: galdr/scene@2
+id: the_one_who_sat_down
+title: The one who sat down
+present: [narrator, man_who_sat_down, lo]
+arrival: written
+direction: |-
+  Out on the White Sea: flat white salt, no wind. Solid ground answers a knock with a dull thud, hollow ground answers a moment late, and whoever stands still sinks into the salt, slowly. Under the crust there is freezing black water.
+  A man has sat down to rest on the salt and has been there long enough for it to come up over his legs. He is friendly and tired and says that he will get up in a minute. He doesn't get up by himself. Never say what will happen to him.
+opening:
+  - narrator: "There's a man sitting on the salt with his pack next to him. He's been there for a while, because it's come up over his legs. He looks round when you knock. \"I'm just having a rest,\" he says."
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: talk_to_him
+    label: Talk to him till he gets up
+    examples: ["where are you going", "tell me about where you live", "come on, get up", "who's waiting for you"]
+    narration: "The player talks to him to get him up."
+    check: {use: skill_check, ability: charisma, dc: 12}
+    outcomes:
+      success:
+        - {line: {cast: narrator, text: "You ask him where he was going, and who lives there, and what they're like. He tells you, and after a while he puts his hand up and lets you pull him out. He walks with you till it gets dark, and then he turns off towards home."}}
+        - {goto: on_the_salt}
+      failure:
+        - {line: {cast: narrator, text: "\"In a minute,\" he says, whatever you say to him. Your own boots are going down while you stand there. In the end Lo takes you by the arm."}}
+        - {goto: on_the_salt}
+  - id: pull_him_up
+    label: Pull him up
+    examples: ["i pull him up", "lo, take his other arm", "we drag him loose", "i grab him under the arms"]
+    narration: "The player and Lo pull him loose."
+    do:
+      - {line: {cast: narrator, text: "You and Lo get him under the arms and pull till he comes loose. He's angry with you, but he picks up his pack and walks."}}
+      - {goto: on_the_salt}
+  - id: sit_down_with_him
+    label: Sit down with him
+    examples: ["i sit down too", "i sit down next to him", "i need a rest as well"]
+    narration: "The player sits down next to him, and Lo pulls them up again."
+    available_when: not flag.sat_down_with_him
+    do:
+      - {set: {flag.sat_down_with_him: true}}
+      - {line: {cast: narrator, text: "You sit down next to him. It's so nice to sit. He tells you about a soup he's going to make when he gets home. Then Lo's pulling at your coat, and you realise they've been shouting at you for a while."}}
+  - id: leave_him_water
+    label: Leave him some water
+    examples: ["i leave him some water", "here's some water for you", "i put a skin down next to him"]
+    narration: "The player leaves him a skin of water and walks on."
+    available_when: counter.water > 0
+    do:
+      - {add: {counter.water: -1}}
+      - {line: {cast: narrator, text: "You put a water skin down where he can reach it. \"That's kind of you,\" he says. You look back later on, and he hasn't moved."}}
+      - {goto: on_the_salt}
+  - id: walk_past_him
+    label: Walk on without him
+    examples: ["we go on", "leave him, lo", "good luck", "we can't stay here"]
+    narration: "The player and Lo walk on, and he stays where he is."
+    do: [{goto: on_the_salt}]
+triggers:
+  - id: lo_takes_your_arm
+    when: scene.player_turns >= 4
+    do:
+      - {line: {cast: narrator, text: "\"In a minute,\" he says, whatever you say to him. Your own boots are going down while you stand there. In the end Lo takes you by the arm."}}
+      - {goto: on_the_salt}

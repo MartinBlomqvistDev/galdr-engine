@@ -1,0 +1,20 @@
+# A few days later. The player's cuts and burns have healed.
+schema: galdr/scene@2
+id: days_later
+title: A few days later
+present: [narrator]
+arrival: written
+on_enter:
+  - {set: {flag.home_time: days_later}}
+  - {if: counter.pressure > 2, then: [{set: {counter.pressure: 2}}]}
+  - {set: {flag.cut_forearm: false}}
+  - {set: {flag.glass_in_face: false}}
+  - {set: {flag.burned_face: false}}
+  - {set: {flag.hurt_shin: false}}
+  - {line: {cast: narrator, text: "After a few days you're not so sore any more, and your bruises have gone yellow. You wake up to the chisel now. It's three hits and then a pause, and then three more."}}
+  - {line: {cast: narrator, text: "Some mornings you don't get to sleep that long. The woman who wakes people pulls your foot. \"Budge up,\" she says, and you move over so that the next one can get in."}}
+  - {line: {cast: narrator, text: "Your father's talking to the goat. He thinks nobody can hear him. \"You'd have to walk the whole way, you know,\" he says to it. \"I'm not carrying you.\""}}
+  - if: flag.tied_los_hands
+    then: [{line: {cast: narrator, text: "Lo's trying to tie their boots. Their hands are still wrapped up in the lining from your coat."}}]
+    else: [{line: {cast: narrator, text: "Lo's trying to tie their boots without using their fingers."}}]
+route: {goto: by_the_wall}

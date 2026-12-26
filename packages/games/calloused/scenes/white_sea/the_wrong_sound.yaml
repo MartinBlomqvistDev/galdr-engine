@@ -1,0 +1,64 @@
+# Danger: the player and Lo hear different things. Lo can be wrong.
+schema: galdr/scene@2
+id: the_wrong_sound
+title: The sound from the wrong side
+present: [narrator, lo]
+arrival: written
+max_words: 25
+direction: |-
+  Out on the White Sea: flat white salt, no wind. Solid ground answers a knock with a dull thud, hollow ground answers a moment late, and whoever stands still sinks into the salt, slowly. Under the crust there is freezing black water.
+  The player hears solid ground straight ahead. Lo thinks the sound comes from the left and that the ground in front of them is hollow. Nobody knows who is right until somebody has tried it.
+opening:
+  - narrator: "You knock, and it sounds solid straight ahead of you. Lo's got their head on one side. \"I think that's coming from over there,\" Lo says, and points off to the left. \"I think it's hollow in front of us.\""
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: do_as_lo_says
+    label: Do as Lo says and go round
+    examples: ["we go round", "all right, we do it your way", "i trust you, lo", "left, then", "we do it your way"]
+    narration: "The player does as Lo says."
+    do:
+      - {add: {counter.lo_trust: 1}}
+      - roll: {name: lo_hears, dice: 1d2}
+      - if: lo_hears.total == 1
+        then: [{line: {cast: narrator, text: "You go round. When you're past it, Lo picks up a lump of salt and throws it at the place you were going to cross. It goes straight through."}}]
+        else: [{line: {cast: narrator, text: "You go round, and it takes half the day. On the way past, Lo knocks on it. It's solid. \"Sorry,\" Lo says."}}]
+      - {goto: on_the_salt}
+  - id: trust_your_ears
+    label: Go by what you heard yourself
+    examples: ["i heard it, it's solid", "we go straight on", "i know what i heard", "you're wrong, lo"]
+    narration: "The player goes by what they heard."
+    available_when: not flag.has_hollow_pole
+    check: {use: skill_check, ability: wisdom, dc: 12}
+    outcomes:
+      success:
+        - {line: {cast: narrator, text: "You go straight across, and it holds. Lo comes after you and steps exactly where you stepped. \"All right,\" Lo says. \"You heard it better than me.\""}}
+        - {goto: on_the_salt}
+      failure:
+        - {add: {counter.lo_trust: -1}}
+        - {if: counter.pressure < 6, then: [{add: {counter.pressure: 1}}]}
+        - {line: {cast: narrator, text: "You go straight across, and your leg goes in up to the hip. Lo gets hold of your collar and pulls you back. They don't say anything about it."}}
+        - {goto: on_the_salt}
+  - id: trust_the_pole
+    label: Go by what you heard yourself
+    examples: ["i heard it, it's solid", "we go straight on", "i listen through the pole", "you're wrong, lo"]
+    narration: "The player goes by what they heard."
+    available_when: flag.has_hollow_pole
+    check: {use: skill_check, ability: wisdom, dc: 9}
+    outcomes:
+      success:
+        - {line: {cast: narrator, text: "You go straight across, and it holds. Lo comes after you and steps exactly where you stepped. \"All right,\" Lo says. \"You heard it better than me.\""}}
+        - {goto: on_the_salt}
+      failure:
+        - {add: {counter.lo_trust: -1}}
+        - {if: counter.pressure < 6, then: [{add: {counter.pressure: 1}}]}
+        - {line: {cast: narrator, text: "You go straight across, and your leg goes in up to the hip. Lo gets hold of your collar and pulls you back. They don't say anything about it."}}
+        - {goto: on_the_salt}
+triggers:
+  - id: lo_goes_round
+    when: scene.player_turns >= 3
+    do:
+      - roll: {name: lo_hears, dice: 1d2}
+      - if: lo_hears.total == 1
+        then: [{line: {cast: narrator, text: "You go round. When you're past it, Lo picks up a lump of salt and throws it at the place you were going to cross. It goes straight through."}}]
+        else: [{line: {cast: narrator, text: "You go round, and it takes half the day. On the way past, Lo knocks on it. It's solid. \"Sorry,\" Lo says."}}]
+      - {goto: on_the_salt}

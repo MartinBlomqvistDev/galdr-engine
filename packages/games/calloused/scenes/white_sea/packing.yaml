@@ -1,0 +1,91 @@
+# The morning they leave. Whoever dies out there begins again here, with everything as it was.
+schema: galdr/scene@2
+id: packing
+title: Before you go
+present: [narrator, lo]
+arrival: written
+direction: |-
+  Before dawn at home in the Cleft, and it is cold enough to see your breath. The player and Lo are packing to go to the White Sea. Lo has never been there and doesn't think they should go, but goes if the player goes.
+  They can carry one more thing: all the water they have skins for, or the long rope by the goat pen, or nothing extra. Nobody reads out a list.
+opening:
+  - narrator: "It's not light yet when you start packing. It's cold enough in here now that you can see your own breath. Lo's sitting on the floor, tying their boots."
+  - narrator: "\"I've never been to the White Sea,\" Lo says. \"I've just heard about it. It's flat, and it's white, and you're not supposed to stop walking. There are places where it won't hold you, too, and nobody could ever tell me how you know which ones.\" They pull the knot tight. \"I don't think we should go. But if you're going, I'm going.\""
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - {set: {flag.home_time: away}}
+  - if: flag.left_home
+    then:
+      - {set: {counter.lo_trust: counter.trust_that_morning}}
+      - {set: {counter.pressure: counter.pressure_that_morning}}
+      - {set: {flag.packed: nothing}}
+      - {set: {flag.promised_a_place: not_yet}}
+      - {set: {flag.tried_the_spear: false}}
+      - {set: {flag.walked_straight_out: false}}
+      - {set: {flag.stood_still: false}}
+      - {set: {flag.had_a_danger: false}}
+      - {set: {counter.salt_events: 0}}
+      - {set: {flag.asked_lo_about_the_sound: false}}
+      - {set: {flag.followed_the_stones: false}}
+      - {set: {flag.looked_at_the_last_stone: false}}
+      - {set: {flag.asked_how_lo_came: false}}
+      - {set: {flag.asked_if_lo_misses_it: false}}
+      - {set: {flag.tried_to_get_up_alone: false}}
+      - {set: {flag.hurt_ankle: false}}
+      - {set: {flag.asked_her_first: false}}
+      - {set: {flag.told_to_stay_near_the_door: false}}
+      - {set: {flag.has_hollow_pole: false}}
+      - {set: {flag.asked_how_they_manage: false}}
+      - {set: {flag.sat_down_with_him: false}}
+      - {set: {flag.looked_round_the_tanker: false}}
+      - {set: {flag.slept: not_yet}}
+      - {set: {flag.asked_lo_about_the_light: false}}
+      - {set: {flag.read_the_wall: false}}
+      - {set: {flag.lo_shouted_now: false}}
+    else:
+      - {set: {flag.left_home: true}}
+      - {set: {counter.trust_that_morning: counter.lo_trust}}
+      - {set: {counter.pressure_that_morning: counter.pressure}}
+actions:
+  - id: ask_what_people_say
+    label: Ask Lo what people say about the White Sea
+    examples: ["what do people say about it", "what have you heard", "has anybody crossed it", "why shouldn't we go"]
+    narration: "The player asks Lo what people say about the White Sea."
+    available_when: not flag.asked_what_people_say
+    do:
+      - {set: {flag.asked_what_people_say: true}}
+      - {line: {cast: narrator, text: "\"There was a man at home who'd met somebody who'd crossed it,\" Lo says. \"He said it's the light. It gets to you, and you walk in circles till you drop.\" They shrug. \"I don't know. That's what he said.\""}}
+  - id: take_water
+    label: Take as much water as you can carry
+    examples: ["i take all the water", "we need water", "i fill the skins", "as much water as we can carry"]
+    narration: "The player takes as much water as they can carry."
+    do:
+      - {set: {flag.packed: water}}
+      - {set: {counter.water: 5}}
+      - {line: {cast: narrator, text: "You fill every skin you can find. By the time you've got them all on, the straps are cutting into your shoulders."}}
+      - {goto: the_way_out}
+  - id: take_the_rope
+    label: Take the rope
+    examples: ["i take a rope", "is there a rope", "we should have a rope", "i take the one by the goat pen"]
+    narration: "The player takes the long rope by the goat pen."
+    do:
+      - {set: {flag.packed: rope}}
+      - {set: {counter.water: 2}}
+      - {line: {cast: narrator, text: "There's a rope hanging by the goat pen. Nobody says anything when you take it down. It's long, and it's heavier than it looks."}}
+      - {goto: the_way_out}
+  - id: travel_light
+    label: Take nothing extra and go
+    examples: ["we go light", "i don't take anything", "let's just go", "just what we've got on", "i'm ready"]
+    narration: "The player takes nothing but a skin of water each."
+    do:
+      - {set: {flag.packed: light}}
+      - {set: {counter.water: 2}}
+      - {line: {cast: narrator, text: "You take what you've got on, and a skin of water each. Lo looks at it. \"That's not much,\" they say, but they don't go and get any more."}}
+      - {goto: the_way_out}
+triggers:
+  - id: it_gets_light
+    when: scene.player_turns >= 5
+    do:
+      - {set: {flag.packed: light}}
+      - {set: {counter.water: 2}}
+      - {line: {cast: narrator, text: "You take what you've got on, and a skin of water each. Lo looks at it. \"That's not much,\" they say, but they don't go and get any more."}}
+      - {goto: the_way_out}

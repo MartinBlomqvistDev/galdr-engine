@@ -1,0 +1,15 @@
+# Day 4, where the player goes to one of two places.
+schema: galdr/scene@2
+id: day_four
+title: The fourth day
+present: [narrator]
+arrival: written
+on_enter:
+  - {set: {flag.home_time: day_four}}
+  - {set: {flag.packer: out_there}}
+  - {line: {cast: narrator, text: "It's quiet when you wake up. You can normally hear the chisel by now."}}
+  - {line: {cast: narrator, text: "The woman with the chisel can't find her rope. The one by the goat pen's still there, but hers has gone. \"Lo was up before anybody else,\" a man says, over by the goats. Lo's sitting right next to you, and you can both hear it."}}
+  - {if: flag.goats == 'eighteen_go', then: [{line: {cast: narrator, text: "And one of the men who left yesterday has come back on his own. The woman who's always packing couldn't keep up with the rest of them. \"She won't turn round, either,\" he says. \"She's sitting out there with all her things.\""}}]}
+  - {if: flag.goats == 'eleven_go', then: [{line: {cast: narrator, text: "And most of the ones who left yesterday are back. They didn't have enough goats to live on, so they turned round at the third hill. Three of them went on anyway. The woman who's always packing wouldn't go either way. \"She's sitting out there with all her things,\" one of them says."}}]}
+  - {if: flag.goats == 'all_stay', then: [{line: {cast: narrator, text: "And most of the ones who left yesterday are back. They worked out how long the cheese would last, and turned round at the third hill. Three of them went on anyway. The woman who's always packing wouldn't go either way. \"She's sitting out there with all her things,\" one of them says."}}]}
+route: {goto: by_the_wall}

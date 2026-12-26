@@ -1,0 +1,18 @@
+# Lo's hands have healed, and the player decides when they go.
+schema: galdr/scene@2
+id: hands_healed
+title: Lo's hands
+present: [narrator]
+arrival: written
+on_enter:
+  - {set: {flag.home_time: healed}}
+  - {set: {flag.tied_los_hands: false}}
+  - {set: {flag.lo_showed_the_hands: not_yet}}
+  - {set: {flag.cut_forearm: false}}
+  - {set: {flag.glass_in_face: false}}
+  - {set: {flag.burned_face: false}}
+  - {set: {flag.hurt_shin: false}}
+  - {if: counter.pressure > 1, then: [{set: {counter.pressure: 1}}]}
+  - {if: flag.animal == 'left_alone' or flag.animal == 'asleep', then: [{set: {flag.animal: gone}}, {line: {cast: narrator, text: "The animal below the pen has gone. You can see where it was lying, and the goats still won't go near the place."}}]}
+  - {line: {cast: narrator, text: "Lo's been out with the spear this morning. \"It still hurts a bit,\" Lo says, \"but I can hold it. If you want to go anywhere, I'm coming. Where would we go?\""}}
+route: {goto: by_the_wall}

@@ -1,0 +1,56 @@
+# On the round: what the player tells her.
+schema: galdr/scene@2
+id: is_everybody_there
+title: The count
+present: [narrator, woman_who_wakes_people]
+arrival: written
+max_words: 25
+direction: |-
+  Night by the wall. The woman who wakes people has been waiting for the player to come back and wants to know if everybody is there. She has lost her voice and whispers.
+  One blanket is empty: the woman who always packs is out on the path.
+opening:
+  - narrator: "The woman who wakes people is sitting up, waiting for you. \"Are they all there?\" she whispers."
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: say_one_is_missing
+    label: Say that one is missing
+    examples: ["one's missing", "no, there's an empty blanket", "she's out on the path", "the woman who's always packing isn't there"]
+    narration: "The player says that one is missing."
+    do:
+      - {set: {flag.what_i_told_her: one_missing}}
+      - {line: {cast: narrator, text: "Two of the others go out to look, and it doesn't take them long. At breakfast the older brother asks the woman who's always packing how she liked it out there, and then they all want to know. She laughs a bit too, but she doesn't look at you."}}
+      - {goto: after_the_round}
+  - id: say_everybody_is_there
+    label: Say that everybody is there
+    examples: ["yes", "they're all there", "everybody's there", "yes, all of them"]
+    narration: "The player says that everybody is there."
+    do:
+      - {set: {flag.what_i_told_her: all_there}}
+      - {line: {cast: narrator, text: "\"Good,\" she whispers, and lies down. When it gets light the woman who's always packing is back under her blanket, and she's still got her boots on."}}
+      - {if: flag.found_her, then: [{line: {cast: narrator, text: "She gives you half of her cheese at breakfast."}}]}
+      - {goto: after_the_round}
+  - id: say_you_lost_count
+    label: Say that you lost count
+    examples: ["i lost count", "i don't know, i forgot to count", "i'm not sure", "i didn't count"]
+    narration: "The player says that they lost count."
+    do:
+      - {set: {flag.what_i_told_her: lost_count}}
+      - {line: {cast: narrator, text: "\"How can you lose count?\" she whispers, and goes round herself. You hear her stop."}}
+      - {line: {cast: narrator, text: "Two of the others go out to look, and it doesn't take them long. At breakfast the older brother asks the woman who's always packing how she liked it out there, and then they all want to know. She laughs a bit too, but she doesn't look at you."}}
+      - {goto: after_the_round}
+  - id: ask_why_she_counts
+    label: Ask why she counts them
+    examples: ["why do you count", "why does it matter", "what do you want to know for", "why do you count them"]
+    narration: "The player asks why she counts, and she still wants to know if they are all there."
+    available_when: not flag.asked_why_she_counts
+    do:
+      - {set: {flag.asked_why_she_counts: true}}
+      - {line: {cast: narrator, text: "It takes her a while to get it out, with that voice. \"My son left two years ago,\" she whispers. \"In the middle of the night. I didn't notice till the morning.\""}}
+triggers:
+  - id: she_goes_herself
+    when: scene.player_turns >= 5
+    do:
+      - {set: {flag.what_i_told_her: lost_count}}
+      - {line: {cast: narrator, text: "\"How can you lose count?\" she whispers, and goes round herself. You hear her stop."}}
+      - {line: {cast: narrator, text: "Two of the others go out to look, and it doesn't take them long. At breakfast the older brother asks the woman who's always packing how she liked it out there, and then they all want to know. She laughs a bit too, but she doesn't look at you."}}
+      - {goto: after_the_round}

@@ -1,6 +1,6 @@
 {
   "scenario": "calloused_prologue",
-  "scenario_version": "4.0.0",
+  "scenario_version": "4.1.0",
   "seed": 17,
   "max_turns": 60,
   "end": "end_node",
@@ -61,7 +61,7 @@
       "changes": {
         "locations.crater_investigation": 1
       },
-      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
+      "prompt_sha256": "ef559acad0d52153058795d73036a0a0531296ab1bede30704348fb691936f56"
     },
     {
       "turn": 1,
@@ -93,7 +93,7 @@
         "counter.questions_to_lo": 1,
         "counter.stil_listener": 1
       },
-      "prompt_sha256": "7354174895b614165a7258df64ae81d5bffa2b064925f385bd7c595d367c20c1"
+      "prompt_sha256": "ef559acad0d52153058795d73036a0a0531296ab1bede30704348fb691936f56"
     },
     {
       "turn": 2,
@@ -136,7 +136,7 @@
         "locations.the_dark": 1,
         "counter.stil_flow": 1
       },
-      "prompt_sha256": "b3e54883364179d58a35956cd869aa7ef8485ffb4d5099faaade1d26ee8f65aa"
+      "prompt_sha256": "592f379afb9d6fb347edd60d404421c68b2c00cab0a6602052420621e4b4fcac"
     },
     {
       "turn": 3,
@@ -165,7 +165,7 @@
         "flags.used_acoustic_nav": true,
         "counter.stil_listener": 2
       },
-      "prompt_sha256": "b3e54883364179d58a35956cd869aa7ef8485ffb4d5099faaade1d26ee8f65aa"
+      "prompt_sha256": "592f379afb9d6fb347edd60d404421c68b2c00cab0a6602052420621e4b4fcac"
     },
     {
       "turn": 4,
@@ -219,7 +219,7 @@
         "locations.cryo_room": 1,
         "counter.stil_flow": 2
       },
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 5,
@@ -248,7 +248,7 @@
         "flags.picked_up_the_unit": true,
         "counter.stil_flow": 3
       },
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 6,
@@ -272,7 +272,7 @@
       ],
       "node": "cryo_room",
       "changes": {},
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 7,
@@ -299,7 +299,7 @@
         "flags.felt_the_breathing": true,
         "counter.stil_listener": 3
       },
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 8,
@@ -339,7 +339,7 @@
         "flags.counted_the_pods": "many",
         "counter.stil_anchor": 1
       },
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 9,
@@ -362,7 +362,7 @@
       ],
       "node": "cryo_room",
       "changes": {},
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 10,
@@ -402,7 +402,7 @@
         "flags.found_the_column": true,
         "counter.stil_anchor": 2
       },
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 11,
@@ -425,7 +425,7 @@
       ],
       "node": "cryo_room",
       "changes": {},
-      "prompt_sha256": "58ab5e588f8236b62409e4d35714ae4d6da4c6e582cea965bd6316df40b57f2b"
+      "prompt_sha256": "ad8119dbb3da443ef40d4d6d51531607e8a035f2a21c34f9bbce7bbe951e6356"
     },
     {
       "turn": 12,
@@ -454,7 +454,7 @@
         "node": "console_chamber",
         "locations.console_chamber": 1
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 13,
@@ -487,7 +487,7 @@
         "flags.saw_479_terminal": true,
         "counter.stil_anchor": 3
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 14,
@@ -520,7 +520,7 @@
         "flags.has_piece": true,
         "counter.stil_flow": 4
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 15,
@@ -553,7 +553,7 @@
         "flags.has_card": true,
         "counter.stil_flow": 5
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 16,
@@ -581,7 +581,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 17,
@@ -613,7 +613,7 @@
         "flags.spoke_to_the_screen": true,
         "counter.stil_listener": 4
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 18,
@@ -641,7 +641,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 19,
@@ -669,7 +669,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 20,
@@ -698,7 +698,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 21,
@@ -726,7 +726,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 22,
@@ -754,7 +754,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 23,
@@ -787,7 +787,7 @@
         "pressure": 3,
         "flags.system_detected_player": true
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 24,
@@ -815,7 +815,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 25,
@@ -843,7 +843,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 26,
@@ -871,7 +871,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 27,
@@ -903,7 +903,7 @@
         "flags.tried_the_card": true,
         "counter.stil_anchor": 4
       },
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 28,
@@ -931,7 +931,7 @@
       ],
       "node": "console_chamber",
       "changes": {},
-      "prompt_sha256": "cfc1932cebcebba6a0404c0ac32aed718f5463b6e28e410df192428f3c78ed09"
+      "prompt_sha256": "9a47158f8dc86e7a4c38b42188232c5b4ae37453f67956ba073d890eac54d954"
     },
     {
       "turn": 29,
@@ -969,7 +969,7 @@
         "locations.the_way_back": 1,
         "locations.the_ascent": 1
       },
-      "prompt_sha256": "305c73f27bb6c6c16a6fa6c82a3cdb340d091b12e4821f57883ff2062255d99b"
+      "prompt_sha256": "e5577cce5ed40f2275d572c97791ef0a8f3c25e39a723c5031f080d88cf69d57"
     },
     {
       "turn": 30,
@@ -994,7 +994,7 @@
         "flags.lo_is_above": true,
         "counter.stil_listener": 5
       },
-      "prompt_sha256": "305c73f27bb6c6c16a6fa6c82a3cdb340d091b12e4821f57883ff2062255d99b"
+      "prompt_sha256": "e5577cce5ed40f2275d572c97791ef0a8f3c25e39a723c5031f080d88cf69d57"
     },
     {
       "turn": 31,
@@ -1018,7 +1018,7 @@
         "flags.told_lo": "told",
         "counter.stil_anchor": 5
       },
-      "prompt_sha256": "305c73f27bb6c6c16a6fa6c82a3cdb340d091b12e4821f57883ff2062255d99b"
+      "prompt_sha256": "e5577cce5ed40f2275d572c97791ef0a8f3c25e39a723c5031f080d88cf69d57"
     },
     {
       "turn": 32,
@@ -1054,7 +1054,7 @@
         "locations.lo_aftermath": 1,
         "counter.turns_after_telling": 1
       },
-      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
+      "prompt_sha256": "7d5b057ada42aefb645c7261cd4040435060baf6d8775f0eda92a3ed952ac7cd"
     },
     {
       "turn": 33,
@@ -1086,7 +1086,7 @@
         "flags.lo_knows_column": true,
         "counter.turns_after_telling": 2
       },
-      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
+      "prompt_sha256": "7d5b057ada42aefb645c7261cd4040435060baf6d8775f0eda92a3ed952ac7cd"
     },
     {
       "turn": 34,
@@ -1118,7 +1118,7 @@
         "flags.shown_to_lo": "piece",
         "counter.turns_after_telling": 3
       },
-      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
+      "prompt_sha256": "7d5b057ada42aefb645c7261cd4040435060baf6d8775f0eda92a3ed952ac7cd"
     },
     {
       "turn": 35,
@@ -1149,7 +1149,7 @@
         "flags.lo_knows_screen": true,
         "counter.turns_after_telling": 4
       },
-      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
+      "prompt_sha256": "7d5b057ada42aefb645c7261cd4040435060baf6d8775f0eda92a3ed952ac7cd"
     },
     {
       "turn": 36,
@@ -1178,7 +1178,7 @@
       "changes": {
         "counter.turns_after_telling": 5
       },
-      "prompt_sha256": "ce2a533ff3cc0e96c10494b9bab221c13cdb7badec882b6ae8b38740685f16e9"
+      "prompt_sha256": "7d5b057ada42aefb645c7261cd4040435060baf6d8775f0eda92a3ed952ac7cd"
     },
     {
       "turn": 37,
@@ -1217,7 +1217,7 @@
         "locations.prologue_close": 1,
         "counter.turns_after_telling": 6
       },
-      "prompt_sha256": "14210316d774a5d4ee890ea89c2ea7042b1213a10206e3a7543a1c95647cdd2f"
+      "prompt_sha256": "e51161c2b4a27009650183718ebc606167fe2c8b98c3185ded2dd3c1add90574"
     },
     {
       "turn": 38,
@@ -1244,7 +1244,7 @@
         "node": "the_wall",
         "locations.the_wall": 1
       },
-      "prompt_sha256": "89f8999e32257b0272a7556a9fbbd03b9e15498844ec7ab278dfbd8a386bc812"
+      "prompt_sha256": "e5337ee910a79912a6b7aa4dad68dcf755b0e0b597bf4096b2eca396dd3cb370"
     },
     {
       "turn": 39,
@@ -1283,7 +1283,7 @@
         "stat_accumulator.wisdom": null,
         "stat_accumulator.intelligence": null
       },
-      "prompt_sha256": "34c777a4b3e827d41b68e63be97af419bc15106648a8d74143960c8f9a70ee73"
+      "prompt_sha256": "e2452df6905362b6092c29b3e4bd3ade64d4fba74fd54041da4358625aef7712"
     }
   ],
   "final": {
@@ -1301,34 +1301,80 @@
     "stats.intelligence": 12,
     "stats.wisdom": 10,
     "stats.charisma": 15,
+    "flags.animal": "not_come",
+    "flags.asked_about_a_fire": false,
+    "flags.asked_about_lo": false,
+    "flags.asked_about_the_song": false,
     "flags.asked_breath": false,
     "flags.asked_choke": false,
     "flags.asked_cleft": false,
+    "flags.asked_father_if_leaving": false,
+    "flags.asked_father_to_come": false,
+    "flags.asked_for_the_spear": false,
+    "flags.asked_her_first": false,
+    "flags.asked_him_why": false,
+    "flags.asked_how_lo_came": false,
+    "flags.asked_how_they_manage": false,
+    "flags.asked_how_to_manage": false,
+    "flags.asked_if_lo_misses_it": false,
+    "flags.asked_if_there_is_room": false,
+    "flags.asked_lo_about_ice": false,
+    "flags.asked_lo_about_the_light": false,
+    "flags.asked_lo_about_the_sound": false,
+    "flags.asked_the_goats_name": false,
+    "flags.asked_the_man_who_milks": false,
+    "flags.asked_them_to_stay": false,
+    "flags.asked_what_for": false,
     "flags.asked_what_lo_heard": false,
+    "flags.asked_what_people_say": false,
+    "flags.asked_what_she_listens_for": false,
+    "flags.asked_what_she_will_do": false,
+    "flags.asked_where_it_is": false,
+    "flags.asked_where_she_is_going": false,
     "flags.asked_who_they_are": false,
     "flags.asked_why_lo_left": false,
+    "flags.asked_why_she_counts": false,
+    "flags.asked_why_she_packs": false,
     "flags.asked_why_us": true,
+    "flags.blamed_lo": false,
+    "flags.broke_the_ice": false,
     "flags.burned_face": false,
     "flags.checked_belongings": false,
     "flags.climbed_to_lo": false,
     "flags.counted_the_pods": "many",
     "flags.crossed": "pulled_out",
     "flags.cut_forearm": false,
+    "flags.father_is_ill": false,
     "flags.fell_through": true,
     "flags.felt_the_breathing": true,
     "flags.felt_the_void": false,
+    "flags.followed_the_stones": false,
+    "flags.found_her": false,
     "flags.found_the_column": true,
+    "flags.found_the_rope": false,
     "flags.glass_in_face": false,
+    "flags.goats": "not_decided",
     "flags.got_past": "shin",
+    "flags.had_a_danger": false,
+    "flags.has_bowl": false,
     "flags.has_card": true,
     "flags.has_disc": false,
+    "flags.has_hollow_pole": false,
     "flags.has_piece": false,
+    "flags.has_spoon": false,
     "flags.heard_the_hum": false,
+    "flags.held_the_rope": false,
+    "flags.helped_them_carry": false,
     "flags.hit_the_casing": false,
+    "flags.home_time": "not_yet",
+    "flags.hurt_ankle": false,
     "flags.hurt_shin": true,
+    "flags.kept_the_score": false,
     "flags.kept_the_shout": false,
+    "flags.knows_about_her_son": false,
     "flags.knows_the_pipes": false,
     "flags.last_answer": "none_given",
+    "flags.left_home": false,
     "flags.left_the_pod_alone": false,
     "flags.let_lo_answer": false,
     "flags.lo_asked_how_big": false,
@@ -1346,37 +1392,93 @@
     "flags.lo_knows_pod": false,
     "flags.lo_knows_screen": true,
     "flags.lo_knows_startup": false,
+    "flags.lo_named_the_white_sea": false,
+    "flags.lo_shouted_now": false,
+    "flags.lo_showed_the_hands": "not_yet",
+    "flags.lo_wont_let_you_go_alone": false,
+    "flags.looked_at_the_last_stone": false,
+    "flags.looked_at_the_light": false,
     "flags.looked_back_down": false,
+    "flags.looked_round_the_tanker": false,
+    "flags.made_a_bet": false,
+    "flags.made_a_noise": false,
+    "flags.made_something_up": false,
+    "flags.my_crack": "not_tried",
+    "flags.my_cutting": "not_tried",
+    "flags.my_slide": "not_tried",
     "flags.named_the_sleepers": false,
+    "flags.no_lining": false,
     "flags.no_warning": false,
+    "flags.offered_the_knife": false,
+    "flags.opened_the_pen": false,
+    "flags.packed": "nothing",
+    "flags.packer": "home",
+    "flags.passed_the_disc_round": false,
+    "flags.passed_the_piece_round": false,
     "flags.picked_up_the_unit": true,
     "flags.pod": "untouched",
+    "flags.price": "none_paid",
+    "flags.promised_a_place": "not_yet",
     "flags.pulled_lo_away": false,
+    "flags.read_the_card_out": false,
     "flags.read_the_startup": "not_tried",
+    "flags.read_the_wall": false,
     "flags.rested": false,
+    "flags.said_dont_know": false,
+    "flags.said_hole_at_the_edge": false,
     "flags.said_only_a_hole": false,
+    "flags.said_to_her": "nothing",
+    "flags.said_what_the_light_is": false,
+    "flags.sat_down_with_him": false,
+    "flags.sat_with_her": false,
     "flags.saw_479_terminal": true,
     "flags.saw_the_hands": false,
+    "flags.shouted_after_them": false,
     "flags.shouted_to_lo": false,
     "flags.showed_the_way": "not_yet",
     "flags.shown_to_lo": "piece",
     "flags.sleepy": false,
+    "flags.slept": "not_yet",
     "flags.spiraled_in_crash": false,
     "flags.spoke_to_the_screen": true,
     "flags.stamped_the_glass": true,
+    "flags.stayed_at_home": false,
+    "flags.stood_still": false,
+    "flags.stood_up_for_lo": false,
     "flags.system_detected_player": true,
+    "flags.talked_to_father": false,
+    "flags.the_cleft_knows": "nothing",
+    "flags.the_pan": "not_settled",
+    "flags.the_rope_ended": "not_yet",
+    "flags.tied_los_boots": false,
     "flags.tied_los_hands": false,
     "flags.told_lo": "told",
     "flags.told_the_cleft": "not_yet",
+    "flags.told_the_count": false,
+    "flags.told_the_rest_of_the_screen": false,
+    "flags.told_them_at_the_edge": false,
+    "flags.told_to_stay_near_the_door": false,
+    "flags.took_a_pole": false,
     "flags.tried_the_card": true,
+    "flags.tried_the_glass": false,
+    "flags.tried_the_spear": false,
     "flags.tried_the_way_back": false,
+    "flags.tried_to_get_up_alone": false,
     "flags.tried_to_hold_back": false,
     "flags.unit": "running",
     "flags.used_acoustic_nav": true,
     "flags.walked_ahead": false,
+    "flags.walked_straight_out": false,
+    "flags.wants_to_leave": false,
     "flags.warm_place": "taken",
     "flags.warned": false,
     "flags.was_silent": false,
+    "flags.went_after_her": false,
+    "flags.went_the_round": false,
+    "flags.went_to_the_animal": false,
+    "flags.went_to_the_ice": false,
+    "flags.went_to_the_rope": false,
+    "flags.what_i_told_her": "nothing",
     "locations.crater_investigation": 1,
     "locations.the_fall": 1,
     "locations.the_dark": 1,
@@ -1391,14 +1493,24 @@
     "locations.prologue_close": 1,
     "locations.the_wall": 1,
     "locations.the_light": 1,
+    "counter.animal_gives_way": 0,
+    "counter.animal_wins": 0,
+    "counter.pressure_that_morning": 0,
     "counter.questions_to_lo": 1,
+    "counter.salt_danger": 1,
+    "counter.salt_events": 0,
+    "counter.salt_order": 1,
     "counter.stil_anchor": 5,
     "counter.stil_flow": 6,
     "counter.stil_listener": 5,
+    "counter.trust_that_morning": 3,
     "counter.turns_after_telling": 6,
+    "counter.water": 0,
     "flag.sleepers_name": "",
     "flag.the_shout": "",
+    "flag.what_i_shouted": "",
     "flag.who_named_them": null,
-    "flag.who_shouted": null
+    "flag.who_shouted": null,
+    "flag.who_shouted_after": null
   }
 }

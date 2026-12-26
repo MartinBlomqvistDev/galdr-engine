@@ -1,0 +1,40 @@
+# The morning they leave: the last ones on the path.
+schema: galdr/scene@2
+id: past_the_rest
+title: The end of the path
+present: [narrator, father, lo, woman_who_wakes_people]
+arrival: written
+max_words: 25
+direction: |-
+  First light at the end of the path out of the Cleft. The player's father stands there with the goat, and he has just given the player his bowl. He doesn't ask them to stay and doesn't make a thing of it.
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - {line: {cast: narrator, text: "The woman who wakes people is standing a bit further on. She doesn't look at Lo. \"If you see my son,\" she says to you, \"tell him I've still got his blanket.\""}}
+  - {if: not flag.knows_about_her_son, then: [{set: {flag.knows_about_her_son: true}}, {line: {cast: narrator, text: "\"He went to the Choke,\" Lo says when you've got past her. \"I'd told him about it.\""}}]}
+  - if: flag.father_is_ill
+    then: [{line: {cast: narrator, text: "Your father's at the very end. He's meant to be lying down, and he's holding on to the goat. \"Go on, then,\" he says, and starts coughing. You wait till he's finished."}}]
+    else: [{line: {cast: narrator, text: "Your father's at the very end, with the goat. \"This one isn't even mine,\" he says. \"I'm looking after it for a man who moved away. He owes me two, so tell him that if you see him. You'll know him, he never stops talking.\" Then he checks that your coat's done up."}}]
+  - {set: {flag.has_bowl: true}}
+  - {line: {cast: narrator, text: "He gives you his bowl. \"I'll share with the goat,\" he says."}}
+actions:
+  - id: hug_him
+    label: Hug your father
+    examples: ["i hug him", "i give dad a hug", "i put my arms round him"]
+    narration: "The player hugs their father and goes."
+    do:
+      - {line: {cast: narrator, text: "You can feel through his coat how thin he's got. \"Off you go,\" he says."}}
+      - {line: {cast: narrator, text: "You follow the rim till there's no more path, and then you go down the far side. You look back a few times. After the third hill you can't see the rim any more."}}
+      - {goto: the_edge}
+  - id: go_now
+    label: Go
+    examples: ["goodbye, dad", "we go", "see you, dad", "come on, lo", "i go"]
+    narration: "The player and Lo go."
+    do:
+      - {line: {cast: narrator, text: "You follow the rim till there's no more path, and then you go down the far side. You look back a few times. After the third hill you can't see the rim any more."}}
+      - {goto: the_edge}
+triggers:
+  - id: off_they_go
+    when: scene.player_turns >= 3
+    do:
+      - {line: {cast: narrator, text: "You follow the rim till there's no more path, and then you go down the far side. You look back a few times. After the third hill you can't see the rim any more."}}
+      - {goto: the_edge}

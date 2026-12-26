@@ -24,3 +24,63 @@ woman_with_chisel:
   voice: narrator
   direction: |-
     She has cut steps down to the glass all day and wants a straight answer. Practical, tired, no nonsense.
+man_who_milks:
+  name: The man who does the milking
+  spoken_aliases: [the singing man, the milk man]
+  voice: narrator
+  direction: |-
+    He sings while he milks and goes wrong in the same place every time. He worries about the goats first and people second, and says what he means.
+woman_who_wakes_people:
+  name: The woman who wakes people
+  spoken_aliases: [the woman with the cheese]
+  voice: narrator
+  direction: |-
+    She goes along the wall at night and wakes people when it is time to swap. Fair and strict about it. She had a son who went to the Choke, and Lo comes from there; she is short with Lo and doesn't say why.
+woman_who_packs:
+  name: The woman who always packs
+  spoken_aliases: [the packing woman]
+  voice: narrator
+  direction: |-
+    She ties up everything she owns every evening and unties it again. She has meant to leave for twenty years. She talks about it as if it were nothing.
+older_brother:
+  name: The older brother
+  voice: narrator
+  direction: |-
+    Offers his place to everybody and says he isn't cold. He wants to go down to the glass and leave his brother up here where it is safe.
+younger_brother:
+  name: The younger brother
+  voice: narrator
+  direction: |-
+    Whispers so that everybody hears it. He doesn't want his brother to go down there without him.
+man_who_wants_a_place:
+  name: The man on his pack
+  voice: narrator
+  direction: |-
+    He has had his pack ready since the light came on. He wants somewhere to go, with room for everybody and the goats.
+woman_on_the_salt:
+  name: The woman with the empty water skin
+  spoken_aliases: [the thirsty woman]
+  voice: narrator
+  direction: |-
+    She has walked a long way without water. She keeps her distance, says what she wants and takes no for an answer.
+old_woman:
+  name: The old woman
+  voice: narrator
+  direction: |-
+    Lives at the edge of the salt with her husband and fetches what comes up. She decides, and she tells him so.
+old_man:
+  name: The old man
+  voice: narrator
+  direction: |-
+    Lives at the edge of the salt with his wife. He knows better and says it.
+man_who_sat_down:
+  name: The man who sat down
+  spoken_aliases: [the sitting man]
+  voice: narrator
+  direction: |-
+    Friendly and very tired. He is getting up in a minute.
+somebody_from_the_houses:
+  name: Somebody from the houses
+  voice: narrator
+  direction: |-
+    Polite and careful with their feet. They have no more room, and they say it straight out.

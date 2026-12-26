@@ -1,0 +1,17 @@
+# Day 1, the evening. Only passed through; what can be done is in by_the_wall.
+schema: galdr/scene@2
+id: first_evening
+title: The first evening
+present: [narrator]
+arrival: written
+on_enter:
+  - {set: {flag.home_time: first_evening}}
+  - {line: {cast: narrator, text: "There's a woman who packs all her things every evening. She's done it for as long as you can remember. She gets it all tied up, and then she unties it and starts again."}}
+  - {line: {cast: narrator, text: "Two brothers are arguing. They think they're whispering. \"You're not going down there,\" the younger one says, and you can hear it all the way along the wall."}}
+  - {if: flag.told_the_count, then: [{line: {cast: narrator, text: "Some of them think the heat will come back if the one that's missing turns up. They look over at you when they say it."}}]}
+  - if: flag.warm_place == 'taken'
+    then:
+      - {set: {flag.father_is_ill: true}}
+      - {line: {cast: narrator, text: "You've still got your father's place. He's out by the edge, coughing. He says it's the dust."}}
+    else: [{line: {cast: narrator, text: "You're so sore from the fall that the older brother's swapped places with you, so he's out by the edge now. \"I'm not cold,\" he says, before you've asked him."}}]
+route: {goto: by_the_wall}

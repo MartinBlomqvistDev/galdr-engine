@@ -1,0 +1,71 @@
+# Day 3: about twenty of them leave.
+schema: galdr/scene@2
+id: the_first_ones_leave
+title: The first ones leave
+present: [narrator, woman_who_packs, man_who_milks, lo]
+arrival: written
+direction: |-
+  Morning, a few days after the round. About twenty people are ready to leave the Cleft, the woman who always packs among them. They give back what they have borrowed and tie up the last things. They don't know what is out there, and neither does anybody else.
+  Nobody has to leave and nobody can be made to stay. Never say how it will go for them.
+  Whose the big pan is hasn't been settled until a written line has told it.
+opening:
+  - narrator: "A few days later the first ones are ready to go. There are about twenty of them. Anybody who's leaving has to give back what they've borrowed, so they've been going round all morning with bowls and knives. A man gives you a spoon. \"That's yours,\" he says. You've never seen it before."
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - {set: {flag.home_time: day_three}}
+  - {if: flag.goats == 'eighteen_go', then: [{line: {cast: narrator, text: "They've got the eighteen goats tied together in a row."}}]}
+  - {if: flag.goats == 'eleven_go', then: [{line: {cast: narrator, text: "They've got eleven goats with them. The man who does the milking tells them again that it isn't enough."}}]}
+  - {if: flag.goats == 'all_stay', then: [{line: {cast: narrator, text: "They haven't got any goats, so they've filled their packs with cheese."}}]}
+  - {line: {cast: narrator, text: "There's a man there who once lent you a knife. You've had it for years."}}
+  - {line: {cast: narrator, text: "The woman who's always packing has got the big pan on her back. \"That's mine,\" says the man who does the milking. \"We've had it for thirty years,\" she says. \"And it's been mine the whole time,\" he says."}}
+  - {set: {flag.has_spoon: true}}
+actions:
+  - id: give_back_the_knife
+    label: Give the man his knife back
+    examples: ["here's your knife", "i give the knife back", "this is yours", "you'll need your knife"]
+    narration: "The player gives the knife back, and he wants them to keep it till they come."
+    available_when: not flag.offered_the_knife
+    do:
+      - {set: {flag.offered_the_knife: true}}
+      - {line: {cast: narrator, text: "You hand it to him. He looks at it, and then he gives it back. \"Bring it when you come,\" he says."}}
+  - id: she_can_have_the_pan
+    label: Say that she can have the pan
+    examples: ["let her have it", "she can take the pan", "you don't need the pan", "give her the pan", "let her have the pan"]
+    narration: "The player says that she can have the pan."
+    available_when: flag.the_pan == 'not_settled'
+    do:
+      - {set: {flag.the_pan: hers}}
+      - {line: {cast: narrator, text: "You say she can have it. The man who does the milking thinks about it. \"She always burns the milk,\" he says, but he helps her with the strap."}}
+  - id: the_pan_is_his
+    label: Say that the pan is his
+    examples: ["the pan is his", "it's his pan", "give it back to him", "you can't take his pan", "it belongs to him"]
+    narration: "The player says that the pan is his."
+    available_when: flag.the_pan == 'not_settled'
+    do:
+      - {set: {flag.the_pan: his}}
+      - {line: {cast: narrator, text: "She unties the pan and puts it down in front of him. Then she has to do all her knots again."}}
+  - id: ask_them_to_stay
+    label: Ask them to stay
+    examples: ["please stay", "don't go", "you should stay here", "wait a few more days"]
+    narration: "The player asks them to stay."
+    available_when: not flag.asked_them_to_stay
+    do:
+      - {set: {flag.asked_them_to_stay: true}}
+      - {line: {cast: narrator, text: "\"And do what?\" says the woman who's always packing. She waits for a bit, in case you've got an answer. Then she gets the others to help her on with her pack."}}
+  - id: help_them_carry
+    label: Help them carry for a bit
+    examples: ["i help them carry", "let me take that", "i'll walk with you for a bit", "i carry something for them"]
+    narration: "The player helps them carry over the first hill."
+    available_when: not flag.helped_them_carry
+    do:
+      - {set: {flag.helped_them_carry: true}}
+      - {line: {cast: narrator, text: "You take one end of a big bundle and help them carry it over the first hill. \"You can put it down now,\" says the man at the other end. \"We can manage from here.\""}}
+  - id: let_them_go
+    label: Say goodbye and let them go
+    examples: ["bye", "bye then", "goodbye", "good luck", "i wave", "off you go then", "take care"]
+    narration: "The player says goodbye, and they go."
+    do: [{goto: over_the_second_hill}]
+triggers:
+  - id: they_go
+    when: scene.player_turns >= 6
+    do: [{goto: over_the_second_hill}]

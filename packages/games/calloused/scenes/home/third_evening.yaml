@@ -1,0 +1,10 @@
+# Day 3, the evening. Only passed through; what can be done is in by_the_wall.
+schema: galdr/scene@2
+id: third_evening
+title: The third evening
+present: [narrator]
+arrival: written
+on_enter:
+  - {set: {flag.home_time: third_evening}}
+  - {line: {cast: narrator, text: "There's more room by the wall tonight. People still lie down where they always do, so there are gaps."}}
+route: {goto: by_the_wall}

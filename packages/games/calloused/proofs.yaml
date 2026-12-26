@@ -1,12 +1,16 @@
-# What must hold in every way the prologue can go; galdr prove checks it.
+# What must hold in every way the game can go; galdr prove checks it.
 schema: galdr/proofs@2
-reachable: [prologue/the_light]
+reachable: [prologue/the_light, white_sea/salt_in_the_boots]
 no_dead_actions: true
 never:
-  # The ceiling of the prologue.
+  # The ceiling of the prologue, and nothing later goes above it.
   - counter.pressure > 6
   # Resting makes the player sleepy, and the screen wakes them up.
   - flag.sleepy and visited('prologue/the_ascent')
 at:
   # The prologue ends at 4 to 6.
   prologue/the_light: counter.pressure >= 4 and counter.pressure <= 6
+  # Four things happen on the way over the salt, and one of them is always a danger.
+  white_sea/the_tanker: counter.salt_events == 4 and flag.had_a_danger
+  # Nobody gets across for nothing.
+  white_sea/the_other_side: flag.price != 'none_paid'

@@ -1,0 +1,164 @@
+# Day 1, the morning after the light. The last answer in the prologue decides who speaks first.
+schema: galdr/scene@2
+id: first_morning
+title: The edge
+present: [narrator, lo, woman_with_chisel, man_who_milks, woman_who_wakes_people, father]
+arrival: written
+direction: |-
+  The morning after the light came on in the crater. Everybody is out at the edge of the ledge, looking down. The glass has broken up all round the hatch the player climbed out of, nobody can cross it, and now and then another bit goes with a bang.
+  They want to know what the light is. Only the player has been down there. Nobody here can explain any of it, and nobody guesses.
+  Some of them think the heat will come back, some want to move down to the glass and some are packing. All of them have a point. Never take sides.
+  Lo's hands are cut from last night and Lo can't hold anything with them.
+opening:
+  - narrator: "You wake up to somebody singing. It's the man who does the milking. He's always sung, but you couldn't hear it before the Breath stopped. He goes wrong in the same place every time."
+  - narrator: "Everybody else is out at the edge, looking down. The glass broke up in the night, all round the hatch you came out of, and now there's no way across it. There's a bang every time another bit goes."
+  - narrator: "The woman with the chisel has been down to have a look. \"It does that when it's cooling,\" she says. \"I'm not walking on it till it stops.\""
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  # What was true only while it happened, in the prologue.
+  - {set: {flag.lo_is_above: false}}
+  - {set: {flag.sleepy: false}}
+  - {if: flag.tied_los_hands, then: [{set: {flag.no_lining: true}}]}
+  - if: flag.told_the_cleft == 'believed' or (flag.let_lo_answer and flag.told_lo == 'told')
+    then: [{set: {flag.the_cleft_knows: all_of_it}}]
+    else: [{if: flag.told_the_cleft == 'not_believed', then: [{set: {flag.the_cleft_knows: heard_it}}]}]
+  - {if: flag.last_answer == 'warned', then: [{line: {cast: narrator, text: "Some of them have got their packs with them. \"You said it wouldn't hold,\" a man says to you. \"So I've packed.\""}}]}
+  - {if: flag.last_answer == 'showed' and flag.showed_the_way == 'right', then: [{line: {cast: narrator, text: "Two people come climbing back up over the edge. \"We were nearly there,\" one of them says. \"Then it started cracking on both sides of us, so we ran.\""}}]}
+  - {if: flag.last_answer == 'showed' and flag.showed_the_way == 'wrong', then: [{line: {cast: narrator, text: "Two people come climbing back up over the edge. One of them's hurt her foot, and the other one has to pull her up. \"It was the second turn,\" she says to you. \"There wasn't anything there.\""}}]}
+  - if: flag.last_answer == 'believed' and flag.named_the_sleepers
+    then:
+      - line:
+          cast: narrator
+          text: "\"If {{ flag.sleepers_name }} can put a light on, they can put the heat on as well,\" a man says. \"I'm staying where I am.\""
+          fallback: "\"If the sleepers can put a light on, they can put the heat on as well,\" a man says. \"I'm staying where I am.\""
+  - {if: flag.last_answer == 'believed' and not flag.named_the_sleepers, then: [{line: {cast: narrator, text: "\"If the sleepers can put a light on, they can put the heat on as well,\" a man says. \"I'm staying where I am.\""}}]}
+  - {if: flag.last_answer == 'not_believed', then: [{line: {cast: narrator, text: "The one who filled your bowl last night comes and sits down next to you. \"All right,\" they say. \"Tell me again.\""}}]}
+  - {if: flag.last_answer == 'hole', then: [{line: {cast: narrator, text: "\"You said it was a hole,\" says the woman with the chisel. \"Why is there a light in it?\""}}]}
+  - {if: flag.last_answer == 'lo', then: [{line: {cast: narrator, text: "There are five or six people standing round Lo, all asking things at once. The woman who wakes people for their turn at the wall has stayed back by the goats."}}]}
+  - {if: flag.last_answer == 'none_given', then: [{line: {cast: narrator, text: "\"I asked you last night and you didn't say,\" says the woman with the chisel. \"So I'm asking you again. What is that?\""}}]}
+actions:
+  - id: tell_what_you_saw
+    label: Tell them what you saw down there
+    examples: ["i tell them about the people asleep", "there are people down there", "there's a room full of people sleeping", "i tell them everything again", "i tell them what i saw", "there are people asleep down there", "there's a lot of people in glass boxes"]
+    narration: "The player tells them about the room and the people asleep in it."
+    available_when: not flag.told_them_at_the_edge
+    do:
+      - {set: {flag.told_them_at_the_edge: true}}
+      - if: flag.the_cleft_knows == 'nothing'
+        then:
+          - {line: {cast: narrator, text: "You tell them about the room, and the people asleep in it, and the screen that was still on. \"How many are there?\" a man says."}}
+          - {if: flag.counted_the_pods == 'many', then: [{line: {cast: narrator, text: "You tell them you got to forty rows, and there were more behind that."}}]}
+          - {if: flag.counted_the_pods == 'lost_count', then: [{line: {cast: narrator, text: "You tell them you lost count, twice."}}]}
+          - {if: flag.counted_the_pods == 'not_tried', then: [{line: {cast: narrator, text: "You tell them you didn't count."}}]}
+          - {if: flag.told_lo != 'told', then: [{line: {cast: narrator, text: "Lo turns round and stares at you. You never mentioned that part."}}]}
+          - {if: not flag.named_the_sleepers, then: [{line: {cast: narrator, text: "\"I'm calling them the sleepers,\" says the kid."}}]}
+      - {if: flag.the_cleft_knows == 'heard_it', then: [{line: {cast: narrator, text: "You tell them all of it again. \"So you didn't hit your head,\" says the one who filled your bowl."}}]}
+      - {if: flag.the_cleft_knows == 'all_of_it', then: [{line: {cast: narrator, text: "They've heard most of it by now. \"Did any of them wake up?\" a man asks you. You say they were all asleep when you left."}}]}
+      - {set: {flag.the_cleft_knows: all_of_it}}
+      - {set: {flag.told_lo: told}}
+  - id: tell_about_the_count
+    label: Tell them what the screen was counting
+    examples: ["there was a screen that said 479", "it was counting something", "it's supposed to get to 480 and it only gets to 479", "one of them is missing"]
+    narration: "The player tells them about the count on the screen, 479 where it should be 480."
+    available_when: flag.saw_479_terminal and not flag.told_the_count
+    do:
+      - {set: {flag.told_the_count: true}}
+      - {line: {cast: narrator, text: "You tell them what it said on the screen. It was counting something. It's supposed to get to 480, and it only gets to 479. \"So there's one missing,\" says the man who does the milking. \"It's the same with the goats. You can't shut the gate till they're all in.\""}}
+  - id: say_what_the_light_is
+    label: Tell them what the light is
+    examples: ["that's the hatch i climbed out of", "there's a light on in there", "it's a lamp", "it comes from the hatch"]
+    narration: "The player tells them where the light comes from."
+    available_when: not flag.said_what_the_light_is
+    do:
+      - {set: {flag.said_what_the_light_is: true}}
+      - {line: {cast: narrator, text: "You tell them it's the hatch you climbed out of, and that there's a light on in there. \"Who leaves a light on all night?\" says the woman with the chisel."}}
+  - id: tell_the_rest_of_the_screen
+    label: Tell them what else it said on the screen
+    examples: ["it said something about a perimeter", "there was more on the screen", "it said surface perimeter reset", "it said reset"]
+    narration: "The player tells them the other words that were on the screen."
+    available_when: flag.read_the_startup != 'not_tried' and not flag.told_the_rest_of_the_screen
+    do:
+      - {set: {flag.told_the_rest_of_the_screen: true}}
+      - if: flag.read_the_startup == 'words'
+        then: [{line: {cast: narrator, text: "You tell them the rest of what it said. \"What's a perimeter?\" a man says, and nobody knows."}}]
+        else: [{line: {cast: narrator, text: "You tell them the one word you got. \"Reset what?\" says the woman with the chisel."}}]
+  - id: show_the_disc
+    label: Show them the disc
+    examples: ["i show them the disc", "look at this", "i pass the disc round", "there's a number on it"]
+    narration: "The player shows them the disc with the number on it."
+    available_when: (flag.has_disc or (flag.lo_keeps_it == 'yes' and flag.shown_to_lo == 'disc')) and not flag.passed_the_disc_round
+    do:
+      - {set: {flag.passed_the_disc_round: true}}
+      - {line: {cast: narrator, text: "They pass the disc round, and everybody rubs the number with their thumb before they hand it on."}}
+  - id: show_the_piece
+    label: Show them the piece from the screen
+    examples: ["i show them the piece i broke off", "feel this", "i took this from the screen"]
+    narration: "The player shows them the piece they pried off the terminal."
+    available_when: (flag.has_piece or (flag.lo_keeps_it == 'yes' and flag.shown_to_lo == 'piece')) and not flag.passed_the_piece_round
+    do:
+      - {set: {flag.passed_the_piece_round: true}}
+      - {line: {cast: narrator, text: "The woman with the chisel tries to bend it, and it won't bend. \"I'd like to know how they did that,\" she says. It takes her a while to give it back."}}
+  - id: read_out_the_card
+    label: Read the card out to them
+    examples: ["i read the card out loud", "there's something written on this", "it says do not give them the last key"]
+    narration: "The player reads out what is scratched into the card."
+    available_when: (flag.has_card or (flag.lo_keeps_it == 'yes' and flag.shown_to_lo == 'card')) and not flag.read_the_card_out
+    do:
+      - {set: {flag.read_the_card_out: true}}
+      - {line: {cast: narrator, text: "You read it out to them. \"479 units, not 480. Do not give them the last key.\" They think about it for a bit. \"Who wrote that?\" a man says."}}
+  - id: ask_lo_for_it
+    label: Ask Lo for what you brought up
+    examples: ["lo, can i have it back", "give me the thing i found", "lo, show them what i found", "i ask lo for it"]
+    narration: "Lo gives back what the player brought up."
+    available_when: flag.lo_keeps_it == 'yes'
+    do:
+      - {set: {flag.lo_keeps_it: "no"}}
+      - {if: flag.shown_to_lo == 'disc', then: [{set: {flag.has_disc: true}}]}
+      - {if: flag.shown_to_lo == 'card', then: [{set: {flag.has_card: true}}]}
+      - {if: flag.shown_to_lo == 'piece', then: [{set: {flag.has_piece: true}}]}
+      - {line: {cast: narrator, text: "Lo gets it out from under their coat and gives it to you. \"You show them,\" Lo says. \"They'll listen to you.\""}}
+  - id: say_it_is_only_a_hole
+    label: Say that it's only a hole
+    examples: ["it's just a hole", "it's nothing", "there's nothing down there"]
+    narration: "The player says that it's only a hole."
+    available_when: flag.the_cleft_knows == 'nothing' and not flag.said_hole_at_the_edge
+    do:
+      - {set: {flag.said_hole_at_the_edge: true}}
+      - {line: {cast: narrator, text: "You say it's only a hole. But you can see the light in it from up here, even in the daytime, and so can everybody else."}}
+  - id: make_something_up
+    label: Make something up
+    examples: ["it's a big fish", "it's the sun, it got stuck down there", "it's glow worms", "i lie to them", "there's a dragon down there"]
+    narration: "The player makes something up about the light."
+    available_when: not flag.made_something_up
+    do:
+      - {set: {flag.made_something_up: true}}
+      - {line: {cast: narrator, text: "\"Is that right?\" says the woman with the chisel, and looks at Lo. \"I wasn't down there,\" Lo says."}}
+  - id: say_you_dont_know
+    label: Say that you don't know
+    examples: ["i don't know", "i've no idea", "i didn't see much", "it was dark"]
+    narration: "The player says that they don't know."
+    available_when: flag.the_cleft_knows == 'nothing' and not flag.said_dont_know
+    do:
+      - {set: {flag.said_dont_know: true}}
+      - {line: {cast: narrator, text: "\"You must have seen something,\" a man says. \"You were down there long enough.\""}}
+  - id: try_the_glass
+    label: Climb down and try the glass
+    examples: ["i climb down to the glass", "i go down and have a look", "i want to go back down there", "i test it with my foot"]
+    narration: "The player climbs down and tries the glass, and it won't hold."
+    available_when: not flag.tried_the_glass
+    do:
+      - {set: {flag.tried_the_glass: true}}
+      - {line: {cast: narrator, text: "You climb down there. Lo comes too, but can't hold on to anything with those hands, so it takes a while. You put one foot on the glass, and a bit the size of a door comes loose and slides under the rest. You only just get your foot back. \"Let's leave it,\" Lo says."}}
+  - id: leave_it_there
+    label: Go in when you've got no more to say
+    examples: ["i've got nothing more to say", "i go in", "that's all i know", "i leave them to it", "i go and lie down"]
+    narration: "The player has no more to say about it."
+    do:
+      - {line: {cast: narrator, text: "The glass goes on cracking all day. When it gets dark people start going in."}}
+      - {goto: first_evening}
+triggers:
+  - id: the_day_goes
+    when: scene.player_turns >= 8
+    do:
+      - {line: {cast: narrator, text: "The glass goes on cracking all day. When it gets dark people start going in."}}
+      - {goto: first_evening}

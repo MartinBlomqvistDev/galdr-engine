@@ -1,0 +1,59 @@
+# Danger: the little animals in the cracks have gone quiet.
+schema: galdr/scene@2
+id: the_small_things
+title: The small things leave
+present: [narrator, lo]
+arrival: written
+max_words: 25
+direction: |-
+  Out on the White Sea: flat white salt, no wind. Solid ground answers a knock with a dull thud, hollow ground answers a moment late, and whoever stands still sinks into the salt, slowly. Under the crust there is freezing black water.
+  Little animals with a lot of legs live in the cracks, and they have all gone quiet at once. They leave when the ground is about to drop. Lo has noticed as well. There isn't much time. The animals are harmless.
+opening:
+  - narrator: "There are little things living in the cracks out here. They've got a lot of legs, and you've heard them ticking about under the crust all day. You'd stopped noticing. Now it's quiet, and Lo's standing there with their hand up."
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: go_where_they_go
+    label: Go where the little animals go
+    examples: ["i follow them", "where did they go", "we go the same way as them", "run after them"]
+    narration: "The player and Lo go the same way as the little animals."
+    do:
+      - {line: {cast: narrator, text: "You see the last of them running over the salt in a long line, and you go the same way, as fast as you can without running. Then there's a thump behind you. A piece of ground so big you couldn't throw a stone across it has dropped about as far down as you're tall."}}
+      - {goto: on_the_salt}
+  - id: stand_still_and_listen
+    label: Stand still and listen
+    examples: ["i listen", "sh, wait", "i stand still", "i listen to the ground"]
+    narration: "The player stands still and listens to the ground."
+    available_when: not flag.has_hollow_pole
+    check: {use: skill_check, ability: wisdom, dc: 12}
+    outcomes:
+      success:
+        - {line: {cast: narrator, text: "You stand still and listen, and you can hear it creaking up ahead. You turn round and go back a good way, and then it drops, right where you'd have been walking."}}
+        - {goto: on_the_salt}
+      failure:
+        - {set: {flag.hurt_ankle: true}}
+        - {if: counter.pressure < 6, then: [{add: {counter.pressure: 1}}]}
+        - {line: {cast: narrator, text: "You listen for too long. The ground drops while you're standing on it, and you go with it. It isn't that far down, but you land badly, and something goes in your ankle."}}
+        - {goto: on_the_salt}
+  - id: listen_through_the_pole
+    label: Stand still and listen
+    examples: ["i listen", "i put my ear to the pole", "i stand still", "i listen to the ground"]
+    narration: "The player stands still and listens to the ground."
+    available_when: flag.has_hollow_pole
+    check: {use: skill_check, ability: wisdom, dc: 9}
+    outcomes:
+      success:
+        - {line: {cast: narrator, text: "You stand still and listen, and you can hear it creaking up ahead. You turn round and go back a good way, and then it drops, right where you'd have been walking."}}
+        - {goto: on_the_salt}
+      failure:
+        - {set: {flag.hurt_ankle: true}}
+        - {if: counter.pressure < 6, then: [{add: {counter.pressure: 1}}]}
+        - {line: {cast: narrator, text: "You listen for too long. The ground drops while you're standing on it, and you go with it. It isn't that far down, but you land badly, and something goes in your ankle."}}
+        - {goto: on_the_salt}
+triggers:
+  - id: the_ground_drops
+    when: scene.player_turns >= 2
+    do:
+      - {set: {flag.hurt_ankle: true}}
+      - {if: counter.pressure < 6, then: [{add: {counter.pressure: 1}}]}
+      - {line: {cast: narrator, text: "You listen for too long. The ground drops while you're standing on it, and you go with it. It isn't that far down, but you land badly, and something goes in your ankle."}}
+      - {goto: on_the_salt}

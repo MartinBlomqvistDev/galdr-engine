@@ -1,0 +1,9 @@
+# A few days more at home. Only passed through.
+schema: galdr/scene@2
+id: the_boots
+title: The boots
+present: [narrator]
+arrival: written
+on_enter:
+  - {line: {cast: narrator, text: "When you wake up your boots are standing next to you, and somebody's rubbed them with goat fat. Your father's lying there with his eyes shut, pretending to be asleep."}}
+route: {goto: by_the_wall}

@@ -1,0 +1,67 @@
+# Day 2: forty-one goats, and nobody agrees whose they are.
+schema: galdr/scene@2
+id: whose_goats
+title: The goat pen
+present: [narrator, man_who_milks, woman_who_packs]
+arrival: written
+direction: |-
+  Daytime by the goat pen. The ones who are leaving want to take goats with them, and the ones who are staying don't want to give any up. There are forty-one goats, and nobody agrees whose is whose. They want the player to decide, because the player hasn't got any.
+  Everybody shouts and nobody hits anybody. The man who does the milking would like to keep all of them and knows that isn't fair either.
+opening:
+  - narrator: "There are forty-one goats, and by the middle of the morning people still can't agree on whose is whose. \"That one was my mother's!\" a man shouts. \"It came out of one of ours!\" the woman who's always packing shouts back. They're standing right next to each other."
+  - narrator: "\"You decide,\" he says to you. \"You haven't got any.\""
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: ask_the_man_who_milks
+    label: Ask the man who does the milking what he thinks
+    examples: ["what do you think", "i ask the man who milks them", "whose are they really"]
+    narration: "The player asks the man who does the milking what he thinks."
+    available_when: not flag.asked_the_man_who_milks
+    do:
+      - {set: {flag.asked_the_man_who_milks: true}}
+      - {line: {cast: narrator, text: "He's sitting on the wall of the pen with his back to them. \"Ask them what that one's called,\" he says, and points. \"My sister took two with her when she moved. I never heard how they got on.\""}}
+  - id: ask_what_the_goat_is_called
+    label: Ask them what the goat is called
+    examples: ["what's that one called", "what's its name", "so what's the goat called then"]
+    narration: "The player asks them what the goat is called."
+    available_when: not flag.asked_the_goats_name
+    do:
+      - {set: {flag.asked_the_goats_name: true}}
+      - {line: {cast: narrator, text: "You ask them, and you get three different names. \"It's none of those,\" says the man who does the milking."}}
+  - id: open_the_pen
+    label: Open the pen and see where the goats go
+    examples: ["i open the gate", "let the goats decide", "let them go where they want"]
+    narration: "The player opens the pen to see who the goats go to."
+    available_when: not flag.opened_the_pen
+    do:
+      - {set: {flag.opened_the_pen: true}}
+      - {line: {cast: narrator, text: "You open the gate. The goats stand there for a bit, and then they walk over to the man who does the milking, all forty-one of them. \"Don't look at me,\" he says."}}
+  - id: divide_the_goats
+    label: Divide the goats between them
+    examples: ["you get half each", "split them", "you can have twenty", "i divide them up", "some go and some stay", "can't you share them", "half each"]
+    narration: "The player divides the goats between the ones who are going and the ones who are staying."
+    do:
+      - {set: {flag.goats: eighteen_go}}
+      - {line: {cast: narrator, text: "You go through them one at a time, and it takes you till the evening. Eighteen of the goats are going, and the rest are staying. At least they've stopped shouting. The man who does the milking goes and scratches each of the eighteen behind the ears."}}
+      - {goto: second_evening}
+  - id: divide_by_a_number
+    label: Say how many goats they get
+    examples: ["they get ten", "take twenty and go", "you can have fifteen of them", "give them five"]
+    narration: "The player says how many goats the ones who are leaving can have."
+    do:
+      - {set: {flag.goats: eighteen_go}}
+      - {line: {cast: narrator, text: "You go through them one at a time, and it takes you till the evening. Eighteen of the goats are going, and the rest are staying. At least they've stopped shouting. The man who does the milking goes and scratches each of the eighteen behind the ears."}}
+      - {line: {cast: narrator, text: "It doesn't come out the way you said, because some of them won't go anywhere without each other. It ends up as eighteen."}}
+      - {goto: second_evening}
+  - id: say_they_stay
+    label: Say that the goats are staying
+    examples: ["the goats stay here", "nobody takes any goats", "they belong here", "you can't take the goats"]
+    narration: "The player says that the goats are staying."
+    do:
+      - {set: {flag.goats: all_stay}}
+      - {line: {cast: narrator, text: "You say the goats are staying. \"And what are we supposed to live on?\" says the woman who's always packing. You can hear them going on about it for the rest of the day."}}
+      - {goto: second_evening}
+triggers:
+  - id: they_settle_it_themselves
+    when: scene.player_turns >= 6
+    do: [{goto: second_evening}]

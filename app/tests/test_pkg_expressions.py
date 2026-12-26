@@ -145,7 +145,8 @@ def _start_world(package: Path) -> MappingWorld:
 def _evaluate_all(package: Path) -> list[tuple[str, Value]]:
     """What each expression gives at the start, but for those read in a fight alone."""
     world = _start_world(package)
-    rolls = {"skada": {"total": 2}}
+    rolls = {name: {"total": 2} for path in (package / "scenes").rglob("*.yaml")
+             for name in re.findall(r"\broll: {name: (\w+)", path.read_text(encoding="utf-8"))}
     return [(site.source, evaluate(site.checked.tree, world, rolls))
             for site in expression_sites(package)
             if site.file not in ("content/items.yaml", "content/tactics.yaml")

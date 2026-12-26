@@ -104,3 +104,134 @@ cases:
   - {scene: prologue/lo_aftermath, text: "Here, feel the scratches on this card.", state: {flag.has_card: true}, expect: show_the_card}
   - {scene: prologue/cryo_room, text: "I'll check the next pod over, see if that one's got a number too.", state: {flag.unit: running}, expect: none}
   - {scene: prologue/the_wall, text: "Okay, okay, I'll take it.", expect: take_the_warm_place}
+  # Home, the morning after the light
+  - {scene: home/first_morning, text: "There are people asleep down there. Loads of them, in glass boxes.", expect: tell_what_you_saw}
+  - {scene: home/first_morning, text: "Okay, so I tell them what I saw down there.", expect: tell_what_you_saw}
+  - {scene: home/first_morning, text: "The screen was counting, and it stopped at 479.", state: {flag.saw_479_terminal: true}, expect: tell_about_the_count}
+  - {scene: home/first_morning, text: "Honestly? I don't know. I've got no idea.", expect: say_you_dont_know}
+  - {scene: home/first_morning, text: "It's just a hole, that's all it is.", expect: say_it_is_only_a_hole}
+  - {scene: home/first_morning, text: "I show them the disc.", state: {flag.has_disc: true}, expect: show_the_disc}
+  - {scene: home/first_morning, text: "I read the card out to them.", state: {flag.has_card: true}, expect: read_out_the_card}
+  - {scene: home/first_morning, text: "Hang on, I climb down and try the glass.", expect: try_the_glass}
+  - {scene: home/first_morning, text: "Um, that's all I know. I'm going in.", expect: leave_it_there}
+  # Home, between the days
+  - {scene: home/by_the_wall, text: "Dad, come on, take your place back. You're coughing.", state: {flag.home_time: first_evening, flag.father_is_ill: true}, expect: give_father_his_place}
+  - {scene: home/by_the_wall, text: "I'm tired, I go to sleep.", state: {flag.home_time: first_evening}, expect: go_to_sleep}
+  - {scene: home/by_the_wall, text: "Here, let me tie your boots for you.", state: {flag.home_time: days_later}, expect: help_lo_with_the_boots}
+  - {scene: home/by_the_wall, text: "I'll go and hold the rope for her.", state: {flag.home_time: day_two}, expect: go_to_the_steps}
+  - {scene: home/by_the_wall, text: "What are they shouting about over there? I go over to the goats.", state: {flag.home_time: day_two}, expect: go_to_the_goats}
+  - {scene: home/by_the_wall, text: "I go over and help Lo.", state: {flag.home_time: day_four}, expect: go_and_help_lo}
+  - {scene: home/by_the_wall, text: "Is she still out there? I go out after her.", state: {flag.home_time: day_four}, expect: go_out_after_her}
+  - {scene: home/by_the_wall, text: "Ooh, ice! I go down to the ice.", state: {flag.home_time: day_five}, expect: go_to_the_ice}
+  - {scene: home/by_the_wall, text: "I go down and look at the animal.", state: {flag.home_time: day_five}, expect: go_to_the_animal}
+  - {scene: home/by_the_wall, text: "Let's go to the White Sea.", state: {flag.home_time: healed}, expect: say_the_white_sea}
+  - {scene: home/by_the_wall, text: "I don't know. Where could we go, Lo?", state: {flag.home_time: healed}, expect: say_you_dont_know_where}
+  - {scene: home/by_the_wall, text: "Not yet. I want to stay at home for a bit.", state: {flag.home_time: healed}, expect: stay_at_home}
+  - {scene: home/by_the_wall, text: "Can we leave now?", state: {flag.home_time: days_later}, expect: say_you_want_to_leave}
+  - {scene: home/by_the_wall, text: "Okay, I'll wait till your hands are better.", state: {flag.home_time: days_later, flag.wants_to_leave: true}, expect: wait_for_lo}
+  - {scene: home/by_the_wall, text: "I don't care, I'm going anyway.", state: {flag.home_time: days_later, flag.wants_to_leave: true}, expect: go_anyway}
+  - {scene: home/by_the_wall, text: "Dad, are you thinking of leaving?", state: {flag.home_time: third_evening}, expect: ask_father_if_he_is_leaving}
+  - {scene: home/by_the_wall, text: "Come with us, dad.", state: {flag.home_time: third_evening}, expect: ask_father_to_come}
+  - {scene: home/by_the_wall, text: "Why don't we just light a fire?", state: {flag.home_time: first_evening}, expect: ask_about_a_fire}
+  - {scene: home/by_the_wall, text: "Why do you pack every evening?", state: {flag.home_time: first_evening}, expect: ask_why_she_packs}
+  - {scene: home/by_the_wall, text: "I get up and go and look at the light.", state: {flag.home_time: third_evening}, expect: look_at_the_light}
+  # Home, the steps
+  - {scene: home/the_steps, text: "What are you listening for?", expect: ask_what_she_listens_for}
+  - {scene: home/the_steps, text: "And what are you going to do down there?", expect: ask_what_she_will_do}
+  - {scene: home/the_steps, text: "Can I cut for a bit?", expect: cut_a_step}
+  - {scene: home/the_steps, text: "I look for a crack.", expect: look_for_a_crack}
+  - {scene: home/the_steps, text: "Oops. I let go of the rope.", expect: let_go_of_the_rope}
+  - {scene: home/the_steps, text: "I just hold the rope till it gets dark.", expect: hold_it_till_dark}
+  # Home, the goats
+  - {scene: home/whose_goats, text: "What's the goat called?", expect: ask_what_the_goat_is_called}
+  - {scene: home/whose_goats, text: "You milk them, what do you think?", expect: ask_the_man_who_milks}
+  - {scene: home/whose_goats, text: "Let's open the pen and see where they go.", expect: open_the_pen}
+  - {scene: home/whose_goats, text: "Nope. The goats are staying.", expect: say_they_stay}
+  # Home, the round
+  - {scene: home/the_round, text: "Ugh, all right, I get up.", expect: go_the_round}
+  - {scene: home/the_round, text: "No way, I'm sleeping.", expect: stay_in_bed}
+  - {scene: home/the_empty_blanket, text: "Where is she? I go and look for her.", expect: look_for_her}
+  - {scene: home/the_empty_blanket, text: "I go back and tell her.", expect: go_back_and_answer}
+  - {scene: home/up_the_path, text: "I won't tell anybody, I promise.", expect: promise_not_to_tell}
+  - {scene: home/up_the_path, text: "I sit down next to her.", expect: sit_down_with_her}
+  - {scene: home/up_the_path, text: "Where are you going?", expect: ask_where_she_is_going}
+  - {scene: home/up_the_path, text: "Come in, it's freezing.", expect: tell_her_to_come_in}
+  - {scene: home/is_everybody_there, text: "One is missing.", expect: say_one_is_missing}
+  - {scene: home/is_everybody_there, text: "Yep, everybody's there.", expect: say_everybody_is_there}
+  - {scene: home/is_everybody_there, text: "Sorry, I lost count.", expect: say_you_lost_count}
+  - {scene: home/is_everybody_there, text: "Why do you count them?", expect: ask_why_she_counts}
+  # Home, the first ones leave
+  - {scene: home/the_first_ones_leave, text: "Let her have the pan.", expect: she_can_have_the_pan}
+  - {scene: home/the_first_ones_leave, text: "It's his pan.", expect: the_pan_is_his}
+  - {scene: home/the_first_ones_leave, text: "Please stay. Don't go.", expect: ask_them_to_stay}
+  - {scene: home/the_first_ones_leave, text: "I help them carry.", expect: help_them_carry}
+  - {scene: home/over_the_second_hill, text: "I shout after them.", expect: shout_after_them}
+  - {scene: home/over_the_second_hill, text: "I go back to the wall.", expect: go_back_to_the_wall}
+  # Home, the rope
+  - {scene: home/the_rope, text: "Lo didn't take it!", expect: say_it_wasnt_lo}
+  - {scene: home/the_rope, text: "Actually, I think Lo took it.", expect: say_it_was_lo}
+  - {scene: home/the_rope, text: "I go and look for the rope.", expect: look_for_the_rope}
+  - {scene: home/the_rope, text: "Why did you take it?", state: {flag.found_the_rope: true}, expect: ask_him_why}
+  - {scene: home/the_rope, text: "I hang it back when nobody's looking.", state: {flag.found_the_rope: true}, expect: hang_it_back}
+  - {scene: home/the_rope, text: "It was me. I took it.", state: {flag.found_the_rope: true}, expect: say_it_was_you}
+  - {scene: home/the_rope, text: "You two need to talk to each other.", state: {flag.found_the_rope: true}, expect: get_the_brothers_to_talk}
+  - {scene: home/over_the_hills, text: "How do you manage out here, Lo?", expect: ask_how_to_manage_out_here}
+  - {scene: home/over_the_hills, text: "Come on, we keep looking.", expect: keep_looking}
+  - {scene: home/behind_a_rock, text: "Here, you can have the spoon.", state: {flag.has_spoon: true}, expect: give_her_the_spoon}
+  - {scene: home/behind_a_rock, text: "Come on, I'll take you home.", expect: take_her_home}
+  - {scene: home/behind_a_rock, text: "I help her catch up with them.", expect: help_her_on}
+  # Home, the ice and the animal
+  - {scene: home/the_ice, text: "My turn! I take a run at it.", expect: slide}
+  - {scene: home/the_ice, text: "Again! I want another go.", state: {flag.my_slide: fell}, expect: slide_again}
+  - {scene: home/the_ice, text: "I bet on the woman with the chisel.", expect: bet_on_the_woman_with_the_chisel}
+  - {scene: home/the_ice, text: "Can the goats drink? I break the ice.", expect: break_the_ice_for_the_goats}
+  - {scene: home/the_ice, text: "I'm cold, I go in.", expect: go_in_again}
+  - {scene: home/the_animal, text: "Everybody, make as much noise as you can!", expect: scare_it_off}
+  - {scene: home/the_animal, text: "I grab a pole and go down with them.", expect: take_a_pole}
+  - {scene: home/the_animal, text: "I push it as hard as I can.", state: {flag.took_a_pole: true}, expect: push_it}
+  - {scene: home/the_animal, text: "Give me the spear, Lo.", expect: kill_it}
+  - {scene: home/the_animal, text: "Aw, leave it alone. Let it sleep.", expect: let_it_lie}
+  - {scene: home/the_animal, text: "This isn't working. Let's leave it.", state: {flag.took_a_pole: true}, expect: give_up}
+  # The White Sea, leaving
+  - {scene: white_sea/packing, text: "What do people say about it?", expect: ask_what_people_say}
+  - {scene: white_sea/packing, text: "We take as much water as we can carry.", expect: take_water}
+  - {scene: white_sea/packing, text: "I think we should bring the rope.", expect: take_the_rope}
+  - {scene: white_sea/packing, text: "Nothing extra. Let's just go.", expect: travel_light}
+  - {scene: white_sea/past_the_rest, text: "I hug him.", expect: hug_him}
+  - {scene: white_sea/the_way_out, text: "I promise.", expect: promise_him}
+  - {scene: white_sea/the_way_out, text: "I can't promise anything.", expect: cant_promise}
+  # The White Sea, on the salt
+  - {scene: white_sea/the_edge, text: "Can I try the spear?", expect: try_the_spear}
+  - {scene: white_sea/the_edge, text: "I walk straight out.", expect: walk_straight_out}
+  - {scene: white_sea/the_edge, text: "Okay, we knock as we go.", expect: go_on_knocking}
+  - {scene: white_sea/the_silence, text: "Lo, what is that?", expect: ask_lo_about_the_sound}
+  - {scene: white_sea/the_silence, text: "I listen. Where's it coming from?", expect: listen_for_it}
+  - {scene: white_sea/the_silence, text: "I put my ear to the pole and listen.", state: {flag.has_hollow_pole: true}, expect: listen_through_the_pole}
+  - {scene: white_sea/the_stones, text: "Let's follow the stones.", expect: follow_the_stones}
+  - {scene: white_sea/the_stones, text: "I pick up the last stone and move it further on.", state: {flag.followed_the_stones: true}, expect: move_the_stone_on}
+  - {scene: white_sea/a_while_with_lo, text: "Do you miss it? The Choke, I mean.", expect: ask_if_lo_misses_the_choke}
+  - {scene: white_sea/a_while_with_lo, text: "I don't say anything.", expect: say_nothing}
+  - {scene: white_sea/lo_goes_through, text: "I lie down flat and crawl out to Lo.", expect: crawl_out}
+  - {scene: white_sea/lo_goes_through, text: "Hold on! I run to Lo!", expect: run_out}
+  - {scene: white_sea/lo_goes_through, text: "I throw Lo the rope.", state: {flag.packed: rope}, expect: throw_the_rope}
+  - {scene: white_sea/you_go_through, text: "I grab the spear!", expect: take_the_spear}
+  - {scene: white_sea/you_go_through, text: "I try to pull myself up.", expect: get_up_alone}
+  - {scene: white_sea/the_way_is_gone, text: "Is there another way round?", expect: find_another_way}
+  - {scene: white_sea/the_way_is_gone, text: "Run, before it goes!", expect: hurry_on}
+  - {scene: white_sea/the_small_things, text: "We follow the animals.", expect: go_where_they_go}
+  - {scene: white_sea/the_wrong_sound, text: "Okay Lo, we do it your way.", expect: do_as_lo_says}
+  - {scene: white_sea/the_wrong_sound, text: "No, I know what I heard. Straight on.", expect: trust_your_ears}
+  - {scene: white_sea/the_empty_skin, text: "Here, drink some of my water.", state: {counter.water: 3}, expect: give_her_water}
+  - {scene: white_sea/the_empty_skin, text: "First you tell me what it's like over there.", state: {counter.water: 3}, expect: ask_her_first}
+  - {scene: white_sea/the_old_couple, text: "I help them pull.", expect: help_them_pull}
+  - {scene: white_sea/the_one_who_sat_down, text: "I sit down next to him.", expect: sit_down_with_him}
+  - {scene: white_sea/the_one_who_sat_down, text: "Come on, up you get. I pull him up.", expect: pull_him_up}
+  # The White Sea, the tanker
+  - {scene: white_sea/the_tanker, text: "I have a look round.", expect: look_round_inside}
+  - {scene: white_sea/the_tanker, text: "We sleep right by the door.", expect: sleep_by_the_door}
+  - {scene: white_sea/the_tanker, text: "I don't like it in here. We sleep outside.", expect: sleep_outside}
+  - {scene: white_sea/it_goes_down, text: "What does it say? I climb down there.", state: {flag.slept: by_the_door}, expect: climb_down}
+  - {scene: white_sea/the_room_with_the_light, text: "I climb back up!", state: {flag.slept: by_the_door}, expect: climb_the_short_way}
+  - {scene: white_sea/the_room_with_the_light, text: "Wait, is there anything else in here?", state: {flag.slept: further_in}, expect: look_for_more}
+  - {scene: white_sea/the_other_side, text: "Is there room for more people here?", expect: ask_if_there_is_room}
+  - {scene: white_sea/the_other_side, text: "I need to sit down.", expect: sit_down}

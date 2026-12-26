@@ -1,0 +1,13 @@
+# A good week later: day 5, where the player goes to one of two places.
+schema: galdr/scene@2
+id: day_five
+title: The fifth day
+present: [narrator]
+arrival: written
+on_enter:
+  - {set: {flag.home_time: day_five}}
+  - {set: {flag.animal: asleep}}
+  - {line: {cast: narrator, text: "It gets colder. There's still a bang from the glass now and then, and the light's on every night, but hardly anybody gets up to look at it any more. The goats used to keep to their end of the wall. Now they lie in between you, and nobody's told them to move."}}
+  - {line: {cast: narrator, text: "The pool where you get your water froze in the night, and you can stand on it. Hardly anybody here has ever seen ice before. The man who does the milking goes first, and then everybody wants a go. The goats are standing at the edge and can't get at the water."}}
+  - {line: {cast: narrator, text: "But there's something down below the pen as well. It came in the night and lay down against the rock, and it's still asleep. \"It's as big as the pen,\" says the younger brother. Some of them have fetched poles, and they're waiting to see who's coming."}}
+route: {goto: by_the_wall}

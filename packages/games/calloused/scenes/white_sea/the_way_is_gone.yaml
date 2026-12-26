@@ -1,0 +1,42 @@
+# Danger: the ground has changed behind them and in front of them.
+schema: galdr/scene@2
+id: the_way_is_gone
+title: The way is gone
+present: [narrator, lo]
+arrival: written
+max_words: 25
+direction: |-
+  Out on the White Sea: flat white salt, no wind. Solid ground answers a knock with a dull thud, hollow ground answers a moment late, and whoever stands still sinks into the salt, slowly. Under the crust there is freezing black water.
+  The ground behind the player and Lo has gone hollow, and so has the ground in front of them. They can't stay where they are.
+opening:
+  - narrator: "You look back to see how far you've come, and your tracks just stop, a hundred steps behind you. Lo goes back a bit and knocks. You were walking there a minute ago, and now it's hollow. Then they come back and try the ground in front of you, and that's hollow too."
+forbidden_topics: [sex, religion, ancestor, operator]
+actions:
+  - id: find_another_way
+    label: Look for another way
+    examples: ["we look for another way", "i knock to the side", "is there a way round", "i try over there"]
+    narration: "The player looks for ground that holds."
+    check: {use: skill_check, ability: intelligence, dc: 12}
+    outcomes:
+      success:
+        - {line: {cast: narrator, text: "You go in a wide curve and knock the whole way, till you find a long hump that sounds dull from one end to the other. It takes you a bit too far to one side, but it holds."}}
+        - {goto: on_the_salt}
+      failure:
+        - {add: {counter.water: -1}}
+        - {line: {cast: narrator, text: "You try one way and it's hollow. You try another one, and another. When you find one that holds it's almost dark, and you've drunk more than you meant to."}}
+        - {goto: on_the_salt}
+  - id: hurry_on
+    label: Hurry on before it goes
+    examples: ["we run for it", "quick, keep going", "i walk as fast as i can", "go, go"]
+    narration: "The player and Lo hurry on over the hollow ground."
+    do:
+      - {if: counter.pressure < 6, then: [{add: {counter.pressure: 1}}]}
+      - {line: {cast: narrator, text: "You don't wait to see how far it goes. You walk as fast as you can till it sounds solid again, and when you stop your legs are shaking."}}
+      - {goto: on_the_salt}
+triggers:
+  - id: no_time_left
+    when: scene.player_turns >= 3
+    do:
+      - {if: counter.pressure < 6, then: [{add: {counter.pressure: 1}}]}
+      - {line: {cast: narrator, text: "You don't wait to see how far it goes. You walk as fast as you can till it sounds solid again, and when you stop your legs are shaking."}}
+      - {goto: on_the_salt}

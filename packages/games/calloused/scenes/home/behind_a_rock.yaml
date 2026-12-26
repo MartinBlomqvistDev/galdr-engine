@@ -1,0 +1,56 @@
+# Day 4: the woman who always packs won't go on and won't turn round.
+schema: galdr/scene@2
+id: behind_a_rock
+title: Behind a rock
+present: [narrator, woman_who_packs, lo]
+arrival: written
+direction: |-
+  Daytime at the bottom of the third hill, out of the wind behind a rock. The woman who always packs has unpacked everything she owns on a blanket and is looking for her spoon.
+  She can be talked into going home or into going on. Lo is cold and wants to get moving, and doesn't tell her what to do.
+opening:
+  - narrator: "You find her behind a rock, at the bottom of the third hill. She's untied everything, and it's all lying on a blanket in front of her. \"I can't find my spoon,\" she says. \"I know I packed it.\""
+forbidden_topics: [sex, religion, ancestor, operator]
+on_enter:
+  - if: flag.goats == 'eighteen_go'
+    then: [{line: {cast: narrator, text: "\"I told them to go on,\" she says. \"I was only holding them up.\""}}]
+    else: [{line: {cast: narrator, text: "\"I've been meaning to do this for twenty years,\" she says. \"I'm not turning round at the third hill.\""}}]
+actions:
+  - id: give_her_the_spoon
+    label: Give her the spoon you got
+    examples: ["is this yours", "i've got your spoon", "here, i think this is your spoon", "i give her the spoon"]
+    narration: "The player gives her the spoon."
+    available_when: flag.has_spoon
+    do:
+      - {set: {flag.has_spoon: false}}
+      - {line: {cast: narrator, text: "You give her the spoon you got yesterday. She looks at both sides of it. \"Where did you get that?\" she says."}}
+  - id: take_her_home
+    label: Take her home
+    examples: ["come home with us", "let's go back", "come on, we're going home", "you can try again some other time"]
+    narration: "The player takes her home."
+    do:
+      - {set: {flag.packer: home}}
+      - {line: {cast: narrator, text: "She looks the way she was going, and then she starts packing. It takes a while, and Lo has to walk up and down to keep warm. \"Tell them it was the wind,\" she says."}}
+      - {goto: fourth_evening}
+  - id: help_her_on
+    label: Help her go on
+    examples: ["keep going", "take my water", "you can do it", "lo, show her the way", "follow the others"]
+    narration: "The player and Lo help her to go on."
+    do:
+      - {set: {flag.packer: went_on}}
+      - {line: {cast: narrator, text: "You give her your water skin. Lo draws in the dirt with the heel of their boot. \"This is the way I came,\" Lo says. \"The others went that way as well. If you can smell smoke, there are people close by.\" She looks at it for a long time, and then she puts her pack on and goes."}}
+      - {goto: fourth_evening}
+  - id: leave_her_there
+    label: Leave her there
+    examples: ["suit yourself", "we go home", "i leave her", "lo, we're going back"]
+    narration: "The player and Lo go home without her."
+    do:
+      - {set: {flag.packer: home}}
+      - {line: {cast: narrator, text: "You and Lo go back without her. In the evening two of the others go out and fetch her."}}
+      - {goto: fourth_evening}
+triggers:
+  - id: lo_has_to_move
+    when: scene.player_turns >= 7
+    do:
+      - {set: {flag.packer: home}}
+      - {line: {cast: narrator, text: "You and Lo go back without her. In the evening two of the others go out and fetch her."}}
+      - {goto: fourth_evening}

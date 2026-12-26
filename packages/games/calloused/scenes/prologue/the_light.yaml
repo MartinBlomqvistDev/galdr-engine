@@ -2,7 +2,7 @@
 schema: galdr/scene@2
 id: the_light
 title: The light
-end: true
+end: evening
 present: [narrator]
 voices: {narrator: narrator_15}
 direction: |-

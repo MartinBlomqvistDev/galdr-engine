@@ -124,7 +124,8 @@ def test_calloused_goldens_match():
     _assert_matches(_render_calloused(), CALLOUSED_GOLDEN)
 
 
-def test_calloused_walks_take_every_action_and_see_both_outcomes_of_every_check():
+def test_calloused_walks_take_every_action_in_the_prologue_and_see_both_outcomes_of_every_check():
+    """The walks end with the first evening; the later scenes have the package's own playthroughs."""
     taken = {
         (turn["from"], turn["action"], turn["dice"] and turn["dice"]["success"])
         for seed in CALLOUSED_SEEDS
@@ -132,7 +133,8 @@ def test_calloused_walks_take_every_action_and_see_both_outcomes_of_every_check(
     }
     written = {
         (scene.id, action.id, outcome)
-        for scene in load_game(CALLOUSED_PACKAGE).package.compiled.scenes.values()
+        for ref, scene in load_game(CALLOUSED_PACKAGE).package.compiled.scenes.items()
+        if ref.startswith("prologue/")
         for action in scene.actions
         for outcome in ((True, False) if action.check else (None,))
     }

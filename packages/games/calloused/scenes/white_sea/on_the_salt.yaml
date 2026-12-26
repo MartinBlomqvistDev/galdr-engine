@@ -1,0 +1,56 @@
+# Between the things that happen: the days that pass, and the way on to the next of them.
+schema: galdr/scene@2
+id: on_the_salt
+title: On the salt
+present: [narrator]
+arrival: written
+on_enter:
+  - if: counter.salt_events >= 1 and counter.salt_events <= 3
+    then:
+      - {if: (counter.salt_order + counter.salt_events) % 4 == 0, then: [{line: {cast: narrator, text: "You walk till you can't, and then you sleep for an hour or two on your coat and get up again. You never stay long enough for the ground to start sinking."}}]}
+      - {if: (counter.salt_order + counter.salt_events) % 4 == 1, then: [{line: {cast: narrator, text: "You've lost track of how many days it's been. Your lips have split, and so have Lo's."}}]}
+      - {if: (counter.salt_order + counter.salt_events) % 4 == 2, then: [{line: {cast: narrator, text: "You've stopped talking much. It's easier to hear the ground that way."}}]}
+      - {if: (counter.salt_order + counter.salt_events) % 4 == 3, then: [{line: {cast: narrator, text: "It gets dark, and it gets light again, and nothing looks any different. Lo's carrying the spear in the other hand now."}}]}
+triggers:
+  - id: the_tanker_in_sight
+    when: counter.salt_events >= 4
+    do: [{goto: the_tanker}]
+  # In the orders 1 and 4 the dangers come second and last, in 2 and 3 first and third.
+  - id: a_danger
+    when: if counter.salt_order == 1 or counter.salt_order == 4 then counter.salt_events % 2 == 1 else counter.salt_events % 2 == 0
+    do:
+      - {add: {counter.salt_events: 1}}
+      # The second danger is never the first one over again.
+      - if: flag.had_a_danger
+        then:
+          - roll: {name: second, dice: 1d3}
+          - {set: {counter.salt_danger: "if second.total >= counter.salt_danger then second.total + 1 else second.total"}}
+        else:
+          - roll: {name: first, dice: 1d4}
+          - {set: {counter.salt_danger: first.total}}
+      - {set: {flag.had_a_danger: true}}
+      - if: counter.salt_danger == 1
+        then:
+          - if: flag.packed == 'water'
+            then: [{goto: you_go_through}]
+            else: [{goto: lo_goes_through}]
+      - {if: counter.salt_danger == 2, then: [{goto: the_way_is_gone}]}
+      - {if: counter.salt_danger == 3, then: [{goto: the_small_things}]}
+      - {if: counter.salt_danger == 4, then: [{goto: the_wrong_sound}]}
+  # The meeting is third, last, second and first in the orders 1 to 4.
+  - id: a_meeting
+    when: (counter.salt_order == 1 and counter.salt_events == 2) or (counter.salt_order == 2 and counter.salt_events == 3) or (counter.salt_order == 3 and counter.salt_events == 1) or (counter.salt_order == 4 and counter.salt_events == 0)
+    do:
+      - {add: {counter.salt_events: 1}}
+      - roll: {name: meeting, dice: 1d3}
+      - {if: meeting.total == 1, then: [{goto: the_empty_skin}]}
+      - {if: meeting.total == 2, then: [{goto: the_old_couple}]}
+      - {if: meeting.total == 3, then: [{goto: the_one_who_sat_down}]}
+  - id: a_calm_stretch
+    when: "true"
+    do:
+      - {add: {counter.salt_events: 1}}
+      - roll: {name: calm, dice: 1d3}
+      - {if: calm.total == 1, then: [{goto: the_silence}]}
+      - {if: calm.total == 2, then: [{goto: the_stones}]}
+      - {if: calm.total == 3, then: [{goto: a_while_with_lo}]}

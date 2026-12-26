@@ -1,0 +1,11 @@
+# Day 2, the evening: what happened where the player wasn't.
+schema: galdr/scene@2
+id: second_evening
+title: The second evening
+present: [narrator]
+arrival: written
+on_enter:
+  - {set: {flag.wants_to_leave: false}}
+  - {if: not flag.held_the_rope, then: [{line: {cast: narrator, text: "The woman with the chisel only got half as far as she wanted today. The man who held her rope kept letting go to blow on his hands."}}]}
+  - {if: flag.goats == 'not_decided', then: [{set: {flag.goats: eleven_go}}, {line: {cast: narrator, text: "\"They're taking eleven goats,\" says the man who does the milking when you ask him how it went. \"It's not enough, and I told them so.\""}}]}
+route: {goto: the_round}

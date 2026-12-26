@@ -1,0 +1,10 @@
+# Day 2, where the player goes to one of two places.
+schema: galdr/scene@2
+id: day_two
+title: The second day
+present: [narrator]
+arrival: written
+on_enter:
+  - {set: {flag.home_time: day_two}}
+  - {line: {cast: narrator, text: "The woman with the chisel needs somebody to hold her rope. Over by the pen there's an argument going on about the goats, and they're shouting for you to come."}}
+route: {goto: by_the_wall}
