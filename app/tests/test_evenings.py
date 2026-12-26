@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ from tests.test_tables import SESSIONS, said, served
 from tests.test_voice_packages import Microphone, Speaker
 
 SWEDISH = load_lang("sv-SE")
+SHIP = Path(__file__).resolve().parents[2] / "packages" / "games" / "fixture_ship"
 STATE = """\
 flags:
   lampa: {type: bool, default: false}
@@ -148,6 +150,100 @@ def test_the_turns_in_the_scene_are_counted_anew_and_the_first_is_a_turn_of_its_
     assert "Klockan slår." not in str(spoken(table.say("vi väntar")))
     assert "Klockan slår." in str(spoken(table.say("vi väntar")))
     assert table.state.variables["counter.slag"] == 1
+
+
+DAWN = """\
+title: Gryningen
+opening: [{narrator: Det är gryning.}]
+triggers:
+  - {id: ljus, when: flag.lampa, do: [{line: {cast: narrator, text: Lampan lyser.}}, {goto: ljust}]}
+"""
+LIGHT = """\
+title: Ljust
+opening: [{narrator: Rummet är ljust.}]
+actions: [{id: ga, label: Gå, examples: [vi går], do: [{goto: kvall2/vagen}]}]
+"""
+
+
+def _dawn(tmp_path: Path, dawn: str = DAWN, light: str = LIGHT, players: tuple[str, ...] = ("Ada",),
+          first: str = "jag tänder lampan") -> tuple[Table, TurnResult]:
+    """The second evening begun in a scene that goes on at once when the lamp was lit."""
+    table = Table(_three(tmp_path, players=players, later={
+        **THREE, "kvall2": {"gryning": dawn, "ljust": light, "vagen": VAGEN}}))
+    table.say(first, seat=players[0])
+    table.say("vi sover", seat=players[0])
+    assert table.engine.begin_next_evening(table.state)
+    return table, table.play(InputEvent.start())
+
+
+def test_the_triggers_of_the_first_scene_are_read_as_a_later_evening_begins(tmp_path):
+    table, opening = _dawn(tmp_path)
+    assert table.state.current_node_id == "ljust"
+    assert spoken(opening) == [("Berättaren", "Lampan lyser."), ("Berättaren", "Rummet är ljust.")]
+    assert table.state.world.locations["gryning"].entries == 0  # not told, so still to be read
+
+
+def test_a_trigger_that_is_not_due_leaves_the_group_where_the_evening_begins(tmp_path):
+    table, opening = _dawn(tmp_path, first="vi väntar")
+    assert table.state.current_node_id == "gryning"
+    assert spoken(opening) == [("Berättaren", "Det är gryning.")]
+
+
+def test_a_trigger_that_acts_on_whoever_spoke_waits_until_somebody_has(tmp_path):
+    """With one player character it is known who; with two it takes a line."""
+    asks = DAWN.replace("{goto: ljust}", "{damage: {amount: 1}}")
+    for players, waits in ((("Ada",), False), (("Ada", "Bo"), True)):
+        folder = tmp_path / str(len(players))
+        folder.mkdir()
+        table, opening = _dawn(folder, dawn=asks, players=players)
+        assert ("Lampan lyser." in str(spoken(opening))) is not waits
+        assert "Lampan lyser." in str(spoken(table.say("vi väntar", seat=players[-1])))
+
+
+def test_a_trigger_that_leads_to_a_scene_that_acts_on_whoever_spoke_waits_too(tmp_path):
+    light = LIGHT + "on_enter: [{damage: {amount: 1}}]\n"
+    table, _ = _dawn(tmp_path, light=light, players=("Ada", "Bo"))
+    assert table.state.current_node_id == "gryning"
+    table.say("vi väntar", seat="Bo")
+    assert table.state.current_node_id == "ljust"
+    assert table.state.party["bo"].hp < table.state.party["ada"].hp
+
+
+def test_a_trigger_that_begins_an_encounter_waits_for_the_first_turn(tmp_path):
+    """The ship's customs men come aboard the evening after, when somebody has done something."""
+    path = shutil.copytree(SHIP, tmp_path / "ship")
+    for name, before, after in (
+        ("game.yaml", "  - {id: kvall1, start: kvall1/kajen}\n",
+         "  - {id: kvall1, start: kvall1/kajen}\n  - {id: kvall2, start: kvall2/dimman}\n"),
+        ("scenes/kvall1/pa_drift.yaml", "end: true", "end: evening"),
+    ):
+        text = (path / name).read_text(encoding="utf-8")
+        assert before in text
+        (path / name).write_text(text.replace(before, after), encoding="utf-8")
+    (path / "scenes" / "kvall2").mkdir()
+    (path / "scenes" / "kvall2" / "dimman.yaml").write_text("""\
+schema: galdr/scene@2
+id: dimman
+title: Dimman
+opening: [{narrator: Dimman ligger tät.}]
+actions: [{id: vanta, label: Vänta, examples: [vi väntar], narration: Ni väntar., do: []}]
+triggers: [{id: ombord, when: 'true', once: true, do: [{start: {encounter: dodlage}}]}]
+""", encoding="utf-8")
+    table = Table(path)
+    table.state.current_node_id, table.state.next_evening = "pa_drift", "kvall2"
+    assert table.engine.begin_next_evening(table.state)
+    table.play(InputEvent.start())
+    assert table.state.mode is None and not table.state.fired_triggers
+    table.say("vi väntar", seat=next(iter(table.state.party)))
+    assert table.state.fired_triggers and table.state.mode is not None
+
+
+def test_the_triggers_of_the_games_first_scene_wait_for_the_first_turn(tmp_path):
+    first = {**FIRST, "start": KAJEN + "triggers:\n  - {id: mas, when: 'true', once: true, "
+                               "do: [{line: {cast: narrator, text: En mås skriker.}}]}\n"}
+    table = Table(_three(tmp_path, scenes=first))
+    assert not table.state.fired_triggers
+    assert "En mås skriker." in str(spoken(table.say("jag tänder lampan")))
 
 
 def test_no_evening_waits_in_the_middle_of_one_or_after_the_story(tmp_path):

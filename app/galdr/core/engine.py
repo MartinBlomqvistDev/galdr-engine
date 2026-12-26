@@ -1367,6 +1367,8 @@ class GaldrEngine:
             t0 = time.perf_counter()
             legs = [self._apply_entry(state, _Leg(node, _LegCause.START), result)]
             legs += self._follow_auto(state, node, result)
+            if self.rules is not None and self.rules.begins_later(state):
+                self._after_turn(state, legs, result, [], self.rules.after_a_line, [])
             written = self._says_written(state, legs)
             beats = _last_said([self._leg_beat(state, leg, written) for leg in legs])
             self._hear_openings(state, beats)
@@ -2466,6 +2468,10 @@ class GaldrEngine:
         began it, the hook and the triggers up to that one have had the turn,
         and only the others are read when the encounter ends.
 
+        As an evening after the first begins, the triggers are read as in any
+        scene the session comes to, but for those that take a player's turn
+        (``PackageRules.after_a_line``), and the hook does not run.
+
         Args:
             state: The session, standing where the turn's action left it.
             legs: Where the turn went so far; the nodes the triggers enter are
@@ -2475,8 +2481,10 @@ class GaldrEngine:
                 targets are added.
             effects: The turn's effect descriptions; the hook's and the
                 triggers' are added.
-            begun_by: The triggers that had fired when one of them began the
-                encounter the turn started in; None when none did.
+            begun_by: The triggers that are not to be read: those that had
+                fired when one of them began the encounter the turn started
+                in, or those that wait for a player as an evening begins. None
+                after any other turn.
             dead: Whether anybody is dead in an encounter a trigger began is
                 added.
         """
@@ -2521,7 +2529,8 @@ class GaldrEngine:
             node = self.scenario.get_node(turn.steps[-1].node_id)
             assert node is not None
             legs[-1].passed = True
-            if legs[-1].cause != _LegCause.START:  # not told, so its opening is still to be read
+            if legs[-1].cause != _LegCause.START or result.event.signal == Signal.START:
+                # It is not told, so its opening is still to be read.
                 state.world.locations[node_id].entries -= 1
             legs.append(self._enter(state, node, _LegCause.TRIGGER, result))
             legs += self._follow_auto(state, node, result)

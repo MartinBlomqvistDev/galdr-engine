@@ -85,6 +85,16 @@ def test_the_walk_goes_on_into_the_next_evening_with_what_was_decided(tmp_path):
     assert ways == {"kvall1/natten": 1, "kvall2/slutet": 2}  # a start is no turn
 
 
+def test_a_trigger_that_moves_the_group_on_as_an_evening_begins_is_walked(tmp_path):
+    """With the lamp lit the second evening begins in the cave, on the same move."""
+    straight = MORGONEN + "triggers: [{id: ljus, when: flag.lampa, do: [{goto: grottan}]}]\n"
+    _, found = _proved(_game(tmp_path, PROOFS.replace("no_dead_actions: true\n", ""),
+                             later={"morgonen": straight}))
+    assert _by_name(found)["reachable kvall2/grottan"].way == [
+        "start", "tand", "sov", "the evening kvall2 begins"]
+    assert not [one for one in found.findings if one.code != "dead_action"], render(found)
+
+
 def test_an_evening_that_is_too_large_leaves_the_one_before_it_proven(tmp_path):
     for early in (False, True):
         folder = tmp_path / str(early)

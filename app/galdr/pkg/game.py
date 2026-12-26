@@ -57,10 +57,8 @@ from galdr.pkg.compiler import (
     load_compiled,
 )
 from galdr.pkg.loader import PackageError, PackageIssue
-from galdr.pkg.schemas import Action, Effect, RestoreArgs, SceneFile, Voice, nested
-from galdr.rules.actors import SPEAKER
+from galdr.pkg.schemas import Action, Effect, SceneFile, Voice, nested
 from galdr.rules.rulesets import CLASSIC, game_ruleset
-from galdr.rules.store import WEIGHT_PREFIX
 
 __all__ = ["RULESET", "START_TIME", "Game", "OpeningLine", "PackageGame", "load_game",
            "scene_view"]
@@ -292,21 +290,10 @@ class _View:
         party = self.compiled.party
         if party is None or len(party.pcs) < 2:
             return
-        for effect in nested(effects):
-            for name in ("damage", "heal", "grant", "crystallize", "restore"):
-                args = getattr(effect, name)
-                if args is not None and SPEAKER == (
-                        args.target if isinstance(args, RestoreArgs)
-                        else args.get("target") or SPEAKER):
-                    self.refuse(file, f"{where}: {name} needs a target here; nobody has spoken "
-                                "yet, and the party has several player characters")
-            if effect.check is not None:
-                self.refuse(file, f"{where}: a check rolls for the player character who spoke, "
-                            "and nobody has spoken yet")
-            if f"counter.{WEIGHT_PREFIX}" in effect.model_dump_json(
-                    exclude_none=True, exclude={"then", "else_", "for_each", "check"}):
-                self.refuse(file, f"{where}: an ability weight belongs to the player character "
-                            "who spoke, and nobody has spoken yet")
+        from galdr.rules.effects import for_who_spoke
+
+        for reason in for_who_spoke(effects):
+            self.refuse(file, f"{where}: {reason}")
 
     def _no_start(self, effects: list[Effect], file: str, where: str) -> None:
         """Refuse an encounter begun where no player has just acted, or none can act any more."""

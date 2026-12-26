@@ -102,6 +102,7 @@ __all__ = [
     "EffectError",
     "conditions_over",
     "first_words",
+    "for_who_spoke",
     "outcome_effects",
     "report",
     "run",
@@ -820,6 +821,30 @@ def unplayable_check(ruleset: Ruleset, use: str) -> Iterator[str]:
     """
     if use in ruleset.checks.kinds and ruleset.kind(use).versus != "dc":
         yield f"a {use} needs actors to roll with or against, which come in step 7"
+
+
+def for_who_spoke(effects: Sequence[Effect]) -> Iterator[str]:
+    """Why effects cannot run in a party of several while nobody has spoken.
+
+    Args:
+        effects: The effects; those nested in them are read too.
+
+    Yields:
+        A reason for each effect that acts on the player character who spoke.
+    """
+    for effect in nested(effects):
+        for name in ("damage", "heal", "grant", "crystallize", "restore"):
+            args = getattr(effect, name)
+            if args is not None and SPEAKER == (
+                    args.target if isinstance(args, RestoreArgs) else args.get("target") or SPEAKER):
+                yield (f"{name} needs a target here; nobody has spoken yet, and the party has "
+                       "several player characters")
+        if effect.check is not None:
+            yield "a check rolls for the player character who spoke, and nobody has spoken yet"
+        if f"counter.{WEIGHT_PREFIX}" in effect.model_dump_json(
+                exclude_none=True, exclude={"then", "else_", "for_each", "check"}):
+            yield ("an ability weight belongs to the player character who spoke, and nobody has "
+                   "spoken yet")
 
 
 def _starts_and_leaves(effects: Sequence[Effect]) -> bool:

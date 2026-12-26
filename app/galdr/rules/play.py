@@ -33,6 +33,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from galdr.core.nodes import NodeAction
@@ -57,7 +58,7 @@ from galdr.rules.announcer import Desk, Waits
 from galdr.rules.checks import CheckResult
 from galdr.rules.conditions import held_by
 from galdr.rules.context import Frame, LiveContext, RuleBook, TurnOutput
-from galdr.rules.effects import outcome_effects, run
+from galdr.rules.effects import for_who_spoke, outcome_effects, run
 from galdr.story import runner
 from galdr.story.combat_grammar import Fight
 from galdr.story.triggers import due, trigger_key
@@ -181,6 +182,44 @@ class PackageRules:
         if self.scene(state.current_node_id).end != OVER_FOR_NOW:
             return None
         return evening_after(self.book.compiled.game, self.evening(state))
+
+    def begins_later(self, state: GameState) -> bool:
+        """Whether the session is on an evening after the game's first."""
+        return state.evening in [one.id for one in self.book.compiled.game.evenings[1:]]
+
+    @cached_property
+    def after_a_line(self) -> list[str]:
+        """The keys of the triggers that only a player's turn can fire.
+
+        They are not read as a later evening begins, when nobody has done
+        anything: those that begin an encounter and, in a party of several,
+        those that act on whoever spoke or lead to a scene whose
+        ``on_enter`` does.
+        """
+        package = self.book.compiled
+        several = len(self.book.store.actors) > 1
+
+        def asks(ref: str) -> bool:
+            """Whether coming to a scene, or to where its ``route`` leads, takes a speaker."""
+            seen: list[str] = []
+            while ref not in seen:
+                seen.append(ref)
+                scene = package.scenes[ref]
+                if any(for_who_spoke(scene.on_enter)):
+                    return True
+                ref = scene.route.goto if scene.route is not None else ref
+            return False
+
+        def waits(trigger: Trigger) -> bool:
+            effects = list(nested(trigger.do))
+            if any(effect.start is not None for effect in effects):
+                return True
+            return several and (any(for_who_spoke(trigger.do)) or any(
+                asks(effect.goto) for effect in effects if effect.goto is not None))
+
+        return [trigger_key(package.game.id, ref, trigger.id)
+                for ref, scene in package.scenes.items()
+                for trigger in scene.triggers or () if waits(trigger)]
 
     def after_turn(self, state: GameState, node_id: str, seat: str = "") -> TurnOutput:
         """Run the ``after_turn`` hook on the scene a turn ended in, for the seat that took it."""
