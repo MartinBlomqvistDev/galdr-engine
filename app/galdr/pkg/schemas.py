@@ -3558,6 +3558,15 @@ class Trial(StrictModel):
         "The player characters whose players are away: each acts by its own `tactics` in "
         "`party.yaml` and not by the persona."
     ))
+    level: int | dict[Id, int] | None = Field(default=None, description=(
+        "The level the player characters have: one for all, or one for each that is named, and "
+        "the others then have the level of `party.yaml`. They have gained it as in play, with the "
+        "hit points it brings."
+    ))
+    abilities: dict[Id, dict[Id, int]] = Field(default_factory=dict, description=(
+        "Ability scores by player character and ability, where they are not what `party.yaml` "
+        "says, such as those `crystallize` gives."
+    ))
     state: dict[VarRef, JsonValue] = Field(default_factory=dict, description=(
         "The flags and counters it begins with, where they are not what the game begins with."
     ))

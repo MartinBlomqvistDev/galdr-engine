@@ -6,15 +6,19 @@ from pathlib import Path
 
 import pytest
 from galdr.cli import main
+from galdr.pkg.expressions import STATE
 from galdr.pkg.loader import PackageError
+from galdr.pkg.schemas import Effect
 from galdr.prove.random_walker import play_at_random
 from galdr.prove.report import _share, render, report
 from galdr.prove.table import ProofEngine, open_table
-from galdr.prove.trials import TrialSeen, _judged, try_encounters
+from galdr.prove.trials import TrialSeen, _judged, _raise, try_encounters
 from galdr.prove.walker import walk
+from galdr.rules.context import Frame
 
 from tests.test_combat import ARMED, BLOCKS, _path
-from tests.test_encounter_clock import ACTION, STATE, STOPPED, VERA, _with
+from tests.test_encounter_clock import ACTION, STOPPED, VERA, _with
+from tests.test_encounter_clock import STATE as CLOCK_STATE
 from tests.test_zones import ZONED
 
 # Everyone strikes whoever has the fewest hit points left, or stands over.
@@ -100,7 +104,7 @@ def test_a_persona_sees_to_its_own_with_a_device(tmp_path):
 
 
 def test_a_persona_takes_the_encounters_own_action(tmp_path):
-    path = _path(tmp_path, encounter=_with(ACTION, encounter=STOPPED), state=STATE, cast=VERA)
+    path = _path(tmp_path, encounter=_with(ACTION, encounter=STOPPED), state=CLOCK_STATE, cast=VERA)
     [seen] = _tried(path, "{persona: drar, runs: 20}",
                     "drar: {rows: [{when: flag.strom, do: [{action: nodstopp}]}]}")
     assert seen.exits["stoppad"] > 15 and seen.exits["victory"] == 0
@@ -219,3 +223,72 @@ def test_an_encounter_that_is_not_there_is_refused(tmp_path):
     (path / "proofs.yaml").write_text(text.replace("{strid:", "{strd:"), encoding="utf-8")
     with pytest.raises(PackageError, match="the encounter 'strd' does not exist"):
         open_table(path)
+
+
+# -- who the player characters have become ---------------------------------------------
+
+
+def test_a_trial_plays_at_the_level_it_says_and_the_level_is_gained_as_in_play(tmp_path):
+    path = _path(tmp_path, blocks=TOUGH)
+    low, high, one = _tried(path, "{persona: slar, runs: 60}, {persona: slar, runs: 60, level: 5}, "
+                                  "{persona: slar, runs: 60, level: {bo: 3}}")
+    assert (low.state, high.state, one.state) == ({}, {"level": "5"}, {"bo.level": "3"})
+    assert low.exits["defeat"] > one.exits["defeat"] > high.exits["defeat"]
+
+    checked, game = open_table(path)
+    engine = ProofEngine(game)
+    trials = checked.checks.proofs.encounters["strid"]
+    trials[1].abilities["bo"] = {"constitution": 16}
+
+    def party(trial) -> dict[str, tuple[int, int, int]]:
+        state = engine.create_session(rng_seed=1)
+        ctx = engine.rules.context(state, state.current_node_id)
+        if trial is not None:
+            _raise(ctx, trial)
+        else:  # as the scenes of a game do it
+            state.party["bo"].stats["constitution"] = 16
+            ctx.apply([Effect(level_up={"to": 5})], Frame(STATE))
+        return {actor: (ctx.level(actor), pc.hp, pc.max_hp) for actor, pc in state.party.items()}
+
+    begun = party(trials[0])
+    assert party(trials[1]) == party(None) != begun
+    assert party(trials[2]) == {"ada": begun["ada"], "bo": party(trials[2])["bo"]}
+    assert party(trials[2])["bo"][0] == 3 and party(trials[2])["bo"][1] > begun["bo"][1]
+
+
+def test_a_trial_plays_with_the_scores_it_says(tmp_path, capsys):
+    path = _path(tmp_path, blocks=ARMED)
+    weak, strong = _tried(path, (
+        "{persona: slar, runs: 60, abilities: {ada: {dexterity: 3}, bo: {strength: 3}}, "
+        "level: 2, state: {flag.slut: false}}, "
+        "{persona: slar, runs: 60, abilities: {ada: {dexterity: 20}, bo: {strength: 20}}, "
+        "level: 2, state: {flag.slut: false}}"))
+    assert weak.exits["victory"] < strong.exits["victory"]
+    assert strong.state == {"level": "2", "ada.dexterity": "20", "bo.strength": "20",
+                            "flag.slut": "false"}
+    main(["prove", str(path), "--no-walk", "--runs", "0"])
+    assert ("strid, played by slar, level 2, ada.dexterity 20, bo.strength 20, flag.slut false: "
+            "60 runs") in capsys.readouterr().out
+
+
+def test_a_trial_that_nobody_can_begin_is_stopped_with_its_place(tmp_path):
+    path = _path(tmp_path)
+    trial = "{persona: slar, runs: 1, %s}"
+    assert _issues(path, trial % "level: 0") \
+        == ["level 0 is below level 1, which the player characters begin the game at."]
+    [high] = _issues(path, trial % "level: 21")
+    assert high.startswith("level 21 is above level 20, the last of srd521@")
+    [nobody] = _issues(path, trial % "level: {boo: 2}")
+    assert nobody == "the player character 'boo' does not exist."
+    issues = _issues(path, trial % ("abilities: {cia: {strength: 9}, ada: {styrka: 9, "
+                                    "strength: 31}}"))
+    assert issues == ["the player character 'cia' does not exist.",
+                      "the ability 'styrka' does not exist.",
+                      "strength takes a score from 1 to 30, not 31."]
+    party = path / "party.yaml"
+    party.write_text(party.read_text(encoding="utf-8") + "level: 3\n", encoding="utf-8")
+    [below] = _issues(path, trial % "level: {ada: 4, bo: 2}")
+    assert below == "level 2 is below level 3, which the player characters begin the game at."
+    with pytest.raises(PackageError) as stopped:
+        open_table(path)
+    assert stopped.value.issues[0].file == "proofs.yaml" and stopped.value.issues[0].line

@@ -374,35 +374,48 @@ def _crystallize(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
     return frame
 
 
-def _level_up(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
-    """Raise every player character one level, or to one, a level at a time.
+def gain_levels(ctx: LiveContext, actor: str, level: int) -> bool:
+    """Raise a player character to a level, one at a time.
 
     Each level adds what the ruleset's ``progression.yaml`` says to the most hit points and to
     those left, unless there are none. A number of theirs that lasts and has changed goes up by
     as much as what it begins with does.
+
+    Args:
+        ctx: The session's rules context.
+        actor: The player character.
+        level: The level; the ruleset's last one stands for any above it.
+
+    Returns:
+        Whether they gained any: not when they have it already, or are beyond healing.
     """
-    args, ruleset = effect.level_up, ctx.book.ruleset
-    assert args is not None and ruleset.progression is not None
+    ruleset, pc = ctx.book.ruleset, ctx.state.party[actor]
+    level = min(level, ruleset.highest_level)
+    if ctx.level(actor) >= level or beyond_healing(ruleset, ctx.state, actor):
+        return False
+    assert ruleset.progression is not None
     lasting = [name for name, number in ruleset.numbers.items() if number.lasting]
-    risen = []
-    for actor, pc in ctx.state.party.items():
-        level = min(args.to or ctx.level(actor) + 1, ruleset.highest_level)
-        if ctx.level(actor) >= level or beyond_healing(ruleset, ctx.state, actor):
-            continue
-        began = {name: ctx.number_start(actor, name) for name in lasting}
-        while ctx.level(actor) < level:
-            pc.level = ctx.level(actor) + 1
-            more = _number(ctx, ruleset.progression.hp_per_level,
-                           Frame(RULE).bind(SELF, actor))
-            pc.max_hp += more
-            if pc.hp > 0:
-                ctx.book.store.write_hp(ctx.state, pc.hp + more, actor)
-        for name in lasting:
-            if name in pc.numbers:
-                pc.numbers[name] = ctx.number_within(
-                    actor, name, pc.numbers[name] + ctx.number_start(actor, name) - began[name])
-        report(ctx, "level_gained", name=pc.name, now=pc.level)
-        risen.append(pc.name)
+    began = {name: ctx.number_start(actor, name) for name in lasting}
+    while ctx.level(actor) < level:
+        pc.level = ctx.level(actor) + 1
+        more = _number(ctx, ruleset.progression.hp_per_level, Frame(RULE).bind(SELF, actor))
+        pc.max_hp += more
+        if pc.hp > 0:
+            ctx.book.store.write_hp(ctx.state, pc.hp + more, actor)
+    for name in lasting:
+        if name in pc.numbers:
+            pc.numbers[name] = ctx.number_within(
+                actor, name, pc.numbers[name] + ctx.number_start(actor, name) - began[name])
+    report(ctx, "level_gained", name=pc.name, now=pc.level)
+    return True
+
+
+def _level_up(effect: Effect, ctx: LiveContext, frame: Frame) -> Frame:
+    """Raise every player character one level, or to one."""
+    args = effect.level_up
+    assert args is not None
+    risen = [pc.name for actor, pc in ctx.state.party.items()
+             if gain_levels(ctx, actor, args.to or ctx.level(actor) + 1)]
     if risen:
         say(ctx, "level_gained", names=ctx.book.lang.words.join(risen, ctx.book.lang.words.and_))
     return frame

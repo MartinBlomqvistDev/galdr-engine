@@ -885,6 +885,21 @@ personas:
 
 A persona is a tactics table (Tactics tables above) for the player characters. It chooses from the menu a player has, and can also take a device's action, with the device as `item`, and the encounter's own actions. A player character that has no step left passes the turn on. `away: [kestrel]` on a fight leaves those characters to their own `tactics`, which shows how the fight goes when somebody could not come. Nobody plays quite like a table, so write one persona for how the fight is meant to be won and one that only strikes, and see how much it matters.
 
+A fight begins with everybody as they are when the game begins, unless the trial says otherwise. When the fight comes later in the game, give the characters what they have by then:
+
+```yaml
+encounters:
+  strid_taket:
+    - {persona: tekniker_forst, level: 2, exits: {victory: [40, 80]}}
+    - persona: tekniker_forst           # the same fight, later in the game
+      level: {ana: 4, kestrel: 3}
+      abilities: {ana: {dexterity: 15, strength: 13}}
+      state: {counter.larm: 2}
+      exits: {victory: [70, 100]}
+```
+
+`level` is one number for all or one for each character it names. They gain the levels the way `level_up` gives them, with the hit points and the proficiency bonus that come with each. `abilities` replaces the scores it names. If the game sets the scores in play, with `crystallize`, give them here. Otherwise the fight is played with the scores the characters begin with. `state` takes flags and counters by their full names. Hit points are full, and items have all their charges. `galdr validate` stops at an unknown name, a value a flag cannot hold, a score outside the ruleset's limits, a level the ruleset does not have and a level below that of `party.yaml`. The report names what each trial begins with, so two trials of one fight can be told apart.
+
 `exits` and `left_with` name the exits of the encounter and the conditions of the ruleset. A share outside its limits is `broken` when chance would put it that far out less than one time in a thousand. Otherwise it is `unclear`, which stops nothing, and more runs tell. A run that stops with an error or never ends always breaks the proof. `--fights` sets the most times each fight is played; `--fights 100` gives a first idea in some seconds.
 
 `tests/` holds three kinds of files, and `galdr test` runs the last two:

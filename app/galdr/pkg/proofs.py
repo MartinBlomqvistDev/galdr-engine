@@ -130,6 +130,7 @@ class _Checker:
         self.actors = list(party.pcs) if party is not None else []
         self.tactics = {actor: pc.tactics for actor, pc in party.pcs.items()} \
             if party is not None else {}
+        self.level = party.level if party is not None else 1
         self.seats = len(seat_actors(party))
         self.cast = cast
         self.players = players
@@ -220,6 +221,8 @@ class _Checker:
                               list(proofs.personas)) and ident not in tried[trial.persona]:
                     tried[trial.persona].append(ident)
                 self.values(doc, (*here, "state"), trial.state)
+                self.levels(doc, (*here, "level"), trial.level)
+                self.abilities(doc, (*here, "abilities"), trial.abilities)
                 for number, actor in enumerate(trial.away):
                     if self.known(doc, (*here, "away", number), "the player character", actor,
                                   self.actors) and not self.tactics[actor]:
@@ -244,6 +247,35 @@ class _Checker:
                                        decls, self.ruleset)
         self.issues.extend(issues)
         return sites
+
+    def levels(self, doc: SourceDoc, path: DataPath, given: int | dict[str, int] | None) -> None:
+        """The levels a trial gives: none below what the game begins at, or above the ruleset's."""
+        listed = [((*path, actor), level) for actor, level in given.items() if self.known(
+            doc, (*path, actor), "the player character", actor, self.actors)] \
+            if isinstance(given, dict) else [(path, given)] if given is not None else []
+        for at, level in listed:
+            if level < self.level:
+                self.issue(doc, at, "err.invalid", f"level {level} is below level {self.level}, "
+                                                   "which the player characters begin the game at.")
+            elif self.ruleset is not None and level > self.ruleset.highest_level:
+                self.issue(doc, at, "err.invalid", f"level {level} is above level "
+                           f"{self.ruleset.highest_level}, the last of {self.ruleset.ref}.")
+
+    def abilities(self, doc: SourceDoc, path: DataPath,
+                  given: Mapping[str, Mapping[str, int]]) -> None:
+        """The ability scores a trial gives, within what the ruleset lets a score be."""
+        for actor, listed in given.items():
+            if not self.known(doc, (*path, actor), "the player character", actor, self.actors) \
+                    or self.ruleset is None:
+                continue
+            scores = self.ruleset.abilities_file.scores
+            for ability, score in listed.items():
+                if self.known(doc, (*path, actor, ability), "the ability", ability,
+                              list(self.ruleset.abilities)) \
+                        and not scores.min <= score <= scores.max:
+                    self.issue(doc, (*path, actor, ability), "err.type_mismatch",
+                               f"{ability} takes a score from {scores.min} to {scores.max}, "
+                               f"not {score}.")
 
     def case(self, doc: SourceDoc, path: DataPath, case: IntentCase) -> None:
         if case.seat > self.seats:

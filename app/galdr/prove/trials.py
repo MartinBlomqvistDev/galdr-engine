@@ -9,10 +9,13 @@ not (``runner.ByTable``). Everyone else acts as in play, and so does a player
 character the trial says is ``away``: by its own table.
 
 A run begins where the encounter does, in the first scene that starts it, with
-the flags and counters the trial gives and otherwise as the game begins. It
-ends with the encounter. Nothing is told, no model is asked and nobody spends
-what gives a roll advantage. The dice come from the seed, as in play, so the
-same seed gives the same runs.
+the levels, the ability scores, the flags and the counters the trial gives and
+otherwise as the game begins. A level is gained as in play
+(``galdr.rules.effects.gain_levels``), with the scores already there, so it
+brings the hit points it brings at the table. The run ends with the encounter.
+Nothing is told, no model is asked and nobody spends what gives a roll
+advantage. The dice come from the seed, as in play, so the same seed gives the
+same runs.
 
 A share outside what the file allows can be chance. It is ``broken`` when a
 game that keeps just within the limit would come that far out less than one
@@ -32,6 +35,7 @@ from pydantic import BaseModel, Field
 from galdr.pkg.compiler import CheckedPackage, all_effects
 from galdr.pkg.proofs import literal_value
 from galdr.prove.table import ProofEngine, quiet
+from galdr.rules.effects import gain_levels
 from galdr.story import runner
 
 if TYPE_CHECKING:
@@ -72,7 +76,9 @@ class TrialSeen(BaseModel):
         encounter: The encounter's id.
         persona: Who played the player characters.
         runs: How many times it was played.
-        state: What it began with beside what the game begins with.
+        state: What it began with beside what the game begins with: ``level``
+            or ``<player character>.level``, ``<player character>.<ability>``,
+            and the flags and counters by their full names.
         exits: How many runs ended by each of its exits, those never met too.
         left_with: How many runs left some player character with each condition.
         rounds: The round it ended in: the middle one of the runs, and the highest.
@@ -135,6 +141,7 @@ def _try(checked: CheckedPackage, engine: ProofEngine, ident: str, trial: Trial,
         try:
             state.current_node_id = engine.rules.node_ids[begun]
             state.away = list(dict.fromkeys(trial.away or engine.away))
+            _raise(_anew(engine, state, None), trial)
             for ref, literal in trial.state.items():
                 book.store.write(state, ref, literal_value(
                     checked.package.state, list(book.store.actors), ref, literal), None)
@@ -151,8 +158,7 @@ def _try(checked: CheckedPackage, engine: ProofEngine, ident: str, trial: Trial,
     middle = sorted(rounds)[len(rounds) // 2] if rounds else 0
     return TrialSeen(
         encounter=ident, persona=trial.persona, runs=runs,
-        state={ref: str(value).lower() if isinstance(value, bool) else str(value)
-               for ref, value in trial.state.items()},
+        state=_begins(trial),
         exits=dict(exits), left_with={name: number for name, number in left_with.items()
                                       if number or name in trial.left_with},
         rounds=(middle, max(rounds, default=0)),
@@ -160,6 +166,26 @@ def _try(checked: CheckedPackage, engine: ProofEngine, ident: str, trial: Trial,
                 for asked, met in ((trial.exits, exits), (trial.left_with, left_with))
                 for name in asked] if ended else [],
         failed=failed, failure=failure)
+
+
+def _raise(ctx: LiveContext, trial: Trial) -> None:
+    """Give the player characters the ability scores and the levels a trial says."""
+    for actor, scores in trial.abilities.items():
+        ctx.state.party[actor].stats.update(scores)
+    for actor in ctx.state.party:
+        level = trial.level.get(actor) if isinstance(trial.level, dict) else trial.level
+        if level is not None:
+            gain_levels(ctx, actor, level)
+
+
+def _begins(trial: Trial) -> dict[str, str]:
+    """What a trial begins with beside what the game begins with, as the report names it."""
+    levels = {f"{actor}.level": level for actor, level in trial.level.items()} \
+        if isinstance(trial.level, dict) else {} if trial.level is None else {"level": trial.level}
+    scores = {f"{actor}.{ability}": score for actor, given in trial.abilities.items()
+              for ability, score in given.items()}
+    return {ref: str(value).lower() if isinstance(value, bool) else str(value)
+            for ref, value in {**levels, **scores, **trial.state}.items()}
 
 
 def _fight(engine: ProofEngine, state: GameState, ident: str,

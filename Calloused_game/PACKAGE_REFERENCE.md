@@ -1279,6 +1279,8 @@ An encounter played many times on real dice, and how often it may end in which w
 | `persona` | id | required | Who plays the player characters, from `personas`. |
 | `runs` | whole number | `1000` | How many times it is played. |
 | `away` | list of id | empty | The player characters whose players are away: each acts by its own `tactics` in `party.yaml` and not by the persona. |
+| `level` | whole number or map from id to whole number | none | The level the player characters have: one for all, or one for each that is named, and the others then have the level of `party.yaml`. They have gained it as in play, with the hit points it brings. |
+| `abilities` | map from id to map from id to whole number | empty | Ability scores by player character and ability, where they are not what `party.yaml` says, such as those `crystallize` gives. |
 | `state` | map from key to any value | empty | The flags and counters it begins with, where they are not what the game begins with. |
 | `exits` | map from id to list of whole number | empty | How many percent of the runs end by an exit, as the least and the most: `victory: [55, 90]`. |
 | `left_with` | map from id to list of whole number | empty | How many percent of the runs leave some player character with a condition, such as `dead`, as the least and the most. |
