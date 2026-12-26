@@ -869,7 +869,7 @@ A game of several evenings, or one where the characters gain levels, can have so
 galdr prove my_game --no-walk --runs 100 --run-turns 400 --fights 0
 ```
 
-Each of the four personas plays 100 evenings of at most 400 turns. Give `--run-turns` a higher number if many evenings run out of turns. A scene that an evening came to is proven reachable, and a `never` or an `at` that an evening broke is broken. One that no evening broke stays open, since random play cannot show that something never happens. The command exits with 1 when something is broken or an evening failed and otherwise with 0, and the last line then says NOTHING BROKEN in place of OK. The fights below are played too unless `--fights 0` is given, and with `--runs 0` only they are.
+Each of the four personas plays the game 100 times, with at most 400 turns in each evening. Give `--run-turns` a higher number if many games run out of turns before they end. A scene that an evening came to is proven reachable, and a `never` or an `at` that an evening broke is broken. One that no evening broke stays open, since random play cannot show that something never happens. The command exits with 1 when something is broken or an evening failed and otherwise with 0, and the last line then says NOTHING BROKEN in place of OK. The fights below are played too unless `--fights 0` is given, and with `--runs 0` only they are.
 
 How hard a fight is shows only when it is played many times. `encounters` in `proofs.yaml` says which fights are, who plays the player characters and how often each fight may end in which way:
 

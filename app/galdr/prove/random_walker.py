@@ -851,7 +851,9 @@ async def _play(runner: _Runner, runs: int, journals: Path | None,
     scenes = runner.engine.rules.scene_refs
     return RandomPlay(seed=runner.seed, turns=runner.turns, personas=played,
                       ends={scenes[node]: reached[scenes[node]] for node in scenes
-                            if node in runner.engine.scenario.end_nodes},
+                            if node in runner.engine.scenario.end_nodes
+                            and (reached[scenes[node]] or runner.engine.rules.book.compiled.scenes[
+                                scenes[node]].end is True)},
                       scenes=runner.scenes(), encounters=list(runner.encounters.values()),
                       failures=failures, also=runner.also)
 
