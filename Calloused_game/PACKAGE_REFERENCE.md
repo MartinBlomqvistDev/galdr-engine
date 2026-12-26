@@ -637,7 +637,7 @@ A scene: one file under `scenes/`, named after the scene's id.
 | `schema` | `galdr/scene@2` | required | Always `galdr/scene@2`. |
 | `id` | id | required | The scene's id; the file is `<id>.yaml`. |
 | `title` | text | required | The scene's title. |
-| `end` | true or false | false | The scene ends the evening. |
+| `end` | true or false or `evening` | false | `true`: the story is over here. `evening`: this evening is over, and the next one in `game.yaml: evenings` begins the next time the group plays. |
 | `present` | list of id | `narrator` | The cast members the model may voice here; the first one speaks the scene's generated narration. |
 | `voices` | map from id to id | empty | A voice from `voices.yaml` per cast member present, used in this scene in place of the member's own. |
 | `max_words` | whole number | none | Most words in a generated reply. |
@@ -1344,7 +1344,7 @@ One line a player says in a scene, and the action it means.
 
 ### PlaythroughFile
 
-`tests/playthroughs/<id>.yaml`: an evening played line by line, on the mock services.
+`tests/playthroughs/<id>.yaml`: play line by line on the mock services. It goes on from an evening's end into the next evening.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -1352,6 +1352,9 @@ One line a player says in a scene, and the action it means.
 | `seed` | whole number | required | The dice seed. |
 | `players` | whole number | `1` | How many play. A player character who has no seat is along without a player, or, when it has no `tactics`, sits at the table and says nothing. |
 | `seats` | map from key to id | empty | The player character of each seat; without it they are taken in order from `party.yaml`. |
+| `evening` | id | none | The evening it begins with, from `game.yaml: evenings`; the first when left out. |
+| `scene` | text | none | The scene it begins in, as `evening/scene`, in place of the evening's first. |
+| `state` | map from key to true or false or whole number or text | empty | The flags and counters that begin with another value than `state.yaml` gives them, by name: `{flag.lamp_lit: true, counter.debt: 3}`. |
 | `mode` | `text` | `text` | Played as text. |
 | `llm` | `mock` | `mock` | The mock narrator answers. |
 | `steps` | list of [PlayStep] | required | The lines, in order. |
@@ -1409,7 +1412,7 @@ What a step gives. A field left out is not checked.
 | `cues` | list of id | none | The sounds of the step, in order, each by its name in `voices.yaml: system.cues`. |
 | `spoken_voice` | id | none | The cast member who says all of it. |
 | `lines` | list of [ExpectedLine] | empty | Written lines said in the step, in this order. |
-| `ended` | true or false | none | The step ends the evening. No step may follow it. |
+| `ended` | true or false | none | The step ends the evening. The step after it is the first of the next evening; none may follow the end of the story. |
 | `generated_segments_contain_no_digits` | true or false | none | No sentence the narrator made holds a digit. |
 
 ### WindowSaid

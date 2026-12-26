@@ -105,6 +105,7 @@ engine_lines:
   play_blocked: "spärrad: {{ slot.scene }}"
   play_checkpoint: "sparpunkt"
   play_end: "slut"
+  play_evening_end: "slut för i kväll"
   play_error: "fel: {{ slot.code }}"
   play_budget_switch: "budget: bytte till profilen {{ slot.profile }}"
   # Mockberättarens svar när inget --mock-reply ger den ord.

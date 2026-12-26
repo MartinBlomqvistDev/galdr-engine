@@ -1,7 +1,9 @@
 """``galdr test``: a package's own tests, and the fixed cases of its ruleset.
 
 - **Playthroughs** (``tests/playthroughs/``) are played line by line through
-  ``process_turn`` with the mock narrator and the word matcher. A step can
+  ``process_turn`` with the mock narrator and the word matcher. A step after
+  the one that ended an evening is said in the next evening, once that has
+  begun. A playthrough can also begin in a later evening. A step can
   force the tier of its first check or every face the turn rolls; the rest of
   the dice come from the playthrough's seed. When a roll waits after its
   read-back, the step's ``window`` lines are said, and then the roll is let
@@ -36,6 +38,7 @@ from pydantic import BaseModel, Field
 from galdr.core.state import EncounterState, GameState, HeldCondition
 from galdr.core.turn import Cue, GuardEvent, InputEvent, Segment, SegmentSource, TurnResult
 from galdr.pkg.compiler import CheckedPackage, all_effects
+from galdr.pkg.evenings import played_in
 from galdr.pkg.game import PackageGame
 from galdr.pkg.proofs import CLARIFY, NO_ACTION, NOT_NOW, literal_value, seat_actors
 from galdr.pkg.schemas import CombatCase, IntentCase, PlayStep, PlaythroughFile, StepExpect
@@ -231,10 +234,16 @@ class _Player:
         state = None
         try:
             state = engine.create_session(rng_seed=self.play.seed)
+            self._elsewhere(state)
             engine.sit_down(state, engine.absent(self.away))
             await engine.process_turn(state.session_id, InputEvent.start())
             problems += [where + problem for problem in self._silence()]
             for number, step in enumerate(self.play.steps, start=1):
+                while engine.begin_next_evening(state):
+                    where = f"the start of {state.evening}: "
+                    engine.fresh(None)
+                    await engine.process_turn(state.session_id, InputEvent.start())
+                    problems += [where + problem for problem in self._silence()]
                 where = f"step {number} ({step.say}): "
                 if state.current_node_id in engine.scenario.end_nodes:
                     problems.append(f"{where}the evening is already over")
@@ -246,6 +255,19 @@ class _Player:
         if state is not None:
             engine.forget(state.session_id)
         return problems
+
+    def _elsewhere(self, state: GameState) -> None:
+        """Put a new session where the playthrough begins, with the values it begins with."""
+        play, rules, store = self.play, self.engine.rules, self.engine.rules.book.store
+        if play.evening is not None or play.scene is not None:
+            starts = {one.id: one.start for one in self.package.game.evenings}
+            scene = play.scene or starts[play.evening or ""]
+            state.current_node_id = rules.node_ids[scene]
+            state.evening = play.evening or next(iter(played_in(self.package).get(scene, [])), "")
+            state.evening = rules.evening(state)
+        for ref, literal in play.state.items():
+            store.write(state, ref, literal_value(self.package.state, list(store.actors), ref,
+                                                  literal), rules.speaker(self.seats[1]))
 
     def _silence(self) -> Iterator[str]:
         """The narrator that could not be asked in the turn, for which play says nothing."""

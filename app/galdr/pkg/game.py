@@ -25,7 +25,7 @@ only what this engine version cannot play yet:
   has just acted, and an encounter's exit that moves the scene on or begins
   another encounter by an effect;
 - an effect on the player character who spoke where nobody has: in
-  ``on_session_start``, ``on_scene_enter`` and the ``on_enter`` of the first
+  ``on_session_start``, ``on_scene_enter`` and the ``on_enter`` of an evening's first
   scene and those its ``route`` leads to, in a game with several player characters;
 - a contest and a group check, which roll with or against actors (step
   7); the compiler has typed every check against the ruleset;
@@ -193,7 +193,7 @@ class _View:
             node_id = self.node_ids[ref]
             if node_id in refs:
                 self.refuse(file, f"the scene id '{node_id}' is also scenes/{refs[node_id]}.yaml; "
-                            "a package is played with one scene per id until evenings are played")
+                            "a package is played with one scene per id, whatever the folder")
                 continue
             nodes[node_id] = self._node(scene, file)
             refs[node_id] = ref
@@ -277,13 +277,14 @@ class _View:
                 self.refuse("cast.yaml", f"{member_id}: a direction or a cover {_STAYS}")
 
     def _first_scenes(self) -> list[str]:
-        """The scenes the start signal enters: the first and those its ``route`` leads to."""
+        """The scenes a start signal enters: each evening's first and those its ``route`` leads to."""
         refs: list[str] = []
-        ref: str | None = self.game.start
-        while ref is not None and ref not in refs:
-            refs.append(ref)
-            scene = self.compiled.scenes[ref]
-            ref = scene.route.goto if scene.route is not None else None
+        for start in (self.game.start, *(evening.start for evening in self.game.evenings[1:])):
+            ref: str | None = start
+            while ref is not None and ref not in refs:
+                refs.append(ref)
+                scene = self.compiled.scenes[ref]
+                ref = scene.route.goto if scene.route is not None else None
         return refs
 
     def _needs_speaker(self, effects: list[Effect], file: str, where: str) -> None:

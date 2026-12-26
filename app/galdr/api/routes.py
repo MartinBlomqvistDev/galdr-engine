@@ -147,6 +147,7 @@ class SessionStateResponse(BaseModel):
     Attributes:
         characters: The player characters.
         seats: The ones a client can choose between, by name; none for one alone.
+        evening: The evening the group is on, by id; empty in a game without evenings.
         begun: The evening has begun at this table: ``enter`` need not be asked for.
         replies: The replies since the one the client has, or the last one
             alone for a client that has none.
@@ -158,6 +159,7 @@ class SessionStateResponse(BaseModel):
     characters: list[CharacterState]
     seats: list[str]
     flags: dict[str, Any]
+    evening: str
     begun: bool
     replies: list[Reply]
 
@@ -174,6 +176,7 @@ class SessionStateResponse(BaseModel):
                         for pc in state.party.values()],
             seats=table.seats,
             flags=state.narrative_flags.flags,
+            evening=state.evening,
             begun=bool(replies),
             replies=replies[-1:] if after is None else [one for one in replies if one.number > after],
         )

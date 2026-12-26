@@ -366,7 +366,7 @@ def draw(sources: Sources) -> tuple[list[SceneCard], list[Link]]:
     cards = {ref: SceneCard(
         ref=ref, id=ref.rpartition("/")[2], part=ref.rpartition("/")[0],
         file=f"scenes/{ref}.yaml", title=scene.title, place=_place(scene, sources.game),
-        end=scene.end, direction=scene.direction,
+        end=bool(scene.end), direction=scene.direction,
         opening=[line for segment in scene.opening for line in segment.items()],
         arrival=_said(list(scene.on_enter)),
         events=[Event(id=trigger.id, when=str(trigger.when), lines=lines)

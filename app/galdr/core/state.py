@@ -250,9 +250,15 @@ class GameState(BaseModel):
     away: list[str] = Field(default_factory=list)
     world: WorldState = Field(default_factory=WorldState)
 
+    # The evening a package's group is on, and the one that waits for the next time it plays,
+    # once this one is over, by id from ``game.yaml: evenings``. Empty in a game without
+    # evenings, and in a save from before they were kept.
+    evening: str = ""
+    next_evening: str = ""
+
     current_node_id: str = "start"
     # Set when the start signal has entered the first node, so a second start
-    # signal only reads the scene instead of running on_enter again.
+    # signal only reads the scene instead of running on_enter again. A new evening has none yet.
     started: bool = False
     # The keys of the triggers with ``once`` that have fired, for the whole
     # save (``galdr.story.triggers.trigger_key``).

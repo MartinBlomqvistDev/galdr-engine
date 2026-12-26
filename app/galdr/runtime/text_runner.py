@@ -230,6 +230,7 @@ async def play(
     if taken is None:
         return None
     state, resumed = taken
+    resumed = resumed and state.started  # the next evening begins as the first one did
     out.write(lang.text("engine_lines.play_title", title=game.scenario.title, seed=state.rng_seed))
     out.write("\n")
 
@@ -286,7 +287,8 @@ async def play(
     if result.error:
         out.write("[" + lang.text("engine_lines.play_error", code=result.error) + "]\n")
     elif result.ended:
-        out.write("[" + lang.text("engine_lines.play_end") + "]\n")
+        over = "play_evening_end" if state.next_evening else "play_end"
+        out.write("[" + lang.text(f"engine_lines.{over}") + "]\n")
     return result
 
 

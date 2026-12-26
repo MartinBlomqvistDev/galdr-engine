@@ -91,6 +91,7 @@ engine_lines:
   play_blocked: "blocked: {{ slot.scene }}"
   play_checkpoint: "checkpoint"
   play_end: "the end"
+  play_evening_end: "the end of the evening"
   play_error: "error: {{ slot.code }}"
   play_budget_switch: "budget: switched to the profile {{ slot.profile }}"
   # What the mock narrator says when no --mock-reply gives it words.

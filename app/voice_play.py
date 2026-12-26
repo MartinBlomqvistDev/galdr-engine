@@ -778,6 +778,8 @@ async def voice_loop(
         logger.info("[RESUME] Continuing as %s at node %s, seed %s",
                     names, state.current_node_id, state.rng_seed)
         await prompt(lang.text("engine_lines.resume", name=names), narrator)
+    resumed = resumed and state.started  # the next evening begins as the first one did
+    if resumed:
         for segment in [company] * (company is not None) + engine.where(state):
             if not await tell(segment):
                 break

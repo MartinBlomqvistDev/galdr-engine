@@ -36,6 +36,10 @@ every warning and still compile:
 - What gets in the way of how a game's encounters are told (``narration``).
 - A player character without ``tactics`` in a game with encounters that fewer
   can play than there are characters: its player cannot be away for an evening.
+- An evening that no scene leads to: none that the evening before it comes to
+  has ``end: evening``.
+- A scene with ``end: evening`` that the last evening can come to as well as
+  one before it: which of them it ends is known only in play.
 """
 
 from __future__ import annotations
@@ -44,6 +48,7 @@ from collections.abc import Iterator
 
 from galdr.expr.parser import parse, read_paths
 from galdr.pkg.compiler import CompiledPackage, all_effects
+from galdr.pkg.evenings import evening_lints
 from galdr.pkg.lang import SAID_ALONE, load_lang, normalize_phrase, template_slots
 from galdr.pkg.loader import suggest
 from galdr.pkg.schemas import Action, Check, CheckArgs, Effect, EncounterFile, nested
@@ -135,6 +140,7 @@ def lint(package: CompiledPackage) -> list[str]:
     if package.game.players.min < len(pcs):
         warnings += [f"party.yaml: {actor} has no tactics, so its player cannot be away for an "
                      "evening" for actor in pcs if actor not in package.can_be_away]
+    warnings += evening_lints(package)
     return warnings
 
 

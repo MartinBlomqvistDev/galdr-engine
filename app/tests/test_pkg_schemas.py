@@ -85,6 +85,12 @@ def test_a_yaml_1_1_boolean_word_is_not_a_boolean(word):
     assert "end" in issue.message
 
 
+@pytest.mark.parametrize("word", ["1", "kvall2", "story"])
+def test_a_scene_ends_the_story_or_the_evening_and_nothing_else(word):
+    [issue] = _issues(SCENE.replace("title: Den frusna luckan", f"title: T\nend: {word}"))
+    assert issue.line == 4 and "true, false or evening" in issue.message
+
+
 def test_strict_types_refuse_text_for_numbers():
     [issue] = _issues(SCENE.replace("dc: 13", 'dc: "13"'))
     assert "actions.0.check.dc" in issue.message

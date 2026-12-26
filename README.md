@@ -160,6 +160,7 @@ app/
 │   │   ├── loader.py              # Package YAML with line marks; only true and false are booleans
 │   │   ├── schemas.py             # Strict schemas for every package file
 │   │   ├── compiler.py            # References resolved, build/compiled.json with a content hash
+│   │   ├── evenings.py            # Which evenings can come to a scene, and whether one follows
 │   │   ├── proofs.py              # proofs.yaml and tests/ checked against the package
 │   │   ├── lint.py                # Warnings that stop nothing: missing examples, scenes nobody can stay in
 │   │   ├── lang.py                # Engine language packages and their key registry

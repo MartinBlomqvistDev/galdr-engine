@@ -25,7 +25,8 @@ olle: {name: Olle, voice: narrator}
 
 
 def package(tmp_path: Path, scenes: dict[str, str], *, state: str = "", cast: str = CAST,
-            players: tuple[str, ...] = (), game: str = "", game_id: str = "skeleton") -> Path:
+            players: tuple[str, ...] = (), game: str = "", game_id: str = "skeleton",
+            later: dict[str, dict[str, str]] | None = None) -> Path:
     """Write a package from the skeleton.
 
     Args:
@@ -37,6 +38,7 @@ def package(tmp_path: Path, scenes: dict[str, str], *, state: str = "", cast: st
             leaves the game without ``party.yaml``.
         game: Lines added to ``game.yaml``.
         game_id: The package's id.
+        later: The scenes of each later evening by its id, the one it starts in first.
 
     Returns:
         The package folder.
@@ -50,12 +52,20 @@ def package(tmp_path: Path, scenes: dict[str, str], *, state: str = "", cast: st
         pcs = "".join(f"  {name.lower()}: {{name: {name}, hp_max: 10}}\n" for name in players)
         (target / "party.yaml").write_text(
             f"schema: galdr/party@2\ncreation: standard_array\npcs:\n{pcs}", encoding="utf-8")
+    later = later or {}
+    first = "  - {id: kvall1, start: kvall1/start}\n"
+    evenings = first + "".join(
+        f"  - {{id: {evening}, start: {evening}/{next(iter(its))}}}\n" for evening, its in later.items())
     yaml = (target / "game.yaml").read_text(encoding="utf-8")
     (target / "game.yaml").write_text(
-        yaml.replace("id: skeleton", f"id: {game_id}") + game, encoding="utf-8")
-    for name, text in scenes.items():
-        (target / "scenes" / "kvall1" / f"{name}.yaml").write_text(
-            f"schema: galdr/scene@2\nid: {name}\n{text}", encoding="utf-8")
+        yaml.replace("id: skeleton", f"id: {game_id}").replace(first, evenings) + game,
+        encoding="utf-8")
+    for evening, its in {"kvall1": scenes, **later}.items():
+        folder = target / "scenes" / evening
+        folder.mkdir(exist_ok=True)
+        for name, text in its.items():
+            (folder / f"{name}.yaml").write_text(
+                f"schema: galdr/scene@2\nid: {name}\n{text}", encoding="utf-8")
     return target
 
 

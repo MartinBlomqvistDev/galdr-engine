@@ -11,7 +11,9 @@ a scene directly under ``scenes/`` or deeper down stops the load.
 References resolved here:
 
 - ``game.start`` and each evening's ``start`` name a scene, and an evening's
-  start lies in that evening's folder;
+  start lies in that evening's folder; with several evenings the game starts
+  in the first one's, and a scene with ``end: evening`` has an evening after
+  it (``galdr.pkg.evenings``);
 - a scene's ``id`` is its file name;
 - ``present`` and the speakers of ``opening`` name cast members, and so does
   every ``line`` effect;
@@ -99,6 +101,7 @@ from galdr.expr.dice_grammar import parse_dice
 from galdr.expr.lexer import ExprError
 from galdr.expr.parser import parse, template_expressions
 from galdr.expr.templates import TemplateWords
+from galdr.pkg.evenings import evening_issues
 from galdr.pkg.expressions import (
     Site,
     TableUse,
@@ -1413,6 +1416,7 @@ class _Resolver:
             sorted(self.cast_ids), (self.game.players.min, self.game.players.max), self.ruleset,
             {ident: one for ident, (_, one) in loaded.encounters.items()},
             loaded.items.items if loaded.items is not None else {},
+            [evening.id for evening in self.game.evenings],
         )
 
     def run(self) -> dict[str, Any]:
@@ -1648,7 +1652,10 @@ def load_package(package_dir: Path) -> CheckedPackage:
     if resolver.issues:
         raise PackageError(resolver.issues)
     content["content_hash"] = content_hash(content)
-    return CheckedPackage(CompiledPackage.model_validate(content), resolver.sites, loaded.checks)
+    package = CompiledPackage.model_validate(content)
+    if issues := evening_issues(package, loaded.docs):
+        raise PackageError(issues)
+    return CheckedPackage(package, resolver.sites, loaded.checks)
 
 
 def compile_package(package_dir: Path) -> CompiledPackage:

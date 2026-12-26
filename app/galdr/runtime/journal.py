@@ -43,6 +43,7 @@ from galdr.core.turn import (
     Meant,
     NamedRoll,
     RollWindow,
+    Signal,
     TurnResult,
     TurnTiming,
     TurnUsage,
@@ -444,6 +445,8 @@ async def replay_journal(
         raise ValueError("a journal replay takes the records of one session")
     state = engine.create_session(rng_seed=records[0].seed)
     for number, record in enumerate(records):
+        if record.signal == Signal.START.value:  # a new evening, if one waits
+            engine.begin_next_evening(state)
         from_node = state.current_node_id
         if record.meant is None and engine.waits_for_roll(state.session_id):
             engine.resume(state)  # as it was when somebody took up a saved session here

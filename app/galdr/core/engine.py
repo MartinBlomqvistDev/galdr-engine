@@ -605,7 +605,8 @@ class GaldrEngine:
         and how far the menu has come. A save from before the game had a
         ``party.yaml`` with one player character gives its character that id.
         A player character the game no longer has leaves the party, since
-        nobody can play it.
+        nobody can play it. Which evening it is on, and whether the next one
+        waits, is read from the game as it is now.
 
         Args:
             state: The loaded session.
@@ -636,12 +637,47 @@ class GaldrEngine:
             raise CheckpointError(f"the save stands in {reason}")
         if self.rules is not None:
             self.rules.book.store.fill(state)
+            state.evening = self.rules.evening(state)
+            following = self.rules.next_evening(state)
+            state.next_evening = following.id if following is not None else ""
+        self._empty_memory(state.session_id)
+        self.sessions[state.session_id] = state
+        return state
+
+    def _empty_memory(self, session_id: str) -> None:
+        """Empty what is kept in memory of a session from turn to turn."""
         for memory in (self._pending, self._unanswered, self._windows, self._seats, self._aimed,
                        self._nowhere, self._last_spoken, self._told, self._shown,
                        self._spendable, self._menu_shown):
-            memory.pop(state.session_id, None)
-        self.sessions[state.session_id] = state
-        return state
+            memory.pop(session_id, None)
+
+    def begin_next_evening(self, state: GameState) -> bool:
+        """Put a session whose evening is over at the start of the next one.
+
+        The start signal then enters the evening's first scene, as it enters
+        the game's own. The characters, the flags, the counters, the triggers
+        that have fired and the places visited go along. What belonged to the
+        table that night does not: the turns in the scene, the room the group
+        came from, and what the narrator was told of the conversation.
+
+        Args:
+            state: The session, standing in a scene with ``end: evening``.
+
+        Returns:
+            Whether an evening waited; the session is left as it is when none did.
+        """
+        following = self.rules.next_evening(state) if self.rules is not None else None
+        if following is None:
+            return False
+        state.evening, state.next_evening = following.id, ""
+        state.current_node_id = self.rules.node_ids[following.start]
+        state.started = False
+        state.turns_in_node = 0
+        state.room = state.previous_room = None
+        state.dialog_history = []
+        self._empty_memory(state.session_id)
+        logger.info("Session %s begins the evening %s", state.session_id, following.id)
+        return True
 
     def absent(self, names: Iterable[str]) -> list[str]:
         """The player characters whose players are away for the evening, by id.

@@ -123,8 +123,9 @@ class _Checker:
     def __init__(self, scenes: Mapping[str, SceneFile], state: StateFile,
                  party: PartyFile | None, cast: list[str], players: tuple[int, int],
                  ruleset: Ruleset | None, encounters: Mapping[str, EncounterFile],
-                 items: Mapping[str, Item]) -> None:
+                 items: Mapping[str, Item], evenings: list[str]) -> None:
         self.scenes = scenes
+        self.evenings = evenings
         self.state = state
         self.actors = list(party.pcs) if party is not None else []
         self.tactics = {actor: pc.tactics for actor, pc in party.pcs.items()} \
@@ -303,6 +304,11 @@ class _Checker:
                        f"{play.players} players need as many player characters in party.yaml.")
         for seat, actor in play.seats.items():
             self.known(doc, ("seats", seat), "the player character", actor, self.actors)
+        if play.evening is not None:
+            self.known(doc, ("evening",), "the evening", play.evening, self.evenings)
+        if play.scene is not None:
+            self.scene(doc, ("scene",), play.scene)
+        self.values(doc, ("state",), play.state)
         actions = [NO_ACTION, *(a.id for scene in self.scenes.values() for a in scene.actions),
                    *self.in_encounters]
         tiers = self.ruleset.tier_ids if self.ruleset is not None else []
@@ -344,7 +350,8 @@ def check_files(files: CheckFiles, docs: Mapping[str, SourceDoc], decls: Declara
                 scenes: Mapping[str, SceneFile], state: StateFile, party: PartyFile | None,
                 cast: list[str], players: tuple[int, int],
                 ruleset: Ruleset | None, encounters: Mapping[str, EncounterFile] | None = None,
-                items: Mapping[str, Item] | None = None) -> list[PackageIssue]:
+                items: Mapping[str, Item] | None = None,
+                evenings: list[str] | None = None) -> list[PackageIssue]:
     """Check a package's proofs and tests against the package.
 
     Args:
@@ -360,11 +367,13 @@ def check_files(files: CheckFiles, docs: Mapping[str, SourceDoc], decls: Declara
         encounters: Its encounters by id; with any, a playthrough and a line
             in one may expect what a player can choose there.
         items: Its items by id, whose actions can be chosen in an encounter.
+        evenings: The ids of its evenings, which a playthrough can begin with.
 
     Returns:
         One issue per name or expression that is wrong.
     """
-    checker = _Checker(scenes, state, party, cast, players, ruleset, encounters or {}, items or {})
+    checker = _Checker(scenes, state, party, cast, players, ruleset, encounters or {}, items or {},
+                       evenings or [])
     if files.proofs is not None:
         files.sites = checker.proofs(docs["proofs.yaml"], files.proofs, decls)
     if files.intents is not None:

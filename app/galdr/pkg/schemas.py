@@ -42,6 +42,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     JsonValue,
@@ -2004,13 +2005,26 @@ class Route(StrictModel):
     )
 
 
+def _an_end(value: object) -> object:
+    """Refuse what ends nothing with one error, where the two types would give one each."""
+    if not isinstance(value, bool) and value != "evening":
+        raise ValueError("a scene's end is true, false or evening")
+    return value
+
+
+End = Annotated[bool | Literal["evening"], BeforeValidator(_an_end)]
+
+
 class SceneFile(StrictModel):
     """A scene: one file under `scenes/`, named after the scene's id."""
 
     schema_: Literal["galdr/scene@2"] = Field(alias="schema", description="Always `galdr/scene@2`.")
     id: Id = Field(description="The scene's id; the file is `<id>.yaml`.")
     title: Text = Field(description="The scene's title.")
-    end: bool = Field(default=False, description="The scene ends the evening.")
+    end: End = Field(default=False, description=(
+        "`true`: the story is over here. `evening`: this evening is over, and the next one in "
+        "`game.yaml: evenings` begins the next time the group plays."
+    ))
     present: list[Id] = Field(
         default_factory=lambda: ["narrator"],
         min_length=1,
@@ -3797,7 +3811,8 @@ class StepExpect(StrictModel):
         default_factory=list, description="Written lines said in the step, in this order.",
     )
     ended: bool | None = Field(default=None, description=(
-        "The step ends the evening. No step may follow it."
+        "The step ends the evening. The step after it is the first of the next evening; none may "
+        "follow the end of the story."
     ))
     generated_segments_contain_no_digits: bool | None = Field(
         default=None, description="No sentence the narrator made holds a digit.",
@@ -3838,7 +3853,10 @@ class PlayStep(StrictModel):
 
 
 class PlaythroughFile(StrictModel):
-    """`tests/playthroughs/<id>.yaml`: an evening played line by line, on the mock services."""
+    """`tests/playthroughs/<id>.yaml`: play line by line on the mock services.
+
+    It goes on from an evening's end into the next evening.
+    """
 
     schema_: Literal["galdr/playthrough@2"] = Field(
         alias="schema", description="Always `galdr/playthrough@2`.",
@@ -3855,6 +3873,16 @@ class PlaythroughFile(StrictModel):
             "`party.yaml`."
         ),
     )
+    evening: Id | None = Field(default=None, description=(
+        "The evening it begins with, from `game.yaml: evenings`; the first when left out."
+    ))
+    scene: SceneRef | None = Field(default=None, description=(
+        "The scene it begins in, as `evening/scene`, in place of the evening's first."
+    ))
+    state: dict[VarRef, bool | int | str | None] = Field(default_factory=dict, description=(
+        "The flags and counters that begin with another value than `state.yaml` gives them, by "
+        "name: `{flag.lamp_lit: true, counter.debt: 3}`."
+    ))
     mode: Literal["text"] = Field(default="text", description="Played as text.")
     llm: Literal["mock"] = Field(default="mock", description="The mock narrator answers.")
     steps: list[PlayStep] = Field(min_length=1, description="The lines, in order.")

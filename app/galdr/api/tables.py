@@ -145,7 +145,9 @@ class Reply(BaseModel):
         heard: The player's line, for the others at the table.
         seat: Who said it, by name, when that is known.
         checkpoint: The session has reached a save point.
-        ended: The game is over.
+        ended: The evening is over, and with it the game unless another one waits.
+        evening: The evening the group is on, by id; empty in a game without evenings.
+        next_evening: The one that begins the next time the group plays, once this one is over.
         closed: The session is over: the players have quit.
         latency_ms: The time the turns took.
         error: The code of a turn that could not be played.
@@ -171,6 +173,8 @@ class Reply(BaseModel):
     seat: str = ""
     checkpoint: bool = False
     ended: bool = False
+    evening: str = ""
+    next_evening: str = ""
     closed: bool = False
     latency_ms: int = 0
     error: str = ""
@@ -417,6 +421,7 @@ class Table:
             window=Waits(by=self.state.party[window.by].name, phase=window.phase, stoppable=window.stoppable)
             if window is not None else None,
             checkpoint=any(turn.checkpoint for turn in self.turns), ended=now.ended,
+            evening=self.state.evening, next_evening=self.state.next_evening,
             closed=self.closed, latency_ms=sum(turn.latency_ms for turn in self.turns),
             error=now.error,
         )

@@ -161,6 +161,33 @@ A roll that its player could still stop is not there the next evening. A roll th
 
 The player characters belong to the group: they follow it from one package to the next as they were last saved. A group that begins a package anew gets them back as they first came to that package, and the file as it was is kept beside the new one, as `<group>.before-<date>-<time>.json`. The group's evenings in other packages are left as they were, wounds included. The narrator's history is not saved. The model starts the next evening from the scene and the state alone.
 
+#### Several evenings
+
+A group can stop anywhere and go on another day. A story that is written to be played over several evenings lists them in `game.yaml`, in the order they are played, and every evening but the last has a scene that ends it with `end: evening`:
+
+```yaml
+# game.yaml
+start: hamnen/kajen
+evenings:
+  - {id: hamnen, start: hamnen/kajen}
+  - {id: till_sjoss, start: till_sjoss/morgonen}
+```
+
+```yaml
+# scenes/hamnen/natten.yaml
+schema: galdr/scene@2
+id: natten
+title: Natten
+opening: [{narrator: Ni somnar i hytten.}]
+end: evening
+```
+
+What the scene says is told, play stops, and the group's save says which evening is next. When the group comes back and wants to go on, the next evening begins in its first scene as the game began in its own: `on_enter` runs, the opening is said and a `route` is followed, and the scene's triggers are read after the first turn. Flags, counters, kept lines, the characters with their wounds and belongings, the places visited and the `once` triggers that have fired are as the group left them. The turns in the scene count from zero, and there is no room to go back to. `on_session_start` runs only when the game begins.
+
+`end: true` ends the story, in whichever evening it stands. A group that comes back after that begins the game anew. If a later version of the game turns that scene into `end: evening` and adds an evening, a group that had stopped there goes on with it.
+
+An evening's `start` lies in the folder with the evening's id, but its scenes may lead into other folders. A scene therefore belongs to every evening that can come to it, and `galdr validate` works that out by following every way on from each evening's first scene. A scene with `end: evening` that only the last evening comes to is an error, since no evening follows. When an earlier evening can come to it too, it ends whichever evening the group is on; in the last one that is the end of the story, and `galdr validate` warns of it. It also warns when nothing in an evening leads on to the one after it. In a game with several evenings the first one starts where the game does, and a scene's id is used once in the whole game, whatever the folder.
+
 #### When somebody cannot come
 
 `players: {min: 3, max: 4}` in `game.yaml` lets three play a game with four characters. The group says who is away as the evening begins: `--away Kestrel` in `galdr play` and the voice loop, a box to tick on the server's page. The announcer says that the character is along without a player, and the narrator is told so in every turn. Nobody can speak for the character, no question is put to it, and the rolls it makes never wait. In an encounter it acts by a tactics table of its own, `tactics` in `party.yaml`:
@@ -866,7 +893,7 @@ A persona is a tactics table (Tactics tables above) for the player characters. I
   ```
 
   `actor` is the player character whose turn it is. Everyone stands where the encounter puts them unless `zones` says otherwise, and `hp`, `conditions`, `state` and `last_target` change the rest. `expect` is a choice as a playthrough names it, and one of that encounter's. The things in it stand in the order the action has its slots; for an action the game has written itself, that is the order of the slots' names. It is a list when the line says several things, `clarify` when the player must be asked, `not_now` when it cannot be done, or `none`. Every one of them must be right.
-- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats (a character without one has its player away) and what each line must give: the action, the tier, the scene, flags and counters, what someone has of the game's own numbers (`numbers: {hanna: {kraft: 4}}`), what a player character has (`fields: {hanna: {heroic_inspiration: true}}`), their hit points and level (`hp: {hanna: 14}`, `level: {hanna: 2}`), the written lines, the announcer's lines by their keys (`announce`), the sounds (`cues`), the guards that stopped a sentence. `window` holds what is said while a roll waits, line by line, and the roll goes when nothing more is said. `dice` holds what is said while the announcer waits for a player's own die. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; what is rolled in an encounter is forced with faces only, for an attack the d20 first and then the damage. The step holds the turns of the others that follow too: when a creature's table finds two targets equally good, the draw between them takes a face. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`, and no step may follow the one that ends the evening.
+- `tests/playthroughs/<id>.yaml`: an evening line by line, with the seed, the seats (a character without one has its player away) and what each line must give: the action, the tier, the scene, flags and counters, what someone has of the game's own numbers (`numbers: {hanna: {kraft: 4}}`), what a player character has (`fields: {hanna: {heroic_inspiration: true}}`), their hit points and level (`hp: {hanna: 14}`, `level: {hanna: 2}`), the written lines, the announcer's lines by their keys (`announce`), the sounds (`cues`), the guards that stopped a sentence. `window` holds what is said while a roll waits, line by line, and the roll goes when nothing more is said. `dice` holds what is said while the announcer waits for a player's own die. `force` sets the tier of the step's first check or every face the step rolls, in the order they are rolled; what is rolled in an encounter is forced with faces only, for an attack the d20 first and then the damage. The step holds the turns of the others that follow too: when a creature's table finds two targets equally good, the draw between them takes a face. What is not forced comes from the seed, and `mock_reply` is what the mock narrator answers. A step the engine answers with a question says so with `confirm_prompt` or `spoken`. After a step that ends an evening the next evening begins, and the step that follows is said there; no step may follow the end of the story. A playthrough can begin in a later evening with `evening: <id>`, or in any scene with `scene: <evening>/<scene>`. `state` gives the flags and counters that then have another value than at the start of the game, `state: {flag.lampa: true, counter.skuld: 3}`, before the scene is entered.
 
 The fields are in the package reference, and `packages/games/fixture_ship` has one of each. A new game needs no test file in the engine: `app/tests/test_packages.py` validates, proves and tests every folder in `packages/games`.
 
@@ -957,7 +984,7 @@ SCENARIO_PATH=../packages/games/fyrstationen RUNTIME_PROFILE=mock uvicorn galdr.
 
 `SCENARIO_PATH` is a package folder, its `build/compiled.json` or a format 1 scenario file. The browser client is at `http://127.0.0.1:8000`. It holds no word of its own: the title and the language come from the game, and the buttons and hints come from the language package (`client`). A scenario file's `description` is never shown, since authors keep notes about the story there.
 
-**An evening.** In a package the group gives itself a name, and the evening is saved under it as in `galdr play --group`: at every turn, before the outcome is told. A group that comes back is asked whether to go on where it stopped. The name of a group that is playing leads to its table, whichever phone it is typed on and in small or capital letters. A group that stops and comes back within twelve hours goes on with the same budget. "Avsluta" and the other phrases in `meta.quit` save and end the evening. A scenario file is not saved by the server.
+**An evening.** In a package the group gives itself a name, and the evening is saved under it as in `galdr play --group`: at every turn, before the outcome is told. A group that comes back is asked whether to go on where it stopped. The name of a group that is playing leads to its table, whichever phone it is typed on and in small or capital letters. Every answer says which evening of the game the group is on (`evening`), and once that is over which one begins the next time (`next_evening`). A group that stops and comes back within twelve hours goes on with the same budget. "Avsluta" and the other phrases in `meta.quit` save and end the evening. A scenario file is not saved by the server.
 
 **A yes, and what can be done.** An action with `confirm: true` is read back once. The player who took it says yes, or takes the same action again in a line without a negation. For an action with `by: party` anyone at the table can say yes, and anyone's no drops it. Another player's yes that names an action of one player, "ja, vi larmar dem", has that player do it. A question after the sentence with the yes takes nothing back. A no word counts wherever a part of the answer begins with it, a negation in the first thing the answer says, and a word such as "vänta" when little else is said, so "nja, en lina runt mig, så jag inte trillar i" is a line like any other. When a no goes on to say something the player does, "nej, jag kollar luckan först", that is played as a line of its own, and never as a yes to what was asked. When it is read as the very action the no stopped, the action is let go and the question is not put again. A question that holds one of the menu's phrases (`meta.menu`) and then a word for where or when (`meta.menu_after`), such as "okej, vad kan vi göra härifrån egentligen?", gets the menu when the line takes no action and names nobody who is present.
 

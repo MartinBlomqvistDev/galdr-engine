@@ -37,11 +37,13 @@ from typing import TYPE_CHECKING
 
 from galdr.core.nodes import NodeAction
 from galdr.core.state import Character, GameState
+from galdr.pkg.evenings import OVER_FOR_NOW, evening_after
 from galdr.pkg.expressions import ACTION, OUTCOME, STATE
 from galdr.pkg.lang import as_sentence, normalize_phrase
 from galdr.pkg.schemas import (
     Action,
     Effect,
+    Evening,
     Patience,
     Room,
     SceneFile,
@@ -148,6 +150,7 @@ class PackageRules:
                 actor id. Each one that plays in this package comes as it
                 was, with its scores, weights, hit points and items.
         """
+        state.evening = self.evening(state)
         party = self.book.compiled.party
         if party is not None and party.pcs:
             state.party = party_actors(party, self.book.ruleset, state.pc().name)
@@ -159,6 +162,25 @@ class PackageRules:
         hooks = self.book.compiled.state.hooks
         if hooks.on_session_start:
             self.context(state, state.current_node_id).apply(hooks.on_session_start, Frame(STATE))
+
+    def evening(self, state: GameState) -> str:
+        """The evening a session is on, by id; empty in a game without evenings.
+
+        A save from before the evening was kept, or from before it was given
+        another id, is on the one whose folder its scene lies in, else on the first.
+        """
+        ids = [evening.id for evening in self.book.compiled.game.evenings]
+        folder = self.scene_refs[state.current_node_id].rpartition("/")[0]
+        return next((one for one in (state.evening, folder) if one in ids), ids[0] if ids else "")
+
+    def next_evening(self, state: GameState) -> Evening | None:
+        """The evening that waits where a session stands: its scene has ended the one before it.
+
+        None anywhere else, and where the last evening ends, since the story is over there.
+        """
+        if self.scene(state.current_node_id).end != OVER_FOR_NOW:
+            return None
+        return evening_after(self.book.compiled.game, self.evening(state))
 
     def after_turn(self, state: GameState, node_id: str, seat: str = "") -> TurnOutput:
         """Run the ``after_turn`` hook on the scene a turn ended in, for the seat that took it."""
@@ -596,6 +618,8 @@ class PackageRules:
         The seat that took the turn is the speaker the effects act on; the
         start signal has none.
         """
+        following = self.next_evening(state)
+        state.next_evening = following.id if following is not None else ""
         room = self.scene(node_id).location
         if room is not None:
             if state.room is not None and state.room != room:

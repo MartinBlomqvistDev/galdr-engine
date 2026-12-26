@@ -36,6 +36,9 @@ class Save(Protocol):
     def load(self) -> GameState | None:
         """The session to go on with, taken in by the engine, or None when there is none.
 
+        One whose evening is over stands at the start of the next one, not yet begun
+        (``GameState.started``).
+
         Raises:
             CheckpointError: There is a save, but it cannot be gone on from.
         """
@@ -100,8 +103,9 @@ class GroupSave:
 
     def load(self) -> GameState | None:
         state = saves.load_group(self.group, self.package)
-        if state is None or state.current_node_id in self.engine.scenario.end_nodes:
-            return None  # one that has ended is not gone on with
+        rules, over = self.engine.rules, self.engine.scenario.end_nodes
+        if state is None or (state.current_node_id in over and rules.next_evening(state) is None):
+            return None  # a story that has ended is not gone on with
         if state.current_node_id not in self.engine.scenario.nodes:
             raise CheckpointError(
                 f"the save stands in {state.current_node_id}, which the game no longer has")
@@ -110,6 +114,7 @@ class GroupSave:
         state = self.engine.resume(state)
         if same_game and (waits := part.get("waits")):
             self.engine.wait_again(state, waits)
+        self.engine.begin_next_evening(state)
         return state
 
     def begin(self, rng_seed: int | None) -> GameState:
@@ -241,7 +246,7 @@ class Evening:
 
     @property
     def over(self) -> bool:
-        """The game has ended, or a turn could not be played."""
+        """The evening or the whole game has ended, or a turn could not be played."""
         return self.result.ended or bool(self.result.error)
 
     def said_meanwhile(self) -> InputEvent | None:

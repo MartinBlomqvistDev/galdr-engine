@@ -163,6 +163,7 @@ REGISTRY: dict[str, frozenset[str]] = {
     "engine_lines.play_blocked": _slots("scene"),
     "engine_lines.play_checkpoint": _NONE,
     "engine_lines.play_end": _NONE,
+    "engine_lines.play_evening_end": _NONE,
     "engine_lines.play_error": _slots("code"),
     "engine_lines.play_budget_switch": _slots("profile"),
     # What the mock narrator says when no --mock-reply gives it words.
