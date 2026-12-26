@@ -1040,16 +1040,16 @@ If saved: they are in Vestal when player returns. Small behavioral acknowledgmen
 
 | When | What happens | What the player can do | If the player isn't there |
 | --- | --- | --- | --- |
-| Day 1, everybody | **The morning after the light.** The glass round the hatch broke up during the night, and it goes on cracking while it cools. The way Lo marked is gone, and nobody dares to walk there. Everybody stands at the rim and wants to know what the player saw. | Show the disc, the card or the piece. Tell them about the count. Say what the light is. Go down with Lo and try the glass. | |
+| Day 1, everybody | **The morning after the light.** The glass round the hatch broke up during the night, and it goes on cracking while it cools. The way Lo marked is gone, and nobody dares to walk there. Everybody stands at the rim and wants to know what the player saw. | Show the disc, the card or the piece. Tell them about the count. Say what the light is. Go down with Lo and try the glass. If the player reads the card out loud, they only wonder who wrote it. Nobody mentions the key. | |
 | Day 2, one of two | **The steps.** The woman with the chisel hangs on a rope and cuts steps, and the player holds the rope. The rope is her own, not the one by the goat pen. She strikes three times, stops and listens to the rock. | Cut for a while. Look for a crack that saves work. Ask what she wants down there. | Somebody else holds the rope, and she gets half as far. |
-| Day 2, one of two | **Whose goats they are.** Those who want to leave want their goats with them. There are forty-one, and nobody agrees on whose is whose. They ask the player to decide. | Share them out. Say that the goats stay. Open the pen and see where they go: they go to the man who sings. | Those who are leaving get eleven. |
+| Day 2, one of two | **Whose goats they are.** Those who want to leave want their goats with them. There are forty-one, and nobody agrees on whose is whose. They ask the player to decide. | Share them out: eighteen go with those who are leaving. Say that the goats stay: they leave without any. Open the pen and see where they go: they go to the man who sings. | Those who are leaving get eleven. |
 | The night after, everybody | **The round along the wall.** The woman who wakes people has lost her voice, so the player does it and counts them. One blanket is empty. After the fire the player counts those who are left in the same way. The narrator does not point it out. | Look for the woman who packs. Say that somebody is missing, or that they are all there. She leaves openly on the third day either way. | Somebody else goes round. |
 | Day 3, everybody | **The first ones leave.** Whoever moves away gives back what they have borrowed. The woman who packs takes the big pan, and the man who sings thinks that it is his. | Give something back. Decide who gets the pan. Ask them to stay: they leave anyway. Carry something for them part of the way. Shout something after them. It is saved, and somebody says it to the player much later. | She takes the pan. |
 | Day 4, one of two | **The rope is gone.** People say that Lo was up before everybody else. The younger brother has hidden it, because the older one wants to go down to the warmth and he doesn't want to be left behind. He never thought that Lo would get the blame. | Tell people what happened. Hang the rope back without a word. Take the blame. Get the brothers to talk to each other. | The rope is back in the evening, and people think it was Lo. |
-| Day 4, one of two | **The one who went on.** Those who left have either gone on or turned back, depending on the goats. The woman who packs is alone out there. The player and Lo go and look for her. | Bring her home. Give her water and help her on her way. | Two others bring her home. |
+| Day 4, one of two | **The one who went on.** With eighteen goats those who left have gone on. With eleven or none, most of them turned back, and three went on anyway. One of the three once lent the player a knife, so there is always somebody out there who heard what the player shouted. The woman who packs is alone out there. The player and Lo go and look for her. | Bring her home. Give her water and help her on her way. | Two others bring her home. |
 | Day 5, one of two | **The ice.** The water has frozen, and hardly anybody has seen ice before. They all want to slide on it. | Bet on who gets furthest. Keep count. Break up the water for the others. | Somebody has a sore tailbone at the evening meal. |
 | Day 5, one of two | **The animal below the goats.** A big animal has lain down against the rock where it is still warm, and it is asleep. The Breath used to keep them away. | Scare it off. Help to drive it away, which is a short fight that can't kill the player. Let it be, which is what Lo wants. | It stays there, and a few days later it is gone. |
-| The morning they leave | **The way out.** The path goes past everybody, and they ask for things as the player goes by. Those who are waiting want what is missing from the count, or just the heat. Those who want to leave ask for a place for two hundred people. The player's father comes last. | Answer them, or not. | |
+| The morning they leave | **The way out.** The path goes past everybody, and they ask for things as the player goes by. Those who are waiting want what is missing from the count, or just the heat. Those who want to leave ask for a place for two hundred people. The player's father comes last, and he gives the player his bowl. | Answer them, or not. | |
 
 The farewell on the path comes before the lines in the White Sea journey that are already written.
 
@@ -1057,18 +1057,18 @@ The farewell on the path comes before the lines in the White Sea journey that ar
 
 **Leaving early, and staying:** A player who wants to leave early comes straight to the morning when Lo's hands have healed. What was skipped happens without the player. After the fifth day nothing new happens. The turns by the wall get shorter, and one morning the player's father has put the player's boots out. The player still decides when to go.
 
-**The people:** None of them has a name yet.
+**The people:** None of them has a name. The narrator says what they do, as in the prologue.
 
 | Who | Heard as | Gets out in time if |
 | --- | --- | --- |
-| The player's father | talks to the goat when he thinks nobody can hear | he is well and something gets him to leave. He looks after a goat for a man who has moved away and owes him two |
+| The player's father | talks to the goat when he thinks nobody can hear | he is well and something gets him to leave. He looks after a goat for a man who has moved away and owes him two. If the player took his warm place in the prologue he is ill, and the player can give it back on the first evening. Then he gets well |
 | The woman with the chisel | three strokes and a pause | she goes down to the warmth whatever the player does |
 | The woman who wakes people | "Budge up", in the middle of the night | she hears that her son is alive |
-| The man who sings | the same song, wrong in the same place, while he milks | he gets word from his sister, who has moved away |
+| The man who sings | the same song, wrong in the same place, while he milks | he gets word from his sister, who has moved away with two goats. She sings the same song |
 | The woman who packs | unties everything and starts again, every evening | the player helps her on her way on the fourth day |
 | Two brothers | quarrel and think that they are whispering | the older one goes down to the warmth, and the younger one goes too if they have talked |
 
-**Why somebody can't stand Lo:** The woman who wakes people had a son at home. He heard Lo talk about The Choke and went there, and she has heard nothing from him since. She doesn't talk to Lo, but Lo gets exactly as long by the wall as everybody else. The player can find the son on a journey.
+**Why somebody can't stand Lo:** The woman who wakes people had a son at home. He heard Lo talk about The Choke and went there, and she has heard nothing from him since. She still has his blanket. She doesn't talk to Lo, but Lo gets exactly as long by the wall as everybody else. The player can find the son on a journey.
 
 **What gets people to leave in time:** What the player answered in the prologue, news of somebody who has moved away, and what the player did at home. If the goats were shared out, more people can leave. If the player held the rope, the steps get further, and more people reach the warmth. When the player brings news home from a journey, those it concerns leave the same night.
 
