@@ -18,6 +18,9 @@ Every choice comes from ``random.Random.random`` with the base seed, the
 persona and the run's number as its seed, so a run is the same on every
 machine and does not change when more runs are asked for.
 
+Several runs can come to the same failure. The one with the fewest turns is
+kept with its dice seed and what was said in it, for whoever plays it again.
+
 What a run met can be met, whatever a walk that was cut has to say. The first
 run to come to a scene or to take an action is therefore kept as its
 ``Witness``, and what else the runs met as ``AlsoMet``.
@@ -271,12 +274,20 @@ class Failed(BaseModel):
         failure: The failure.
         runs: How many runs stopped at it.
         first: The first of them, as persona and number.
+        shortest: The one of them with the fewest turns, the first of several.
+        turns: Its turns.
+        seed: The seed of its dice.
+        inputs: What was said in it, the start first (``_inputs``).
         journal: Its journal's path; empty when none was written.
     """
 
     failure: Failure
     runs: int
     first: str
+    shortest: str = ""
+    turns: int = 0
+    seed: int | None = None
+    inputs: list[str] = Field(default_factory=list)
     journal: str = ""
 
 
@@ -356,6 +367,8 @@ class RandomPlay(BaseModel):
     Attributes:
         seed: The base seed.
         turns: The turn limit of a run, in each evening.
+        ends: How many runs, of all personas, reached each of the game's
+            ends, those nobody reached too.
         personas: Each persona's runs.
         scenes: What was met in each scene.
         encounters: What was met of each encounter.
@@ -365,6 +378,7 @@ class RandomPlay(BaseModel):
 
     seed: int
     turns: int
+    ends: dict[str, int] = Field(default_factory=dict)
     personas: list[PersonaRuns]
     scenes: list[SceneHits]
     encounters: list[EncounterHits] = Field(default_factory=list)
@@ -764,43 +778,80 @@ class _Runner:
         return listed
 
 
+def _inputs(records: Iterable[TurnRecord]) -> list[str]:
+    """What was said in a run, a turn at a time, as the report says a way.
+
+    A roll that nobody said anything about is left out: it is what follows.
+    """
+    said = []
+    for record in records:
+        if record.kind == InputKind.SIGNAL.value:
+            if record.signal == Signal.START.value:
+                said.append(str(Move("start")))
+        elif record.answer or record.meant is not None or record.stopped:
+            who = f"{record.seat}: " if record.seat else ""
+            said.append(f'{who}"{record.answer or record.text}"')
+        elif record.matched or record.action_id:
+            said.append(str(Move("act", record.seat, record.matched or record.action_id,
+                                 text=record.text, addressee=record.addressee)))
+        else:
+            said.append(str(Move("walk" if record.walk_to else "line", record.seat,
+                                 to=record.walk_to, addressee=record.addressee)))
+    return said
+
+
 def _spread(values: list[int]) -> Spread | None:
     return Spread(middle=median_high(values), most=max(values)) if values else None
 
 
-async def _play(runner: _Runner, runs: int, journals: Path | None) -> RandomPlay:
+async def _play(runner: _Runner, runs: int, journals: Path | None,
+                progress: Callable[[int, int], None] | None = None) -> RandomPlay:
     played: list[PersonaRuns] = []
     failures: list[Failed] = []
     if journals is not None and journals.is_dir():
         for old in [path for one in PERSONAS for path in journals.glob(f"{one.name}-*.jsonl")]:
             old.unlink()  # an earlier call's failures, perhaps fixed since
-    for persona in PERSONAS:
+    for before, persona in enumerate(PERSONAS):
         ends: Counter[str] = Counter()
-        ended: list[_Run] = []
+        ended: list[tuple[int, Told]] = []  # a run holds all it recorded, so it is not kept
         failed = 0
         for number in range(1, runs + 1):
             run = await runner.run(persona, number)
             session = run.session
             if session.failure is not None:
                 failed += 1
-                path = _save(session.records, journals, f"{persona.name}-{number}")
-                same = next((one for one in failures if one.failure == session.failure), None)
-                if same is not None:
-                    same.runs += 1
+                name = f"{persona.name} {number}"
+                now = Failed(
+                    failure=session.failure, runs=1, first=name, shortest=name, turns=run.turns,
+                    seed=session.records[0].seed, inputs=_inputs(session.records),
+                    journal=_save(session.records, journals, f"{persona.name}-{number}"))
+                place = next((place for place, one in enumerate(failures)
+                              if one.failure == session.failure), None)
+                if place is None:
+                    failures.append(now)
                 else:
-                    failures.append(Failed(failure=session.failure, runs=1, journal=path,
-                                           first=f"{persona.name} {number}"))
+                    same = failures[place]
+                    failures[place] = (now if now.turns < same.turns else same).model_copy(
+                        update={"runs": same.runs + 1, "first": same.first})
             elif session.ended:
-                ended.append(run)
+                ended.append((run.turns, run.told))
                 ends[session.scene] += 1
+            if progress is not None:
+                progress(before * runs + number, len(PERSONAS) * runs)
         played.append(PersonaRuns(
             persona=persona.name, about=persona.about, runs=runs, ended=dict(ends.most_common()),
             unfinished=runs - failed - len(ended), failed=failed,
-            turns=_spread([run.turns for run in ended]),
-            written=_spread([run.told.written for run in ended]),
-            replies=_spread([run.told.replies for run in ended]),
-            words=_spread([run.told.words for run in ended])))
+            turns=_spread([turns for turns, _ in ended]),
+            written=_spread([told.written for _, told in ended]),
+            replies=_spread([told.replies for _, told in ended]),
+            words=_spread([told.words for _, told in ended])))
+    reached: Counter[str] = Counter()
+    for one in played:
+        reached.update(one.ended)
+    scenes = runner.engine.rules.scene_refs
     return RandomPlay(seed=runner.seed, turns=runner.turns, personas=played,
+                      ends={scenes[node]: reached[scenes[node]] for node in scenes
+                            if node in runner.engine.scenario.end_nodes},
                       scenes=runner.scenes(), encounters=list(runner.encounters.values()),
                       failures=failures, also=runner.also)
 
@@ -817,7 +868,8 @@ def _save(records: list[TurnRecord], folder: Path | None, name: str) -> str:
 
 
 def play_at_random(checked: CheckedPackage, engine: ProofEngine, *, seed: int = 0,
-                   runs: int = 100, turns: int = 100, journals: Path | None = None) -> RandomPlay:
+                   runs: int = 100, turns: int = 100, journals: Path | None = None,
+                   progress: Callable[[int, int], None] | None = None) -> RandomPlay:
     """Let every persona play a package.
 
     Args:
@@ -827,12 +879,14 @@ def play_at_random(checked: CheckedPackage, engine: ProofEngine, *, seed: int = 
         runs: How many runs each persona plays.
         turns: The most turns of a run.
         journals: The folder failed runs are written to; None writes none.
+        progress: Told after each run how many have been played, and of how
+            many.
 
     Returns:
         What they met.
     """
     with quiet():
-        return asyncio.run(_play(_Runner(checked, engine, seed, turns), runs, journals))
+        return asyncio.run(_play(_Runner(checked, engine, seed, turns), runs, journals, progress))
 
 
 def replay(checked: CheckedPackage, engine: ProofEngine,

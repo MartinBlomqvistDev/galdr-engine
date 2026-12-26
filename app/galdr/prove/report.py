@@ -6,6 +6,10 @@ until a random run or a walk of its own settles it. The odds of a check are
 exact. The odds of an end depend on what the players
 choose, so they are given only as the share of a named persona's runs, and
 what no run met is coverage and no proof.
+
+A report of random play alone, without a walk, says only what the runs met.
+It can break a proof and show a scene reachable, and it can never prove that
+something does not happen.
 """
 
 from __future__ import annotations
@@ -154,7 +158,10 @@ class Report(BaseModel):
         game: The package's id.
         states: How many states the walk reached.
         turns: The longest shortest way, in turns.
-        cut: The walk stopped at a limit, so not everything was seen.
+        walked: False when only random play and the trials of encounters
+            were asked for.
+        cut: The walk stopped at a limit, or none was made, so not everything
+            was seen.
         proofs: The proofs, judged.
         findings: What is wrong or worth a look.
         ways: A shortest way to each end.
@@ -169,6 +176,7 @@ class Report(BaseModel):
     """
 
     game: str
+    walked: bool = True
     states: int
     turns: int
     cut: bool
@@ -189,10 +197,12 @@ class Report(BaseModel):
         """Whether every proof is proven, no trial is broken and nothing went wrong.
 
         A walk that was cut has to have proofs to show: without any, nothing
-        says what it did not see.
+        says what it did not see. Without a walk most proofs stay open, and it
+        is enough that none is broken.
         """
-        return (not self.cut or bool(self.proofs)) \
-            and all(proof.status == "proven" for proof in self.proofs) \
+        return (not self.walked or not self.cut or bool(self.proofs)) \
+            and all(proof.status == "proven" or not self.walked and proof.status == "open"
+                    for proof in self.proofs) \
             and all(finding.level != "error" for finding in self.findings) \
             and not (self.random is not None and self.random.failures) \
             and all(trial.ok for trial in self.trials)
@@ -239,6 +249,7 @@ def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
                if node not in states]
     return Report(
         game=checked.package.game.id,
+        walked=walk.made,
         states=len(walk.places),
         turns=max((place.turns for place in walk.places), default=0),
         cut=walk.cut,
@@ -300,7 +311,10 @@ def _limits(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
     several = len(walk.evenings) > 1
     where = f" in {' and '.join(one for one in walk.evenings if one in walk.short)}" \
         if several else ""
-    if walk.stopped:
+    if not walk.made:
+        yield ("No walk was made: what no random evening met may still be possible, and that "
+               "something never happens is not proved.")
+    elif walk.stopped:
         yield (f"The walk was cut at {walk.limits.states} states{where}, when it had gone on from "
                f"{walk.stopped} of them: what it did not meet may still be possible. Given "
                "--states it goes on from every state it keeps.")
@@ -332,39 +346,44 @@ def _limits(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
                "warnings, the ways and the scenes count every exit as possible. A way round an "
                "encounter goes before a shorter one through it, where the turns count as one. "
                "Only random play can find what goes wrong in an encounter.")
-    if any(action.confirm for scene in package.scenes.values() for action in scene.actions):
+    if walk.made and any(
+            action.confirm for scene in package.scenes.values() for action in scene.actions):
         yield ("An action that asks for a yes has got it: the ways count neither the question "
                "nor the turn for the answer.")
     unread = [name for name in package.state.counters
               if f"counter.{name}" not in walk.reads.variables]
-    if unread:
+    if unread and walk.made:
         yield (f"No rule and no proof reads {', '.join(f'counter.{name}' for name in unread)}, "
                "so what values they can have was not followed.")
-    if walk.reads.crystallizes:
+    if walk.reads.crystallizes and walk.made:
         yield ("After crystallize a character is taken to have any score of the creation array "
                "in every ability; which one it gets depends on the whole way there.")
     spends = walk.reads.spends
     if spends:
-        yield (f"A check is listed twice where its player can spend {spends}, without it and with "
-               "it. " + (
-                   "The walk took every way both with and without what was spent."
-                   if spends in walk.reads.fields else
-                   "No condition can tell afterwards whether it was spent, so the walk did not "
-                   "follow it.")
-               + " In random play it is spent on "
-               + ", ".join(f"{one.spends * 100:g} % of the rolls that can take it by the {one.name}"
-                           for one in PERSONAS) + ".")
-    if walk.reads.free:
+        spent = ", ".join(f"{one.spends * 100:g} % of the rolls that can take it by the {one.name}"
+                          for one in PERSONAS) + "."
+        if walk.made:
+            yield (f"A check is listed twice where its player can spend {spends}, without it and "
+                   "with it. " + (
+                       "The walk took every way both with and without what was spent."
+                       if spends in walk.reads.fields else
+                       "No condition can tell afterwards whether it was spent, so the walk did not "
+                       "follow it.")
+                   + f" In random play it is spent on {spent}")
+        else:
+            yield f"In random play {spends} is spent on {spent}"
+    if walk.reads.free and walk.made:
         yield (f"A rule reads a player's own words in {', '.join(walk.reads.free)}, which can be "
                "anything: only a few lines were tried.")
-    if any(proof.kind == "prompt_independent_of" for proof in proofs):
+    if walk.made and any(proof.kind == "prompt_independent_of" for proof in proofs):
         yield ("Whether the narrator's request depends on a variable was tried on the request "
                "for each state. That a written line was said at all may still tell the narrator "
                "something, since it stays in the history.")
     if walk.spans:
         yield f"Rolled at their lowest and highest only: {', '.join(sorted(walk.spans))}."
-    yield ("The odds are those of single checks. The odds of an end depend on what the players "
-           "choose: the shares under random play hold for that persona only.")
+    yield (("The odds are those of single checks. " if walk.made else "")
+           + "The odds of an end depend on what the players "
+             "choose: the shares under random play hold for that persona only.")
     yield ("Random play is coverage: that no run met something does not say it cannot happen.")
     yield ("Nothing a model says or understands is part of this: galdr test tries the lines "
            "players say.")
@@ -380,7 +399,8 @@ def render(found: Report) -> str:
         The text, with a line break at the end.
     """
     lines = [f"{found.game}: {_count(found.states, 'state')}, the longest shortest way "
-             f"{_count(found.turns, 'turn')}" + (", CUT at a limit" if found.cut else "")]
+             f"{_count(found.turns, 'turn')}" + (", CUT at a limit" if found.cut else "")
+             if found.walked else f"{found.game}: no walk was made"]
     if found.evenings:
         lines += ["", "Evenings"]
     for evening in found.evenings:
@@ -400,7 +420,32 @@ def render(found: Report) -> str:
         for finding in listed:
             lines.append(f"  {finding.scene + ': ' if finding.scene else ''}{finding.message}")
             lines += _steps(finding.way)
-    lines += ["", "Shortest way to each end"]
+    if found.walked:
+        lines += _walked(found)
+    if found.random is not None:
+        lines += _random(found.random, found.cut, "an evening" if found.evenings else "a run")
+    if found.trials:
+        lines += ["", "Encounters played many times", *_tried(found.trials)]
+    lines += ["", "Limits of this report", *(f"  {limit}" for limit in found.limits), ""]
+    verdict = ("OK" if found.ok else "NOT PROVED") if found.walked else \
+        "NOTHING BROKEN" if found.ok else "BROKEN"
+    warnings = sum(finding.level == "warning" for finding in found.findings)
+    failures = len(found.random.failures) if found.random is not None else 0
+    broken = sum(not trial.ok for trial in found.trials)
+    lines.append(f"{verdict}: {sum(p.status == 'proven' for p in found.proofs)} of "
+                 f"{_count(len(found.proofs), 'proof')} proven, "
+                 f"{_count(len(found.findings) - warnings, 'error')}, "
+                 f"{_count(warnings, 'warning')}"
+                 + (f", {_count(failures, 'failure')} in random play" if failures else "")
+                 + (f", {broken} of {_count(len(found.trials), 'trial')} broken" if broken else "")
+                 + ("; no walk was made" if not found.walked
+                    else "; not every way was walked" if found.cut else ""))
+    return "\n".join(lines) + "\n"
+
+
+def _walked(found: Report) -> list[str]:
+    """What the walk saw on its ways, as text."""
+    lines = ["", "Shortest way to each end"]
     for way in found.ways:
         lines.append(f"  {way.scene}: {_count(way.turns, 'turn')}, {way.written} characters "
                      f"written, {_count(way.replies, 'generated reply', 'generated replies')} of "
@@ -433,23 +478,7 @@ def render(found: Report) -> str:
             f"ended by {', '.join(one.possible) or 'no exit'} in random play"
             + (f", only assumed to end by {', '.join(one.assumed)}" if one.assumed else "")
             if one.begun else "the walk met no way to begin it"))
-    if found.random is not None:
-        lines += _random(found.random, found.cut, "an evening" if found.evenings else "a run")
-    if found.trials:
-        lines += ["", "Encounters played many times", *_tried(found.trials)]
-    lines += ["", "Limits of this report", *(f"  {limit}" for limit in found.limits), ""]
-    verdict = "OK" if found.ok else "NOT PROVED"
-    warnings = sum(finding.level == "warning" for finding in found.findings)
-    failures = len(found.random.failures) if found.random is not None else 0
-    broken = sum(not trial.ok for trial in found.trials)
-    lines.append(f"{verdict}: {sum(p.status == 'proven' for p in found.proofs)} of "
-                 f"{_count(len(found.proofs), 'proof')} proven, "
-                 f"{_count(len(found.findings) - warnings, 'error')}, "
-                 f"{_count(warnings, 'warning')}"
-                 + (f", {_count(failures, 'failure')} in random play" if failures else "")
-                 + (f", {broken} of {_count(len(found.trials), 'trial')} broken" if broken else "")
-                 + ("; not every way was walked" if found.cut else ""))
-    return "\n".join(lines) + "\n"
+    return lines
 
 
 def _random(play: RandomPlay, cut: bool, limit: str) -> list[str]:
@@ -475,10 +504,21 @@ def _random(play: RandomPlay, cut: bool, limit: str) -> list[str]:
             lines.append(f"          {which}: {_count(turns, 'turn')}, {written} characters written, "
                          f"{_count(replies, 'generated reply', 'generated replies')} of at most "
                          f"{words} words in all")
+    runs, unfinished, stopped = (sum(getattr(one, name) for one in play.personas)
+                                 for name in ("runs", "unfinished", "failed"))
+    lines.append(f"  in all, {_count(runs, 'run')}: {runs - unfinished - stopped} reached an end, "
+                 f"{unfinished} ran out of turns, {stopped} failed")
+    if play.ends:
+        lines.append("          " + ", ".join(
+            f"{end} {number} ({_share(number, runs)} %)" if number else f"{end} never"
+            for end, number in sorted(play.ends.items(), key=lambda end: -end[1])))
     for failed in play.failures:
         lines.append(f"  FAILED {failed.failure.code} in {failed.failure.scene}: "
                      f"{failed.failure.message} ({_count(failed.runs, 'run')}, first "
                      f"{failed.first})")
+        lines.append(f"          the shortest, {failed.shortest}: "
+                     f"{_count(failed.turns, 'turn')} with the dice seed {failed.seed}")
+        lines += _steps(failed.inputs)
         if failed.journal:
             lines.append(f"          play it again: --replay {failed.journal}")
     lines += ["", "Met in random play"]

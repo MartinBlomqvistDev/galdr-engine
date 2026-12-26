@@ -27,6 +27,7 @@ python -m galdr.cli schema scene
 
 # Every way a package can be played, and its own tests.
 python -m galdr.cli prove ../packages/games/fixture_ship
+python -m galdr.cli prove ../packages/games/fixture_ship --no-walk --runs 50 --run-turns 200  # random play, no walk
 python -m galdr.cli test ../packages/games/fixture_ship
 
 # A format 1 scenario to a package.

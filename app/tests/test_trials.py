@@ -168,6 +168,13 @@ def test_the_report_and_the_command_say_what_came_of_it(tmp_path, capsys):
     assert main(["prove", str(path), "--runs", "0", "--fights", "0"]) == 0
     assert "played many times" not in capsys.readouterr().out
 
+    # The fights can be played alone, and then nobody has looked for what is never met.
+    assert main(["prove", str(path), "--no-walk", "--runs", "0"]) == 1
+    out = capsys.readouterr().out
+    assert "broken  timeout " in out and "Random play, seed" not in out and "Warnings" not in out
+    assert out.splitlines()[-1] == ("BROKEN: 0 of 0 proofs proven, 0 errors, 0 warnings, "
+                                    "1 of 1 trial broken; no walk was made")
+
 
 def test_random_evenings_tell_the_shares_of_the_ends_and_of_the_dead(tmp_path):
     checked, game = open_table(_path(tmp_path, blocks=TOUGH))

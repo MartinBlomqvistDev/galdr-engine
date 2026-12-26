@@ -34,7 +34,9 @@ before it has been, and each has room for ``Limits.states`` of its own. What
 the walk shows of an evening it finished (``Walk.finished``) therefore holds,
 also when it was cut in a later one (``Walk.unseen_in``).
 
-The walker records; ``galdr.prove.proofs`` says what it means.
+The walker records; ``galdr.prove.proofs`` says what it means. A game too large
+to walk can be proved by random play alone: ``unwalked`` is the walk that met
+nothing, for the report of that.
 """
 
 from __future__ import annotations
@@ -73,7 +75,7 @@ from galdr.rules.rulesets import spent_in
 from galdr.rules.store import UNSET, VISIT_PREFIX, WEIGHT_PREFIX
 from galdr.story.triggers import trigger_key
 
-__all__ = ["Edge", "Limits", "Met", "Place", "Step", "Walk", "walk"]
+__all__ = ["Edge", "Limits", "Met", "Place", "Step", "Walk", "unwalked", "walk"]
 
 
 @dataclass(frozen=True)
@@ -224,6 +226,7 @@ class Walk:
         counters: The lowest and highest value of each counter in each scene.
         stopped: From how many states it had gone on when it stopped early
             (``Limits.early``); 0 when it did not.
+        made: False when no walk was asked for (``unwalked``).
     """
 
     reads: Reads
@@ -260,11 +263,12 @@ class Walk:
     partial: bool = False
     counters: dict[str, dict[str, tuple[int, int]]] = field(default_factory=dict)
     stopped: int = 0
+    made: bool = True
 
     @property
     def cut(self) -> bool:
         """Whether some way was not followed to its end."""
-        return any(place.open for place in self.places)
+        return not self.made or any(place.open for place in self.places)
 
     @property
     def finished(self) -> list[str]:
@@ -274,6 +278,8 @@ class Walk:
     @property
     def unseen(self) -> str:
         """Why something the walk did not meet may still be possible; empty when it is not."""
+        if not self.made:
+            return "no walk was made"
         return "not met before the walk was cut" if self.cut else self.missed()
 
     def unseen_in(self, place: str) -> str:
@@ -833,3 +839,13 @@ def walk(checked: CheckedPackage, engine: ProofEngine, limits: Limits | None = N
     """
     with quiet():
         return _Walker(checked, engine, limits or Limits(), progress, possible).run()
+
+
+def unwalked(checked: CheckedPackage, engine: ProofEngine) -> Walk:
+    """The walk of a game that nobody walked: it met nothing, and calls nothing impossible.
+
+    Args:
+        checked: The package.
+        engine: An engine on the same package.
+    """
+    return Walk(reads(checked), Limits(states=0, turns=0), engine.seats, made=False)

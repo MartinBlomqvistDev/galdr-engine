@@ -18,7 +18,7 @@ GALDR is an engine for voice-first interactive stories, written from scratch in 
 - The voice loop saves a package at every turn, before the outcome is told, in one file per group of players. The next evening goes on from there with the same dice, and the characters follow the group to its next game.
 - With `--buttons` each player at the table has a key of their own. A press opens the microphone for that player and cuts the narrator short, but never the announcer.
 - Turns can be written to a JSONL journal, one line per turn. A journal replays to the same state from the session's dice seed. `galdr mask` copies a journal without the players' words, and `galdr replay` checks a journal against the game, masked or not.
-- `galdr prove` checks a package before anyone plays it. It plays every action, walk and unmatched line in every state the group can reach, with every tier a check can give, and judges what the package's `proofs.yaml` says must hold. When a game has too many states for that, each condition gets a walk of its own that follows only what can touch it. Four personas play whole evenings with seeded dice, and a run that fails is written as a journal that replays to the same failure. A fight can be played thousands of times by a persona the package describes, and the package says how often it may be won, lost or cost a life. `galdr test` plays the package's own playthroughs and scores the lines players may say. Neither calls a model unless a profile is named.
+- `galdr prove` checks a package before anyone plays it. It plays every action, walk and unmatched line in every state the group can reach, with every tier a check can give, and judges what the package's `proofs.yaml` says must hold. When a game has too many states for that, each condition gets a walk of its own that follows only what can touch it. Four personas play whole evenings with seeded dice, and a run that fails is written as a journal that replays to the same failure. They can also play without the walk, for a game that is too large for it. A fight can be played thousands of times by a persona the package describes, and the package says how often it may be won, lost or cost a life. `galdr test` plays the package's own playthroughs and scores the lines players may say. Neither calls a model unless a profile is named.
 - Deterministic output guards check each generated sentence before it is spoken.
 - Engine language packages for `en-GB` and `sv-SE` hold the lines the engine speaks, the fixed text of its prompts, the words it matches input against and the text runner's own lines. A format 1 node without a voice name gets the English default `Narrator` as its cast name.
 - Every turn logs one line with when each part was done and what it spent; `galdr cost` prices a turn journal, and a budget guard can switch to a cheaper runtime profile during the evening. `galdr eval` measures candidate models on labelled intent lines and played turns and writes their answers for a blind test.
@@ -266,8 +266,10 @@ galdr schema scene
 
 # galdr prove walks every way a package can be played, judges its proofs.yaml and lets
 # four personas play it at random. galdr test plays its own playthroughs and matches the
-# lines in its tests/ folder. No keys are needed.
+# lines in its tests/ folder. No keys are needed. --no-walk leaves the walk out for a game
+# too large for it, and --run-turns says how many turns a random evening may take.
 galdr prove packages/games/fixture_ship
+galdr prove packages/games/fixture_ship --no-walk --runs 50 --run-turns 200
 galdr test packages/games/fixture_ship
 
 # galdr edit draws a package as a map at http://127.0.0.1:8790 and follows its files as

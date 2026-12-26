@@ -26,6 +26,9 @@ model, judges its ``proofs.yaml``, lets a few personas play it at random and
 reports what can go wrong (``galdr.prove``); it exits with 1 unless every
 proof is proven, nothing is an error and no run failed. A failed run is
 written to ``build/failed/`` in the package, and ``--replay`` plays it again.
+With ``--no-walk`` only the personas and the encounters of ``proofs.yaml`` are
+played, for a game whose walk never ends, and it exits with 1 when something
+is broken. ``--run-turns`` is how long an evening of theirs may be.
 ``test`` runs the package's own tests (``galdr.prove.playtest``) and exits with
 1 when something did not give what it must; it calls no model unless
 ``--profile`` names one.
@@ -76,7 +79,7 @@ from galdr.prove.report import render, report
 from galdr.prove.slices import slices
 from galdr.prove.table import ProofEngine, open_table
 from galdr.prove.trials import try_encounters
-from galdr.prove.walker import Limits, walk
+from galdr.prove.walker import Limits, unwalked, walk
 from galdr.runtime.evaluation import (
     EvalError,
     IntentItem,
@@ -162,6 +165,9 @@ def _prove(args: argparse.Namespace) -> int:
     engine = ProofEngine(game)
     if args.replay is not None:
         return _replay_run(checked, engine, args.replay)
+    if args.no_walk and not args.runs and args.fights == 0:
+        _write(sys.stderr, "--no-walk with --runs 0 and --fights 0 leaves nothing to play\n")
+        return 2
     try:
         engine.away = engine.absent(args.away or ())
     except SeatingError as exc:
@@ -169,8 +175,16 @@ def _prove(args: argparse.Namespace) -> int:
         return 2
     # First, since the walk need not assume an exit of an encounter that a run has met.
     played = play_at_random(
-        checked, engine, seed=args.seed, runs=args.runs,
-        journals=args.path.expanduser().resolve() / "build" / "failed") if args.runs else None
+        checked, engine, seed=args.seed, runs=args.runs, turns=args.run_turns,
+        journals=args.path.expanduser().resolve() / "build" / "failed",
+        progress=lambda done, of: _write(sys.stderr, f"{done} of {of} random evenings played\n")
+        if done % 50 == 0 else None) if args.runs else None
+    if args.no_walk:
+        seen = unwalked(checked, engine)
+        tried = try_encounters(checked, engine, args.seed, args.fights)
+        found = report(checked, engine, seen, played, None, tried)
+        _write(sys.stdout, render(found))
+        return 0 if found.ok else 1
     limits = Limits(turns=args.turns, early=True) if args.states is None \
         else Limits(states=args.states, turns=args.turns)
     seen = walk(checked, engine, limits, lambda done, known: (
@@ -585,6 +599,15 @@ def build_parser() -> argparse.ArgumentParser:
     prove_.add_argument(
         "--runs", type=_count, default=100,
         help="how many evenings each persona plays at random; 0 plays none (default: 100)",
+    )
+    prove_.add_argument(
+        "--run-turns", type=_positive, default=100,
+        help="the most turns of such an evening, for a game that takes more (default: 100)",
+    )
+    prove_.add_argument(
+        "--no-walk", action="store_true",
+        help="leave the walk out and play only the random evenings and the encounters in "
+             "proofs.yaml, for a game too large to walk; with --fights 0 only the evenings",
     )
     prove_.add_argument(
         "--fights", type=_count, default=None,

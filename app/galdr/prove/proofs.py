@@ -210,7 +210,10 @@ def _judged_alone(proof: Proof, one: Invariant, walk: Walk, random: RandomPlay |
         return proof.model_copy(update={
             "status": "broken", "note": f"broken in random play, first by {failed.first}"})
     if alone is None:
-        return proof
+        if walk.made or random is None:
+            return proof
+        return proof.model_copy(update={"note": f"{walk.unseen}; no random evening " + (
+            "broke it" if came or not one.node else "came there")})
     if alone.walk is not None and alone.met is not None:
         doubt = _doubt(alone.walk, alone.met, False)
         return Proof(
@@ -367,7 +370,8 @@ def find(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
     """
     found = [*_stops(checked, engine, walk, random is not None),
              *_stops_beyond(walk, (sliced or {}).values()),
-             *_never_met(checked, engine, walk, _seen(engine, walk, random)),
+             *(_never_met(checked, engine, walk, _seen(engine, walk, random))
+               if walk.made or random is not None else ()),  # else nobody looked
              *_player_lines(checked, engine, walk), *_gains(walk, engine),
              *_given_again(walk),
              *(_unended(random) if random is not None else ()),
@@ -495,7 +499,7 @@ def _never_met(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
     node_ids = engine.rules.node_ids
 
     def warning(code: str, scene: str, message: str) -> Finding:
-        unseen = walk.unseen_in(scene)
+        unseen = walk.unseen_in(scene) if walk.made else "no random evening met it"
         return Finding(level="warning", code=code, scene=scene,
                        message=message + (f" ({unseen})" if unseen else ""))
 

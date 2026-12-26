@@ -6,6 +6,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from galdr import cli
 from galdr.cli import main
 from galdr.core.engine import GaldrEngine
 from galdr.pkg.game import load_game
@@ -271,12 +272,13 @@ def test_a_replay_stops_at_the_turn_that_fails_and_says_which(tmp_path, capsys):
 def test_a_masked_journal_says_that_words_were_not_tried(tmp_path, capsys):
     path = _ship(tmp_path, "never: [counter.larar == 2]\n")
     checked, engine = _open(path)
-    # With this seed somebody says something before it breaks.
-    play = play_at_random(checked, engine, runs=10, seed=1, journals=tmp_path / "failed")
-    journal = Path(play.failures[0].journal)
-    journal.write_text("".join(
-        one.model_dump_json() + "\n" for one in mask_journal(read_journal(journal), [])),
-        encoding="utf-8")
+    play_at_random(checked, engine, runs=10, seed=1, journals=tmp_path / "failed")
+    # An evening where somebody says something before it breaks.
+    masked = {one: mask_journal(read_journal(one), [])
+              for one in sorted((tmp_path / "failed").iterdir())}
+    journal = next(one for one, records in masked.items() if any(r.masked for r in records))
+    journal.write_text("".join(one.model_dump_json() + "\n" for one in masked[journal]),
+                       encoding="utf-8")
     hidden = sum(one.masked for one in read_journal(journal))
     main(["prove", str(path), "--replay", str(journal)])
     out = capsys.readouterr().out
@@ -316,3 +318,111 @@ def test_a_share_is_100_only_when_it_is_all(capsys):
     with pytest.raises(SystemExit):
         main(["prove", str(GAMES / "fixture_ship"), "--runs", "-1"])
     assert "-1 is less than 0" in capsys.readouterr().err
+
+
+STAIRS = """\
+title: Trappan
+actions:
+  - {id: upp, label: Gå upp, narration: Upp., do: [{add: {counter.varv: 1}}]}
+  - {id: ner, label: Gå ner, narration: Ner., do: [{add: {counter.varv: -1}}]}
+  - {id: ut, label: Gå ut, narration: Ut., available_when: "counter.varv > 0", do: [{goto: slut}]}
+  - {id: in, label: Gå in, narration: In., available_when: "counter.varv == 0", do: [{goto: vinden}]}
+"""
+
+
+def _stairs(tmp_path: Path, proofs: str) -> Path:
+    """A flight of stairs with two ends, which random play is through in no time."""
+    path = package(tmp_path, {"start": STAIRS, "slut": SLUT, "vinden": SLUT, "kallaren": SLUT},
+                   state="counters: {varv: {start: 1, min: -9, max: 9, narrator: hidden}}\n")
+    (path / "proofs.yaml").write_text(f"schema: galdr/proofs@2\n{proofs}", encoding="utf-8")
+    return path
+
+
+def test_random_play_can_be_the_whole_proof(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "walk", None)  # nobody may walk
+    monkeypatch.setattr(cli, "slices", None)
+    path = _stairs(tmp_path, "reachable: [kvall1/slut, kvall1/kallaren]\n"
+                             "never: [counter.varv > 9]\nat: {kvall1/kallaren: 'true'}\n")
+    assert main(["prove", str(path), "--no-walk", "--runs", "15"]) == 0
+    out, err = capsys.readouterr()
+    assert err == "50 of 60 random evenings played\n"
+    assert out.startswith("skeleton: no walk was made\n")
+    assert "Random play, seed 0, at most 100 turns a run" in out
+    checked, engine = _open(path)
+    play = play_at_random(checked, engine, runs=15)
+    ends = play.ends
+    assert set(ends) == {"kvall1/slut", "kvall1/vinden", "kvall1/kallaren"}
+    assert ends["kvall1/slut"] and ends["kvall1/vinden"] and not ends["kvall1/kallaren"]
+    ended = sum(ends.values())
+    assert f"  in all, 60 runs: {ended} reached an end, {60 - ended} ran out of turns, 0 failed\n" \
+        in out
+    for end in ("kvall1/slut", "kvall1/vinden"):
+        assert f"{end} {ends[end]} ({_share(ends[end], 60)} %)" in out
+    assert ", kvall1/kallaren never\n" in out
+    # What a run met is proven, and what none broke is open, which stops nothing.
+    assert "proven  reachable kvall1/slut: in random play, first by wanderer " in out
+    assert "open    reachable kvall1/kallaren: no walk was made\n" in out
+    assert "open    never counter.varv > 9: no walk was made; no random evening broke it\n" in out
+    assert "at kvall1/kallaren: true: no walk was made; no random evening came there\n" in out
+    assert "kvall1/kallaren: no way leads to this scene (no random evening met it)" in out
+    assert "Shortest way to each end" not in out and "\nScenes\n" not in out
+    assert "No walk was made: what no random evening met may still be possible" in out
+    assert out.splitlines()[-1] \
+        == "NOTHING BROKEN: 1 of 4 proofs proven, 0 errors, 1 warning; no walk was made"
+    assert main(["prove", str(path), "--no-walk", "--runs", "0", "--fights", "0"]) == 2
+    assert "leaves nothing to play" in capsys.readouterr().err
+
+
+def test_a_rule_broken_in_random_play_alone_comes_with_the_shortest_way_there(tmp_path, capsys):
+    path = _stairs(tmp_path, "never: [counter.varv == 3]\n")
+    assert main(["prove", str(path), "--no-walk", "--runs", "10"]) == 1
+    out = capsys.readouterr().out
+    assert "broken  never counter.varv == 3: broken in random play, first by " in out
+    assert out.splitlines()[-1].startswith("BROKEN: 0 of 1 proof proven, ")
+
+    checked, engine = _open(path)
+    play = play_at_random(checked, engine, runs=10, journals=tmp_path / "failed")
+    failed, lengths = play.failures[0], {
+        journal.stem: read_journal(journal)[-1].player_turns
+        for journal in (tmp_path / "failed").iterdir()}
+    shortest = failed.shortest.replace(" ", "-")
+    assert Path(failed.journal).stem == shortest and len(lengths) == failed.runs
+    assert failed.turns == lengths[shortest] == min(lengths.values()) < max(lengths.values())
+    assert failed.shortest != failed.first
+    assert f"  FAILED never in kvall1/start: counter.varv == 3 ({failed.runs} runs, first " \
+           f"{failed.first})\n" in out
+    assert (f"          the shortest, {failed.shortest}: {failed.turns} turns with the dice seed "
+            f"{failed.seed}\n          way: {' > '.join(failed.inputs)}\n") in out
+    # It can be repeated: those inputs come to the same rule.
+    assert failed.inputs[0] == "start" and len(failed.inputs) == failed.turns + 1
+    assert failed.inputs.count("upp") - failed.inputs.count("ner") == 2
+    records = read_journal(Path(failed.journal))
+    assert records[0].seed == failed.seed
+    assert replay(checked, engine, records) == (failed.failure, len(records) - 1)
+
+
+def test_the_inputs_of_a_run_hold_what_was_answered(tmp_path):
+    checked, engine = _open(_questions(tmp_path))
+    runner = random_walker._Runner(checked, engine, 0, 100)
+    said: list[str] = []
+    with quiet():
+        for number in range(10):
+            inputs = random_walker._inputs(
+                asyncio.run(runner.run(PERSONAS[0], number)).session.records)
+            assert inputs[0] == "start"
+            said += inputs
+    assert {'ada: "ja"', 'bo: "nej"', "ada: betala", "bo: a line that means nothing here"} \
+        <= set(said)
+    assert said[said.index('ada: "ja"') - 1].startswith("ada: betala")
+
+
+def test_an_evening_ends_at_the_turns_it_is_given(tmp_path, capsys):
+    path = _stairs(tmp_path, "")
+    checked, engine = _open(path)
+    left = sum(one.unfinished for one in play_at_random(checked, engine, runs=10, turns=2).personas)
+    assert 0 < left < 40
+    for walked in ([], ["--no-walk"]):
+        assert main(["prove", str(path), *walked, "--runs", "10", "--run-turns", "2"]) == 0
+        out = capsys.readouterr().out
+        assert "at most 2 turns a run" in out
+        assert f"{40 - left} reached an end, {left} ran out of turns, 0 failed" in out
