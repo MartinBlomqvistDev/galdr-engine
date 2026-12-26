@@ -14,6 +14,10 @@ come to, so its first ``Witness`` proves a scene ``reachable`` and an action
 alive, and the note names it. A ``never`` or an ``at`` that a cut walk did not
 break is judged by a walk of its own (``galdr.prove.slices``).
 
+In a game of several evenings a cut leaves open only what a later evening can
+still come to (``Walk.unseen_in``). A condition on the whole game stays open
+then, and its note names the evenings it held in.
+
 Beside the proofs the walk is searched for what an author wants to know:
 errors that stop an evening (a turn that fails, a narrator that cannot be
 asked, triggers or routes that send the group round, a state no end can be
@@ -215,7 +219,7 @@ def _judged_alone(proof: Proof, one: Invariant, walk: Walk, random: RandomPlay |
                 alone.met.note, f"broken {doubt}" if doubt else ""))),
             way=alone.walk.told(alone.met))
     if alone.status == "open":
-        return proof.model_copy(update={"note": f"{walk.unseen}; {alone.note}"})
+        return proof.model_copy(update={"note": f"{proof.note}; {alone.note}"})
     if one.node and not came:
         return proof.model_copy(update={
             "note": f"{walk.unseen}; it holds wherever the scene is entered, but nothing shows "
@@ -246,17 +250,19 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
     proofs = checked.checks.proofs
     ran = random.met if random is not None else frozenset()
     node_ids = engine.rules.node_ids
-    unmet: Status = "open" if walk.unseen else "proven"
+    held = ", ".join(walk.finished) if walk.cut and not walk.missed() else ""
+    unseen = walk.unseen + (f"; it holds in {held}, where every way was walked" if held else "")
     judged: list[Proof] = []
 
-    def lasting(kind: str, what: str, met: Met | None, seen: bool = False) -> Proof:
-        """A proof that holds as long as nothing broke it."""
+    def lasting(kind: str, what: str, met: Met | None, seen: bool = False,
+                unseen: str = unseen) -> Proof:
+        """A proof that holds as long as nothing broke it; ``unseen`` is why it may break yet."""
         if met is not None:
             doubt = _doubt(walk, met, seen)
             note = "; ".join(filter(None, (met.note, f"broken {doubt}" if doubt else "")))
             return Proof(kind=kind, what=what, status="open" if doubt else "broken",
                          note=note, way=walk.told(met))
-        return Proof(kind=kind, what=what, status=unmet, note=walk.unseen)
+        return Proof(kind=kind, what=what, status="open" if unseen else "proven", note=unseen)
 
     if proofs is not None:
         for ref in proofs.reachable:
@@ -273,15 +279,15 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
                                     way=walk.told(met)))
             else:
                 judged.append(Proof(kind="reachable", what=ref,
-                                    status="open" if walk.unseen else "broken",
-                                    note=walk.unseen or "no way leads there"))
+                                    status="open" if walk.unseen_in(ref) else "broken",
+                                    note=walk.unseen_in(ref) or "no way leads there"))
         if proofs.no_dead_actions:
             listed = _actions(checked)
-            dead = [f"{action} in {ref}" for ref, action in listed
-                    if (ref, action) not in walk.taken and (ref, action) not in ran]
+            untaken = [one for one in listed if one not in walk.taken and one not in ran]
+            surely = [one for one in untaken if not walk.unseen_in(one[0])]
+            dead = [f"{action} in {ref}" for ref, action in surely or untaken]
             alive = _alive(walk, ran)
-            status: Status = "broken" if dead and not walk.unseen else \
-                "open" if dead or alive else "proven"
+            status: Status = "broken" if surely else "open" if dead or alive else "proven"
             note = ", ".join([*dead, *alive])
             lone = [one for one in listed if one in ran and _only_random(walk, walk.taken.get(one))]
             if lone and not note:
@@ -290,10 +296,11 @@ def prove(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
                         f"in {lone[0][0]}, first by {_witness(random, *lone[0])}")
             judged.append(Proof(kind="no_dead_actions", status=status, note=note))
         for one in invariants(checked, node_ids):
+            left = walk.unseen_in(engine.rules.scene_refs[one.node]) if one.node else unseen
             proof = lasting(one.kind, one.what, walk.broken.get(one),
-                            random is not None and random.broke(one))
+                            random is not None and random.broke(one), left)
             entered = walk.entered.get(one.node)
-            if one.node and entered is None and not walk.unseen:
+            if one.node and entered is None and not left:
                 proof = proof.model_copy(update={
                     "status": "broken", "note": "no way leads there, so it says nothing"})
             elif entered is not None and proof.status == "proven" and (doubt := _doubt(
@@ -485,11 +492,12 @@ def _never_met(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
                seen: _Seen) -> Iterable[Finding]:
     """What the package holds that no way through it meets, and no random run met."""
     package = checked.package
-    unless = f" ({walk.unseen})" if walk.unseen else ""
     node_ids = engine.rules.node_ids
 
     def warning(code: str, scene: str, message: str) -> Finding:
-        return Finding(level="warning", code=code, scene=scene, message=message + unless)
+        unseen = walk.unseen_in(scene)
+        return Finding(level="warning", code=code, scene=scene,
+                       message=message + (f" ({unseen})" if unseen else ""))
 
     reached = [ref for ref in package.scenes if ref in seen.scenes]
     for ref in package.scenes:

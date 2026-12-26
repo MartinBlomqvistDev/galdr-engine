@@ -101,6 +101,20 @@ class Range(BaseModel):
                f"{' or more' if self.above else ''}"
 
 
+class EveningSeen(BaseModel):
+    """How far the walk came in one evening of several.
+
+    Attributes:
+        evening: The evening's id.
+        states: How many states it reached there.
+        finished: Every way there was walked, and in every evening before it.
+    """
+
+    evening: str
+    states: int
+    finished: bool
+
+
 class SceneSeen(BaseModel):
     """What the walk saw of one scene.
 
@@ -145,6 +159,7 @@ class Report(BaseModel):
         findings: What is wrong or worth a look.
         ways: A shortest way to each end.
         odds: What each check can give.
+        evenings: How far it came in each evening; empty in a game of one.
         scenes: What was seen of each scene.
         encounters: What was assumed of each encounter.
         loops: The scenes the group can go round between, one list per round.
@@ -161,6 +176,7 @@ class Report(BaseModel):
     findings: list[Finding]
     ways: list[Way]
     odds: list[Odds]
+    evenings: list[EveningSeen] = Field(default_factory=list)
     scenes: list[SceneSeen]
     encounters: list[EncounterSeen] = Field(default_factory=list)
     loops: list[list[str]]
@@ -230,6 +246,9 @@ def report(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
         findings=findings,
         ways=ways,
         odds=list(_odds(engine, walk)),
+        evenings=[EveningSeen(evening=ident, finished=ident in walk.finished,
+                              states=sum(place.evening == ident for place in walk.places))
+                  for ident in walk.evenings] if len(walk.evenings) > 1 else [],
         scenes=scenes,
         encounters=[EncounterSeen(
             encounter=ident,
@@ -278,13 +297,19 @@ def _limits(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
             proofs: list[Proof]) -> Iterable[str]:
     """What the walk did not see or tell apart."""
     package = checked.package
+    several = len(walk.evenings) > 1
+    where = f" in {' and '.join(one for one in walk.evenings if one in walk.short)}" \
+        if several else ""
     if walk.stopped:
-        yield (f"The walk was cut at {walk.limits.states} states, when it had gone on from "
+        yield (f"The walk was cut at {walk.limits.states} states{where}, when it had gone on from "
                f"{walk.stopped} of them: what it did not meet may still be possible. Given "
                "--states it goes on from every state it keeps.")
     elif walk.cut:
-        yield (f"The walk was cut at {walk.limits.states} states or {walk.limits.turns} turns: "
-               "what it did not meet may still be possible.")
+        yield (f"The walk was cut at {walk.limits.states} states or {walk.limits.turns} turns"
+               f"{where}: what it did not meet may still be possible.")
+    if several and walk.cut and walk.finished:
+        yield (f"Every way in {' and '.join(walk.finished)} was walked, so the cut leaves nothing "
+               "open there.")
     seats = engine.seats
     if len(walk.seats) < len(seats):
         yield (f"Only {walk.seats[0]}'s turns were played: no rule tells the "
@@ -356,6 +381,11 @@ def render(found: Report) -> str:
     """
     lines = [f"{found.game}: {_count(found.states, 'state')}, the longest shortest way "
              f"{_count(found.turns, 'turn')}" + (", CUT at a limit" if found.cut else "")]
+    if found.evenings:
+        lines += ["", "Evenings"]
+    for evening in found.evenings:
+        lines.append(f"  {evening.evening}: {_count(evening.states, 'state')}, "
+                     + ("every way walked" if evening.finished else "not every way walked"))
     if found.proofs:
         lines += ["", "Proofs"]
     for proof in found.proofs:
@@ -404,7 +434,7 @@ def render(found: Report) -> str:
             + (f", only assumed to end by {', '.join(one.assumed)}" if one.assumed else "")
             if one.begun else "the walk met no way to begin it"))
     if found.random is not None:
-        lines += _random(found.random, found.cut)
+        lines += _random(found.random, found.cut, "an evening" if found.evenings else "a run")
     if found.trials:
         lines += ["", "Encounters played many times", *_tried(found.trials)]
     lines += ["", "Limits of this report", *(f"  {limit}" for limit in found.limits), ""]
@@ -422,12 +452,15 @@ def render(found: Report) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _random(play: RandomPlay, cut: bool) -> list[str]:
-    """What the personas met, as text; with who met it first when a cut walk rests on it."""
+def _random(play: RandomPlay, cut: bool, limit: str) -> list[str]:
+    """What the personas met, as text; with who met it first when a cut walk rests on it.
+
+    ``limit`` is what the turn limit is for.
+    """
     def first(witness: Witness | None) -> str:
         return f", first {witness}" if cut and witness is not None else ""
 
-    lines = ["", f"Random play, seed {play.seed}, at most {_count(play.turns, 'turn')} a run"]
+    lines = ["", f"Random play, seed {play.seed}, at most {_count(play.turns, 'turn')} {limit}"]
     for one in play.personas:
         shares = [*one.ended.items(), ("not ended", one.unfinished), ("failed", one.failed)]
         ends = ", ".join(f"{name} {_share(number, one.runs)} %"

@@ -20,10 +20,12 @@ from galdr.pkg.schemas import Effect, Evening, GameFile, nested
 if TYPE_CHECKING:
     from galdr.pkg.compiler import CompiledPackage
 
-__all__ = ["OVER_FOR_NOW", "evening_after", "evening_issues", "evening_lints", "played_in"]
+__all__ = ["OVER_FOR_NOW", "evening_after", "evening_issues", "evening_lints", "next_starts",
+           "played_in"]
 
 # What a scene's ``end`` holds when the story goes on the next evening.
 OVER_FOR_NOW = "evening"
+_ENCOUNTERS = "encounters/"
 
 
 def evening_after(game: GameFile, ident: str) -> Evening | None:
@@ -34,15 +36,18 @@ def evening_after(game: GameFile, ident: str) -> Evening | None:
 
 
 def played_in(package: CompiledPackage) -> dict[str, list[str]]:
-    """The evenings that can come to each scene, by scene, in the game's order.
+    """The evenings that can come to each scene and encounter, in the game's order.
 
     Args:
         package: The compiled package.
 
     Returns:
-        A scene that no evening comes to is not there.
+        The evenings by scene and by ``encounters/<id>``. What no evening comes
+        to is not there.
     """
     onward = {ref: set(_onward(package, ref)) for ref in package.scenes}
+    onward |= {f"{_ENCOUNTERS}{ident}": {way.goto for way in encounter.exits.values()}
+               for ident, encounter in (package.encounters or {}).items()}
     found: dict[str, list[str]] = {}
     for evening in package.game.evenings:
         met, left = {evening.start}, [evening.start]
@@ -55,9 +60,18 @@ def played_in(package: CompiledPackage) -> dict[str, list[str]]:
     return found
 
 
+def next_starts(package: CompiledPackage) -> dict[str, set[str]]:
+    """The scenes that begin the evening after one, by the scene that can end that one."""
+    game = package.game
+    return {ref: {after.start for ident in there
+                  if (after := evening_after(game, ident)) is not None}
+            for ref, there in played_in(package).items()
+            if ref in package.scenes and package.scenes[ref].end == OVER_FOR_NOW}
+
+
 def _onward(package: CompiledPackage, ref: str) -> Iterator[str]:
-    """The scenes a scene can lead to in the same evening."""
-    scene, encounters = package.scenes[ref], package.encounters or {}
+    """The scenes and encounters a scene can lead to in the same evening."""
+    scene = package.scenes[ref]
     listed = [trigger.do for trigger in scene.triggers]
     if not scene.end:  # nobody acts where play ends, and only a trigger can still lead on
         listed += [effects for action in scene.actions
@@ -65,14 +79,11 @@ def _onward(package: CompiledPackage, ref: str) -> Iterator[str]:
         yield from scene.exits.values()
         if scene.route is not None:
             yield scene.route.goto
-    begun = set[str]()
     for effect in _all(listed):
         if effect.goto is not None:
             yield effect.goto
         if effect.start is not None:
-            begun.add(effect.start.encounter)
-    for ident in begun:
-        yield from (way.goto for way in encounters[ident].exits.values())
+            yield f"{_ENCOUNTERS}{effect.start.encounter}"
 
 
 def _all(listed: Iterable[list[Effect]]) -> Iterator[Effect]:

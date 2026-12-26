@@ -4,10 +4,11 @@
 scene also go on alike when they differ in something that only a scene behind
 them reads: whether the harbour's keeper has been asked is of no use in an
 engine room nobody comes back from. ``Ahead`` follows every ``goto``, route,
-exit and encounter from a scene and keeps what is read somewhere on the way,
-with what is read everywhere: ``state.yaml``, a ``never`` and every file that
-is no scene and no encounter. A proof that reads nothing which can still
-change has said what it has to say.
+exit and encounter from a scene, and goes on from the end of an evening into
+the next one. It keeps what is read somewhere on the way, with what is read
+everywhere: ``state.yaml``, a ``never`` and every file that is no scene and no
+encounter. A proof that reads nothing which can still change has said what it
+has to say.
 
 Hit points and lasting conditions are kept the same way, but not past the
 start of a fight: the walk lets everyone come out of it in some way of their
@@ -26,6 +27,7 @@ from dataclasses import dataclass, replace
 from galdr.expr.evaluator import PURE
 from galdr.expr.typecheck import TCall, TDerived, TExpr, TField, TVar, nodes_of
 from galdr.pkg.compiler import CheckedPackage, all_effects
+from galdr.pkg.evenings import next_starts
 from galdr.pkg.expressions import Site
 from galdr.pkg.schemas import effect_name, nested
 from galdr.prove.reads import reads
@@ -120,6 +122,8 @@ class Ahead:
             leads |= everywhere | set(scene.exits.values())
             if scene.route is not None:
                 leads.add(scene.route.goto)
+        for ref, starts in next_starts(package).items():
+            self._next[ref] |= starts
         for ident, encounter in self.encounters.items():
             self._next.setdefault(f"{_ENCOUNTERS}{ident}", set()).update(
                 way.goto for way in encounter.exits.values())

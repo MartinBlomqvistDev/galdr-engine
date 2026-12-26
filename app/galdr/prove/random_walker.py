@@ -2,9 +2,10 @@
 
 Where the exhaustive walker sees every way once, this one plays the game as a
 table does: each run is a session of its own with its own dice seed, played
-through ``process_turn`` on the mock services, so the telling runs too. A
-``Persona`` is a rule for what to do next. The share of its runs that reach an
-end is the odds of that end for a table that plays like it, and for no other.
+through ``process_turn`` on the mock services, so the telling runs too. A run
+goes on from the end of an evening into the next one, with the turn limit anew.
+A ``Persona`` is a rule for what to do next. The share of its runs that reach
+an end is the odds of that end for a table that plays like it, and for no other.
 
 A run stops at the first thing that must not happen: a turn that stops with
 an error, a narrator that could not be asked, a trigger chain the engine had
@@ -354,7 +355,7 @@ class RandomPlay(BaseModel):
 
     Attributes:
         seed: The base seed.
-        turns: The turn limit of a run.
+        turns: The turn limit of a run, in each evening.
         personas: Each persona's runs.
         scenes: What was met in each scene.
         encounters: What was met of each encounter.
@@ -468,6 +469,8 @@ class _Session:
         state, engine = self.state, self.engine
         assert state is not None
         engine.fresh(None)
+        if event.signal == Signal.START:
+            engine.begin_next_evening(state)  # when one waits
         from_node = state.current_node_id
         try:
             result = await engine.process_turn(state.session_id, event)
@@ -547,7 +550,7 @@ class _Runner:
         """Play one run."""
         luck = _Luck(self.seed, persona.name, number)
         session = _Session(self.engine, self.checks, luck.below(2**32))
-        past, told, turns = _Past(), Told(), 0
+        past, told, turns, most = _Past(), Told(), 0, self.turns
         if session.state is None:
             return _Run(session, turns, told)
         visited: set[str] = set()
@@ -584,12 +587,15 @@ class _Runner:
                 if name in self.encounters[before.id].actions:
                     self.encounters[before.id].actions[name] += 1
                     self.encounters[before.id].firsts.setdefault(name, here)
-            if session.failure is not None or session.ended:
+            if session.failure is not None or (session.ended and not session.state.next_evening):
                 break
+            if session.ended:
+                event, most = InputEvent.start(), turns + self.turns
+                continue
             if result is not None and result.window is not None:
                 event = self._at_roll(result.window, persona, luck)
                 continue
-            if turns >= self.turns:
+            if turns >= most:
                 break
             event = self._next(session, event.seat, persona, past, luck)
             turns += 1

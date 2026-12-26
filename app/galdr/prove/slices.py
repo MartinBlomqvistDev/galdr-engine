@@ -695,6 +695,8 @@ def slices(checked: CheckedPackage, engine: ProofEngine, walk: Walk,
     with quiet():
         names = _Names(checked, engine, walk.reads.strict)
         forgetful = _Engine(engine.package)
+        refs = engine.rules.scene_refs
         return {one: _judge(checked, engine, forgetful, names, walk, one)
                 for one in invariants(checked, engine.rules.node_ids)
-                if one not in walk.broken and not (known is not None and known(one))}
+                if one not in walk.broken and not (known is not None and known(one))
+                and not (one.node and not walk.unseen_in(refs[one.node]))}

@@ -575,8 +575,8 @@ def build_parser() -> argparse.ArgumentParser:
     prove_.add_argument("path", type=Path, help="the package folder")
     prove_.add_argument(
         "--states", type=_positive, default=None,
-        help=f"the most states to keep, and go on from each of them (default: {Limits.states}, "
-             "and stop there when the game has more)",
+        help="the most states to keep of an evening, and go on from each of them "
+             f"(default: {Limits.states}, and stop there when the game has more)",
     )
     prove_.add_argument(
         "--turns", type=_positive, default=Limits.turns,

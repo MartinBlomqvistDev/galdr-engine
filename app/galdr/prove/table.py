@@ -505,13 +505,15 @@ class Move:
         kind: ``act`` for an action, ``walk`` for a walk to a room, ``line``
             for a line that means nothing the scene can do, ``round`` for the
             next round of an encounter that is not played, ``leave`` for its
-            assumed end, ``start`` for the start of the evening.
+            assumed end, ``start`` for the start of the evening, or of the
+            next one from where an evening has ended.
         seat: The player character who says it, or empty.
         action: The action's id, or that of the encounter which is left or
             goes on. One of an encounter that is not played is
             ``encounters/<id>/<action>``.
-        to: The node a walk leads to, the exit an encounter is left by, or
-            the number of the round that begins.
+        to: The node a walk leads to, the exit an encounter is left by, the
+            number of the round that begins, or the evening after the first
+            that does.
         text: The words said, for an action that keeps them.
         addressee: The cast member talked to, when one was named.
     """
@@ -527,7 +529,8 @@ class Move:
         who = f"{self.seat}: " if self.seat else ""
         to = f" to {self.addressee}" if self.addressee else ""
         words = f' "{self.text}"' if self.text else ""
-        what = {"start": "start", "act": f"{self.action}{words}", "walk": f"walk to {self.to}",
+        what = {"start": f"the evening {self.to} begins" if self.to else "start",
+                "act": f"{self.action}{words}", "walk": f"walk to {self.to}",
                 "leave": f"the encounter {self.action} ends by {self.to}",
                 "round": f"round {self.to} of {self.action} begins",
                 "line": "a line that means nothing here"}[self.kind]
@@ -730,6 +733,8 @@ class ProofEngine(GaldrEngine):
 
     def _play(self, position: Position, move: Move) -> Turn:
         state = position.state
+        if move.kind == "start" and self.begin_next_evening(state):
+            position = Position(state)  # nobody has talked to anybody yet
         session = state.session_id
         from_node = state.current_node_id
         self._seats[session] = position.seats

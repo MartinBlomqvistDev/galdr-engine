@@ -27,19 +27,29 @@ as soon as it finds more states than it may keep: it is cut then whatever it
 would still meet, and to go on from all it has kept can take long
 (``Walk.stopped``).
 
+Where an evening ends and another follows (``galdr.pkg.evenings``), the walk
+goes on into the next one from every state the evening can end in. It takes the
+evenings in their order: nothing in a later one is played until all of the one
+before it has been, and each has room for ``Limits.states`` of its own. What
+the walk shows of an evening it finished (``Walk.finished``) therefore holds,
+also when it was cut in a later one (``Walk.unseen_in``).
+
 The walker records; ``galdr.prove.proofs`` says what it means.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterator
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
 from heapq import heappop, heappush
+from itertools import takewhile
 from typing import Any
 
 from galdr.core.state import GameState
 from galdr.pkg.compiler import CheckedPackage
+from galdr.pkg.evenings import played_in
 from galdr.prove.ahead import Ahead, Kept
 from galdr.prove.fights import FOUGHT, WITH, own_action, told_apart
 from galdr.prove.reads import TURNS, Reads, reads
@@ -71,7 +81,7 @@ class Limits:
     """How far a walk goes.
 
     Attributes:
-        states: The most states kept.
+        states: The most states kept of an evening.
         turns: The most turns on a way.
         early: Stop at the first state that cannot be kept, and do not go on
             from the rest of those that were.
@@ -101,12 +111,13 @@ class Place:
         node: The node the group stands in.
         before: The place a shortest way comes from; None at the start.
         step: The last turn of that way.
-        turns: Its length, the start of the evening not counted.
+        turns: Its length, the start of an evening not counted.
         assumed: How many ways in an encounter it takes that no random run
             has met, and how many ways in an encounter in all: a round, an
             action of the encounter's own, an exit.
         told: What is said on it.
         ended: The evening is over here.
+        evening: Which evening it is; empty in a game without evenings.
         open: The walk did not go on from here, or not in every way: a limit
             was reached.
         position: The session; None once the walk has gone on from it.
@@ -118,6 +129,7 @@ class Place:
     turns: int
     told: Told
     ended: bool
+    evening: str = ""
     open: bool = False
     position: Position | None = None
     assumed: tuple[int, int] = (0, 0)
@@ -169,6 +181,10 @@ class Walk:
         possible: What random play has met in the encounters: the exits, by
             encounter and exit, and, by ``encounters/<id>``, the actions of
             their own that were taken and the numbers of the rounds.
+        evenings: The game's evenings, in their order.
+        played: Which of them can come to each scene and to each
+            ``encounters/<id>`` (``galdr.pkg.evenings.played_in``).
+        short: Those in which something was left out at a limit.
         places: The places, in the order they were reached.
         edges: The turns between them.
         entered: The nodes entered, those the group only passed through too.
@@ -214,6 +230,9 @@ class Walk:
     limits: Limits
     seats: list[str]
     possible: AbstractSet[tuple[str, str]] = frozenset()
+    evenings: list[str] = field(default_factory=list)
+    played: dict[str, list[str]] = field(default_factory=dict)
+    short: set[str] = field(default_factory=set)
     places: list[Place] = field(default_factory=list)
     edges: list[Edge] = field(default_factory=list)
     entered: dict[str, Met] = field(default_factory=dict)
@@ -248,10 +267,26 @@ class Walk:
         return any(place.open for place in self.places)
 
     @property
+    def finished(self) -> list[str]:
+        """The evenings that were walked to their end, up to the first that was not."""
+        return list(takewhile(lambda one: one not in self.short, self.evenings))
+
+    @property
     def unseen(self) -> str:
         """Why something the walk did not meet may still be possible; empty when it is not."""
-        if self.cut:
-            return "not met before the walk was cut"
+        return "not met before the walk was cut" if self.cut else self.missed()
+
+    def unseen_in(self, place: str) -> str:
+        """``unseen`` for what is in one scene, or in ``encounters/<id>``.
+
+        That the walk was cut leaves nothing open there when it finished
+        every evening that can come to it.
+        """
+        there = self.played.get(place)
+        return self.missed() if there and set(there) <= set(self.finished) else self.unseen
+
+    def missed(self) -> str:
+        """Why a walk that was not cut may have missed something."""
         if self.failed:
             return "not met, but a turn stopped with an error on the way"
         if self.spans:
@@ -330,8 +365,11 @@ class _Walker:
         seats = engine.seats
         # What hurts or heals whoever speaks makes who that is matter.
         self.reads.speaker |= self.standing is not None and len(seats) > 1
+        evenings = [evening.id for evening in self.package.game.evenings]
+        self.order = {ident: number for number, ident in enumerate(evenings)}
+        self.held: Counter[str] = Counter()  # how many places are kept of each evening
         self.walk = Walk(self.reads, limits, seats if self.reads.speaker else seats[:1],
-                         possible,
+                         possible, evenings, played_in(self.package),
                          partial=self.standing is not None and self.standing.partial)
         self.rules.apart = self.reads.speaker or len(seats) < 2
         self.texts = [*player_lines(checked), *self.reads.words]
@@ -355,10 +393,10 @@ class _Walker:
         self.indexes: dict[tuple[Any, ...], int] = {}
         self.known: set[tuple[Any, ...]] = set()
         self.asked: set[tuple[Any, ...]] = set()
-        # What is left to do, the way that assumes least and is shortest first:
-        # a place to go on from, or an exit to leave its encounter by.
+        # What is left to do, by evening and then the way that assumes least and is shortest
+        # first: a place to go on from, an exit to leave its encounter by, or the next evening.
         self.queue: list[tuple[
-            tuple[int, int], int, bool, int, int, Position | None, Move | None]] = []
+            int, tuple[int, int], int, bool, int, int, Position | None, Move | None]] = []
         self.queued = 0
         self.full = False  # a place could not be kept
         self.playing: tuple[int | None, Move, Branch] = (None, Move("start"), Branch())
@@ -388,14 +426,18 @@ class _Walker:
             assert place.position is not None
             position, place.position = place.position, None
             if place.ended:
+                if following := position.state.next_evening:
+                    self._later(following, place.assumed, place.turns, index, position,
+                                Move("start", to=following))
                 continue
             if place.turns >= self.walk.limits.turns:
                 place.open = True
+                self.walk.short.add(place.evening)
                 continue
             for move in self._moves(index, position):
                 if fought(move) is not None:
-                    self._later(self.walk.assumed(place.assumed, move), place.turns + 1,
-                                index, position, move)
+                    self._later(place.evening, self.walk.assumed(place.assumed, move),
+                                place.turns + 1, index, position, move)
                 else:
                     self._play(index, position, move)
             walked += 1
@@ -403,20 +445,27 @@ class _Walker:
                 self.progress(walked, len(self.walk.places))
         if self.queue:
             self.walk.stopped = walked
-            for *_, left, _, _ in self.queue:
+            for number, *_, left, _, _ in self.queue:
                 self.walk.places[left].open = True
+                self.walk.short.add(self._evening(number))
         return self.walk
 
-    def _later(self, assumed: tuple[int, int], turns: int, index: int,
+    def _evening(self, number: int) -> str:
+        """An evening by its number in the game; empty in a game without evenings."""
+        return self.walk.evenings[number] if self.walk.evenings else ""
+
+    def _later(self, evening: str, assumed: tuple[int, int], turns: int, index: int,
                position: Position | None = None, move: Move | None = None) -> None:
         """Queue a place to go on from, or a move to play from it.
 
-        A move leads to a place as many turns away as its entry says, and a
-        place to those one turn further, so the move is played first. The
-        number of the entry keeps the order of those alike.
+        An evening's own come before the next one's. A move leads to a place as
+        many turns away as its entry says, and a place to those one turn
+        further, so the move is played first. The number of the entry keeps the
+        order of those alike.
         """
         self.queued += 1
-        heappush(self.queue, (assumed, turns, move is None, self.queued, index, position, move))
+        heappush(self.queue, (self.order.get(evening, 0), assumed, turns, move is None,
+                              self.queued, index, position, move))
 
     # Moves
 
@@ -487,7 +536,7 @@ class _Walker:
             if turn is None:
                 continue
             resolution = turn.result.resolution
-            if resolution is None or resolution.asked:
+            if move.kind != "start" and (resolution is None or resolution.asked):
                 continue
             target = self._arrive(index, Step(move, branch.gave), turn)
             self._gave(index, target, Step(move, branch.gave), turn)
@@ -511,20 +560,22 @@ class _Walker:
         if found is not None:
             return found
         source = walk.places[index] if index is not None else None
-        if len(walk.places) >= walk.limits.states:
+        if self.held[state.evening] >= walk.limits.states:
             (source or walk.places[0]).open = self.full = True
+            walk.short.add(state.evening)
             return None
+        self.held[state.evening] += 1
         self.indexes[key] = len(walk.places)
         assumed = walk.assumed(source.assumed if source is not None else (0, 0), step.move)
-        turns = source.turns + 1 if source is not None else 0
-        self._later(assumed, turns, len(walk.places))
+        turns = source.turns + (step.move.kind != "start") if source is not None else 0
+        self._later(state.evening, assumed, turns, len(walk.places))
         told = self.engine.told(state, turn.telling)
         walk.places.append(Place(
             node=state.current_node_id, before=index, step=step,
             turns=turns, assumed=assumed,
             told=source.told + told if source is not None else told,
             ended=state.current_node_id in self.engine.scenario.end_nodes,
-            position=turn.position))
+            evening=state.evening, position=turn.position))
         return len(walk.places) - 1
 
     def _gave(self, index: int | None, target: int | None, step: Step, turn: Turn) -> None:
@@ -619,7 +670,7 @@ class _Walker:
         """What tells this state from another; see ``galdr.prove.reads``."""
         state, found, kept = position.state, self.reads, self._kept(position.state)
         scenes = self.trigger_scenes
-        parts: list[Any] = [state.current_node_id, *sorted(
+        parts: list[Any] = [state.current_node_id, state.evening, *sorted(
             key for key in state.fired_triggers if scenes.get(key) in kept.scenes)]
         if state.mode is not None:
             began = state.mode.fired  # which triggers the turn has left when it ends
