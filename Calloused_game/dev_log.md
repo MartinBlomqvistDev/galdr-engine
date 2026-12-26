@@ -2307,31 +2307,8 @@ A sixth turned up on the way: "Bo, you're mad! I hit the guard" was asked about,
 
 ## Pending / Next
 
-### Engine (post-thesis)
-
-- [ ] **Intent misfire at proximity_auth**: "look around / go back" matching `try_to_force_the_terminal`. Options: add a "look around" action to proximity_auth; tighten action descriptions so `try_to_force` requires unambiguous force language; add negative examples to the intent prompt.
-- [ ] **Add more choices**: User-identified gap. Every scene needs at least 3-4 meaningful action options. Prologue is currently 2-4 per node; mid-range nodes feel thin.
-- [ ] **Benchmark 10**: First run with single-block `narrate_sentences` and `_MIN_TTS_CHARS=200`. Verify no audio regression; collect new word count data.
-- [ ] **Barge-in**: Requires headphones or echo cancellation. Windows WASAPI concurrent stream conflict on speakers. Post-thesis.
-- [ ] **Act 1**: Overland travel from crater to The Cleft. Lo as guide and world-knowledge delivery. Post-thesis.
-
-### Thesis (2026-05-22)
-
-**RQ tasks — write these today:**
-
-- [ ] **RQ1 framing**: "What TTFA is achievable for a cloud-LLM voice-first interactive narrative system?" Data source: benchmarks 02-09, n=24+ TTFA measurements.
-  - Label the metric correctly: `[STREAM TTFA]` = LLM-to-first-sentence latency. True time-to-first-audio = `[STREAM TTFA]` + TTS synthesis warm (~200-650ms). State both numbers.
-  - Reported values: p50 ~1832ms (LLM only), true TTFA p50 ~2.1s, p95 ~2.4-3.7s.
-  - Bottleneck: Azure OpenAI first-token latency (1.5-2.5s). Not the GALDR pipeline.
-  - Pipeline overhead (steps 1-4): 300-1100ms at p95; 10-15% of total TTFA.
-  - Frame as descriptive characterization, not pass/fail against 500ms target. 500ms is achievable only with local inference or edge-deployed models.
-
-- [ ] **RQ2 (architecture)**: Describe the 8-step loop, streaming pipeline, lazy token generator pattern. Key claim: scripted nodes never call the LLM; the generator is discarded. Latency savings: one wasted LLM call avoided per scripted transition.
-
-- [ ] **RQ3 (accessibility)**: Voice-only design contract. No screen. D&D 5e skill checks as narrative gate (not UI gate). Diegetic calibration (stat emergence from play vs. character creation screen). Two-layer narrator tonality (authored TTS params + LLM register driven by game state). Evidence: benchmark logs, VoiceParams authoring, flag injection.
-
-- [ ] **Method section note**: Add commit hash or scenario version (v3.2.0) to fix the evaluation baseline. Benchmarks 02-09 run against different code; state which fixes were live for each run.
-
-- [ ] **Limitations**: TTFA bottleneck is cloud LLM latency, not system design. Barge-in disabled on Windows WASAPI with speakers. Single-language scenario; intent matching untested beyond English.
-
-- [ ] **Commit before session**: `git add` and commit all changes from today (stat system, prompt fixes, TTS simplification) before thesis writing session. Clean diff = clean appendix.
+- **CALLOUSED's prologue by voice:** nobody has played the package through with speech yet. Its `voices.yaml` names no voice at a speech provider, so the voice loop on Azure still plays the earlier prologue.
+- **The wait with Claude:** not measured with voice. The only measured figure, 2.9 s at p50 from input to first audio, comes from the setup of May 2026 with gpt-4o and Azure AI Speech (44 generated turns, benchmarks 03 to 09).
+- **Speaking over the narrator:** not built. It needs headphones or echo cancellation, since the microphone also hears the loudspeakers. With `--buttons` a press already cuts the narrator short.
+- **Scenes that start by GPS position:** not built. In a game that turns on `sources.geo`, a position sent to the server gives the narrator a line about how near the place is and sets the reverb. It starts no scene, and the voice loop sends no position.
+- **Proofs for long games:** a walk in `galdr prove` keeps at most 20 000 states. A game with levels and rests over several evenings can have more, and some of its proofs are then left open.
